@@ -783,6 +783,13 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                             for r in (t.get("rows") or []))
                     for t in _tabs)
                 check("%s%s new warehouse table carries docs_not_received with the E264 value (GS E264)" % (nhan, ten), _pin)
+                # GS E264 pin, same style, one level up: the new decision must list the
+                # unreceived_docs metric in its provides (the wh.gr template provides it).
+                # Dropping it from the new provides fails here, not only in the old-vs-new
+                # comparison (where the translated old body would otherwise match again).
+                _prov = _nb.get("decision", {}).get("provides") if isinstance(_nb.get("decision"), dict) else None
+                check("%s%s new decision.provides carries unreceived_docs (GS E264)" % (nhan, ten),
+                      isinstance(_prov, list) and "unreceived_docs" in _prov, _prov)
     # log: dong B93 khong lo token / host / query
     for ln in log_moi.splitlines():
         if "MES tra loi HTTP" in ln:

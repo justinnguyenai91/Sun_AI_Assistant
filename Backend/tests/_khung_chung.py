@@ -323,7 +323,8 @@ def old_to_new_g3_total(old, new, expected):
 
 # GS E264 (KHOAN-3258): the warehouse gr/gi view gained one column, docs_not_received (the
 # unreceived_docs metric, ontology source_fields [docs_not_received]; templates wh.gr.default /
-# wh.gi.default provide it). Bodies from before E264 have no such column. Tests comparing with an
+# wh.gi.default provide it), and the gr template's decision.provides gained the unreceived_docs
+# metric itself. Bodies from before E264 have neither. Tests comparing with an
 # older body translate ONLY that column: the old row gains the column at the same position the new
 # body carries it, with the value the E264 rule derives from the OLD row itself - a group whose
 # actual_qty total is None or 0 has no received document (quantities are non-negative, so a zero
@@ -331,6 +332,7 @@ def old_to_new_g3_total(old, new, expected):
 # the old total is positive the per-document split cannot be derived from the aggregate, so the
 # row is left untranslated and the comparison still fails, as it must.
 UNRECEIVED_KEY = "docs_not_received"
+PROVIDES_KEY = "unreceived_docs"
 
 
 def _unreceived_value(old_row):
@@ -346,8 +348,11 @@ def _unreceived_value(old_row):
 
 def old_to_new_unreceived_docs(old, new):
     """Copy of the normalised old body with the E264 docs_not_received column inserted into each
-    table block (columns + rows) and planner_result row whose counterpart in `new` carries it.
-    Anything else stays, so the compare still fails on any other difference."""
+    table block (columns + rows) and planner_result row whose counterpart in `new` carries it,
+    plus the E264 unreceived_docs entry inserted into decision.provides at the position the new
+    body carries it - only when the new provides has it, the old provides lacks it, and the new
+    body is a warehouse gr/gi body (its decision template_id / fixed_params view, read from the
+    new body itself). Anything else stays, so the compare still fails on any other difference."""
     import copy
     g = copy.deepcopy(old)
     if not (isinstance(g, dict) and isinstance(new, dict)):
@@ -389,4 +394,21 @@ def old_to_new_unreceived_docs(old, new):
                 cols_g = list(cols_g)
                 cols_g.insert(idx, dict(src))
                 bg["columns"] = cols_g
+    # E264, decision.provides: the same change one level up - the gr template now provides the
+    # unreceived_docs metric, so the new decision lists it where the old one did not. Insert it
+    # into the old provides at the new body's position, only for a warehouse gr/gi body: the
+    # view is read from the NEW decision itself (template_id wh.gr.* / wh.gi.*, or its
+    # fixed_params view gr/gi), never guessed from the case name. Any other provides
+    # difference stays untouched, so the comparison still fails on it.
+    dec_g, dec_m = g.get("decision"), new.get("decision")
+    if isinstance(dec_g, dict) and isinstance(dec_m, dict):
+        prov_g, prov_m = dec_g.get("provides"), dec_m.get("provides")
+        tid_m = str(dec_m.get("template_id") or "")
+        fp_m = dec_m.get("fixed_params") if isinstance(dec_m.get("fixed_params"), dict) else {}
+        is_wh_grgi = tid_m.startswith(("wh.gr", "wh.gi")) or fp_m.get("view") in ("gr", "gi")
+        if is_wh_grgi and isinstance(prov_g, list) and isinstance(prov_m, list) \
+                and PROVIDES_KEY in prov_m and PROVIDES_KEY not in prov_g:
+            prov_g = list(prov_g)
+            prov_g.insert(prov_m.index(PROVIDES_KEY), PROVIDES_KEY)
+            dec_g["provides"] = prov_g
     return g
