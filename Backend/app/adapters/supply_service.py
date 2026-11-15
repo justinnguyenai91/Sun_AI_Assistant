@@ -88,6 +88,21 @@ def _scope_key(scope_key: str, api_code: Any) -> Optional[str]:
     return None
 
 
+def _scope_keys(scope_key: str, api_code: Any) -> set:
+    """Key names of an ontology gia_tri API code, or the set of them when the scope carries a set."""
+    if api_code is None:
+        return set()
+    if isinstance(api_code, (list, tuple, set)):
+        names = set()
+        for item in api_code:
+            name = _scope_key(scope_key, item)
+            if name is not None:
+                names.add(name)
+        return names
+    name = _scope_key(scope_key, api_code)
+    return {name} if name is not None else set()
+
+
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
@@ -537,17 +552,18 @@ class SupplyService:
 
         The source comes from the frame scope only (ontology nguon_ton):
         tren_line keeps the line column, ncc the supplier column, nxt keeps
-        only the warehouse column; no scope keeps every column. raw is kept
-        for callers that pass the question along, it never decides the source.
+        only the warehouse column; no scope keeps every column. A scope set
+        keeps only the asked sources' columns. raw is kept for callers that
+        pass the question along, it never decides the source.
         """
         wh = self._stock_by_material(wh_rows)
         line = self._stock_by_material(line_rows)
         sup = self._stock_by_material(sup_rows)
         names = self._material_names(wh_rows, line_rows, sup_rows)
-        source = _scope_key("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else None
-        only_line = source == "tren_line"
-        only_sup = source == "ncc"
-        only_wh = source == "nxt"
+        sources = _scope_keys("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else set()
+        only_line = "tren_line" in sources
+        only_sup = "ncc" in sources
+        only_wh = "nxt" in sources
         mats = set(wh) | set(line) | set(sup)
         rows = []
         for m in mats:
@@ -608,10 +624,10 @@ class SupplyService:
         from the frame scope only (ontology nguon_ton); raw never decides it.
         """
         col = {"warehouse": "stock_qty", "line": "line_stock_qty", "supplier": "supplier_stock_qty"}
-        source = _scope_key("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else None
-        only_line = source == "tren_line"
-        only_sup = source == "ncc"
-        only_wh = source == "nxt"
+        sources = _scope_keys("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else set()
+        only_line = "tren_line" in sources
+        only_sup = "ncc" in sources
+        only_wh = "nxt" in sources
         grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for r in dw_rows:
             c = col.get(r["scope"])
@@ -739,7 +755,7 @@ class SupplyService:
         # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
         scope = _scope_from_plan(plan)
         rows = self._view_stock_dw(got["rows"], factory, raw, scope)
-        if not rows and _scope_key("nguon_ton", scope.get("nguon_ton")) is None:
+        if not rows and not _scope_keys("nguon_ton", scope.get("nguon_ton")):
             logger.warning("[DW] fallback kho khong co dong ton %s %s", code, month)
             return None
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
