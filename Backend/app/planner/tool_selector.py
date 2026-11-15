@@ -2219,6 +2219,17 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         # data period: it never becomes from/to for a danh_muc turn.
         period = None
         _hieu_la_hom_nay = False
+    # KHOAN-GAN-NHAT-V3 (LOI 3): khung LLM noi latest nhung CAU HOI co ky ghi ro
+    # (nguyen_van cua khung chi la cum ngan "gan nhat") -> ky ghi ro thang.
+    # doi_moc chi thay nguyen_van, reconcile moi thay ca cau; sua o mot cho nay.
+    if (isinstance(moc_bat, dict) and moc_bat.get("do_chi_tiet") == "latest_day_with_data"
+            and not _dm_no_period):
+        _p_ro = time_expressions.find(str(text))
+        if (isinstance(_p_ro, dict) and _p_ro.get("key") not in (None, "latest_day_with_data", "time_window")
+                and _p_ro.get("from") and _p_ro.get("to")):
+            moc_bat = {"from": _p_ro["from"], "to": _p_ro["to"],
+                       "do_chi_tiet": str(_p_ro["key"]), "nguon": "moc"}
+            time_result = dict(moc_bat)
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
