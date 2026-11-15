@@ -328,6 +328,29 @@ check("V16 R2.11 Q4 boundary sentence present verbatim (GS E92)",
 check("V16 R2.11 source names owner rule Q4 (GS E92)",
       "chu SP H41=b; chu SP Q4" in _spec_text)
 
+# CT1411-L4 (GS E274): the bao_tri / lich_bao_tri boundary is the shape of
+# the answer, not the topic. lich_bao_tri is the plan list a question asks
+# to see (per machine, planned dates, done or overdue states); bao_tri is
+# counts and the completion rate. The old contracts overlapped on "planned"
+# and on "due" (bao_tri claimed "what is due", lich_bao_tri claimed "when
+# a machine is due"), so a plan-view question could land on bao_tri.
+_lich_c = str(_BY_NAME["lich_bao_tri"].get("contract") or "")
+_bao_c = str(_BY_NAME["bao_tri"].get("contract") or "")
+def _second_sentence(name):
+    s = [x.strip().lower() for x in re.split(r"(?<=[.!?])\s+", str(_BY_NAME[name].get("contract") or "").strip()) if x.strip()]
+    return s[1] if len(s) >= 2 else ""
+check("CT1411-L4 lich_bao_tri contract states the plan list",
+      "plan list" in _lich_c)
+check("CT1411-L4 lich_bao_tri contract never mentions counts",
+      "count" not in _lich_c.lower())
+check("CT1411-L4 lich_bao_tri use-when is seeing the plan of a period or a machine",
+      "plan or schedule of a period or a machine" in _second_sentence("lich_bao_tri"))
+check("CT1411-L4 bao_tri contract has no due",
+      "due" not in _bao_c.lower())
+check("CT1411-L4 bao_tri use-when is how many jobs and the completion rate",
+      "how many jobs were planned or finished" in _second_sentence("bao_tri")
+      and "completion rate" in _second_sentence("bao_tri"))
+
 _msgs = ts._build_messages("san luong hom qua", {}, "vi")
 check("prompt _build_messages system part is byte-identical to the original",
       hashlib.sha256(_msgs[0]["content"].encode("utf-8")).hexdigest() == _PROMPT_HASH)
