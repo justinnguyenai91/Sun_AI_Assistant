@@ -83,6 +83,11 @@ def danh_sach_ca():
         # che do "tokurl": base URL co token trong query (do log)
         for k in ("h404", "h503", "html", "ok"):
             ca.append(("log_%s_%s" % (k, c), c, "vi", [k], "tokurl"))
+    # V5 dataset (a) for the defect door: scenario "ok0" serves zero rows on the
+    # process-defect endpoint while every other endpoint keeps its normal rows, so both
+    # trees must answer that there are no defects (count 0).
+    for loc in LOC:
+        ca.append(("ok_loi0_%s" % loc, "loi", loc, ["ok0"], ""))
     ca.append(("hoiky_sl_vi", "slhk", "vi", ["ok"], ""))
     return ca
 
@@ -169,6 +174,29 @@ def probe(backend, chon, che_do):
                  "material": {"code": "MAT-%d" % i, "name": "Vat tu %d" % i},
                  "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i}} for i in range(3)]
 
+    def _defect_rows():
+        # Real shape of /process-defect/search-v2 rows, taken from fixtures already in this
+        # repo: Backend/tests/test_check_api.py:442 (defect_row) and
+        # Backend/tests/test_b53e1_chi_so_nhat.py:620 (_pd). The outer pk / factoryPk are
+        # null and the defect record is nested under processDefect (pk.id, defectQty,
+        # defectDate, registerType, defectSymptomDetail, workStation.process.line).
+        # Dataset (b): three real defect rows, processes P0/P1/P2, defectQty 1/2/3.
+        return [{"pk": None, "factoryPk": None,
+                 "processDefect": {"pk": {"id": i + 1}, "factoryPk": "TMS-%d" % (i + 1),
+                                   "defectDate": "2026-09-0%d" % (i + 1), "defectQty": i + 1,
+                                   "registerType": {"code": "D062001"},
+                                   "defectSymptomDetail": {"code": "S%d" % (i + 1)},
+                                   "workStation": {"code": "WS%d" % i,
+                                                   "process": {"code": "P%d" % i,
+                                                               "line": {"code": "L%d" % (i + 1)}}}}} for i in range(3)]
+
+    def _rows_for(path):
+        # Per-endpoint fixture: only the process-defect search-v2 endpoint serves the
+        # nested real shape; every other endpoint keeps the flat _rows() as before.
+        if "process-defect/search-v2" in path:
+            return _defect_rows()
+        return _rows()
+
     HTML = ("<html><head><title>502 Bad Gateway</title></head><body>%s upstream %s Authorization: Bearer %s "
             "?token=%s svc=%s</body></html>")
 
@@ -190,7 +218,11 @@ def probe(backend, chon, che_do):
                 except (TypeError, ValueError, AttributeError):
                     pass
         if luot == "ok":
-            return httpx.Response(200, json={"data": {"content": _rows(), "totalPages": 1, "totalElements": 3}})
+            return httpx.Response(200, json={"data": {"content": _rows_for(req.url.path), "totalPages": 1, "totalElements": 3}})
+        if luot == "ok0":
+            if "process-defect/search-v2" in req.url.path:
+                return httpx.Response(200, json={"data": {"content": [], "totalPages": 1, "totalElements": 0}})
+            return httpx.Response(200, json={"data": {"content": _rows_for(req.url.path), "totalPages": 1, "totalElements": 3}})
         if luot == "html":
             return httpx.Response(200, text=HTML % (BODY_MARK, req.url, TOK, QTOK, SVC),
                                   headers={"content-type": "text/html"})
@@ -206,7 +238,7 @@ def probe(backend, chon, che_do):
             if page >= 1:
                 return httpx.Response(200, text=HTML % (BODY_MARK, req.url, TOK, QTOK, SVC),
                                       headers={"content-type": "text/html"})
-            return httpx.Response(200, json={"data": {"content": _rows(), "totalPages": 2, "totalElements": 6}})
+            return httpx.Response(200, json={"data": {"content": _rows_for(req.url.path), "totalPages": 2, "totalElements": 6}})
         m = re.match(r"h(\d+)$", luot or "")
         if m:
             return httpx.Response(int(m.group(1)), text="loi %s url=%s access_token=%s bearer %s %s" % (
@@ -486,6 +518,21 @@ def kiem(kq, goc_kq=None, ds=None):
                   v["http"] == 200 and v["error"] is None, v["chat_text"][:200])
             if cua in CO_SO:
                 check("%s: co du lieu (count %s)" % (ten, v["count"]), (v["count"] or 0) > 0, v["chat_text"][:200])
+            if ten in ("ok_loi_vi", "ok_loi_en", "ok_loi_ko"):
+                # V5 dataset (b): the three nested defect rows (P0/P1/P2) must be counted;
+                # the old-vs-new tuple + frame comparison below stays as for every ok case.
+                check("%s: 3 nested defect rows counted (got %s)" % (ten, v["count"]), v["count"] == 3,
+                      v["chat_text"][:200])
+            if ten in ("ok_loi0_vi", "ok_loi0_en", "ok_loi0_ko"):
+                # V5 dataset (a): zero defect rows -> count 0 on both trees (compared below).
+                check("%s: count 0 with zero defect rows (got %s)" % (ten, v["count"]), (v["count"] or 0) == 0,
+                      v["chat_text"][:200])
+            if ten == "ok_loi0_vi":
+                check("%s: no-defects sentence (vi)" % ten, "**Không có lỗi nào**" in v["chat_text"],
+                      v["chat_text"][:200])
+            if ten == "ok_loi0_en":
+                check("%s: no-defects sentence (en)" % ten, "**No defects**" in v["chat_text"],
+                      v["chat_text"][:200])
             if goc_kq is not None:
                 g = (goc_kq.get(ten) or [{}])[-1]
                 # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau 16eff9e (quet ngoai ky, lenh thieu KH, dung khong HL);
