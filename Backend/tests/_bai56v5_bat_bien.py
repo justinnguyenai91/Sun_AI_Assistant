@@ -112,11 +112,14 @@ SUPPLY_PLAN = {
     "demand": ("demand", "nhu cầu thành phẩm tháng 9/2026"),
 }
 
-# PR-SCOPE (KHOAN-BAI56-NO-CU-V1): scope chi tu frame, khong tu raw. Cau 'giao cho khach' khop dung 1 gia
-# tri pham_vi.nguon_nhu_cau=giao_hang (API code 'shipping', ontology.yaml:1570-1577) nen planner truyen
-# scope nay — khong co no coverage dung nhu cau da duyet thay vi giao hang. Cau 'tren line va NCC' khop
-# 2 gia tri nguon_ton nen scope rong theo luat _pham_vi (hieu_cau.py: dung 1 moi lay, >1 thi bo) nen
-# stock_line_ncc khong co scope o day.
+# PR-SCOPE (KHOAN-BAI56-NO-CU-V1): scope comes from the frame only, never from raw. The 'giao cho khach'
+# question matches exactly one pham_vi.nguon_nhu_cau value, giao_hang (API code 'shipping',
+# ontology.yaml:1570-1577), so the planner passes this scope — without it coverage answers the approved
+# demand question instead of the shipping question. The 'tren line va NCC' question matches 2 nguon_ton
+# values, so the scope is empty per the _pham_vi rule (hieu_cau.py: take exactly one, drop when more than
+# one matches), and stock_line_ncc carries no scope here. NOTE (KHOAN-BAI56-NO-CU-V2, type L): the empty
+# scope makes the service return all 5 rows, including warehouse-only and empty rows the question did not
+# ask for; no approved rule blesses that answer — see CAN-S2-TRA-LOI, do not re-pin B3/B4/B5 here.
 SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"}}
 
 

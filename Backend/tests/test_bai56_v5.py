@@ -544,17 +544,22 @@ try:
     if kq_cu:
         check("B1 cung tap view", sorted(k for k in kq_cu if not k.startswith("_")) == VIEWS)
         co_cham = []
-        # B10 phan B V2 (DEM5-V2) + sua KHOAN-BAI56-NO-CU-V1: hai view supply duoc bo sung cot sau 3fa43aae
-        # (luat dat ten khoa BAI 56 v5: tach ton kho / ton tren line / ton o NCC thanh khoa rieng). Ban cu CO cot
-        # factory_stock_qty ('Tồn tại nhà máy', chi co khi khong hoi rieng line/NCC) — S2 do B2 chi lech
-        # ['stock_qty'] nen cot moi that su cua view stock la stock_qty ('Tồn kho', kho), them vao view ton
-        # khong scope sau 3fa43aae ('khong scope du 4 cot', DEM5-B10B-V1). View coverage them 3 cot line +
-        # NCC + kho (B2 coverage DAT, khong doi). Anh xa khoa cu tren TOAN BO khoa moi (ke ca cot moi) de nhan
-        # cu 'Tồn trên line' / 'Tồn ở NCC' / 'Tồn tại nhà máy' ra dung khoa moi; khoa moi nao khong co khoa cu
-        # doi ung phai nam trong danh sach cot moi nay. Gia tri cac cot moi duoc kiem rieng o R/K va o
-        # test_dw_reader_pha2 (co y doi line+NCC); gia tri ton kho cua coverage cung du lieu voi cot stock_qty
-        # cua view stock, so o B3 cua view do. Cac view khac van so nghiem ngat y het.
-        _THEM_COT = {"supply.stock_line_ncc": ("stock_qty",),
+        # B10 part B V2 (DEM5-V2) + fix KHOAN-BAI56-NO-CU-V2: two supply views gained columns after 3fa43aae
+        # (BAI 56 v5 key-naming law: warehouse stock / line stock / supplier stock are separate keys). Real
+        # old/new key table for supply.stock_line_ncc (probe question 'ton tren line va NCC', no scope):
+        # old keys (3fa43aae, display-name keys) map via NHAN labels to material_code, material_name,
+        # line_stock_qty, supplier_stock_qty, factoryCode; the old view has NEITHER stock_qty (warehouse)
+        # NOR factory_stock_qty (warehouse+line). Proof: with _THEM_COT=(line, supplier, factory) B2 missed
+        # only ['stock_qty']; with _THEM_COT=('stock_qty',) B2 missed only ['factory_stock_qty'] (S2, host 113);
+        # the DEM5-B10B-V1 patch also shows old rows with line+supplier columns only, no stock_qty and no
+        # factory_stock_qty. So both new columns go in _THEM_COT. The coverage view gained 3 columns line +
+        # NCC + warehouse (B2 coverage passes, unchanged). Map every old key onto ALL new keys (new columns
+        # included) so old 'Ton tren line' / 'Ton o NCC' resolve to the right new keys; any new key with no
+        # old counterpart must be in this new-column list. Values of the new columns are pinned separately in
+        # R/K and in test_dw_reader_pha2 (deliberate line+NCC change); the coverage warehouse-stock value uses
+        # the same data as the stock view stock_qty column, checked in that view's B3. All other views are
+        # still compared strictly identical.
+        _THEM_COT = {"supply.stock_line_ncc": ("stock_qty", "factory_stock_qty"),
                       "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty")}
         for v in VIEWS:
             if v not in kq_cu:
