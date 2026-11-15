@@ -31,11 +31,15 @@ screen's GET API. A shared reference lookup is excluded: an API with
 no period parameter, no pagination, whose nearly-always-sent
 parameters (>=95% of calls) are all within factoryCode, factoryPks
 and state (for example a partner or material code search). A masked
-API must also take a period at some factory of that screen: a masked
-path hides its identity, so only a period proves it is a list rather
-than a detail endpoint; an unmasked API ranks on its own. Among the
-remaining GET APIs of the screen, the data API is the one that has
-the most calls for that screen across its factories. An exact tie is
+API ranks only when its own row takes a period (any date group: the
+(from, to) pair, (month,), or another (XFrom, XTo) group, which the
+provided period maps into): a masked path hides its identity, so a
+row of the same template at another factory is not provably the same
+API and its period proves nothing here; only a period proves the
+masked path is a list rather than a detail endpoint. A masked path
+ranks on its own factory's calls only, for the same reason; an
+unmasked API ranks on its calls for that screen across its
+factories. An exact tie is
 asked as "pick_api"
 instead of guessed. When the top API itself is blocked (masked, not
 a GET, a write path), the screen is checked against it first for a
@@ -146,28 +150,32 @@ def _screen_path_calls(catalog, code, path):
     return total
 
 
-def _screen_path_has_period(catalog, code, path):
-    """True when some factory row of this screen+path takes a period."""
-    for (_fac, c), scr in catalog.screens.items():
-        if c != code:
-            continue
-        for api in scr.apis:
-            if api.path_template == path and _period_names(api):
-                return True
-    return False
+def _rank_calls(catalog, code, api):
+    """Calls that rank one API: its own factory's calls when its path
+    is masked, else the path's calls for the screen across factories.
+
+    A masked path hides its identity, so a row of the same template
+    at another factory is not provably the same API and its calls
+    prove nothing here. An unmasked path is the same API everywhere,
+    so its calls sum across the screen's factories.
+    """
+    if api.blocked_reason == "masked_path":
+        return api.calls
+    return _screen_path_calls(catalog, code, api.path_template)
 
 
 def _rank_apis(screen, catalog):
     """The screen's GET data-API candidates, best first.
 
     Non-GET APIs, write paths and shared lookups never rank. A masked
-    API must also take a period (from/to/month) at some factory of
-    this screen: a masked path hides its identity, so only a period
-    proves it is a list rather than a detail endpoint; an unmasked
-    API ranks on its own. Among the rest, the most-called path
-    template for this screen across its factories wins. The ranking
-    includes masked APIs: the top one drives the blocked reason when
-    it cannot be called.
+    API ranks only when its own row takes a period (any date group):
+    a masked path hides its identity, so a row of the same template
+    at another factory is not provably the same API and neither its
+    period nor its calls count here; an unmasked API ranks on its
+    own. Among the rest, the most-called path wins: a masked path on
+    its own factory's calls, an unmasked path on its calls for this
+    screen across its factories. The ranking includes masked APIs:
+    the top one drives the blocked reason when it cannot be called.
     """
     cands = []
     seen = set()
@@ -178,16 +186,14 @@ def _rank_apis(screen, catalog):
             continue
         if _is_lookup(api):
             continue
-        if (api.blocked_reason is not None
-                and not _screen_path_has_period(
-                    catalog, screen.screen_code, api.path_template)):
+        if api.blocked_reason == "masked_path" and not _date_groups(api):
             continue
         if api.path_template in seen:
             continue
         seen.add(api.path_template)
         cands.append(api)
-    cands.sort(key=lambda a: -_screen_path_calls(
-        catalog, screen.screen_code, a.path_template))
+    cands.sort(key=lambda a: -_rank_calls(
+        catalog, screen.screen_code, a))
     return cands
 
 
@@ -204,11 +210,10 @@ def _choose_api(screen, catalog):
     ranked = _rank_apis(screen, catalog)
     if ranked:
         top = ranked[0]
-        top_calls = _screen_path_calls(catalog, screen.screen_code,
-                                       top.path_template)
+        top_calls = _rank_calls(catalog, screen.screen_code, top)
         tied = [api for api in ranked
-                if _screen_path_calls(catalog, screen.screen_code,
-                                      api.path_template) == top_calls]
+                if _rank_calls(catalog, screen.screen_code, api)
+                == top_calls]
         if len(tied) > 1:
             return None, [api.path_template for api in tied], None
         if top.blocked_reason is None:

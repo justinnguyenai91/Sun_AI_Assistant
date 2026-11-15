@@ -9,9 +9,10 @@ is ever asked for; a write path is never chosen and a non-GET API is
 never chosen, never asked from, and never blocks the screen's GET
 API; a shared lookup (no period, no pagination, nearly-always-sent
 parameters only factory scope and state) is never the data API;
-among the rest, the data API is the one that takes a period at some
-factory of the screen and has the most calls for that screen across
-its factories. The fixture catalog is the 549-row CSV in
+among the rest, the data API is the one that ranks first: a masked
+API ranks only when its own factory row takes a period, on its own
+factory's calls; an unmasked API ranks on its calls for that screen
+across its factories. The fixture catalog is the 549-row CSV in
 tests/fixtures/screen_29_fixture.csv (see its NOTES.md); the
 synthetic catalogs below are hand-written.
 
@@ -108,6 +109,61 @@ def make_catalog():
                            [make_param("factoryCode", 100, 100),
                             make_param("planDate", 100, 100, "date")])]
     catalog.screens[("FAC01", "DETAIL")] = detail
+    # MASKEDX: the masked path takes a period only at DJVN1, never at
+    # FAC01; the unmasked rival takes a period at both factories.
+    maskedx_fac = cat.Screen("FAC01", "MASKEDX", "Masked Other",
+                             True, False)
+    maskedx_fac.apis = [
+        cat.Api("GET", "/api/rest/v1/mx/{x}/search", 9000, 5,
+                [make_param("factoryCode", 9000, 9000)]),
+        cat.Api("GET", "/api/rest/v1/mx/search", 500, 5,
+                [make_param("factoryCode", 500, 500),
+                 make_param("from", 500, 500, "date"),
+                 make_param("to", 500, 500, "date")]),
+    ]
+    catalog.screens[("FAC01", "MASKEDX")] = maskedx_fac
+    maskedx_dj = cat.Screen("DJVN1", "MASKEDX", "Masked Other",
+                            True, False)
+    maskedx_dj.apis = [
+        cat.Api("GET", "/api/rest/v1/mx/{x}/search", 9000, 5,
+                [make_param("factoryCode", 9000, 9000),
+                 make_param("from", 9000, 9000, "date"),
+                 make_param("to", 9000, 9000, "date")]),
+        cat.Api("GET", "/api/rest/v1/mx/search", 500, 5,
+                [make_param("factoryCode", 500, 500),
+                 make_param("from", 500, 500, "date"),
+                 make_param("to", 500, 500, "date")]),
+    ]
+    catalog.screens[("DJVN1", "MASKEDX")] = maskedx_dj
+    # MASKEDC: the masked path takes a period at both factories, but
+    # almost all its calls are at DJVN1; the unmasked rival is
+    # more-called at FAC01 alone.
+    maskedc_fac = cat.Screen("FAC01", "MASKEDC", "Masked Calls",
+                             True, False)
+    maskedc_fac.apis = [
+        cat.Api("GET", "/api/rest/v1/mc/{x}/search", 100, 5,
+                [make_param("factoryCode", 100, 100),
+                 make_param("from", 100, 100, "date"),
+                 make_param("to", 100, 100, "date")]),
+        cat.Api("GET", "/api/rest/v1/mc/search", 500, 5,
+                [make_param("factoryCode", 500, 500),
+                 make_param("from", 500, 500, "date"),
+                 make_param("to", 500, 500, "date")]),
+    ]
+    catalog.screens[("FAC01", "MASKEDC")] = maskedc_fac
+    maskedc_dj = cat.Screen("DJVN1", "MASKEDC", "Masked Calls",
+                            True, False)
+    maskedc_dj.apis = [
+        cat.Api("GET", "/api/rest/v1/mc/{x}/search", 100000, 5,
+                [make_param("factoryCode", 100000, 100000),
+                 make_param("from", 100000, 100000, "date"),
+                 make_param("to", 100000, 100000, "date")]),
+        cat.Api("GET", "/api/rest/v1/mc/search", 500, 5,
+                [make_param("factoryCode", 500, 500),
+                 make_param("from", 500, 500, "date"),
+                 make_param("to", 500, 500, "date")]),
+    ]
+    catalog.screens[("DJVN1", "MASKEDC")] = maskedc_dj
     return catalog
 
 
@@ -181,13 +237,14 @@ def chay(mod, cat_mod):
     r = mod.plan_screen_read("MM01010201", fx, "FAC01",
                              {"factoryCode": "FAC01", "from": "2026-11-01",
                               "to": "2026-11-10"})
-    ck("FAC01 row has no date params: period is unapplied, blocked, "
-       "no unfiltered number",
-       r.kind == "blocked" and r.reason == "period_not_supported"
-       and r.api == "/api/rest/v1/recovered/search"
+    ck("FAC01 masked row has no period of its own: it does not rank, "
+       "the next API takes the period",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/purchase-order/search"
        and r.params_used == {"factoryCode": "FAC01",
-                             "factoryPks": "1"}
-       and r.unapplied == ["from", "to"], str(r))
+                             "factoryPks": "1", "from": "2026-11-01",
+                             "to": "2026-11-10"}
+       and r.unapplied == [], str(r))
     r = mod.plan_screen_read("MM01010405", fx, "DJVN1",
                              {"factoryCode": "DJVN1", "from": "2026-11-01",
                               "to": "2026-11-10"})
@@ -240,6 +297,22 @@ def chay(mod, cat_mod):
     ck("old CSV, still masked: blocked data_api_masked when complete",
        r.kind == "blocked" and r.reason == "data_api_masked"
        and r.api == "/api/rest/v1/{x}/search", str(r))
+    r = mod.plan_screen_read("MM01010201",
+                             cat_mod.load_catalog(
+                                 os.path.join(BACKEND, "app",
+                                              "mes_screens",
+                                              "screen_api_catalog.csv"),
+                                 overrides_path="/tmp/no-overrides.yaml"),
+                             "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("old CSV, masked path with no period at FAC01: the next API "
+       "takes the period",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/purchase-order/search"
+       and r.params_used == {"factoryCode": "FAC01",
+                             "from": "2026-11-01", "to": "2026-11-10"}
+       and r.unapplied == [], str(r))
     r = mod.plan_screen_read("PP99999999", fx, "DJVN1", {})
     ck("unknown screen asked, no suggestions without a role",
        r.kind == "ask" and r.reason == "unknown_screen"
@@ -295,6 +368,46 @@ def chay(mod, cat_mod):
                              "planDateFrom": "2026-11-01",
                              "planDateTo": "2026-11-10"}
        and r.unapplied == [], str(r))
+    r = mod.plan_screen_read("MASKEDX", syn, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("masked path with a period only at the other factory: excluded "
+       "here, the next API answers",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/mx/search"
+       and r.params_used == {"factoryCode": "FAC01",
+                             "from": "2026-11-01", "to": "2026-11-10"}
+       and r.unapplied == [], str(r))
+    r = mod.plan_screen_read("MASKEDX", syn, "DJVN1",
+                             {"factoryCode": "DJVN1"})
+    ck("same masked path with a period at this factory: it ranks, "
+       "period asked first",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/mx/{x}/search"
+       and [m["name"] for m in r.missing] == ["from", "to"], str(r))
+    r = mod.plan_screen_read("MASKEDC", syn, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("masked path counts only this factory's calls: the more-called "
+       "unmasked API wins here",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/mc/search"
+       and r.params_used == {"factoryCode": "FAC01",
+                             "from": "2026-11-01", "to": "2026-11-10"}
+       and r.unapplied == [], str(r))
+    r = mod.plan_screen_read("MASKEDC", syn, "DJVN1",
+                             {"factoryCode": "DJVN1", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("same masked path, most calls at this factory: it ranks first",
+       r.kind == "blocked" and r.reason == "data_api_masked"
+       and r.api == "/api/rest/v1/mc/{x}/search"
+       and r.unapplied == [], str(r))
+    r = mod.plan_screen_read("MASKEDC", syn, "DJVN1",
+                             {"factoryCode": "DJVN1"})
+    ck("same masked path, period missing: asked first, not blocked",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/mc/{x}/search"
+       and [m["name"] for m in r.missing] == ["from", "to"], str(r))
     r = mod.plan_screen_read("cho xem man PP01020101 thang 10", fx,
                              "DJVN1", {"factoryCode": "DJVN1",
                                        "materialCode": "MAT001"})
@@ -392,15 +505,13 @@ DOT_BIEN = [
        "    params_used.setdefault(\"from\", \"hom nay\")\n"
        "    for name, value in (api.constant or {}).items():")]),
     ("(d) xep hang theo luot goi cua tung nha may thay tong cua man",
-     [("    cands.sort(key=lambda a: -_screen_path_calls(\n"
-       "        catalog, screen.screen_code, a.path_template))",
+     [("    cands.sort(key=lambda a: -_rank_calls(\n"
+       "        catalog, screen.screen_code, a))",
        "    cands.sort(key=lambda a: -a.calls)")]),
     ("(f) cho POST lam fallback (bo loc GET va bo yeu cau co ky)",
      [("        if api.method != \"GET\":\n            continue",
        "        if api.method not in (\"GET\", \"POST\"):\n            continue"),
-      ("        if (api.blocked_reason is not None\n"
-       "                and not _screen_path_has_period(\n"
-       "                    catalog, screen.screen_code, api.path_template)):\n            continue",
+      ("        if api.blocked_reason == \"masked_path\" and not _date_groups(api):\n            continue",
        "        if False:\n            continue")]),
     ("(h) drop the unapplied check",
      [("    if chosen is not None and any(name in _PERIOD_PARAMS",
@@ -410,6 +521,19 @@ DOT_BIEN = [
     ("(g) bo loai tra cuu dung chung",
      [("        if _is_lookup(api):\n            continue",
        "        if False:\n            continue")]),
+    ("(j) dung lai bang chung ky o nha may khac (cua V3)",
+     [("        if api.blocked_reason == \"masked_path\" and not _date_groups(api):\n            continue",
+        "        if api.blocked_reason == \"masked_path\" and not any(\n"
+        "                _date_groups(o) for (_ff, _cc), _ss in catalog.screens.items()\n"
+        "                for o in _ss.apis\n"
+        "                if _cc == screen.screen_code\n"
+        "                and o.path_template == api.path_template):\n"
+        "            continue")]),
+    ("(k) cong luot duong che qua nha may",
+     [("    cands.sort(key=lambda a: -_rank_calls(\n"
+       "        catalog, screen.screen_code, a))",
+       "    cands.sort(key=lambda a: -_screen_path_calls(\n"
+       "        catalog, screen.screen_code, a.path_template))")]),
 ]
 for ten, pairs in DOT_BIEN:
     total += 1

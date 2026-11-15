@@ -6,11 +6,10 @@ each row records only {screen_ref = the span the LLM would copy,
 provided = the ticket's resolved values} — never the full user
 sentence as input (except the one mutation-(e) case, which proves the
 sentence text is not parsed). SO (14) -> ready with the right screen
-+ data API, except #9: its FAC01 data API takes no date parameter at
-all, so the provided period is unapplied and the question blocks as
-period_not_supported with no MES call (the fixture is not changed to
-force a number; S2 cross-checks the real MES API — see
-DOC_46_OVERRIDE below and CAN-S2-TRA-LOI). HOI (12) ->
++ data API, including #9: its FAC01 masked data API takes no period
+at FAC01, so it does not rank and the next API
+(purchase-order/search) takes the provided period (S2 cross-checked
+the real MES API — see CAN-S2-TRA-LOI). HOI (12) ->
 ask/missing_params with the right missing names; VI SAO (3) -> ready
 with evidence {api, params_used, fields}. Every ready result carries
 unapplied == []; every blocked result carries the names that could
@@ -99,6 +98,7 @@ class StubMes:
 # (n, screen_ref, factory, provided, kind, reason, api, params_used, missing)
 # provided never holds factoryCode: the service adds it.
 PO = "/api/rest/v1/productionOrder/search"
+POS = "/api/rest/v1/purchase-order/search"
 INSP = "/api/rest/v1/inspection/search"
 SM = "/api/rest/v1/stock-movement/search-adjustment"
 REC = "/api/rest/v1/recovered/search"
@@ -135,8 +135,9 @@ ROWS_29 = [
      dict({"factoryCode": "FAC01", "factoryPks": "1",
            "materialCode": MAT}, **HANG_SM105), []),
     (9, "MM01010201", "FAC01", {"from": FROM, "to": TO},
-     "blocked", "period_not_supported", REC,
-     {"factoryCode": "FAC01", "factoryPks": "1"}, []),
+     "ready", "ok", POS,
+     {"factoryCode": "FAC01", "factoryPks": "1",
+      "from": FROM, "to": TO}, []),
     (10, "MM01010201", "DJVN1", {},
      "ask", "missing_params", REC,
      {"factoryCode": "DJVN1", "factoryPks": "2"}, ["from", "to"]),
@@ -224,7 +225,7 @@ OLD_29 = {
     6: ("ready", "ok", SM, []),
     7: ("ask", "missing_params", SM, ["from", "to"]),
     8: ("ready", "ok", SM, []),
-    9: ("blocked", "data_api_masked", "/api/rest/v1/{x}/search", []),
+    9: ("ready", "ok", "/api/rest/v1/purchase-order/search", []),
     10: ("ask", "missing_params", "/api/rest/v1/{x}/search",
         ["from", "to"]),
     11: ("blocked", "data_api_masked", "/api/rest/v1/{x}/search", []),
@@ -236,10 +237,10 @@ OLD_29 = {
     16: ("ask", "missing_params", "/api/rest/v1/gr/{x}/search",
         ["from", "to"]),
     17: ("blocked", "data_api_masked", "/api/rest/v1/gr/{x}/search", []),
-    18: ("ask", "missing_params", "/api/rest/v1/gr/{x}/search",
+    18: ("ask", "missing_params", "/api/rest/v1/productionOrder/search",
         ["from", "to"]),
     19: ("blocked", "data_api_masked", "/api/rest/v1/gi/{x}", []),
-    20: ("ask", "missing_params", "/api/rest/v1/gi/{x}", ["from", "to"]),
+    20: ("ready", "ok", "/api/rest/v1/stock-movement/search-adjustment", []),
     21: ("blocked", "data_api_masked", "/api/rest/v1/{x}/{x}/search-v2",
         []),
     22: ("ask", "missing_params", "/api/rest/v1/{x}/{x}/search-v2",
@@ -255,20 +256,22 @@ OLD_29 = {
     29: ("ready", "ok", INSP, []),
 }
 
-# Names the chosen API could not take, per row (default []): only #9
-# has any — its FAC01 data API takes no date parameter at all.
-UNAPPLIED_29 = {9: ["from", "to"]}
+# Names the chosen API could not take, per row (default []): none —
+# every ready row applies its period, and no row blocks on unapplied
+# names.
+UNAPPLIED_29 = {}
 
 DOC_46 = os.path.join(os.path.dirname(BACKEND), "docs", "phien",
                       "4.6-29-cau-nghiem-thu-man-hinh.md")
-# Doc 4.6 section 3 answers #9 with SO, but the fixture's FAC01 data
-# API takes no date parameter at all (verified from the fixture row:
-# factoryCode, factoryPks, materialCode, partnerCode, quotationType,
-# state, status — no from/to, no month, no other date group), so the
-# October period cannot be applied and the question blocks as
-# period_not_supported instead. S2 (V3) cross-checks the real MES API;
-# the fixture is NOT changed to force a number (CAN-S2-TRA-LOI).
-DOC_46_OVERRIDE = {9: ("blocked", "period_not_supported")}
+# Doc 4.6 section 3 answers #9 with SO, and the plan now agrees: the
+# fixture's FAC01 masked row takes no date parameter at all (verified
+# from the fixture row: factoryCode, factoryPks, materialCode,
+# partnerCode, quotationType, state, status — no from/to, no month, no
+# other date group), so it does not rank and purchase-order/search
+# takes the October period. S2 (V4) cross-checked the real MES API
+# (CAN-S2-TRA-LOI). No override remains: the table matches doc 4.6
+# section 3 row for row.
+DOC_46_OVERRIDE = {}
 
 
 def doc_46_rows():
@@ -362,8 +365,8 @@ def chay(svc_mod, rc_mod):
         print("%2d %-5s %s/%s %s" % (n, kind, r.get("kind"),
                                      r.get("reason"), r.get("api")))
         ck("row %d" % n, ok, str(r))
-    ck("stub MES called exactly once per ready row (16)",
-       len(stub.calls) == 16, str(len(stub.calls)))
+    ck("stub MES called exactly once per ready row (17)",
+       len(stub.calls) == 17, str(len(stub.calls)))
     # The 29-row table against doc 4.6 section 3, parsed from the doc
     # file itself (see doc_46_rows): screen, factory, parameters given
     # and answer kind must match the doc, except #9 (DOC_46_OVERRIDE).
@@ -551,10 +554,12 @@ def chay(svc_mod, rc_mod):
             else:
                 os.environ[k] = v
     # Supplementary table on the old catalog (comparison only): the
-    # same 29 questions, no recoveries and no hang. The 4 screens
-    # whose data API is callable on the old catalog stay ready; the 9
-    # masked ones block when the period is provided and ask first
-    # when it is missing.
+    # same 29 questions, no recoveries and no hang. Masked paths rank
+    # on their own factory's calls only, so #9 answers ready on
+    # purchase-order/search, #18 still asks but on
+    # productionOrder/search, and #20 answers ready on
+    # stock-movement/search-adjustment; the other masked ones block
+    # when the period is provided and ask first when it is missing.
     from collections import Counter
     from app.mes_screens.screen_plan import plan_screen_read
     old = cat.load_catalog()
@@ -571,11 +576,11 @@ def chay(svc_mod, rc_mod):
         ck("old catalog row %d" % n, ok, str(p))
         print("old %2d %s/%s %s" % (n, p.kind, p.reason, p.api))
     print("old-catalog table: %s" % dict(counts))
-    ck("old catalog: ready 7, ask/missing_params 12, "
-       "blocked/data_api_masked 10",
-       counts[("ready", "ok")] == 7
-       and counts[("ask", "missing_params")] == 12
-       and counts[("blocked", "data_api_masked")] == 10, str(dict(counts)))
+    ck("old catalog: ready 9, ask/missing_params 11, "
+       "blocked/data_api_masked 9",
+       counts[("ready", "ok")] == 9
+       and counts[("ask", "missing_params")] == 11
+       and counts[("blocked", "data_api_masked")] == 9, str(dict(counts)))
     return st["f"], st["n"]
 
 

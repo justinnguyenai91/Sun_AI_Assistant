@@ -1,4 +1,4 @@
-# screen_29_fixture.csv — notes (V2)
+# screen_29_fixture.csv — notes (V4)
 
 Source: verbatim rows of the 13 screens of doc 4.6 section 3 x 2
 factories (FAC01, DJVN1) from
@@ -9,11 +9,16 @@ POST/DELETE rows and several private APIs per screen) is copied as-is.
 
 ## (a) Recovered masked data APIs (fake segment "recovered")
 
-One row per screen x factory (18 rows): the data API that doc 4.6
+One row per screen x factory (17 rows): the data API that doc 4.6
 section 2 calls masked, with every `{x}` segment replaced by the fake
-word `recovered`. All other masked APIs stay masked.
+word `recovered`. All other masked APIs stay masked. The one
+exception is MM01010201 FAC01 (V4): its `{x}/search` row stays
+masked because it takes no date parameter at all, so it cannot rank
+as the data API at FAC01 — case #9 answers on
+`purchase-order/search` instead.
 
 - MM01010201 `/api/rest/v1/{x}/search` -> `/api/rest/v1/recovered/search`
+  (DJVN1 only; FAC01 stays masked, V4)
 - MM01010405 `/api/rest/v1/{x}/search` -> `/api/rest/v1/recovered/search`
   (`{x}/detail` stays masked)
 - PP02010401 `/api/rest/v1/gi/{x}/search` -> `/api/rest/v1/gi/recovered/search`
@@ -49,10 +54,10 @@ allow-list and the fill rule, never a real constant.
   in the table. On all catalog factories `{x}` totals 24463, but it is
   excluded anyway: it is masked and takes no period (planDate only).
 - MM01010201 FAC01: the `{x}/search` row has no date parameter at all
-  (no `from`/`to`, no `month`, no other date group), so a provided
-  period is unapplied and case #9 blocks as `period_not_supported`
-  with no MES call (S2 V3; the fixture is NOT changed to force a
-  number — S2 cross-checks the real MES API, CAN-S2-TRA-LOI).
+  (no `from`/`to`, no `month`, no other date group), so it does not
+  rank as the data API at FAC01 (V4): case #9 answers ready on
+  `purchase-order/search`, which takes `from`/`to` at FAC01
+  (S2 V4; the fixture row stays masked, CAN-S2-TRA-LOI). 
 - PP05010101 `search-adjustment`: the most-called date group is
   `expiryDateFrom`/`expiryDateTo` (~89%), not `from`/`to` (~2%), so
   no period is asked (case #5).
