@@ -127,13 +127,13 @@ tools:
   - name: bao_tri
     entity: maintenance
     desc: "Thong ke bao tri: da lam, dung han, ty le"
-    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, the counts are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the counts cover the whole factory."
+    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how many jobs were planned or finished, or how the completion rate stands. Do not use it for the plan list of a period or a machine, because lich_bao_tri lists each planned job with its date and done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, they are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with none named, the counts cover the whole factory."
     group_by: [equipment, month]
 
   - name: lich_bao_tri
     entity: maintenance_schedule
     desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
-    contract: "It returns the maintenance plan for each machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
+    contract: "It returns the maintenance plan list per machine: planned dates, and whether a job is done or overdue. Use it when the question asks to see the plan or schedule of a period or a machine, or which jobs are overdue. Do not use it for maintenance totals or the completion rate, because bao_tri reports those figures instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
     group_by: []
 
   - name: hang_dang_ve
