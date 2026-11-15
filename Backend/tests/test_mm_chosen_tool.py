@@ -156,5 +156,5 @@ if _E2E_ERR is None:
     check("E2E-SL status 200", r2["status"] == 200, r2["status"])
     check("E2E-SL runs as before: production + defect", sorted(PLANS) == ["defect", "production"], PLANS)
 
-print("%s - %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)

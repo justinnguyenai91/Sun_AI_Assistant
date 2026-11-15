@@ -351,6 +351,6 @@ if __name__ == "__main__":
     level1_cases()
     e2e_cases()
     sentence_cases()
-    print("test_g3_unchecked_filter: %d/%d DAT" % (total - fails, total) if fails == 0
-          else "test_g3_unchecked_filter: HONG %d/%d" % (fails, total))
+    print("test_g3_unchecked_filter: DAT — 0 loi / %d ca" % total if fails == 0
+          else "test_g3_unchecked_filter: HONG — %d loi / %d ca" % (fails, total))
     sys.exit(1 if fails else 0)
