@@ -117,7 +117,7 @@ SUPPLY_PLAN = {
 # ontology.yaml:1570-1577), so the planner passes this scope — without it coverage answers the approved
 # demand question instead of the shipping question. The 'tren line va NCC' question states 2 nguon_ton
 # values, so (KHOAN-TON-DA-NGUON-V1) the scope carries the SET of both API codes: nguon_ton is declared
-# multi-value (ontology.yaml da_tri), and the view then shows only the line + supplier columns of the
+# multi-value (ontology.yaml multi_value), and the view then shows only the line + supplier columns of the
 # 2 rows that have a non-zero asked source (M1, M3) — no warehouse column, no factory total column.
 SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"},
                   "stock_line_ncc": {"nguon_ton": ["line-stock-report", "supplier-stock-report"]}}

@@ -2,10 +2,12 @@
 """Multi-source stock scope (KHOAN-TON-DA-NGUON-V1, M2).
 
 A question naming more than one stock source (ontology pham_vi.nguon_ton,
-declared multi-value with da_tri) carries the SET of those sources in the
+declared multi-value with multi_value) carries the SET of those sources in the
 scope; the stock view then shows only the asked sources' columns and keeps
-only rows with at least one asked source non-zero. One source, or no source
-stated, keeps the current behaviour byte for byte. Other scope keys stay
+only rows with at least one asked source non-zero. A set containing the
+warehouse source (nxt) is a union too: warehouse + line, warehouse +
+supplier, all three; it never carries factory_stock_qty. One source, or no
+source stated, keeps the current behaviour byte for byte. Other scope keys stay
 single-value: only a key declared multi-value may hold a list.
 
 0 Groq / MES / DB. Run: python tests/test_stock_multi_source.py (from Backend).
@@ -112,6 +114,60 @@ _CASES = [
     ("ko", "wh", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0",
      "nxt", "stock-closing-report",
      [("M2", (("stock_qty", 80.0),)), ("M1", (("stock_qty", 50.0),)), ("FG1", (("stock_qty", 30.0),))]),
+    ("vi", "wh_line", "t\u1ed3n trong kho v\u00e0 tr\u00ean line TMS th\u00e1ng 9/2026",
+     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
+    ("vi", "wh_sup", "t\u1ed3n trong kho v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
+     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
+     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("vi", "wh_line_sup", "t\u1ed3n trong kho, tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
+     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("en", "wh_line", "warehouse stock and line stock for TMS September 2026",
+     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
+    ("en", "wh_sup", "warehouse stock and supplier stock for TMS September 2026",
+     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
+     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("en", "wh_line_sup", "warehouse stock, line stock and supplier stock for TMS September 2026",
+     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("ko", "wh_line", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ub77c\uc778 \uc7ac\uace0",
+     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
+    ("ko", "wh_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0",
+     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
+     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("ko", "wh_line_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0, \ub77c\uc778 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0",
+     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
+     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
 ]
 
 for _lg, _tag, _q, _pv_want, _scope_want, _rows_want in _CASES:
@@ -156,6 +212,8 @@ check("ca list: dropped, key stays single-value only", "ca" not in _pv_ca, json.
 # The row keeper already uses OR for the set: one asked source non-zero keeps the row.
 check("keep: line 0 + supplier 7 keeps the row", SupplyService._stock_keep(True, True, 0.0, 7.0))
 check("keep: both asked sources 0 drops the row", not SupplyService._stock_keep(True, True, 0.0, 0.0))
+check("keep: warehouse 5 + line 0 keeps the row", SupplyService._stock_keep(True, False, 0.0, 0.0, True, 5.0))
+check("keep: asked warehouse + line both 0 drops the row", not SupplyService._stock_keep(True, False, 0.0, 0.0, True, 0.0))
 
 # Closed-period warehouse view follows the same scope set.
 _dw_both = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
@@ -166,6 +224,34 @@ check("dw line+sup: columns", [sorted(k for k in r if k.endswith("_qty")) for r 
       [["line_stock_qty", "supplier_stock_qty"], ["line_stock_qty", "supplier_stock_qty"]], repr(_dw_both))
 check("dw line+sup: values", [(r["line_stock_qty"], r["supplier_stock_qty"]) for r in _dw_both] == [(4.0, 0.0), (0.0, 2.5)],
       repr(_dw_both))
+_dw_wh_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+                                  {"nguon_ton": ["stock-closing-report", "line-stock-report"]})
+check("dw wh+line: rows", [(r["material_code"], r["unit"]) for r in _dw_wh_line] == [("M1", "EA"), ("M1", "KG"), ("M2", "KG")],
+      repr(_dw_wh_line))
+check("dw wh+line: columns", [sorted(k for k in r if k.endswith("_qty")) for r in _dw_wh_line] ==
+      [["line_stock_qty", "stock_qty"], ["line_stock_qty", "stock_qty"], ["line_stock_qty", "stock_qty"]], repr(_dw_wh_line))
+check("dw wh+line: values", [(r["line_stock_qty"], r["stock_qty"]) for r in _dw_wh_line] == [(4.0, 10.0), (0.0, 3.0), (0.0, 1.0)],
+      repr(_dw_wh_line))
+_dw_wh_sup = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+                                 {"nguon_ton": ["stock-closing-report", "supplier-stock-report"]})
+check("dw wh+sup: rows", [(r["material_code"], r["unit"]) for r in _dw_wh_sup] == [("M2", "KG"), ("M1", "EA"), ("M1", "KG")],
+      repr(_dw_wh_sup))
+check("dw wh+sup: columns", [sorted(k for k in r if k.endswith("_qty")) for r in _dw_wh_sup] ==
+      [["stock_qty", "supplier_stock_qty"], ["stock_qty", "supplier_stock_qty"], ["stock_qty", "supplier_stock_qty"]], repr(_dw_wh_sup))
+check("dw wh+sup: values", [(r["supplier_stock_qty"], r["stock_qty"]) for r in _dw_wh_sup] == [(2.5, 1.0), (0.0, 10.0), (0.0, 3.0)],
+      repr(_dw_wh_sup))
+_dw_all = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+                              {"nguon_ton": ["stock-closing-report", "line-stock-report", "supplier-stock-report"]})
+check("dw all three: rows", [(r["material_code"], r["unit"]) for r in _dw_all] == [("M1", "EA"), ("M2", "KG"), ("M1", "KG")],
+      repr(_dw_all))
+check("dw all three: values", [(r["line_stock_qty"], r["supplier_stock_qty"], r["stock_qty"]) for r in _dw_all] ==
+      [(4.0, 0.0, 10.0), (0.0, 2.5, 1.0), (0.0, 0.0, 3.0)], repr(_dw_all))
+_dw_wh = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9", {"nguon_ton": "stock-closing-report"})
+check("dw wh single: rows and values",
+      [(r["material_code"], r["unit"], r["stock_qty"]) for r in _dw_wh] ==
+      [("M1", "EA", 10.0), ("M1", "KG", 3.0), ("M2", "KG", 1.0)], repr(_dw_wh))
+check("dw wh single: columns", [sorted(k for k in r if k.endswith("_qty")) for r in _dw_wh] ==
+      [["stock_qty"], ["stock_qty"], ["stock_qty"]], repr(_dw_wh))
 _dw_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9", {"nguon_ton": "line-stock-report"})
 check("dw line: one row, warehouse + line columns",
       [(r["material_code"], sorted(k for k in r if k.endswith("_qty"))) for r in _dw_line] ==
@@ -177,4 +263,3 @@ check("dw no scope: every grouped row kept",
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
-
