@@ -50,6 +50,25 @@ from app.adapters import danh_muc_service as dms_mod  # noqa: E402
 from app.adapters import scan_count_service as scs_mod  # noqa: E402
 from app.adapters import production_intraday as pi_mod  # noqa: E402
 from app.adapters import dem_serial_service as dss_mod  # noqa: E402
+# KHOAN-DONGHO-THAT-V1: pin the product clock to a fixed daytime moment,
+# 2026-10-21 10:00 VN (Wednesday, inside the 06:00-14:00 day shift, well
+# after the 06:00 day start). The date matches the fixed date of
+# test_b98_tester; the hour is 10:00 like the E138-GHIM-GIO pin in
+# test_1b_time_frame_place.py, because these suites ask morning /
+# shift-start questions (sang gio, tu dau ca, so far this morning) whose
+# frame closes once the day shift ends at 14:00. Without the pin this
+# suite reads the real clock through gio_vn.bay_gio()/hom_nay()
+# (module-level TODAY/YESTERDAY, FakeWarehouse.snapshot_date): before the
+# day shift starts the app rightly takes the shift-not-split branch
+# (ca_chua_tach) and the daytime expectations fail. Only a None argument
+# is pinned, an explicit argument still goes through the real conversion.
+# restore() unpins.
+from datetime import datetime as _fixed_datetime  # noqa: E402
+FIXED_NOW = _fixed_datetime(2026, 10, 21, 10, 0, tzinfo=gio_vn.VN)
+_real_bay_gio = gio_vn.bay_gio
+_real_hom_nay = gio_vn.hom_nay
+gio_vn.bay_gio = lambda now=None: FIXED_NOW if now is None else _real_bay_gio(now)
+gio_vn.hom_nay = lambda now=None: FIXED_NOW.date() if now is None else _real_hom_nay(now)
 fails = 0
 total = 0
 def check(name, cond):
@@ -271,6 +290,8 @@ def install():
     pi_mod.run = fake_pi_run
     RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
 def restore():
+    gio_vn.bay_gio = _real_bay_gio
+    gio_vn.hom_nay = _real_hom_nay
     RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
@@ -460,6 +481,8 @@ def sc_period_control():
 try:
     logging.getLogger().setLevel(logging.WARNING)
     install()
+    check("CLOCK test clock is pinned to the fixed moment, not the real clock (%s)" % (gio_vn.bay_gio(),),
+          gio_vn.bay_gio() == FIXED_NOW and gio_vn.hom_nay().isoformat() == TODAY == FIXED_NOW.date().isoformat())
     sc_hoi_sau_line()
     sc_hoi_sau_rule()
     sc_hoi_sau_own_period()
