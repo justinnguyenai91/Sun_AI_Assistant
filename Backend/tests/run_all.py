@@ -1161,6 +1161,8 @@ UNIT = [
     # <1 s, chi ham loc (khong Groq / MES / DB)
     ("B58 echo — guard giu so / ky / nam / ngay chi nhac lai cau hoi hien tai, tung lan xuat hien (KHOAN-B58-ECHO-V1)",
      ["tests/test_b58_echo_question.py"], ""),
+    ("B58 date echo — guard giu ngay/thang chi nhac lai cau hoi theo gia tri, vi/en/ko, hom qua (KHOAN-B58-0610-V1)",
+     ["tests/test_b58_date_echo.py"], ""),
 
     # ~5 s, POST /analyze qua TestClient (LLM gia bat payload; khong Groq / MES / DB / Redis that)
     ("Chat LLM: không hướng dẫn thao tác màn hình MES (vi/en/ko) + lịch sử hội thoại ≤ 6 lượt, hỏng không lỗi (B86 + B88)",
