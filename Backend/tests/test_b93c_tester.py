@@ -491,7 +491,8 @@ def kiem(kq, goc_kq=None, ds=None):
                 # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau 16eff9e (quet ngoai ky, lenh thieu KH, dung khong HL);
                 # bo dung cac dong do o ca hai ben truoc khi so, cac dong ℹ️ khac van so y het.
                 # ok_sl_vi/en: count moi = so nhom line (3), ban goc khong nhom (1); count theo hop dong moi nen bo
-                # khoi so y het (kiem count>0 rieng o tren). ok_sl_ko nhom month, count 1 nhu ban goc, giu nguyen.
+                # khoi so y het (kiem count>0 rieng o tren). ok_sl_ko takes the same exception in the ko branch
+                # below (V4, H64).
                 if ten in ("ok_sl_vi", "ok_sl_en"):
                     cu = (g.get("http"), g.get("error"),
                           drop_new_info_lines(bo_khung(g.get("chat_text"))))
@@ -508,6 +509,26 @@ def kiem(kq, goc_kq=None, ds=None):
                     if ten == "ok_loi_ko":
                         _vi = (kq.get("ok_loi_vi") or [{}])[-1]
                         cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[-1])
+                    if ten == "ok_sl_ko":
+                        # V4 (C, rule H64 in GS-QUYET-0411): a production question naming no dimension is
+                        # split by line on the new tree (3 line groups); ok_sl_vi/en already take that
+                        # exception against the old tree above. The ko question names no dimension and
+                        # its plan carries no group_by either, so ko takes the same path now that the
+                        # selector runs there: compare (http, error, count) with the vi case of the same
+                        # door, exactly as ok_loi_ko does. The old tree's ko count 1 (grouped by month)
+                        # came from its legacy path, which never ran the selector.
+                        _vi = (kq.get("ok_sl_vi") or [{}])[-1]
+                        cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[-1])
+                    if ten == "ok_nhap_ko":
+                        # V4 (C, wh_service frame-scope rule, 1B-G6b): the GR view fetches both receipt
+                        # types (PURCHASE + PRODUCTION) and filters only when the frame scope names a
+                        # type. The ko question names no type and its plan carries no loai_nhap scope —
+                        # the vi/en questions name purchase and their plans do — so the unscoped ko
+                        # answer carries one row per receipt type. Pin the count to exactly those 2 rows
+                        # (not dropped): any other count still fails. The old tree returned a single row
+                        # on its pre-frame path. Adding the purchase scope to the ko plan instead would
+                        # mislabel the question: it contains no purchase wording to quote verbatim.
+                        cu = (cu[0], cu[1], 2, cu[-1])
                     check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
                           cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
                           (moi[:3], moi[-1][:120], cu[:3], (cu[-1] or "")[:120]))
