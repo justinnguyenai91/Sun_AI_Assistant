@@ -5080,6 +5080,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except _dms.DmClarify as e:
                 _dm_txt, _dm_rows, _dm_int, _dm_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_dm_txt[:4000])
+            # KHOAN-CT1511-DJVN-V1: a factory the user named explicitly in a
+            # catalogue turn is the session factory for the rest of the VN day
+            # (Q5). A catalogue turn otherwise writes no context at all (GS
+            # E117: it must not touch the data topic), so a follow-up naming
+            # no factory fell back to the session factory. Only the factory
+            # is written here, never topic / scope / last_entity. A failed
+            # save never breaks the answer (context is additive).
+            try:
+                from app.planner.context_manager import nha_may_tuong_minh_tu_khung as _nm_tuong_minh_dm
+                _fc_dm_tuong_minh = _nm_tuong_minh_dm(tool_plan.get("khung") if isinstance(tool_plan, dict) else None)
+                if _fc_dm_tuong_minh:
+                    await context_manager.update_context(session_id, {"factory_code": _fc_dm_tuong_minh})
+            except Exception as _e_dm_ctx:  # noqa: BLE001 - luu ngu canh la phan them
+                logger.warning("[DanhMuc] luu nha may tuong minh loi: %s", type(_e_dm_ctx).__name__)
             _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
                        "target": None, "entity": "catalogue", "filters": {"factoryCode": _fc_dm}}
             return JSONResponse(content={
