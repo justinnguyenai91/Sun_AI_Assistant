@@ -1,0 +1,372 @@
+# -*- coding: utf-8 -*-
+"""Work 4.11: tests for app.mes_screens.screen_plan.plan_screen_read
+and the catalog "hang" column.
+
+Expectations come from the task text and doc 4.6, not from the product
+code: the plan is pure (no I/O, no guessing, no time parsing); only
+approved hang constants are filled, never a default; only the period
+is ever asked for; a write path is never chosen and a non-GET API is
+never chosen, never asked from, and never blocks the screen's GET
+API; a shared lookup (no period, no pagination, nearly-always-sent
+parameters only factory scope and state) is never the data API;
+among the rest, the data API is the one that takes a period at some
+factory of the screen and has the most calls for that screen across
+its factories. The fixture catalog is the 549-row CSV in
+tests/fixtures/screen_29_fixture.csv (see its NOTES.md); the
+synthetic catalogs below are hand-written.
+
+Run: cd Backend && python tests/test_73b_screen_plan.py
+"""
+import csv
+import importlib.util
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.dirname(HERE)
+sys.path.insert(0, BACKEND)
+
+from app.mes_screens import catalog as cat  # noqa: E402
+from app.mes_screens import screen_plan as plan  # noqa: E402
+
+FIXTURE = os.path.join(HERE, "fixtures", "screen_29_fixture.csv")
+SRC = os.path.join(BACKEND, "app", "mes_screens", "screen_plan.py")
+
+fails = 0
+total = 0
+
+
+def check(name, cond, detail=""):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, detail)
+
+
+def make_param(name, calls, api_calls, kind="code"):
+    return cat.Param(name, [cat.ParamKind(kind, calls, 1)], False, api_calls)
+
+
+def make_catalog():
+    """Synthetic catalog: an exact tie, POST-only, a write-path GET,
+    a lookup that outranks the data API, a POST that outranks the GET,
+    and a detail-only screen."""
+    catalog = cat.Catalog()
+    two = cat.Screen("FAC01", "TWO", "Two Data", True, False)
+    two.apis = [
+        cat.Api("GET", "/api/rest/v1/two/first", 100, 5,
+                [make_param("factoryCode", 100, 100),
+                 make_param("from", 100, 100, "date"),
+                 make_param("to", 100, 100, "date")]),
+        cat.Api("GET", "/api/rest/v1/two/second", 100, 5,
+                [make_param("factoryCode", 100, 100),
+                 make_param("from", 100, 100, "date"),
+                 make_param("to", 100, 100, "date")]),
+    ]
+    catalog.screens[("FAC01", "TWO")] = two
+    post = cat.Screen("FAC01", "POSTONLY", "Post Only", True, False)
+    post.apis = [cat.Api("POST", "/api/rest/v1/post/list", 100, 5,
+                         [make_param("factoryCode", 100, 100)])]
+    catalog.screens[("FAC01", "POSTONLY")] = post
+    save = cat.Screen("FAC01", "SAVE", "Save All", True, False)
+    save.apis = [cat.Api("GET", "/api/rest/v1/x/saveAll", 100, 5,
+                         [make_param("factoryCode", 100, 100)])]
+    catalog.screens[("FAC01", "SAVE")] = save
+    look = cat.Screen("FAC01", "LOOKUP", "Lookup Wins", True, False)
+    look.apis = [
+        cat.Api("GET", "/api/rest/v1/partner/code/search", 10000, 50,
+                [make_param("factoryCode", 4000, 10000),
+                 make_param("state", 10000, 10000)]),
+        cat.Api("GET", "/api/rest/v1/real/search", 100, 5,
+                [make_param("factoryCode", 100, 100),
+                 make_param("from", 100, 100, "date"),
+                 make_param("to", 100, 100, "date")]),
+    ]
+    catalog.screens[("FAC01", "LOOKUP")] = look
+    postfall = cat.Screen("FAC01", "POSTFALL", "Post Fallback", True, False)
+    postfall.apis = [
+        cat.Api("POST", "/api/rest/v1/post/list", 10000, 15,
+                [make_param("factoryCode", 10000, 10000),
+                 make_param("operationType", 10000, 10000)]),
+        cat.Api("GET", "/api/rest/v1/list/get", 100, 5,
+                [make_param("factoryCode", 100, 100),
+                 make_param("from", 100, 100, "date"),
+                 make_param("to", 100, 100, "date")]),
+    ]
+    catalog.screens[("FAC01", "POSTFALL")] = postfall
+    detail = cat.Screen("FAC01", "DETAIL", "Detail Only", True, False)
+    detail.apis = [cat.Api("GET", "/api/rest/v1/order/{x}", 100, 5,
+                           [make_param("factoryCode", 100, 100),
+                            make_param("planDate", 100, 100, "date")])]
+    catalog.screens[("FAC01", "DETAIL")] = detail
+    return catalog
+
+
+def chay(mod, cat_mod):
+    st = {"f": 0, "n": 0}
+
+    def ck(name, cond, detail=""):
+        st["n"] += 1
+        if not cond:
+            st["f"] += 1
+            print("SAI ", name, detail)
+
+    fx = cat_mod.load_catalog(FIXTURE, overrides_path="/tmp/no-overrides.yaml")
+    full = {"factoryCode": "DJVN1", "from": "2026-11-01",
+            "to": "2026-11-10", "materialCode": "MAT001"}
+    r = mod.plan_screen_read("PP02010401", fx, "DJVN1", dict(full))
+    ck("ready: data API, hang filled, nothing else",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/gi/recovered/search"
+       and r.params_used == dict(full, binDisplay="true",
+                                 factoryPks="2",
+                                 labelDisplay="true",
+                                 lotNoDisplay="true",
+                                 stockStatusDisplay="true",
+                                 supplierDisplay="true")
+       and r.missing == [], str(r))
+    r = mod.plan_screen_read("PP02010401", fx, "DJVN1",
+                             dict(full, binDisplay="false"))
+    ck("hang constant wins over a provided value",
+       r.params_used.get("binDisplay") == "true", str(r.params_used))
+    r = mod.plan_screen_read("PP02010401", fx, "DJVN1",
+                             dict(full, zzz="1"))
+    ck("provided value outside the API is dropped",
+       "zzz" not in r.params_used, str(r.params_used))
+    r = mod.plan_screen_read("PP01020101", fx, "DJVN1",
+                             {"factoryCode": "DJVN1",
+                              "materialCode": "MAT001"})
+    ck("materialCode is not a param of productionOrder/search: "
+       "dropped, period still asked",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/productionOrder/search"
+       and [m["name"] for m in r.missing] == ["from", "to"]
+       and "materialCode" not in r.params_used, str(r))
+    r = mod.plan_screen_read("PP05010101", fx, "DJVN1",
+                             {"factoryCode": "DJVN1",
+                              "materialCode": "MAT001"})
+    ck("materialCode bounds the question: ready, no period asked",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/stock-movement/search-adjustment"
+       and r.params_used.get("materialCode") == "MAT001"
+       and r.missing == [], str(r))
+    r = mod.plan_screen_read("PP05010501", fx, "DJVN1",
+                             {"factoryCode": "DJVN1"})
+    ck("POST stock-movement never chosen: ask period on the GET",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/stock-movement/search-adjustment"
+       and [m["name"] for m in r.missing] == ["from", "to"], str(r))
+    r = mod.plan_screen_read("PP01020103", fx, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("data API wins over the more-called shared lookup",
+       r.kind == "ready"
+       and r.api == "/api/rest/v1/gr/recovered/search", str(r))
+    r = mod.plan_screen_read("PP01020103", fx, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("lookup partner/code/search never the data API",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/gr/recovered/search"
+       and [m["name"] for m in r.missing] == ["from", "to"], str(r))
+    r = mod.plan_screen_read("MM01010201", fx, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("FAC01 row has no from/to params: period drops out, still ready",
+       r.kind == "ready"
+       and r.api == "/api/rest/v1/recovered/search"
+       and r.params_used == {"factoryCode": "FAC01",
+                             "factoryPks": "1"}, str(r))
+    r = mod.plan_screen_read("MM01010405", fx, "DJVN1",
+                             {"factoryCode": "DJVN1"})
+    ck("masked data API: missing month asked first",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/recovered/search"
+       and [m["name"] for m in r.missing] == ["month"], str(r))
+    r = mod.plan_screen_read("MM01010405", fx, "DJVN1",
+                             {"factoryCode": "DJVN1", "month": "2026-10"})
+    ck("recovered data API: ready when month is provided",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/recovered/search"
+       and r.params_used == {"factoryCode": "DJVN1",
+                             "factoryPks": "2", "month": "2026-10"},
+       str(r))
+    r = mod.plan_screen_read("MM01010405",
+                             cat_mod.load_catalog(
+                                 os.path.join(BACKEND, "app",
+                                              "mes_screens",
+                                              "screen_api_catalog.csv"),
+                                 overrides_path="/tmp/no-overrides.yaml"),
+                             "DJVN1",
+                             {"factoryCode": "DJVN1", "month": "2026-10"})
+    ck("old CSV, still masked: blocked data_api_masked when complete",
+       r.kind == "blocked" and r.reason == "data_api_masked"
+       and r.api == "/api/rest/v1/{x}/search", str(r))
+    r = mod.plan_screen_read("PP99999999", fx, "DJVN1", {})
+    ck("unknown screen asked, no suggestions without a role",
+       r.kind == "ask" and r.reason == "unknown_screen"
+       and r.candidates == [], str(r))
+    r = mod.plan_screen_read("PP02010401", fx, None, dict(full))
+    ck("same code in two factories without factory: ambiguous",
+       r.kind == "ask" and r.reason == "ambiguous_screen"
+       and len(r.candidates) == 2, str(r))
+    r = mod.plan_screen_read("PP02010401", fx, "DJVN1", dict(full),
+                             allowed_codes={"PP01010101"})
+    ck("screen outside the role: ask unknown_screen with the role "
+       "screens as suggestions",
+       r.kind == "ask" and r.reason == "unknown_screen"
+       and r.candidates == ["PP01010101"], str(r))
+    syn = make_catalog()
+    r = mod.plan_screen_read("TWO", syn, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("two data APIs tied: ask pick_api, never guess",
+       r.kind == "ask" and r.reason == "pick_api"
+       and r.candidates == ["/api/rest/v1/two/first",
+                            "/api/rest/v1/two/second"], str(r))
+    r = mod.plan_screen_read("POSTONLY", syn, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("only a POST API: blocked not_get",
+       r.kind == "blocked" and r.reason == "not_get", str(r))
+    r = mod.plan_screen_read("SAVE", syn, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("GET write path: blocked write_path",
+       r.kind == "blocked" and r.reason == "write_path", str(r))
+    r = mod.plan_screen_read("LOOKUP", syn, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("lookup outranked 100:1: the real data API is chosen",
+       r.kind == "ready" and r.api == "/api/rest/v1/real/search",
+       str(r))
+    r = mod.plan_screen_read("POSTFALL", syn, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("POST outranked 100:1: never chosen, ask period on the GET",
+       r.kind == "ask" and r.reason == "missing_params"
+       and r.api == "/api/rest/v1/list/get"
+       and [m["name"] for m in r.missing] == ["from", "to"], str(r))
+    r = mod.plan_screen_read("DETAIL", syn, "FAC01",
+                             {"factoryCode": "FAC01"})
+    ck("detail-only screen (no period anywhere): blocked masked",
+       r.kind == "blocked" and r.reason == "data_api_masked", str(r))
+    r = mod.plan_screen_read("cho xem man PP01020101 thang 10", fx,
+                             "DJVN1", {"factoryCode": "DJVN1",
+                                       "materialCode": "MAT001"})
+    ck("full sentence in screen_ref: period asked, never read from text",
+       r.kind == "ask" and r.reason == "missing_params"
+       and [m["name"] for m in r.missing] == ["from", "to"]
+       and "month" not in r.params_used, str(r))
+    old = cat_mod.load_catalog(
+        os.path.join(BACKEND, "app", "mes_screens",
+                     "screen_api_catalog.csv"),
+        overrides_path="/tmp/no-overrides.yaml")
+    ck("old CSV without hang: every constant empty",
+       all(not a.constant for s in old.screens.values() for a in s.apis))
+    d = tempfile.mkdtemp(prefix="sun_73hang_")
+    try:
+        p = os.path.join(d, "bad.csv")
+        with open(p, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(cat_mod.COLUMNS + ["hang"])
+            w.writerow(["DJVN1", "SCR1", "Menu", "Y", "GET",
+                        "/api/rest/v1/x/search",
+                        "factoryCode=ma:100:47;page=so:20:5",
+                        "100", "47", "N", "page=1234"])
+        try:
+            cat_mod.load_catalog(p, overrides_path="/tmp/no-overrides.yaml")
+            ck("hang value 1234 rejected", False)
+        except ValueError:
+            ck("hang value 1234 rejected", True)
+        with open(p, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(cat_mod.COLUMNS + ["hang"])
+            w.writerow(["DJVN1", "SCR1", "Menu", "Y", "GET",
+                        "/api/rest/v1/x/search",
+                        "factoryCode=ma:100:9",
+                        "100", "9", "N", "pageName=daily-report"])
+        try:
+            cat_mod.load_catalog(p, overrides_path="/tmp/no-overrides.yaml")
+            ck("hang value with only 9 users rejected", False)
+        except ValueError:
+            ck("hang value with only 9 users rejected", True)
+        with open(p, "w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(cat_mod.COLUMNS + ["hang"])
+            w.writerow(["DJVN1", "SCR1", "Menu", "Y", "GET",
+                        "/api/rest/v1/x/search",
+                        "factoryCode=ma:100:47;page=so:20:5",
+                        "100", "47", "N", "page=1"])
+            w.writerow(["DJVN1", "SCR1", "Menu", "Y", "GET",
+                        "/api/rest/v1/x/search",
+                        "factoryCode=ma:100:47",
+                        "100", "47", "N"])
+        try:
+            cat_mod.load_catalog(p, overrides_path="/tmp/no-overrides.yaml")
+            ck("short row with a hang column: ValueError naming line 3",
+               False)
+        except ValueError as exc:
+            ck("short row with a hang column: ValueError naming line 3",
+               "line=3" in str(exc), str(exc))
+    finally:
+        shutil.rmtree(d)
+    return st["f"], st["n"]
+
+
+def dot_bien(ten, pairs):
+    src = open(SRC, encoding="utf-8").read()
+    for cu, _moi in pairs:
+        if src.count(cu) != 1:
+            print("SAI  dot bien %s: khong tim thay dung 1 cho de sua: %r"
+                  % (ten, cu[:40]))
+            return -1
+    for cu, moi in pairs:
+        src = src.replace(cu, moi)
+    d = tempfile.mkdtemp(prefix="sun_73plan_db_")
+    try:
+        p = os.path.join(d, "plan_dot_bien.py")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(src)
+        spec = importlib.util.spec_from_file_location(
+            "plan_dot_bien_%d" % abs(hash(ten)), p)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        try:
+            f_, _ = chay(m, cat)
+        except Exception:
+            f_ = 1
+        return f_
+    finally:
+        shutil.rmtree(d)
+
+
+fails, total = chay(plan, cat)
+DOT_BIEN = [
+    ("(c) dien gia tri khong co trong cot hang cho from",
+     [("    for name, value in (api.constant or {}).items():",
+       "    params_used.setdefault(\"from\", \"hom nay\")\n"
+       "    for name, value in (api.constant or {}).items():")]),
+    ("(d) xep hang theo luot goi cua tung nha may thay tong cua man",
+     [("    cands.sort(key=lambda a: -_screen_path_calls(\n"
+       "        catalog, screen.screen_code, a.path_template))",
+       "    cands.sort(key=lambda a: -a.calls)")]),
+    ("(f) cho POST lam fallback (bo loc GET va bo yeu cau co ky)",
+     [("        if api.method != \"GET\":\n            continue",
+       "        if api.method not in (\"GET\", \"POST\"):\n            continue"),
+      ("        if (api.blocked_reason is not None\n"
+       "                and not _screen_path_has_period(\n"
+       "                    catalog, screen.screen_code, api.path_template)):\n            continue",
+       "        if False:\n            continue")]),
+    ("(g) bo loai tra cuu dung chung",
+     [("        if _is_lookup(api):\n            continue",
+       "        if False:\n            continue")]),
+]
+for ten, pairs in DOT_BIEN:
+    total += 1
+    k = dot_bien(ten, pairs)
+    if k <= 0:
+        fails += 1
+        print("SAI  dot bien '%s' khong lam test HONG (%d loi)" % (ten, k))
+    else:
+        print("dot bien '%s': do %d ca" % (ten, k))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
