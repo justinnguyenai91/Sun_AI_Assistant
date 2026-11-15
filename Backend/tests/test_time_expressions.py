@@ -155,7 +155,7 @@ CASES = [
     ("quý này", ("2026-07-01", "2026-09-30"), date(2026, 7, 1)),
     ("năm nay", ("2026-01-01", "2026-12-31"), date(2026, 12, 31)),
     ("ngày 29/2", ("2024-02-29", "2024-02-29"), date(2024, 3, 1)),
-    # KHOAN-B58-THOIGIAN-V1: dang ngay bo sung o trung tam (B58 doc gia tri ngay/thang tu day)
+    # KHOAN-B58-THOIGIAN-V1: extra day forms added in the centre (B58 reads its date/month values here)
     ("production on October 6", ("2025-10-06", "2025-10-06"), REF),
     ("production on October 6th", ("2025-10-06", "2025-10-06"), REF),
     ("production on 6 October", ("2025-10-06", "2025-10-06"), REF),
@@ -165,7 +165,12 @@ CASES = [
     ("production on 6 Oct 2026", ("2026-10-06", "2026-10-06"), REF),
     ("sản lượng tháng 10 ngày 6", ("2025-10-06", "2025-10-06"), REF),
     ("2026년 10월 6일 생산량", ("2026-10-06", "2026-10-06"), REF),
-    ("2026-10-06T14:30:00", ("2026-10-06", "2026-10-06"), REF),
+    # Raw ISO timestamps are data/log values, not a spoken period: the centre
+    # must NOT read them (find() invariant, KHOAN-B58-THOIGIAN-V2). The B58
+    # guard still reads the date in a reply by splitting the "T" itself.
+    ("2026-10-06T14:30:00", NONE, REF),
+    ("2026-10-19T12:00:00Z", NONE, REF),
+    ("  2026-10-19T12:00:00Z  ", NONE, REF),
     ("2026/10/06", ("2026-10-06", "2026-10-06"), REF),
     ("output for 6/10", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
     ("배치잡 6/10 적재", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),

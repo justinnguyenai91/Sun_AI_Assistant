@@ -114,9 +114,10 @@ for q, s, loc in GIU[:3]:
     check("khong cau hoi thi thay %r" % s, fr.guard_chat_reply(s, loc) == fr._FIXED[loc])
 
 
-# Dang bo sung o trung tam thoi gian (KHOAN-B58-THOIGIAN-V1): viet tat / dao EN,
-# dao VI, YYYY/MM/DD, KO co nam, va cau tra loi CO DAU tieng Viet (guard gap dau
-# ca cau hoi lan cau tra loi roi moi doc gia tri bang cung mot ham trung tam).
+# Forms added in the shared time centre (KHOAN-B58-THOIGIAN-V1): EN
+# abbreviations / reversed order, VI reversed order, YYYY/MM/DD, KO with a
+# year, and an accented Vietnamese reply (the guard folds both the question
+# and the reply before reading values through the same centre function).
 GIU2 = [
     (QEN, "Batch job support for Oct 6 is not available yet.", "en"),
     (QEN, "Batch job support for 6 Oct is not available yet.", "en"),

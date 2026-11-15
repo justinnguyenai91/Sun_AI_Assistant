@@ -612,8 +612,7 @@ expressions:
       vi: ['(?:ng[aà]y\s*)?(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\s*/\s*(?P<year>\d{4})\b(?!@GACH@[a-z0-9])']
       en: ['(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})\b(?!@GACH@[a-z0-9])',
            '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])',
-           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})/(?P<month>\d{1,2})/(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])',
-           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})[Tt]\d{1,2}:\d{2}(?::\d{2})?(?!\d)']
+           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})/(?P<month>\d{1,2})/(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])']
       ko: ['(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일']
   # Thang KHONG TON TAI kem nam ("thang 13 nam 2026", "T0/2026", "2026-13") (B64-5 v5): neu khong
   # chan, muc nam ngay duoi lay "nam 2026" / "of 2026" va ra CA NAM — nguoi dung noi mot thang

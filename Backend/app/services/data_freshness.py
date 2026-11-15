@@ -360,10 +360,10 @@ _OUT_WORDNUM = re.compile(
 
 # Nam dinh chu ("june2024", "FY2024", "2024Q3"): _CODE_TOKEN coi la ma va xoa ca nam -> bat rieng tren cau goc.
 # Chi nhan tien to la ten thang / fy / cy / q / h, va khong dinh "-": ma may "TMS-2024-01", "LOT2024" van giu.
-_TEN_THANG_EN = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
+_EN_MONTH_NAMES = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
              r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec")
 _OUT_YEAR_GLUED = re.compile(
-    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _TEN_THANG_EN + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
+    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _EN_MONTH_NAMES + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
     r"|\b(?:fy|cy)\s*'?\d{2}\b")
 
 # Moc thoi gian TUONG DOI chi la loi khi gan voi do moi / pham vi du lieu ("cap nhat den hom qua", "data up to
@@ -413,7 +413,7 @@ _FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\
 _FUTURE_AUX = re.compile(r"\bse\b|\bsap\b|du\s+kien|\bwill\b|'ll\b|\bgoing\s+to\b|\bshall\b|\bexpected\b|"
                          r"\bscheduled\b|예정|겠|될\s*것|할\s*것")
 _REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
-             r"\b(?:" + _TEN_THANG_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
+             r"\b(?:" + _EN_MONTH_NAMES + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
 # Chu the do moi: thieu no thi cau co "hom nay"/"today" la chao hoi, khong phai noi ve du lieu.
 _FRESH_SUBJ = re.compile(
     r"du\s+lieu|so\s+lieu|\bdl\b|kien\s+thuc|thong\s+tin|cap\s+nhat|dong\s+bo|\bdata\b|\bdataset|\bdatabase|"
@@ -515,6 +515,13 @@ def _date_values(text: str, today: Optional[date] = None) -> List[Tuple[_DateVal
     from app.planner import time_expressions as _time_expr
 
     today = today or _today_vn()
+    # A reply may carry an ISO clock glued with "T" ("2026-10-06T14:30:00").
+    # The shared centre deliberately does not read raw ISO timestamps (they
+    # are data/log values and find() must stay invariant), so this guard
+    # alone splits the "T" into a space before calling the centre. The swap
+    # is length-preserving, so every span still indexes the caller's text,
+    # and the clock tail is absorbed by the span extension below.
+    text = re.sub(r"(?<=\d{4}-\d{2}-\d{2})[Tt](?=\d{1,2}:)", " ", text)
     out: List[Tuple[_DateValue, int, int]] = []
     for el in _time_expr.hieu_thoi_gian(text, today):
         if el.get("loai") != "moc" or not el.get("from") or not el.get("to"):
