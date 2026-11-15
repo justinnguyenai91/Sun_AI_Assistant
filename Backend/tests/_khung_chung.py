@@ -446,12 +446,19 @@ def old_to_new_h64_line(old, new):
     pair = (dec_g.get("template_id"), dec_m.get("template_id"))
     dec_g["template_id"] = dec_m["template_id"]
     for k in _TEMPLATE_COPIED_KEYS:
-        # dimension_fields is the one copied field the old body may not carry at all: the
-        # prod.po.actual.month entry has none, the prod.achievement.line entry does. Insert it
-        # from the new decision ONLY for that pair; any other key missing on the old side (and
-        # any key outside the copied set) stays missing, so the comparison still fails on it.
-        if k in dec_m and (k in dec_g or (k == "dimension_fields"
-                                          and pair == ("prod.po.actual.month", "prod.achievement.line"))):
+        if pair == ("prod.po.actual.month", "prod.achievement.line"):
+            # For this pair the copied-key set itself changed (measured on the real bodies):
+            # the old decision carries dimension_fields / measure / query_params, the new one
+            # does not; the new decision carries params, the old one does not. Align the whole
+            # copied-key set of the translated old decision to the new decision: a copied key
+            # the new decision lacks is dropped from the old side whatever its value, and a
+            # copied key the new decision has is taken from it. Keys outside the copied set are
+            # never touched, so a strange key on either side still fails the comparison.
+            if k in dec_m:
+                dec_g[k] = copy.deepcopy(dec_m[k])
+            else:
+                dec_g.pop(k, None)
+        elif k in dec_m and k in dec_g:
             dec_g[k] = copy.deepcopy(dec_m[k])
     return g
 

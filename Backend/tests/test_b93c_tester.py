@@ -305,13 +305,6 @@ def probe(backend, chon, che_do):
     root.setLevel(logging.DEBUG)
     for _n in ("httpx", "httpcore", "asyncio", "multipart", "urllib3", "charset_normalizer"):
         logging.getLogger(_n).setLevel(logging.WARNING)
-    # The 1B schema planner echoes its own plan dict (factory + period) at INFO on every data
-    # answer (planner.py, "[Schema] dung ke hoach tu schema"). That echo is the app's internal
-    # plan, not an MES request; the log checks below target MES-facing leakage (tokens, query
-    # strings, bodies, MES parameter values), so this logger is held at WARNING like the chatty
-    # ones above. Planner warnings and errors are still captured. Flagged for S2 in XONG.txt:
-    # if GS wants the plan echo itself cleaned up, that is an app-side change.
-    logging.getLogger("app.planner.planner").setLevel(logging.WARNING)
 
     def _xoa():
         mes_gateway._mem_cache.clear()
@@ -514,13 +507,13 @@ def kiem(kq, goc_kq=None, ds=None):
                     # CAU VI TUONG DUONG ok_loi_vi (defect, 0 dong), khong con so cua nhanh Production sai cua ban goc
                     if ten == "ok_loi_ko":
                         _vi = (kq.get("ok_loi_vi") or [{}])[-1]
-                        cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[3])
+                        cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[-1])
                     check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
                           cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
-                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                          (moi[:3], moi[-1][:120], cu[:3], (cu[-1] or "")[:120]))
                 else:
                     check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
-                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                          (moi[:3], moi[-1][:120], cu[:3], (cu[-1] or "")[:120]))
                     check("%s: dong khung y het ban %s" % (ten, GOC),
                           drop_new_info_lines(v["chat_text"]) == drop_new_info_lines(g.get("chat_text")),
                           (v["chat_text"][:120], (g.get("chat_text") or "")[:120]))
