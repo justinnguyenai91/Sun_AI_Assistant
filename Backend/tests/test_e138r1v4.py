@@ -222,9 +222,9 @@ SF, CM, TS, APP = ("app/planner/scope_filters.py", "app/planner/context_manager.
                    "app/planner/tool_selector.py", "app/app.py")
 DOT_BIEN_PROBE = {
     # M1: bo cong span trong extract -> luot hoi lai ao ghi factory_code (V1 (1) do).
-    "cong span (1)": ([(CM, "if _la_du_lieu and _co_span and filters.get(\"factoryCode\"):",
+    "cong span (1)": ([(CM, "if _la_du_lieu and _has_span and filters.get(\"factoryCode\"):",
                         "if _la_du_lieu and filters.get(\"factoryCode\"):")
-                       , (CM, "if _la_du_lieu and _co_span and _params.get(\"factoryCode\"):",
+                       , (CM, "if _la_du_lieu and _has_span and _params.get(\"factoryCode\"):",
                          "if _la_du_lieu and _params.get(\"factoryCode\"):")],
                       ["v4_ao_ctx_vi"]),
     # M3: bo chan doi tham so o app -> luot doi ky lai bi gan note (V3 (3) do).
