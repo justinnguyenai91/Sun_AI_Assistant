@@ -443,9 +443,15 @@ def old_to_new_h64_line(old, new):
         return g
     if (dec_g.get("template_id"), dec_m.get("template_id")) not in _H64_TEMPLATE_PAIRS:
         return g
+    pair = (dec_g.get("template_id"), dec_m.get("template_id"))
     dec_g["template_id"] = dec_m["template_id"]
     for k in _TEMPLATE_COPIED_KEYS:
-        if k in dec_g and k in dec_m:
+        # dimension_fields is the one copied field the old body may not carry at all: the
+        # prod.po.actual.month entry has none, the prod.achievement.line entry does. Insert it
+        # from the new decision ONLY for that pair; any other key missing on the old side (and
+        # any key outside the copied set) stays missing, so the comparison still fails on it.
+        if k in dec_m and (k in dec_g or (k == "dimension_fields"
+                                          and pair == ("prod.po.actual.month", "prod.achievement.line"))):
             dec_g[k] = copy.deepcopy(dec_m[k])
     return g
 

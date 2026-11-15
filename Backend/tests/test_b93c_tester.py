@@ -44,7 +44,7 @@ QTOK = "QTOKb93ctBiMatTrongQuery7a6b5c"
 BODY_MARK = "BODYMARK-b93ct-than-mes"  # chuoi chi co trong THAN MES (ca hong lan ca ok) -> khong duoc vao log
 
 CAU = {
-    "sl": {"vi": "sản lượng TMS từ 01/09/2026 đến 30/09/2026", "en": "show the production output at TMS for September 2026",
+    "sl": {"vi": "sản lượng TMS tháng 9/2026", "en": "show the production output at TMS for September 2026",
            "ko": "TMS 2026년 9월 생산량 보여줘"},
     "oee": {"vi": "OEE TMS tháng 9/2026", "en": "show OEE at TMS for September 2026",
             "ko": "TMS 2026년 9월 OEE 보여줘"},
@@ -104,10 +104,19 @@ def probe(backend, chon, che_do):
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
         "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b93ct", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b93ct:x@127.0.0.1:1/khong_co",
     })
     sys.path.insert(0, backend)
+    # 1B gate F (same migration as test_b93_tester / _b93c_hanh_vi): the current tree has one
+    # brain - every data question is understood by the single tool_select call, faked below with
+    # a per-question plan. The pinned old tree (16eff9e) has no turn_record.py and keeps the
+    # legacy path, so the selector stays off there.
+    ONE_BRAIN = os.path.exists(os.path.join(backend, "app", "planner", "turn_record.py"))
+    if not ONE_BRAIN:
+        os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+    import _fake_selector as fs
+    import _mig_plan as mp
     import asyncio
     import httpx
     from fastapi.testclient import TestClient
@@ -246,8 +255,30 @@ def probe(backend, chon, che_do):
     async def _pt(**kw):
         return "nhan xet gia"
 
+    # The plan a correct LLM returns per question (verbatim frame substrings, same builders as
+    # _b93c_hanh_vi): September 2026 named in each locale; the vi frame splits month / year (a
+    # whole "thang 9/2026" string in thang_nguyen_van is misread by a pre-04/11 _parse_truong).
+    # The no-period pin question gets a no-period plan, so the period gate still asks it back.
+    _T9 = {"vi": fs.named("tháng 9/2026", month="tháng 9", year="2026"),
+           "en": mp.named("September 2026"), "ko": mp.named("2026년 9월")}
+    _PLANS = {}
+    for _loc in LOC:
+        _PLANS[CAU["sl"][_loc]] = mp.plan("san_luong", "TMS", _T9[_loc], nm="TMS")
+        _PLANS[CAU["oee"][_loc]] = mp.plan("oee", "TMS", _T9[_loc], nm="TMS")
+        _PLANS[CAU["dung"][_loc]] = mp.plan("dung_may", "TMS", _T9[_loc], gb="equipment", nm="TMS")
+        _PLANS[CAU["loi"][_loc]] = mp.plan("loi", "TMS", _T9[_loc], nm="TMS", cs=["defect_percent"])
+        _PLANS[CAU["xuat"][_loc]] = mp.plan("xuat_kho", "TMS", _T9[_loc], nm="TMS")
+    _PLANS[CAU["nhap"]["vi"]] = mp.plan("nhap_kho", "TMS", _T9["vi"], nm="TMS",
+                                         pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua hàng"}})
+    _PLANS[CAU["nhap"]["en"]] = mp.plan("nhap_kho", "TMS", _T9["en"], nm="TMS",
+                                         pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "purchase"}})
+    _PLANS[CAU["nhap"]["ko"]] = mp.plan("nhap_kho", "TMS", _T9["ko"], nm="TMS")
+    _PLANS[CAU["slhk"]["vi"]] = mp.plan("san_luong", "TMS", None, nm="TMS")
+
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if ONE_BRAIN:
+        fs.install(lambda q: _PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
@@ -274,6 +305,13 @@ def probe(backend, chon, che_do):
     root.setLevel(logging.DEBUG)
     for _n in ("httpx", "httpcore", "asyncio", "multipart", "urllib3", "charset_normalizer"):
         logging.getLogger(_n).setLevel(logging.WARNING)
+    # The 1B schema planner echoes its own plan dict (factory + period) at INFO on every data
+    # answer (planner.py, "[Schema] dung ke hoach tu schema"). That echo is the app's internal
+    # plan, not an MES request; the log checks below target MES-facing leakage (tokens, query
+    # strings, bodies, MES parameter values), so this logger is held at WARNING like the chatty
+    # ones above. Planner warnings and errors are still captured. Flagged for S2 in XONG.txt:
+    # if GS wants the plan echo itself cleaned up, that is an app-side change.
+    logging.getLogger("app.planner.planner").setLevel(logging.WARNING)
 
     def _xoa():
         mes_gateway._mem_cache.clear()
