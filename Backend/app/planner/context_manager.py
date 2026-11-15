@@ -63,31 +63,6 @@ def bo_sung_nha_may_phien(ctx: Dict[str, Any], factory_code: Any) -> Dict[str, A
     return ctx
 
 
-def frame_names_factory(frame: Any) -> bool:
-    """Whether a validated frame explicitly names exactly one factory.
-
-    Explicit evidence is a non-empty factory span (frame
-    nha_may_nguyen_van, a string or a list of strings, span-checked
-    against the question by hieu_cau) resolving to exactly one distinct
-    code in frame nha_may. No span, no code, or several codes -> False:
-    an inherited or multi-factory scope never becomes the session's
-    single factory from this turn alone. The caller supplies the value
-    to save (the already-validated turn factory); this helper only
-    answers whether the frame names one. Pure."""
-    if not isinstance(frame, dict):
-        return False
-    span = frame.get("nha_may_nguyen_van")
-    has_span = bool(str(span).strip()) if isinstance(span, str) else bool(
-        isinstance(span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in span))
-    if not has_span:
-        return False
-    codes = frame.get("nha_may")
-    if not isinstance(codes, (list, tuple)):
-        return False
-    uniq = list(dict.fromkeys(str(x).strip().upper() for x in codes if isinstance(x, str) and x.strip()))
-    return len(uniq) == 1
-
-
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if not ctx or not ctx.get("updated_at") or CONTEXT_STALE_HOURS <= 0:
         return ctx or {}
@@ -761,18 +736,22 @@ class ContextManager:
         # only writes the keys it is given). A plan without a frame
         # (turn_record's no-planner synthesis) has no span by construction.
         _khung = semantic_plan.get("khung") if isinstance(semantic_plan, dict) else None
-        _has_span = frame_names_factory(_khung)
-        if not _has_span:
+        _span = _khung.get("nha_may_nguyen_van") if isinstance(_khung, dict) else None
+        _co_span = bool(_span.strip()) if isinstance(_span, str) else bool(
+            isinstance(_span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in _span))
+        if not _co_span:
             # E158-B102: the schema path never carries "khung" on the semantic
             # plan (to_semantic_plan builds params only), so the span above
             # can never be seen here. The validated turn frame carries the
             # same evidence instead: its resolved factory codes exist exactly
-            # when the ticket named a factory the question confirms (the
-            # codes are resolved from the span, so a frame with codes always
-            # carries one). A template-path turn has no frame, so its
-            # request-context factory still does not become session context.
-            _has_span = frame_names_factory(_turn_frame())
-        if not _has_span:
+            # when the ticket named a factory the question confirms. A
+            # template-path turn has no frame, so its request-context factory
+            # still does not become session context.
+            _frame = _turn_frame()
+            _frame_codes = _frame.get("nha_may") if isinstance(_frame, dict) else None
+            _co_span = bool(isinstance(_frame_codes, list)
+                            and any(isinstance(x, str) and x.strip() for x in _frame_codes))
+        if not _co_span:
             # E158-B102: a multi-factory turn names no factory in its
             # question (the factories come from the request's factoryCodes),
             # but its scope IS the turn's confirmed scope: the planner fanned
@@ -783,11 +762,11 @@ class ContextManager:
             _fcs = execution_plan.get("_pham_vi_nha_may") if isinstance(execution_plan, dict) else None
             _plan_filters = execution_plan.get("filters") if isinstance(execution_plan, dict) else None
             _fc0 = _plan_filters.get("factoryCode") if isinstance(_plan_filters, dict) else None
-            _has_span = bool(isinstance(_fcs, (list, tuple)) and len(_fcs) > 1
-                             and isinstance(_fc0, str) and _fc0.strip()
-                             and str(_fcs[0]).strip().upper() == _fc0.strip().upper())
+            _co_span = bool(isinstance(_fcs, (list, tuple)) and len(_fcs) > 1
+                            and isinstance(_fc0, str) and _fc0.strip()
+                            and str(_fcs[0]).strip().upper() == _fc0.strip().upper())
         filters = execution_plan.get("filters", {})
-        if _la_du_lieu and _has_span and filters.get("factoryCode"):
+        if _la_du_lieu and _co_span and filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
         else:
@@ -796,7 +775,7 @@ class ContextManager:
             # context), not in filters — without this a data turn never saves
             # its factory and the next follow-up asks for it again.
             _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
-            if _la_du_lieu and _has_span and _params.get("factoryCode"):
+            if _la_du_lieu and _co_span and _params.get("factoryCode"):
                 updates["factory_code"] = _params["factoryCode"]
         # B102b v2: pham vi nha may cua CA yeu cau. Cau mot nha may -> [] (xoa pham vi nhieu nha may cu, khong de
         # "con DJVN?" sau cau hai nha may bi keo ve ca hai).
