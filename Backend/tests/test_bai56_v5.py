@@ -544,15 +544,17 @@ try:
     if kq_cu:
         check("B1 cung tap view", sorted(k for k in kq_cu if not k.startswith("_")) == VIEWS)
         co_cham = []
-        # B10 phan B V2 (DEM5-V2): hai view supply duoc bo sung cot line + NCC sau 3fa43aae (luat dat ten khoa
-        # BAI 56 v5: tach ton kho / ton tren line / ton o NCC thanh khoa rieng); view stock them cot factory_stock_qty
-        # (ton tai nha may, chi co khi khong hoi rieng line/NCC), view coverage them cot stock_qty (ton kho). Ban cu
-        # khong co cac cot nay. Anh xa khoa cu tren TOAN BO khoa moi (ke ca cot moi) de nhan cu 'Tồn trên line' /
-        # 'Tồn ở NCC' ra dung khoa moi; khoa moi nao khong co khoa cu doi ung phai nam trong danh sach cot moi nay.
-        # Gia tri cac cot moi duoc kiem rieng o R/K va o test_dw_reader_pha2 (co y doi line+NCC); gia tri ton kho
-        # cua coverage cung du lieu voi cot stock_qty cua view stock, so o B3 cua view do. Cac view khac van so
-        # nghiem ngat y het.
-        _THEM_COT = {"supply.stock_line_ncc": ("line_stock_qty", "supplier_stock_qty", "factory_stock_qty"),
+        # B10 phan B V2 (DEM5-V2) + sua KHOAN-BAI56-NO-CU-V1: hai view supply duoc bo sung cot sau 3fa43aae
+        # (luat dat ten khoa BAI 56 v5: tach ton kho / ton tren line / ton o NCC thanh khoa rieng). Ban cu CO cot
+        # factory_stock_qty ('Tồn tại nhà máy', chi co khi khong hoi rieng line/NCC) — S2 do B2 chi lech
+        # ['stock_qty'] nen cot moi that su cua view stock la stock_qty ('Tồn kho', kho), them vao view ton
+        # khong scope sau 3fa43aae ('khong scope du 4 cot', DEM5-B10B-V1). View coverage them 3 cot line +
+        # NCC + kho (B2 coverage DAT, khong doi). Anh xa khoa cu tren TOAN BO khoa moi (ke ca cot moi) de nhan
+        # cu 'Tồn trên line' / 'Tồn ở NCC' / 'Tồn tại nhà máy' ra dung khoa moi; khoa moi nao khong co khoa cu
+        # doi ung phai nam trong danh sach cot moi nay. Gia tri cac cot moi duoc kiem rieng o R/K va o
+        # test_dw_reader_pha2 (co y doi line+NCC); gia tri ton kho cua coverage cung du lieu voi cot stock_qty
+        # cua view stock, so o B3 cua view do. Cac view khac van so nghiem ngat y het.
+        _THEM_COT = {"supply.stock_line_ncc": ("stock_qty",),
                       "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty")}
         for v in VIEWS:
             if v not in kq_cu:

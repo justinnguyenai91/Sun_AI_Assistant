@@ -112,6 +112,13 @@ SUPPLY_PLAN = {
     "demand": ("demand", "nhu cầu thành phẩm tháng 9/2026"),
 }
 
+# PR-SCOPE (KHOAN-BAI56-NO-CU-V1): scope chi tu frame, khong tu raw. Cau 'giao cho khach' khop dung 1 gia
+# tri pham_vi.nguon_nhu_cau=giao_hang (API code 'shipping', ontology.yaml:1570-1577) nen planner truyen
+# scope nay — khong co no coverage dung nhu cau da duyet thay vi giao hang. Cau 'tren line va NCC' khop
+# 2 gia tri nguon_ton nen scope rong theo luat _pham_vi (hieu_cau.py: dung 1 moi lay, >1 thi bo) nen
+# stock_line_ncc khong co scope o day.
+SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"}}
+
 
 def du_lieu_oee():
     cal, pl, loss, scans, po, de = {}, {}, [], [], [], []
@@ -250,9 +257,10 @@ def main():
 
         svc._fetch = _f
         data_notes.begin()
-        chay("supply." + ten, lambda svc=svc, view=view, raw_q=raw_q: asyncio.run(svc.execute(
+        chay("supply." + ten, lambda svc=svc, view=view, raw_q=raw_q, ten=ten: asyncio.run(svc.execute(
             {"filters": {"factoryCode": "TMS", "from": KY[0], "to": KY[1]}, "fixed_params": {"view": view},
-             "raw_query": raw_q})), "material_coverage" if view != "stock" else "stock")
+             "raw_query": raw_q, **({"_scope": SUPPLY_SCOPE[ten]} if ten in SUPPLY_SCOPE else {})})),
+            "material_coverage" if view != "stock" else "stock")
 
     # Duong kho (goi thang ham dung bang — khong ket noi kho)
     from app.dw.check_api import STOCK_PERIOD_COLS

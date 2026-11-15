@@ -307,6 +307,16 @@ check("D10 ca 3 ma MES xuat hien o ba ngon ngu",
 
 check("D8b chan so fr/ja = y het cau en", all(kq["chanso_" + l]["chat_text"] == kq["chanso_en"]["chat_text"] for l in ("fr", "ja")))
 
+# D12c (KHOAN-BAI56-NO-CU-V1, loai C): cau chanso khong con so voi ban goc 552ba3f3 vi dong tom tat
+# them cot docs_not_received (luat unreceived_docs, test_unreceived_docs) — D12 loai chanso ra khoi
+# so sanh dong (xem khac o tren). O day chi ghim theo luat KiemSo: moi so trong cau phai truy duoc ve
+# du lieu — tong phai dem dung 3 phieu gia (3 dong MES gia grDate 01-03/09/2026), khong chep nguyen van
+# chuoi moi lam goc, khong co so la 987654 (da co D8), van co dong khong_ai (da co D9).
+check("D12c chan so vi/en: tong dung chu so tu du lieu (docs = 3, docs_not_received = 3)",
+      all("docs = 3" in kq.get("chanso_" + loc, {}).get("chat_text", "")
+          and "docs_not_received = 3" in kq.get("chanso_" + loc, {}).get("chat_text", "")
+          for loc in ("vi", "en")))
+
 # --- ban goc 552ba3f3: vi/en y het, ko roi ve tieng Anh (DO tren ban cu)
 def giai_nen_goc():
     tmp = tempfile.mkdtemp(prefix="bai56_goc_")
@@ -329,6 +339,7 @@ try:
         # B111: ca _svc (khong token) doi co chu y -> mes_login_required, khong so voi ban goc
         khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_svc") and not n.endswith("_ko") and "_fr_" not in n
                 and "_ja_" not in n and not n.endswith(("_fr", "_ja")) and not n.endswith("_q401_user")
+                and not n.startswith("chanso")  # KHOAN-BAI56-NO-CU-V1 (loai C): chanso ghim rieng o D12c
                 and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
         check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)
         # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence, error as GOC
