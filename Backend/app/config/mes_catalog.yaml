@@ -30,3 +30,15 @@ filter_response_columns:
   modelCode: [modelCode, model, model_code, modelName, model_name]
   materialCode: [materialCode, material, material_code, materialName, material_name]
   partnerCode: [partnerCode, partner, partner_code, partnerName, partner_name]
+# Normalized row field that carries each MES filter key, per wh view
+# (KHOAN-LOC-CHUA-KIEM-V2, GS E253): when a wh view's normalized rows carry
+# the field for a filter key present in the plan, wh_service filters the
+# rows locally on that field before grouping and keeps the field in the
+# output dimensions, so the answer phase verifies the filter against a
+# real column of the result. A view or filter key with no entry has no
+# row field to filter on locally and keeps the unchecked path.
+wh_local_filter_fields:
+  gr: {materialCode: material, partnerCode: partner}
+  gi: {materialCode: material, partnerCode: partner}
+  inspection: {modelCode: model, materialCode: material}
+  pm: {equipmentCode: equipment}

@@ -74,6 +74,56 @@ def _tong(g: List[dict], k: str) -> Optional[float]:
     return sum(xs) if xs else (None if g else 0.0)
 
 
+def _local_filter_fields(view: str) -> Dict[str, str]:
+    """Filter key -> normalized row field for one wh view, from configuration.
+
+    The mapping lives in mes_catalog.yaml under ``wh_local_filter_fields``
+    (next to ``filter_response_columns``); a view or filter key with no
+    entry has no row field to filter on locally.
+    """
+    try:
+        from app.yaml_chat import nap_chat
+
+        path = os.path.join(os.path.dirname(__file__), "..", "config", "mes_catalog.yaml")
+        with open(path, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+    except OSError:
+        return {}
+    raw = doc.get("wh_local_filter_fields") if isinstance(doc, dict) else None
+    fields = raw.get(view) if isinstance(raw, dict) else None
+    if not isinstance(fields, dict):
+        return {}
+    return {key: field for key, field in fields.items()
+            if isinstance(key, str) and isinstance(field, str) and key and field}
+
+
+def _apply_local_filters(rows: List[dict], filters: Any, view: str) -> tuple:
+    """Filter normalized rows locally on the plan's filter keys (GS E253).
+
+    For each filter key that configuration maps to a row field of this
+    view, only rows whose field value equals the filter value survive
+    (strip / upper-case, the unchecked-filter normalisation); a row with
+    an empty field value is not a match and is dropped. Returns the kept
+    rows plus the mapped fields, so the caller can keep those fields in
+    the output dimensions. No mapped filter key -> rows unchanged.
+    """
+    if not isinstance(filters, dict):
+        return rows, []
+    extra_fields: List[str] = []
+    for key, field in _local_filter_fields(view).items():
+        value = filters.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        wanted = {str(item).strip().upper() for item in (value if isinstance(value, list) else [value])
+                  if str(item).strip()}
+        if not wanted:
+            continue
+        rows = [row for row in rows if str(row.get(field) or "").strip().upper() in wanted]
+        if field not in extra_fields:
+            extra_fields.append(field)
+    return rows, extra_fields
+
+
 def _code_name(obj: Any) -> str:
     if isinstance(obj, dict):
         return str(obj.get("name") or obj.get("code") or "")
@@ -429,6 +479,8 @@ class WhService:
                 rows = [r for r in rows if r["type"] == "PURCHASE"]
             elif re.search(r"s[ảa]n\s*xu[ấa]t|production|inhouse", raw):
                 rows = [r for r in rows if r["type"] == "PRODUCTION"]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["type", "month", "date", "material", "partner", "partner_type", "status"])
         elif view == "gi":
             raw_gi = await self._fetch(factory, "/gi/shipping/search", {**common, "giStatuses": GR_GI_STATUSES})
@@ -443,6 +495,8 @@ class WhService:
                 rows = [r for r in rows if r["partner_type"] == "CUSTOMER"]
             elif re.search(r"n[ộo]i\s*b[ộo]|internal", raw):
                 rows = [r for r in rows if r["partner_type"] == "INTERNAL"]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["partner_type", "partner", "month", "date", "material", "status"])
         elif view == "inspection":
             raw_ins = await self._fetch(factory, "/inspection/search", common)
@@ -455,6 +509,8 @@ class WhService:
                 m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
                 if m:
                     rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_inspection(rows, dims)
         elif view == "pm":
             raw_pm = await self._fetch(factory, "/pm-result/search", {**common, "approvalStatuses": PM_APPROVAL_STATUSES})
@@ -467,6 +523,8 @@ class WhService:
             if isinstance(_eq, list) and _eq:
                 _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
                 rows_pm = [r for r in rows_pm if str(r.get("equipment") or "").strip().upper() in _keep]
+            rows_pm, _local_fields = _apply_local_filters(rows_pm, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_pm(rows_pm, dims)
         else:
             raise ValueError(f"unknown wh view: {view}")
