@@ -1223,7 +1223,7 @@ templates:
     action: statistic
     adapter: wh
     group_by: null
-    provides: [plan_qty, actual_qty]
+    provides: [plan_qty, actual_qty, unreceived_docs]
     fixed_params: {view: gr}
     viz: table
   - id: wh.gi.default

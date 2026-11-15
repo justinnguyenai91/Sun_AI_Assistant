@@ -63,43 +63,6 @@ def bo_sung_nha_may_phien(ctx: Dict[str, Any], factory_code: Any) -> Dict[str, A
     return ctx
 
 
-def nha_may_tuong_minh_tu_khung(khung: Any) -> Optional[str]:
-    """KHOAN-CT1511-DJVN-V1: the single explicitly named factory of a validated
-    frame, as the ROUTING KEY the session context uses (DJVN, not the MES API
-    code DJVN1), or None. A frame names a factory explicitly only when it
-    carries a factory span (khung.nha_may_nguyen_van, span-checked against the
-    question by hieu_cau) resolving to exactly one API code (khung.nha_may).
-    No span, no code, or several codes -> None: an inherited or multi-factory
-    scope never becomes the session's single factory from this turn alone.
-    The routing key matters: ctx factory_code is a configured key (the MES
-    base-URL map and scope_filters.resolve_turn_factory only know those);
-    saving the API code instead made the next turn fall back to the session
-    factory. The key is found by inverting factory_registry._codes(), the
-    one routing-key -> API-code source; an unmapped code passes through.
-    Pure."""
-    if not isinstance(khung, dict):
-        return None
-    span = khung.get("nha_may_nguyen_van")
-    co_span = bool(str(span).strip()) if isinstance(span, str) else bool(
-        isinstance(span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in span))
-    if not co_span:
-        return None
-    codes = khung.get("nha_may")
-    if not isinstance(codes, (list, tuple)):
-        return None
-    uniq = list(dict.fromkeys(str(x).strip().upper() for x in codes if isinstance(x, str) and x.strip()))
-    if len(uniq) != 1:
-        return None
-    try:
-        from app.planner.factory_registry import _codes as _ma_api_theo_khoa
-        for _khoa, _ma in _ma_api_theo_khoa().items():
-            if _ma == uniq[0]:
-                return _khoa
-    except Exception:  # noqa: BLE001 - registry unreadable: keep the code itself
-        pass
-    return uniq[0]
-
-
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if not ctx or not ctx.get("updated_at") or CONTEXT_STALE_HOURS <= 0:
         return ctx or {}
