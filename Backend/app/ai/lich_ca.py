@@ -376,6 +376,69 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
     return kq
 
 
+# ------------------------------------------------------------------ Q13: day status from the work calendar
+DAY_WORKING = "working"
+DAY_HOLIDAY = "holiday"
+DAY_UNKNOWN = "unknown"
+
+
+def _segment_day(segment: Dict[str, Any]) -> Optional[date]:
+    """Calendar day of one raw segment: its workDate, else the Vietnam date of its start."""
+    day = doc_ngay(segment.get("workDate"))
+    if day is not None:
+        return day
+    start = _doc_dt(segment.get("startDateTime"))
+    return start.astimezone(VN).date() if start is not None else None
+
+
+def day_status(segments: Any, day: Any) -> str:
+    """Working state of `day` from raw /work-calendar/search segments of one factory.
+
+    Counts only usable segments (same validity as the shift-frame reader:
+    not DELETED, final process only, start and end present and different).
+    A segment without a line code still counts: it is the factory-level
+    calendar that opens the factory shift. The weekday is never used: a
+    Sunday with segments is a working day, a weekday without any is not
+    automatically a holiday.
+
+    - "working": at least one usable segment on `day`.
+    - "holiday": no usable segment on `day`, but at least one usable segment
+      on another day of the same Monday-Sunday week (proof the week calendar
+      was entered, so the empty day is a real non-working day, not a calendar
+      that was never entered).
+    - "unknown": unreadable day, no usable segment anywhere in the week, or
+      unusable input (the caller must not claim a holiday).
+    """
+    d = doc_ngay(day)
+    if d is None:
+        return DAY_UNKNOWN
+    monday = d - timedelta(days=d.weekday())
+    sunday = monday + timedelta(days=6)
+    day_count = 0
+    week_count = 0
+    for segment in _cac_doan_tho(segments):
+        if _chuoi(segment.get("state")).upper() == "DELETED":
+            continue
+        process = segment.get("process") if isinstance(segment.get("process"), dict) else {}
+        if _chuoi(process.get("finalYn")).upper() != "Y":
+            continue
+        start = _doc_dt(segment.get("startDateTime"))
+        end = _doc_dt(segment.get("endDateTime"))
+        if start is None or end is None or start == end:
+            continue
+        seg_day = _segment_day(segment)
+        if seg_day is None or seg_day < monday or seg_day > sunday:
+            continue
+        week_count += 1
+        if seg_day == d:
+            day_count += 1
+    if day_count > 0:
+        return DAY_WORKING
+    if week_count == 0:
+        return DAY_UNKNOWN
+    return DAY_HOLIDAY
+
+
 # ------------------------------------------------------------------ phut lam den hien tai / den cuoi ca
 def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
     """Phut lam da qua va tong phut lam den cuoi ca dang chay, cong qua cac line (phut-line).

@@ -277,12 +277,33 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     frame_top_win = None
     frame_cur = None
     shift = None
+    _cal_error = False  # Q13: week-calendar fetch failed (explicit windows never fetch)
+    _week_items = []  # Q13: raw week segments for the day-status check below
     day = _parse_day(window.get("day")) or now.date()
     end_is_het = isinstance(end, str) and end.strip().lower() == "het_ca"
     if start.lower() == "current_shift" or end_is_het:
-        _err, _rows_today = await _shift_rows_day(svc, routing, day)
-        _err_prev, _rows_prev = await _shift_rows_day(svc, routing, day - timedelta(days=1))
-        _cal_error = _err or _err_prev
+        # Q13: one week-calendar fetch replaces the two single-day fetches
+        # (today + previous day). The warmed single-day cache entries make
+        # the lich_hom_nay calls below and inside giai_khung cache hits, so
+        # the whole question still costs at most 3 MES calls (week + scan).
+        _cal_error = False
+        _week_items = []
+        try:
+            _week_items = await svc.fetch_week_calendar(routing, day,
+                                                        include_previous_day=(day.weekday() == 0))
+        except auth_plan.LOI_KHAI_BAO:
+            raise
+        except MesAuthError:
+            # Token / permission errors propagate: run() lets MesAuthError
+            # through to the app auth answer, exactly like the scan path.
+            raise
+        except Exception:
+            _cal_error = True
+        if _cal_error:
+            _rows_today, _rows_prev = [], []
+        else:
+            _rows_today = _calendar_rows(_week_items, day, routing)
+            _rows_prev = _calendar_rows(_week_items, day - timedelta(days=1), routing)
         _rows = None if _cal_error else _rows_today + _rows_prev
         _day_start = None
         if _rows is None or not _rows:
@@ -459,6 +480,18 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     else:
         result = sum_window(items, t0, t1, dims)
     total = result["total"]
+    # Q13: a current_shift / het_ca question on a non-working day with no
+    # output answers as a holiday, never as "no data"; the rows keep their
+    # normal shape (one 0-total row). Explicit ISO windows keep the old
+    # answer: they never asked the calendar for the day.
+    if (total == 0 and not _cal_error
+            and (start.lower() == "current_shift" or end_is_het)):
+        from app.ai import lich_ca as _lc_q13
+        if _lc_q13.day_status(_week_items, day) == _lc_q13.DAY_HOLIDAY:
+            return {"chat_text": ktl.cau("non_working_day", locale, factory=routing,
+                                        day=day.isoformat()),
+                    "rows": [{"factory": routing, "day": ngay.isoformat(), "start": gio_tu,
+                              "end": gio_den, "total": total, "groups": result["groups"]}]}
     if khung_sang is not None and khung_sang.get("nguon") == "lich":
         ten = khung_sang.get("ten_ca") or ""
         head = ktl.cau("pi_window_calendar", locale, tu=gio_tu, den=gio_den,
