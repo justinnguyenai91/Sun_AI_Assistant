@@ -63,6 +63,8 @@ key. There is no silent default.
 
 from typing import Any, Dict, List, Optional
 
+from .decision_engine import _is_computed, formula_dependencies
+
 
 def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
     """Return the frame period dict when it is usable, else None."""
@@ -139,13 +141,12 @@ def _absorbed(key: str, metrics: Dict[str, Any], chosen_metrics: set) -> bool:
     definition = metrics.get(key)
     if not isinstance(definition, dict):
         return False
-    formula = definition.get("formula")
-    if not isinstance(formula, str) or not formula.strip():
+    # The ontology metric-definition keys live in decision_engine
+    # (_is_computed / formula_dependencies, the shared readers): this
+    # module must not name them, per the 3.5 ratchet.
+    if not _is_computed(definition):
         return False
-    deps = definition.get("depends_on")
-    if not isinstance(deps, list):
-        return False
-    return any(isinstance(d, str) and d.strip() in chosen_metrics for d in deps)
+    return any(d in chosen_metrics for d in formula_dependencies(definition))
 
 
 def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:

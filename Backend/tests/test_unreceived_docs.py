@@ -206,6 +206,42 @@ if _E2E_ERR is None:
     check("e2e xuat: chat_text identical to root (no extra sentence)",
           text == "**Phiếu xuất kho** · TMS · 01/11/2025 – 30/11/2025\n\nnhan xet gia", text[:300])
 
+    # KHOAN-3258-TANG1-V2 law lock (item 1): a normal warehouse question
+    # (frame asks plan_qty only, never unreceived_docs) behaves exactly
+    # like root: no wh_unreceived_docs sentence, and the body decision
+    # carries no frame_metrics key at all.
+    _LOCK_TIEU_DE = {"vi": "**Phiếu nhập kho** · TMS · 01/11/2025 – 30/11/2025\n\nnhan xet gia",
+                     "en": "**Goods receipts** · TMS · 01/11/2025 – 30/11/2025\n\nnhan xet gia"}
+
+    def run_lock(tag, marker, question):
+        LLM.xoa()
+        LLM.dat(marker, scripted(["plan_qty"], tool="nhap_kho"))
+        r = _hoi_lib(question, loc=tag, fac="TMS", khung="bat", sid="unreceived-lock-" + tag)
+        body = r.get("body") or {}
+        text = str(body.get("chat_text") or "")
+        data = ((body.get("planner_result") or {}).get("data")) or []
+        check("law-lock %s: status 200" % tag, r["status"] == 200, r["status"])
+        check("law-lock %s: data rows unchanged (docs 6, plan 60, actual 50)" % tag,
+              any(isinstance(d, dict) and d.get("docs") == 6 and d.get("plan_qty") == 60
+                  and d.get("actual_qty") == 50 for d in data), data)
+        check("law-lock %s: no unreceived-docs sentence" % tag,
+              SENT[tag] not in text, text[:300])
+        check("law-lock %s: body decision carries no frame_metrics key" % tag,
+              "frame_metrics" not in (body.get("decision") or {}), body.get("decision"))
+        if tag in _LOCK_TIEU_DE:
+            check("law-lock %s: chat_text identical to root" % tag,
+                  text == _LOCK_TIEU_DE[tag], text[:300])
+        else:
+            check("law-lock %s: chat_text ends with the fake analysis only" % tag,
+                  text.endswith("nhan xet gia"), text[:300])
+
+    run_lock("vi", "nhập kho mua hàng",
+             "Tháng 11 nhập kho mua hàng có bao nhiêu kế hoạch thế ?")
+    run_lock("en", "purchase plans",
+             "How many purchase plans are there in November?")
+    run_lock("ko", "구매 계획",
+             "11월 구매 계획이 몇 건입니까?")
+
 # ---- V3 invariance: metrics / template / group_by stay at root values ----
 try:
     from app.planner.decision_engine import DecisionEngine
