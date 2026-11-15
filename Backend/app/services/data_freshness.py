@@ -579,11 +579,10 @@ _REL_DAY_OFFSET = {"hom qua": -1, "bua qua": -1, "yesterday": -1, "\uc5b4\uc81dc
 
 def _today_vn() -> date:
     """Today in Vietnam time, the reference for a year-less date and for a
-    relative marker in the question."""
-    try:
-        return datetime.now(dw_reader.VN_TZ).date()
-    except Exception:
-        return date.today()
+    relative marker in the question (B61/B64-2: from the shared gio_vn clock)."""
+    from app.dw import gio_vn
+
+    return gio_vn.hom_nay()
 
 
 def _relative_day_values(text: str, today: date) -> List[Tuple[_DateValue, int, int]]:
