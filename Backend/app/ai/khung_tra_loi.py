@@ -487,6 +487,10 @@ _CAU: Dict[str, tuple] = {
     # KHOAN-DANHMUC-TEN: named variants for the G3 catalogue step only (text in ontology.yaml).
     "kg_catalog_not_found": _cau_chung("kg_catalog_not_found"),
     "kg_catalog_unchecked": _cau_chung("kg_catalog_unchecked"),
+    # GS E249 (3): unchecked-filter answer sentences (text in ontology.yaml, next to kg_catalog_unchecked).
+    "unchecked_filter_no_data": _cau_chung("unchecked_filter_no_data"),
+    "unchecked_filter_unverified": _cau_chung("unchecked_filter_unverified"),
+    "unchecked_filter_direct_note": _cau_chung("unchecked_filter_direct_note"),
     # E50: shared KG resolver sentences (text lives in ontology.yaml khung.cau_chung).
     "kg_station_suggest": _cau_chung("kg_station_suggest"),
     "kg_ask_choose": _cau_chung("kg_ask_choose"),

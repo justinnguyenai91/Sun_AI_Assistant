@@ -8,13 +8,8 @@ def _config_path() -> str:
     return os.path.join(os.path.dirname(__file__), "..", "config", "mes_catalog.yaml")
 
 
-def _load_endpoints() -> Dict[str, str]:
-    """Endpoint path per catalogue type, read from configuration only.
-
-    The mapping lives in the yaml file next to the other configuration
-    files; no endpoint path is written in code, and a type with no entry
-    simply has no catalogue endpoint.
-    """
+def _load_doc() -> Dict[str, Any]:
+    """The whole configuration document, or an empty dict when unreadable."""
     from app.yaml_chat import nap_chat
 
     try:
@@ -22,6 +17,17 @@ def _load_endpoints() -> Dict[str, str]:
             doc = nap_chat(handle) or {}
     except OSError:
         return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _load_endpoints() -> Dict[str, str]:
+    """Endpoint path per catalogue type, read from configuration only.
+
+    The mapping lives in the yaml file next to the other configuration
+    files; no endpoint path is written in code, and a type with no entry
+    simply has no catalogue endpoint.
+    """
+    doc = _load_doc()
     raw = doc.get("mes_catalog") if isinstance(doc, dict) else None
     out: Dict[str, str] = {}
     if isinstance(raw, dict):
@@ -113,6 +119,23 @@ class MesCatalogAdapter:
                 if str(item.get("code") or "").strip() == code_str:
                     return {"code": code_str, "name": _display_name(item)}
         return None
+
+
+def response_columns(filter_key: Optional[str]) -> List[str]:
+    """Response columns that carry a filter key's value, from configuration.
+
+    The mapping lives in the same yaml file under ``filter_response_columns``;
+    a filter key with no entry has no column to verify a response against.
+    """
+    if not isinstance(filter_key, str) or not filter_key:
+        return []
+    raw = _load_doc().get("filter_response_columns")
+    if not isinstance(raw, dict):
+        return []
+    columns = raw.get(filter_key)
+    if not isinstance(columns, list):
+        return []
+    return [column for column in columns if isinstance(column, str) and column]
 
 
 def has_endpoint(node_type: Optional[str]) -> bool:
