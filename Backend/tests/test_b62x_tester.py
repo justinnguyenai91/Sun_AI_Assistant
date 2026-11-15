@@ -44,6 +44,51 @@ HONG = [("so", {"mes_token": 123}), ("nul", {"mes_token": "a\x00b"}), ("sur", {"
         ("nl", {"mes_token": "a\nb"}), ("bearer_tron", {"mes_token": "Bearer "})]
 
 
+# KHOAN-WH-COT-CHUANHAP-V1 (GS E264): cot moi docs_not_received LUON co trong
+# moi dong _view_grgi (thiet ke 3258) nen kq JSON cua adapter wh khac cay cu
+# o dung cot nay. So kq phai bo cot nay ra, roi kiem cot moi RIENG bang luat:
+# fixture S1 co dong actualQty 8 / status DONE -> docs_not_received = 0.
+
+
+def _bo_cot_moi_json(s):
+    try:
+        d = json.loads(s)
+    except Exception:  # noqa: BLE001 — kq khong phai JSON (EXC:...) thi giu nguyen
+        return s
+
+    def _bo(x):
+        if isinstance(x, dict):
+            return {k: _bo(v) for k, v in x.items() if k != "docs_not_received"}
+        if isinstance(x, list):
+            return [_bo(v) for v in x]
+        return x
+
+    return json.dumps(_bo(d), sort_keys=True, default=str, ensure_ascii=True)
+
+
+def _cot_moi_wh(kq):
+    """Cac gia tri docs_not_received trong moi dict co 'docs' cua kq JSON."""
+    try:
+        d = json.loads(kq)
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+
+    def _gom(x):
+        if isinstance(x, dict):
+            if "docs" in x:
+                out.append(x.get("docs_not_received"))
+            for v in x.values():
+                _gom(v)
+        elif isinstance(x, list):
+            for v in x:
+                _gom(v)
+
+    _gom(d)
+    return out
+
+
+
 # ================================================================= probe (tien trinh con)
 # BAI 54 v3 — ly do khai o file nay: run() chay thang execute cua 8 adapter ngoai /analyze; auth la / rong ky vong token dich vu
 def _dich_vu(ly_do):
@@ -424,7 +469,11 @@ def danh_gia(moi, cu, nhan=""):
         c = cu["S1"].get(k)
         check(p + "S1 %s request y het a7b9c56" % k, c is not None and v["reqs"] == c["reqs"],
               "moi=%s cu=%s" % ([x[2] for x in v["reqs"]][:3], [x[2] for x in (c or {}).get("reqs", [])][:3]))
-        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and v["kq"] == c["kq"], v["kq"][:80])
+        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and _bo_cot_moi_json(v["kq"]) == _bo_cot_moi_json(c["kq"]), v["kq"][:80])
+        if k.startswith("wh|"):
+            _cot = _cot_moi_wh(v["kq"])
+            check(p + "S1 %s docs_not_received dung luat (actual 8/DONE -> 0)" % k,
+                  bool(_cot) and all(x == 0 for x in _cot), str(_cot)[:80])
         lab = k.split("|")[1]
         if lab in ("khong_gui", "mes_none"):
             check(p + "S1 %s khong gui -> chi token dich vu (nhu cu)" % k,
@@ -484,7 +533,7 @@ def danh_gia(moi, cu, nhan=""):
         check(p + "S4 %s chi goi bang token nguoi hoi" % k, auths == {tok}, str(auths))
         check(p + "S4 %s khong co du lieu dich vu trong ket qua" % k, "TAGDV" not in v["kq"])
         c = cu["S4"].get(k)
-        check(p + "S4 %s ket qua nhu a7b9c56" % k, c is not None and c["kq"] == v["kq"], v["kq"][:60])
+        check(p + "S4 %s ket qua nhu a7b9c56" % k, c is not None and _bo_cot_moi_json(c["kq"]) == _bo_cot_moi_json(v["kq"]), v["kq"][:60])
     # S5: cache
     for lab, v in moi["S5"].items():
         c = cu["S5"][lab]

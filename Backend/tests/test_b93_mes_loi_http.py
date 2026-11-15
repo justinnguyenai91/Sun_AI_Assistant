@@ -123,8 +123,11 @@ def _template_mac_dinh(entity):
 def _hang_ok(loai, loc):
     """Hang bang ky vong cho ca MES 200, tinh tu fixture: moi nhom gom _FIXTURE_ROWS dong MES;
     fixture khong co planQty/actualQty nen plan/actual = 0.0. nhap_ko co 2 nhom (PRODUCTION +
-    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap."""
-    hang = {"month": "", "docs": _FIXTURE_ROWS, "plan_qty": 0.0, "actual_qty": 0.0,
+    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap.
+    KHOAN-WH-COT-CHUANHAP-V1 (GS E264): fixture khong co actualQty/status nen moi dong
+    deu chua nhan (actual 0.0, status '') -> docs_not_received = _FIXTURE_ROWS."""
+    hang = {"month": "", "docs": _FIXTURE_ROWS, "docs_not_received": _FIXTURE_ROWS,
+            "plan_qty": 0.0, "actual_qty": 0.0,
             "fulfillment_pct": None, "factoryCode": "TMS"}
     if loai == "nhap":
         if loc == "ko":
@@ -134,9 +137,10 @@ def _hang_ok(loai, loc):
 
 
 def _cot_ok(loai):
-    """Cot bang ky vong o chieu mac dinh: chieu nhom dau tien + month/docs/cac chi so."""
+    """Cot bang ky vong o chieu mac dinh: chieu nhom dau tien + month/docs/cac chi so.
+    KHOAN-WH-COT-CHUANHAP-V1 (GS E264): cot moi docs_not_received LUON co, ngay sau 'docs'."""
     dau = "type" if loai == "nhap" else "partner_type"
-    return [dau, "month", "docs", "plan_qty", "actual_qty", "fulfillment_pct", "factoryCode"]
+    return [dau, "month", "docs", "docs_not_received", "plan_qty", "actual_qty", "fulfillment_pct", "factoryCode"]
 
 
 def _sap_hang(rows):

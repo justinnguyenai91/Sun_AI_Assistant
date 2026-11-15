@@ -358,6 +358,51 @@ def bo_pn(d):
     return {k: v for k, v in d.items() if k != "partner_name"}
 
 
+def bo_moi(d):
+    return {k: v for k, v in d.items() if k not in ("partner_name", "docs_not_received")}
+
+
+# KHOAN-WH-COT-CHUANHAP-V1 (GS E264 / luat I.Q14, doc lap voi san pham):
+# cot moi docs_not_received LUON co trong moi dong _view_grgi (thiet ke 3258:
+# payload cu chi khac cot moi) nen phep so voi ban cu phai bo cot nay ra,
+# roi kiem cot moi RIENG bang luat: actual None/0 va status khong phai
+# CANCELLED (ma D019006 trong lookup.yaml prod_status).
+_HUY = {"D019006", "CANCELLED"}
+
+
+def _chua_nhan(row):
+    a = row.get("actual_qty")
+    if a is not None and a != 0:
+        return False
+    return str(row.get("status") or "").strip().upper() not in _HUY
+
+
+def _cot_moi_dung(rows_in, moi, cu):
+    """Moi dong ket qua: docs_not_received = so dong vao cung nhom chua nhan.
+    Khoa nhom lay tu dong ban cu (chinh la dims hieu dung); month/date suy tu plan_date."""
+    cot_so = {"docs", "plan_qty", "actual_qty", "fulfillment_pct"}
+    for out, old in zip(moi, cu):
+        dims = [k for k in old if k not in cot_so]
+        dem = 0
+        for r in rows_in:
+            ok = True
+            for d in dims:
+                if d == "month":
+                    gv = str(r.get("plan_date") or "")[:7]
+                elif d == "date":
+                    gv = r.get("plan_date")
+                else:
+                    gv = r.get(d, "")
+                if gv != out[d]:
+                    ok = False
+                    break
+            if ok and _chua_nhan(r):
+                dem += 1
+        if out.get("docs_not_received") != dem:
+            return False
+    return True
+
+
 so_bo = 0
 loi_bo = []
 for b in range(300):
@@ -383,11 +428,13 @@ for b in range(300):
                 dims.insert(rnd.randint(0, len(dims)), "partner")
             kn = w._view_grgi(copy.deepcopy(n), list(dims), list(allowed))
             ko = old._view_grgi(copy.deepcopy(o), list(dims), list(allowed))
-            if [bo_pn(x) for x in kn] != ko:
+            if [bo_moi(x) for x in kn] != ko:
                 loi_bo.append("bo %d %s dims=%s: view khac ban cu (so/thu tu dong/cot)" % (b, ham, dims))
                 continue
-            if any([k for k in x if k != "partner_name"] != list(y) for x, y in zip(kn, ko)):
+            if any([k for k in x if k not in ("partner_name", "docs_not_received")] != list(y) for x, y in zip(kn, ko)):
                 loi_bo.append("bo %d %s dims=%s: thu tu cot view khac ban cu" % (b, ham, dims))
+            if not _cot_moi_dung(n, kn, ko):
+                loi_bo.append("bo %d %s dims=%s: docs_not_received sai luat" % (b, ham, dims))
             co_partner = all("partner" in y for y in ko) and bool(ko) and "partner" in ko[0]
             if not ko:
                 continue
@@ -403,7 +450,7 @@ for b in range(300):
                 loi_bo.append("bo %d %s dims=%s: co partner_name khi khong gom partner" % (b, ham, dims))
 for e in loi_bo[:10]:
     print("  ", e)
-ck("ngau nhien: %d bo (gr+gi) x 3 dims y ban cu + partner_name dung (%d loi)" % (so_bo, len(loi_bo)), not loi_bo)
+ck("ngau nhien: %d bo (gr+gi) x 3 dims y ban cu + partner_name dung + docs_not_received dung luat (%d loi)" % (so_bo, len(loi_bo)), not loi_bo)
 ck("ngau nhien: du >= 200 bo", so_bo >= 200)
 
 # ------------------------------------------------------------------ 5. chu ky ham

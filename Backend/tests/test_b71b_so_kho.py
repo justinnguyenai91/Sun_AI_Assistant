@@ -34,6 +34,51 @@ def ck(ten, ok):
         print("HONG:", ten)
 
 
+# KHOAN-WH-COT-CHUANHAP-V1 (GS E264 / luat I.Q14, doc lap voi san pham):
+# cot moi docs_not_received LUON co trong moi dong _view_grgi (thiet ke 3258:
+# payload cu chi khac cot moi) nen phep so voi ban cu phai bo cot nay ra,
+# roi kiem cot moi RIENG bang luat: actual None/0 va status khong phai
+# CANCELLED (ma D019006 trong lookup.yaml prod_status).
+_HUY = {"D019006", "CANCELLED"}
+
+
+def _chua_nhan(row):
+    a = row.get("actual_qty")
+    if a is not None and a != 0:
+        return False
+    return str(row.get("status") or "").strip().upper() not in _HUY
+
+
+def _bo_cot_moi(rows):
+    return [{k: v for k, v in r.items() if k != "docs_not_received"} for r in rows]
+
+
+def _cot_moi_dung(rows_in, moi, cu):
+    """Moi dong ket qua: docs_not_received = so dong vao cung nhom chua nhan.
+    Khoa nhom lay tu dong ban cu (chinh la dims hieu dung); month/date suy tu plan_date."""
+    cot_so = {"docs", "plan_qty", "actual_qty", "fulfillment_pct"}
+    for out, old in zip(moi, cu):
+        dims = [k for k in old if k not in cot_so]
+        dem = 0
+        for r in rows_in:
+            ok = True
+            for d in dims:
+                if d == "month":
+                    gv = str(r.get("plan_date") or "")[:7]
+                elif d == "date":
+                    gv = r.get("plan_date")
+                else:
+                    gv = r.get(d, "")
+                if gv != out[d]:
+                    ok = False
+                    break
+            if ok and _chua_nhan(r):
+                dem += 1
+        if out.get("docs_not_received") != dem:
+            return False
+    return True
+
+
 def nap_goc(rel, ten):
     """Nap ban goc 306567b cua app/adapters/<rel> thanh module trong goi app.adapters (import tuong doi van chay)."""
     t = tempfile.mkdtemp()
@@ -89,9 +134,11 @@ if WH0:
     ck("norm_inspection y goc (320 dong)", n_in == o_in)
     w, w0 = WH.WhService.__new__(WH.WhService), WH0.WhService.__new__(WH0.WhService)
     for dims in (["type"], ["month"], ["material"], ["date"]):
-        ck("view_grgi y goc dims=%s" % dims,
-           w._view_grgi(n_gr, dims, ["type", "month", "date", "material"]) ==
-           w0._view_grgi(o_gr, dims, ["type", "month", "date", "material"]))
+        moi_view = w._view_grgi(n_gr, dims, ["type", "month", "date", "material"])
+        cu_view = w0._view_grgi(o_gr, dims, ["type", "month", "date", "material"])
+        ck("view_grgi y goc dims=%s" % dims, _bo_cot_moi(moi_view) == cu_view)
+        ck("view_grgi docs_not_received dung luat dims=%s" % dims,
+           _cot_moi_dung(n_gr, moi_view, cu_view))
     for dims in (["qc_type"], ["month"], ["material"]):
         ck("view_inspection y goc dims=%s" % dims, w._view_inspection(n_in, dims) == w0._view_inspection(o_in, dims))
 

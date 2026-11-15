@@ -103,6 +103,55 @@ def strip_pn(d):
     return {k: v for k, v in d.items() if k != "partner_name"}
 
 
+# KHOAN-WH-COT-CHUANHAP-V1 (GS E264 / luat I.Q14, doc lap voi san pham):
+# cot moi docs_not_received LUON co trong moi dong _view_grgi (thiet ke 3258:
+# payload cu chi khac cot moi) nen phep so voi ban cu phai bo cot nay ra,
+# roi kiem cot moi RIENG bang luat: actual None/0 va status khong phai
+# CANCELLED (ma D019006 trong lookup.yaml prod_status).
+_HUY = {"D019006", "CANCELLED"}
+
+
+def _chua_nhan(row):
+    a = row.get("actual_qty")
+    if a is not None and a != 0:
+        return False
+    return str(row.get("status") or "").strip().upper() not in _HUY
+
+
+def _bo_cot_moi(rows):
+    return [{k: v for k, v in r.items() if k != "docs_not_received"} for r in rows]
+
+
+def _bo_cot_moi_1(row):
+    return {k: v for k, v in row.items() if k not in ("partner_name", "docs_not_received")}
+
+
+def _cot_moi_dung(rows_in, moi, cu):
+    """Moi dong ket qua: docs_not_received = so dong vao cung nhom chua nhan.
+    Khoa nhom lay tu dong ban cu (chinh la dims hieu dung); month/date suy tu plan_date."""
+    cot_so = {"docs", "plan_qty", "actual_qty", "fulfillment_pct"}
+    for out, old in zip(moi, cu):
+        dims = [k for k in old if k not in cot_so]
+        dem = 0
+        for r in rows_in:
+            ok = True
+            for d in dims:
+                if d == "month":
+                    gv = str(r.get("plan_date") or "")[:7]
+                elif d == "date":
+                    gv = r.get("plan_date")
+                else:
+                    gv = r.get(d, "")
+                if gv != out[d]:
+                    ok = False
+                    break
+            if ok and _chua_nhan(r):
+                dem += 1
+        if out.get("docs_not_received") != dem:
+            return False
+    return True
+
+
 def ngr(code, name, plan_qty=100, actual_qty=50, material="M1", date="2026-12-31"):
     """Tao mot hang da chuan hoa (giuong output cua _norm_gr) de test _view_grgi."""
     return {
@@ -274,8 +323,10 @@ o_res = _old_view_grgi(copy.deepcopy(o_gr), dims_wp, ALLOWED, w._bucket)
 ck("view_grgi(partner): so dong y ban cu", len(n_res) == len(o_res))
 ck("view_grgi(partner): moi co partner_name", all("partner_name" in r for r in n_res))
 ck("view_grgi(partner): cu khong co partner_name", all("partner_name" not in r for r in o_res))
-ck("view_grgi(partner): cot khac partner_name y ban cu",
-   all(strip_pn(nr) == orow for nr, orow in zip(n_res, o_res)))
+ck("view_grgi(partner): cot cu y ban cu",
+   all(_bo_cot_moi_1(nr) == orow for nr, orow in zip(n_res, o_res)))
+ck("view_grgi(partner): docs_not_received dung luat",
+   _cot_moi_dung(n_gr, n_res, o_res))
 
 # --- _view_grgi comparison (khong co partner trong dims) ---
 dims_np = ["type", "material", "month"]
@@ -283,12 +334,14 @@ n_res2 = w._view_grgi(copy.deepcopy(n_gr), dims_np, ALLOWED)
 o_res2 = _old_view_grgi(copy.deepcopy(o_gr), dims_np, ALLOWED, w._bucket)
 ck("view_grgi(khong partner): so dong y ban cu", len(n_res2) == len(o_res2))
 ck("view_grgi(khong partner): khong co partner_name", all("partner_name" not in r for r in n_res2))
-ck("view_grgi(khong partner): cot y ban cu", n_res2 == o_res2)
+ck("view_grgi(khong partner): cot cu y ban cu", _bo_cot_moi(n_res2) == o_res2)
+ck("view_grgi(khong partner): docs_not_received dung luat",
+   _cot_moi_dung(n_gr, n_res2, o_res2))
 
 # --- so sanh thu tu dong (order) ---
 ck("view_grgi(partner): thu tu dong y ban cu",
-   [tuple(sorted(strip_pn(r).items())) for r in n_res] ==
-   [tuple(sorted(strip_pn(r).items())) for r in o_res])
+   [tuple(sorted(_bo_cot_moi_1(r).items())) for r in n_res] ==
+   [tuple(sorted(_bo_cot_moi_1(r).items())) for r in o_res])
 
 # ============================================================ Final
 print("DAT — 0 loi / %d ca" % N if not HONG else "HONG — %d loi / %d ca" % (len(HONG), N))
