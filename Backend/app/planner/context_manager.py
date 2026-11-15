@@ -63,6 +63,38 @@ def bo_sung_nha_may_phien(ctx: Dict[str, Any], factory_code: Any) -> Dict[str, A
     return ctx
 
 
+def _factory_codes(frame: Any) -> list:
+    """Distinct factory codes of a validated frame, upper-cased, in order."""
+    if not isinstance(frame, dict):
+        return []
+    codes = frame.get("nha_may")
+    if not isinstance(codes, (list, tuple)):
+        return []
+    return list(dict.fromkeys(str(x).strip().upper() for x in codes if isinstance(x, str) and x.strip()))
+
+
+def frame_has_factory_span(frame: Any) -> bool:
+    """Whether a frame carries a non-empty factory span (nha_may_nguyen_van).
+
+    The pre-CT1511 data-turn evidence: a non-empty span alone proves the
+    turn named a factory, whatever the resolved codes look like. Pure."""
+    if not isinstance(frame, dict):
+        return False
+    span = frame.get("nha_may_nguyen_van")
+    if isinstance(span, str):
+        return bool(span.strip())
+    return bool(isinstance(span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in span))
+
+
+def frame_has_factory_code(frame: Any) -> bool:
+    """Whether a frame carries at least one resolved factory code.
+
+    The pre-CT1511 validated-turn-frame evidence: the turn frame's codes
+    exist exactly when the ticket named a factory the question confirms.
+    Pure."""
+    return bool(_factory_codes(frame))
+
+
 def frame_names_factory(frame: Any) -> bool:
     """Whether a validated frame explicitly names exactly one factory.
 
@@ -73,19 +105,11 @@ def frame_names_factory(frame: Any) -> bool:
     an inherited or multi-factory scope never becomes the session's
     single factory from this turn alone. The caller supplies the value
     to save (the already-validated turn factory); this helper only
-    answers whether the frame names one. Pure."""
-    if not isinstance(frame, dict):
-        return False
-    span = frame.get("nha_may_nguyen_van")
-    has_span = bool(str(span).strip()) if isinstance(span, str) else bool(
-        isinstance(span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in span))
-    if not has_span:
-        return False
-    codes = frame.get("nha_may")
-    if not isinstance(codes, (list, tuple)):
-        return False
-    uniq = list(dict.fromkeys(str(x).strip().upper() for x in codes if isinstance(x, str) and x.strip()))
-    return len(uniq) == 1
+    answers whether the frame names one. Pure. The exactly-one-code
+    condition applies only where this helper is called (the catalogue
+    branch in app.py); data turns use frame_has_factory_span /
+    frame_has_factory_code instead."""
+    return frame_has_factory_span(frame) and len(_factory_codes(frame)) == 1
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -760,18 +784,20 @@ class ContextManager:
         # session context; the previously saved factory stays (update_context
         # only writes the keys it is given). A plan without a frame
         # (turn_record's no-planner synthesis) has no span by construction.
+        # The span check keeps its pre-CT1511 meaning here (span alone is
+        # evidence); the exactly-one-code condition lives only in
+        # frame_names_factory, used by the catalogue branch in app.py.
         _khung = semantic_plan.get("khung") if isinstance(semantic_plan, dict) else None
-        _has_span = frame_names_factory(_khung)
+        _has_span = frame_has_factory_span(_khung)
         if not _has_span:
             # E158-B102: the schema path never carries "khung" on the semantic
             # plan (to_semantic_plan builds params only), so the span above
             # can never be seen here. The validated turn frame carries the
             # same evidence instead: its resolved factory codes exist exactly
-            # when the ticket named a factory the question confirms (the
-            # codes are resolved from the span, so a frame with codes always
-            # carries one). A template-path turn has no frame, so its
-            # request-context factory still does not become session context.
-            _has_span = frame_names_factory(_turn_frame())
+            # when the ticket named a factory the question confirms.
+            # A template-path turn has no frame, so its request-context
+            # factory still does not become session context.
+            _has_span = frame_has_factory_code(_turn_frame())
         if not _has_span:
             # E158-B102: a multi-factory turn names no factory in its
             # question (the factories come from the request's factoryCodes),

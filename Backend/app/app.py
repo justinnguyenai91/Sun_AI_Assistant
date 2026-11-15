@@ -5094,6 +5094,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.planner.context_manager import frame_names_factory as _frame_names_factory
                 if _frame_names_factory(tool_plan.get("khung") if isinstance(tool_plan, dict) else None):
                     await context_manager.update_context(session_id, {"factory_code": _fc_dm})
+            except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                raise
             except Exception as _catalogue_context_error:  # noqa: BLE001 - saving context is additive only
                 logger.warning("[Catalogue] failed to save explicit factory to context: %s", type(_catalogue_context_error).__name__)
             _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
