@@ -1787,6 +1787,56 @@ async def _frame_51_plan(frame, resolved, indexes, b, loc, sentence_factory, too
     return {"runs": scope.get("runs") or [], "blocked": blocked, "unknown": scope.get("unknown") or [], "factories": factories, "denied": denied, "metrics": metrics}
 
 
+def _filter_value_candidates(value) -> list:
+    """Text candidates of one response cell for a filter-value check.
+
+    A cell may be a plain code, an object carrying its own code / name, or
+    a list of those; anything else yields no candidate.
+    """
+    if isinstance(value, dict):
+        out = []
+        for field in ("code", "name"):
+            inner = value.get(field)
+            if isinstance(inner, (str, int)) and str(inner).strip():
+                out.append(str(inner))
+        return out
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            out.extend(_filter_value_candidates(item))
+        return out
+    if isinstance(value, (str, int)) and str(value).strip():
+        return [str(value)]
+    return []
+
+
+def _unchecked_filter_status(rows, code, columns) -> str:
+    """GS E249 (3): verify one unchecked filter against the turn's own rows.
+
+    Returns "no_column" when a row carries none of the configured columns
+    (or a column without a readable value), "mismatch" when a checked row
+    value differs from the typed code, and "matched" when every row
+    matches. A row is read through the first configured column that
+    carries a value. Comparison uses the code normalisation the catalogue
+    code already applies elsewhere: strip, then upper-case.
+    """
+    wanted = str(code or "").strip().upper()
+    for row in rows:
+        if not isinstance(row, dict):
+            return "no_column"
+        candidates = []
+        for column in columns:
+            if column in row:
+                candidates = _filter_value_candidates(row.get(column))
+                if candidates:
+                    break
+        if not candidates:
+            return "no_column"
+        if not any(candidate.strip().upper() == wanted for candidate in candidates):
+            return "mismatch"
+    return "matched"
+
+
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
@@ -1936,8 +1986,12 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     _g3_ve_cu = True
                     break
                 if not _mc_g3.has_endpoint(_g3_cap):
-                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_catalog_unchecked", locale, typed=_g3_typed), None)}
-                    break
+                    # GS E249 (3): a filter key with no catalogue endpoint no longer
+                    # stops the turn; the typed value runs as an unchecked filter
+                    # and the answer phase verifies it against the turn's rows.
+                    _g3_ket_qua.setdefault("ma_go", {})[_g3_van] = _g3_khoa
+                    _g3_nguon[_g3_van] = "unchecked"
+                    continue
                 _g3_cat = await _dw_g3.lookup_catalog_element(_g3_fc_api, _g3_van, adapter=_mc_g3.adapter_for(_g3_cap))
                 if _g3_cat.get("available") and _g3_cat.get("found"):
                     _g3_ket_qua.setdefault("ma_go", {})[str(_g3_cat.get("code") or _g3_van)] = _g3_khoa
@@ -5198,6 +5252,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # B65-7 turn 2 (1860/1861): machine code/name -> CHECK in the warehouse catalogue of the turn factory (E138-R2: args.factory, never raw text); ambiguous / off -> ask back, error -> old path.
         _ma_go_kq = None
+        _unchecked_filters: list = []
+        _unchecked_note = ""
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
             _fc_mg = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), _mc_mg.get("factoryCode"), _mc_mg.get("factory"))
@@ -5213,6 +5269,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _r_mg.get("ma_go"):
             planner_request["_ma_go"] = dict(_r_mg["ma_go"])
             logger.info("[MaGo] %s", _r_mg["ma_go"])
+        # GS E249 (3): unchecked filters of this turn (typed value + filter key +
+        # cleaned display value); the answer phase verifies them against the rows.
+        _mg_sources = _r_mg.get("ma_go_nguon") if isinstance(_r_mg.get("ma_go_nguon"), dict) else {}
+        for _code_u, _source_u in _mg_sources.items():
+            _key_u = _r_mg["ma_go"].get(_code_u) if isinstance(_r_mg.get("ma_go"), dict) else None
+            if _source_u == "unchecked" and _key_u:
+                _unchecked_filters.append({"code": str(_code_u), "filter_key": str(_key_u),
+                                           "typed": ktl._sach_ten(_code_u)})
         if _r_mg.get("khung_51"):
             planner_request["_khung_51"] = _r_mg["khung_51"]
         if _r_mg.get("hoi"):
@@ -6001,6 +6065,43 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception:
             result_count = None
 
+        # GS E249 (3): verify this turn's unchecked filters against its own rows
+        # (no extra MES call). Empty -> the no-data sentence for the typed value;
+        # a row that differs, or no column to check -> the unverified sentence
+        # and no figures at all; every row matching -> figures plus a short note.
+        if _unchecked_filters and isinstance(result, list):
+            from app.adapters import mes_catalog as _mc_check
+
+            _plan_check = planner_response.get("_execution_plan") if isinstance(planner_response, dict) else None
+            _fs_check = (_plan_check.get("filters") if isinstance(_plan_check, dict)
+                         and isinstance(_plan_check.get("filters"), dict) else {})
+            _period_check = _period_phrase(str(_fs_check.get("from") or ""), str(_fs_check.get("to") or ""), locale)
+            _block_sentence = ""
+            _notes_check: list = []
+            for _item_check in _unchecked_filters:
+                if not result:
+                    _block_sentence = ktl.cau("unchecked_filter_no_data", locale,
+                                              typed=_item_check["typed"], period=_period_check)
+                    break
+                _status_check = _unchecked_filter_status(
+                    result, _item_check["code"], _mc_check.response_columns(_item_check["filter_key"]))
+                if _status_check != "matched":
+                    _block_sentence = ktl.cau("unchecked_filter_unverified", locale, typed=_item_check["typed"])
+                    break
+                _notes_check.append(ktl.cau("unchecked_filter_direct_note", locale, typed=_item_check["typed"]))
+            if _block_sentence:
+                kiem_so.ghi_nguon(van_ban=_block_sentence)
+                await _persist_exchange(_block_sentence)
+                return JSONResponse(content={
+                    "user_input": user_input,
+                    "intent": {"intent": "data", "source": "unchecked_filter"},
+                    "decision": {"mode": "data", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _block_sentence,
+                    "session_id": session_id,
+                })
+            _unchecked_note = "\n".join(_notes_check)
+
         # Extract and save context for future queries
         try:
             # Ngu canh da luu o diem chot (finally ben tren, luu_ngu_canh_luot); o day chi don ban nhan.
@@ -6249,6 +6350,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as e:  # noqa: BLE001
                 logger.warning("[NguongGiaDinh] khong noi duoc phan dem: %s", type(e).__name__)
 
+
+        if _unchecked_note and isinstance(result, list) and result:
+            kiem_so.ghi_nguon(van_ban=_unchecked_note)
+            analysis_text = ((analysis_text or "").rstrip() + "\n\n" + _unchecked_note).strip()
 
         debug_payload = None
         if isinstance(context, dict) and context.get("debug") is True:
