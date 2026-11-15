@@ -211,6 +211,18 @@ CASES = [
     ("Oct 14, 2026", ("2026-10-14", "2026-10-14"), date(2026, 10, 11)),
     ("Sept. 9th", ("2026-09-09", "2026-09-09"), date(2026, 10, 11)),
     ("on Dec 1 2026", ("2026-12-01", "2026-12-01"), date(2026, 10, 11)),
+    # KHOAN-B58-THOIGIAN-V5 (W): a stated year right before "thang M ngay D"
+    # supplies the day's year at EVERY run date; the nearest-past guess must
+    # not override the year the user stated.
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2026, 3, 31)),
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2026, 1, 1)),
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
+    ("nam 2026 thang 9 ngay 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
+    # Feb 29 does not exist in the stated year 2026: no single day may be
+    # invented in another year; the result is the stated year (the old read).
+    ("năm 2026 tháng 2 ngày 29", ("2026-01-01", "2026-12-31"), date(2028, 2, 29)),
+    # The year-after form already read with the stated year; keep it pinned.
+    ("tháng 9 ngày 5 năm 2026", ("2026-09-05", "2026-09-05"), date(2026, 3, 31)),
 ]
 
 

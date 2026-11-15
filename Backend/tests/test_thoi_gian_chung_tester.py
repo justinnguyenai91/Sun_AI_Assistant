@@ -445,8 +445,27 @@ def _b58tg_doi_co_chu_dich(s, d, a, b):
        the new reader drops the invented day and keeps only the month.
     N4 new=None, old=day_text (en): the old single day sat inside a since phrase, a decimal
        number, or a JS Date.toString value (hh:mm:ss + GMT offset); all three are removals
-       required by V4 groups S/T/U, so the new reader returns None."""
+       required by V4 groups S/T/U, so the new reader returns None.
+    KHOAN-B58-THOIGIAN-V5 classes (narrow: new key + old key + text shape, one reason each):
+    W5 new=day_text, old=year (vi): the string states a year ("nam/cua/trong YYYY", with or
+       without diacritics, only spaces/comma/dash between) right before "thang M ngay D";
+       the old reader kept only the year and silently lost the stated day, so the new one
+       returns exactly that day (from == to) in the stated year, and the date must exist.
+    J5 new=date_range, old=month (mixed): the string states an EN day range with an
+       explicit year BEFORE a separate VI "thang M" phrase; the old reader kept only that
+       later month, the new one returns the range stated first, with ends matching the
+       days/months/year written in the range text.
+    W5b new=None, old=year (vi): same year-first phrase as W5 but the day carries a
+       second, different year tail ("/YYYY", "-YYYY" or "nam YYYY"); two stated years
+       conflict, so the new reader asks back (the centre's month_year_mo_ho rule)
+       instead of silently keeping one day, while the old reader kept the first year."""
     if b is None:
+        # W5b: old kept the first stated year; the phrase also states a conflicting
+        # second year right after the day, so the new reader asks back (None).
+        if isinstance(a, dict) and a.get("key") == "year":
+            m = re.search(r"(?:n[a\u0103]m|c[u\u1EE7]a|tr[o\u00F2]ng)\s*((?:19|20)\d{2})\s*(?:[-\u2013,]\s*)?th[a\u00E1]ng\s*(?:1[0-2]|0?[1-9])\s*(?:,\s*)?ng[a\u00E0]y\s*\d{1,2}\s*(?:/|-|n[a\u0103]m\s*)((?:19|20)\d{2})\b", s, re.I)
+            if m and m.group(2) != m.group(1) and a["from"] == "%s-01-01" % m.group(1):
+                return True
         # N4: narrow removals only (see docstring): old key day_text, and its span in s is
         # right after "since", or right before a decimal tail, or the string is a JS date value.
         if not isinstance(a, dict) or a.get("key") != "day_text":
@@ -488,10 +507,42 @@ def _b58tg_doi_co_chu_dich(s, d, a, b):
     if bk == "day_full" and ak == "month_year":
         return bool(re.fullmatch(r"\s*(?:19|20)\d{2}\s*\uB144\s*(?:1[0-2]|0?[1-9])\s*\uC6D4\s*\d{1,2}\s*\uC77C\s*", t)) and b["from"][:7] == a["from"][:7]
     if bk == "day_text" and ak == "year":
+        # W5 (V5, checked before the looser class F below): a stated year right before
+        # "thang M ngay D"; old is exactly that whole year, new is exactly that day.
+        m = re.search(r"(?:n[a\u0103]m|c[u\u1EE7]a|tr[o\u00F2]ng)\s*((?:19|20)\d{2})\s*(?:[-\u2013,]\s*)?th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\s*(?:,\s*)?ng[a\u00E0]y\s*(\d{1,2})\b", s, re.I)
+        if m:
+            yy, mm, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            try:
+                date(yy, mm, dd)
+            except ValueError:
+                return False
+            idx = s.find(t) if t else -1
+            return (a["from"] == "%04d-01-01" % yy and a["to"] == "%04d-12-31" % yy
+                    and b["from"] == b["to"] == "%04d-%02d-%02d" % (yy, mm, dd)
+                    and idx >= m.start() and idx + len(t) <= m.end())
         m = re.search(r"n[a\u0103]m\s*((?:19|20)\d{2})\s*th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\s*ng[a\u00E0]y\s*(\d{1,2})\b", s, re.I)
         return bool(m) and b["from"] == "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
     if bk == "day_month" and a is None:
         return bool(re.fullmatch(r"\s*(?:on|for|by|before|after|since|until|from)\s+\d{1,2}/\d{1,2}\s*", t, re.I))
+    if bk == "date_range" and ak == "month":
+        # J5 (V5): the old month is a faithful read of a separate VI "thang M" phrase
+        # stated AFTER the new EN range in the same string; the range carries an
+        # explicit year and its ends match the days/months/year written in its text.
+        at = a.get("text") or ""
+        ib, ia = (s.find(t) if t else -1), (s.find(at) if at else -1)
+        if 0 <= ib < ia:
+            am = re.search(r"th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\b", at, re.I)
+            months = [thang_en[x.lower()] for x in re.findall(
+                r"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b", t, re.I)]
+            years = re.findall(r"(?:19|20)\d{2}", t)
+            day_nums = [int(x) for x in re.findall(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?(?!\d)", t, re.I)]
+            if (am and int(am.group(1)) == int(a["from"][5:7]) and years
+                    and len(months) in (1, 2) and len(day_nums) >= 2):
+                y0 = int(years[-1])
+                y1 = y0 + 1 if months[-1] < months[0] else y0
+                if (b["from"] == "%04d-%02d-%02d" % (y0, months[0], day_nums[0])
+                        and b["to"] == "%04d-%02d-%02d" % (y1, months[-1], day_nums[-1])):
+                    return True
     if bk == "date_range" and ak in (None, "month", "month_year", "day_text"):
         # R4: both stated days and month(s) must be exactly the new range ends.
         if not re.search(r"\u2013|\u2014|->|\u2192|\b(?:to|until|through|thru)\b|\d\s*-\s*\d", t):

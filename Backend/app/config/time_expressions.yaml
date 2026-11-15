@@ -525,11 +525,21 @@ expressions:
       ko: ['(?P<y1>\d{4})\s*년\s*(?:부터|@GACH@)\s*(?P<y2>\d{4})\s*년']
 
   # "ngay 15 thang 8 (nam 2025)": dat truoc muc thang, neu khong chi ra ca thang 8
+  # KHOAN-B58-THOIGIAN-V5: the year-less "thang M ngay D" pattern below carries
+  # fixed-width negative lookbehinds for a stated year right before it
+  # ("nam/cua/trong YYYY", spaces/comma/dash only). This entry is tried before the
+  # year-first day_text entry further down, so without the lookbehinds the year-less
+  # pattern took the day and guessed its year by the nearest-past rule, silently
+  # overriding the stated year. With them, the year-first entry supplies the year;
+  # when that entry declines (a day that does not exist in the stated year, or a
+  # conflicting "/YYYY" tail) the year-less pattern cannot steal the day either:
+  # the phrase falls to the ask-back entry (month_year_mo_ho) or, for Feb 29, to
+  # the stated year itself.
   - key: day_text
     rule: day
     patterns:
       vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?',
-           'th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
+           '(?<!n[aă]m\s\d{4}\s)(?<!n[aă]m\s\d{4},\s)(?<!n[aă]m\s\d{4}\s[-–]\s)(?<!c[uủ]a\s\d{4}\s)(?<!c[uủ]a\s\d{4},\s)(?<!c[uủ]a\s\d{4}\s[-–]\s)(?<!trong\s\d{4}\s)(?<!trong\s\d{4},\s)(?<!trong\s\d{4}\s[-–]\s)th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
       # KHOAN-B58-THOIGIAN-V4 (all en day patterns below): a day right after "since" is not a
       # single day (the full-name form already reads as None), and the day digits must not be
       # the integer part of a decimal number ((?![.,]\d) right after the day group). Pattern 2
@@ -561,10 +571,15 @@ expressions:
     rule: day
     patterns:
       vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<year>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?P<month>1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?ng[aà]y@KT@(?P<day>[12]\d|3[01]|0?[1-9])(?!\d)(?!@KT@(?:/|-|n[aă]m)@KT@\d)']
+  # KHOAN-B58-THOIGIAN-V5: the first VI pattern below excludes the Feb 29 tail
+  # (month 2 + "ngay 29"). Feb 29 is a real day in leap years, so a stated
+  # non-leap year makes the DAY unusable, not the phrase ambiguous: the reader
+  # falls through to the stated year (the old result) instead of asking back.
+  # Days that never exist (Feb 30, Sep 31) keep the ask-back below.
   - key: month_year_mo_ho
     rule: hoi_lai
     patterns:
-      vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?:19|20)\d{2}(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?:1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?(?:/|-|n[aă]m|ng[aà]y)@KT@\d',
+      vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?:19|20)\d{2}(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?!0?2(?!\d)@KT@(?:,@KT@)?ng[aà]y@KT@29(?!\d))(?:1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?(?:/|-|n[aă]m|ng[aà]y)@KT@\d',
            # "nam 0000 thang 9": nam ngoai 1900..2100 dung truoc -> truoc bo nam, ra thang 9 nam nay im lang
            '\bn[aă]m@KT@(?!(?:19|20)\d{2}(?!\d))\d{4}(?!\d)@KT@(?:[-–,]@KT@)?(?:th[aá]ng|qu[yý])@KT@\d']
   - key: month_year
