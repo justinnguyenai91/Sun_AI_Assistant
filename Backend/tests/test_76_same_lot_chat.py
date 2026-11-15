@@ -217,7 +217,7 @@ def service_part():
           and "S-NOLOT" in t and "không có lô" in t, t)
     out, t = _txt_same_lot("FAC01", "S-UNKNOWN")
     check("4: unknown serial -> tvs_not_found", out["status"] == "not_found"
-          and "S-UNKNOWN" in t and "FAC01" in t and "Không tìm thấy" in t, t)
+          and "S-UNKNOWN" in t and "TMS" in t and "FAC01" not in t and "Không tìm thấy" in t, t)
     # 5. en + ko carry the same facts (one case each)
     out, te = _txt_same_lot("FAC01", "S-T1", "en")
     check("5: en counts + model note", "Total 5 serials in the lot: 1 defective, 1 unknown, 3 clean." in te
@@ -228,7 +228,7 @@ def service_part():
     # 6. Wrong factory: a FAC01 serial is not visible from DJVN1
     out, t = _txt_same_lot("DJVN1", "S-T1")
     check("6: FAC01 serial not found from DJVN1", out["status"] == "not_found"
-          and "S-T1" in t and "DJVN1" in t, t)
+          and "S-T1" in t and "DJVN" in t and "DJVN1" not in t, t)
 
 
 # ----------------------------------------------------------------------------- dw_reader path
@@ -522,7 +522,7 @@ def chat_part():
     # GS E244 / KHOAN-412-DOC-V1: a request factoryCode DJVN (resent by the frontend,
     # not named in this question) is not explicit -> the serial's own factory is used.
     check("e2e: request factoryCode not explicit -> serial's factory", code == 200
-          and "26090501" in t and "FAC01" in t and "Không tìm thấy" not in t, (code, t[:200]))
+          and "26090501" in t and "TMS" in t and "FAC01" not in t and "Không tìm thấy" not in t, (code, t[:200]))
 
 
 

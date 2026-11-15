@@ -130,6 +130,7 @@ UNIT = [
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
+    ("KHOAN-TRACE-LOCALE: cau truy vet khong dau co ma serial/lo/tem giu tieng Viet (ma la token trung tinh), tieu de truy vet dung ten hien thi TMS/DJVN thay ma FAC01/DJVN1", ["tests/test_trace_locale.py"], ""),
     ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py"], ""),
     ("B112 fix người chấm", ["tests/test_rv_B112_FIX.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
