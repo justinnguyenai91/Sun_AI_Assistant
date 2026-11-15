@@ -2492,6 +2492,14 @@ _DATA_ENTITY_LABEL_KEYS = {
     "production": "empty_label_production",
     "oee": "empty_label_oee",
 }
+# Frame-line labels for the data entities: the frame names the bare metric, so it
+# reads a frame_label_* triple from khung_tra_loi instead of trimming the
+# empty-result label per locale here (the old trim knew only the vi prefix and
+# the en suffix, so ko kept its data word in the frame line).
+_DATA_FRAME_LABEL_KEYS = {
+    "production": "frame_label_production",
+    "oee": "frame_label_oee",
+}
 
 
 def _entity_label(entity: str, locale: str):
@@ -3177,10 +3185,12 @@ def _dong_bo_loc(plan: dict, locale) -> str:
     return ktl.cau("loc_dong", locale, ds=" · ".join(phan))
 
 
-# Thuc the cua cong cu dac biet (tra som, khong qua planner) — chi dung cho dong khung
-_KHUNG_NHAN_RIENG = {
-    "serial_count": ("số serial", "serial count"),
-    "trace": ("truy vết", "trace"),
+# Special-tool entities (early return, not through the planner) — frame line only.
+# Their labels also live in khung_tra_loi as frame_label_* triples, for the same
+# reason as the data entities above: a local (vi, en) pair made ko print English.
+_KHUNG_NHAN_RIENG_KEYS = {
+    "serial_count": "frame_label_serial_count",
+    "trace": "frame_label_trace",
 }
 
 
@@ -3193,10 +3203,11 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
         plan = plan if isinstance(plan, dict) else {}
         fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
         ent = str(plan.get("entity") or "")
-        cs = _entity_label(ent, locale)
+        frame_key = _DATA_FRAME_LABEL_KEYS.get(ent)
+        cs = ktl.cau(frame_key, locale) if frame_key else _entity_label(ent, locale)
         if cs is None:
-            lp = _KHUNG_NHAN_RIENG.get(ent)
-            cs = ktl.chon_cap(lp[0], lp[1], locale) if lp else None
+            skey = _KHUNG_NHAN_RIENG_KEYS.get(ent)
+            cs = ktl.cau(skey, locale) if skey else None
         if cs and cs.startswith("dữ liệu "):
             cs = cs[len("dữ liệu "):]
         if cs and cs.endswith(" data"):

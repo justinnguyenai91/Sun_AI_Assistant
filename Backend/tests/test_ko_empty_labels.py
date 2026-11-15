@@ -150,6 +150,49 @@ def main():
     check("frame line ko exists and carries the ko label",
           isinstance(frame, str) and "불량" in frame and "defects" not in frame, frame)
 
+    # ---- 8. frame line (V2): every entity x vi/en/ko names the bare metric.
+    # The frame label is the empty label trimmed of its generic data word:
+    # vi drops the data prefix, en drops the data suffix, ko drops the data
+    # suffix word (production and oee are the only entities whose empty label
+    # carries that word). Expected values below are written from the brief;
+    # the frame builder capitalizes the first letter of the metric.
+    FRAME_EXPECTED = {
+        "loss_time": ("Loss time (thời gian dừng máy)", "Downtime (loss time)", "설비 정지 시간"),
+        "defect": ("Lỗi", "Defects", "불량"),
+        "maintenance": ("Lượt bảo trì", "Maintenance records", "보전"),
+        "inspection": ("Phiếu kiểm tra chất lượng", "Inspection records", "품질 검사"),
+        "goods_receipt": ("Phiếu nhập kho", "Goods receipts", "입고"),
+        "goods_issue": ("Phiếu xuất kho", "Goods issues", "출고"),
+        "production": ("Sản lượng", "Production", "생산량"),
+        "oee": ("OEE", "OEE", "OEE"),
+    }
+    for entity, want in FRAME_EXPECTED.items():
+        for locale, idx in (("vi", 0), ("en", 1), ("ko", 2)):
+            frame = appmod._khung_tu_ke_hoach(plan(entity, "2026-09-01", "2026-09-30"), locale)
+            check("%s frame %s opens with the bare metric" % (entity, locale),
+                  isinstance(frame, str) and frame.startswith("**%s** · TMS · " % want[idx]), frame)
+        frame_ko = appmod._khung_tu_ke_hoach(plan(entity, "2026-09-01", "2026-09-30"), "ko")
+        check("%s frame ko has no Latin label word" % entity,
+              isinstance(frame_ko, str) and not latin_words(frame_ko), frame_ko)
+        check("%s frame ko has no data suffix word" % entity,
+              isinstance(frame_ko, str) and " 데이터" not in frame_ko, frame_ko)
+
+    # ---- 9. frame line of the special tools (serial_count / trace): these are
+    # frame-only labels, so they follow the same rule — ko gets its own label,
+    # vi/en keep the exact root wording (the frame builder capitalizes it).
+    SPECIAL_FRAME_EXPECTED = {
+        "serial_count": ("Số serial", "Serial count", "시리얼 수"),
+        "trace": ("Truy vết", "Trace", "추적"),
+    }
+    for entity, want in SPECIAL_FRAME_EXPECTED.items():
+        for locale, idx in (("vi", 0), ("en", 1), ("ko", 2)):
+            frame = appmod._khung_tu_ke_hoach(plan(entity, "2026-09-01", "2026-09-30"), locale)
+            check("%s frame %s opens with its label" % (entity, locale),
+                  isinstance(frame, str) and frame.startswith("**%s** · TMS · " % want[idx]), frame)
+        frame_ko = appmod._khung_tu_ke_hoach(plan(entity, "2026-09-01", "2026-09-30"), "ko")
+        check("%s frame ko has no Latin label word" % entity,
+              isinstance(frame_ko, str) and not latin_words(frame_ko), frame_ko)
+
     # ---- 7. source guard: the local (vi, en) pairs are gone from app.py
     src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
     check("app.py no longer defines the local (vi, en) label pairs",

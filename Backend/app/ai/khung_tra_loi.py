@@ -766,6 +766,14 @@ _CAU: Dict[str, tuple] = {
     "empty_label_goods_issue": ("phiếu xuất kho", "goods issues", "출고"),
     "empty_label_production": ("dữ liệu sản lượng", "production data", "생산량 데이터"),
     "empty_label_oee": ("dữ liệu OEE", "OEE data", "OEE 데이터"),
+    # Frame-line labels (app._khung_tu_ke_hoach): the frame names the bare metric, without the
+    # generic data word of the empty-result labels (vi drops the data prefix, en drops the data
+    # suffix, ko drops the data suffix word). One triple per data entity here, so app.py carries
+    # no locale word of its own and ko cannot fall back to the empty-result wording.
+    "frame_label_production": ("sản lượng", "production", "생산량"),
+    "frame_label_oee": ("OEE", "OEE", "OEE"),
+    "frame_label_serial_count": ("số serial", "serial count", "시리얼 수"),
+    "frame_label_trace": ("truy vết", "trace", "추적"),
     "ky_ngay": ("ngày %(d)s", "on %(d)s", "%(d)s"),
     "ky_thang": ("tháng %(m)d/%(y)d", "in %(m02)s/%(y)d", "%(y)d년 %(m)d월"),
     "ky_nam": ("năm %(y)d", "in %(y)d", "%(y)d년"),

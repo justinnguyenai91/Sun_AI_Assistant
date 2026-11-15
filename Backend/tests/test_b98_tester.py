@@ -378,7 +378,7 @@ def phan_t1(client, nhan=""):
 CAU_LOSS = {"vi": "thời gian dừng máy hôm nay TMS theo line", "en": "downtime today TMS by line",
             "ko": "오늘 TMS 라인별 정지 시간"}
 KHUNG_LOSS = {"vi": "**Loss time (thời gian dừng máy)** · ", "en": "**Downtime (loss time)** · ",
-              "ko": "**Downtime (loss time)** · "}
+              "ko": "**설비 정지 시간** · "}
 KY_HN = {"vi": "hôm nay %s, tính đến 14:37 — kỳ đang mở" % d(HN),
          "en": "today %s, as of 14:37 — period still open" % d(HN),
          "ko": "오늘 %s, 14:37 기준 — 진행 중인 기간" % d(HN)}
@@ -534,7 +534,7 @@ def phan_t8(client):
 CAU_DS = {"vi": "Đếm số serial đi qua máy EOLE 1 từ 8 giờ đến 10 giờ hôm nay",
           "en": "How many serials passed machine EOLE 1 from 8:00 to 10:00 today",
           "ko": "오늘 8시부터 10시까지 EOLE 1 기계를 지나간 시리얼 수"}
-KHUNG_DS = {"vi": "**Số serial** · ", "en": "**Serial count** · ", "ko": "**Serial count** · "}
+KHUNG_DS = {"vi": "**Số serial** · ", "en": "**Serial count** · ", "ko": "**시리얼 수** · "}
 MAY = {"ma": "TMS-050-0001", "ten": "EOLE 1", "process_id": 90, "so_may": 1}
 SCAN = []
 

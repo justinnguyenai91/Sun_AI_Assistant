@@ -72,6 +72,13 @@ CHUOI = [
     ("g_ok_ko", "ko", [("TMS 2026년 6월 라인별 생산량", OK), ("어느 라인이 가장 높아?", OK)]),
 ]
 TEN_CHUOI = [c[0] for c in CHUOI]
+# KHOAN-KO-NHAN-RONG-V2: the only chains whose old-tree (16eff9e) chat_text is re-labelled to the
+# new Korean frame wording before comparison. The old tree printed the English frame word inside
+# Korean answers (Production / the Production frame of the defect chain); the new tree prints the
+# Korean frame label, which is itself the bug this package fixes, so the old text is mapped to the
+# new absolute Korean string and the new text is pinned absolutely at each use. A guard check in
+# section F/G pins this set exactly (same pattern as OLD_TREE_SKIP in test_b93c_tester.py).
+KO_FRAME_CASES = ("g_ok_ko", "h_ko_def_ok")
 CTX_KHOA = ("factory_code", "last_time_from", "last_time_to", "last_entity", "last_group_by", "last_metrics",
             "line_codes", "model_codes", "process_types")
 
@@ -735,6 +742,8 @@ check("F self-check: same sentence under another error code fails",
 # ---------------------------------------------------------------- F/G. so voi 16eff9e (git archive)
 CHUOI_SO_LOI = ["h_vi_oee", "h_en_dt", "h_ko_def", "h_vi_401", "h_vi_ct", "b_nhom_vi", "a_truoc_vi", "a_truoc_en"]
 CHUOI_SO_OK = ["g_rong", "g_ok_en", "g_ok_ko", "h_vi_oee_ok", "h_en_dt_ok", "h_ko_def_ok", "h_vi_401_ok", "b_nhom_ok"]
+check("KO_FRAME_CASES is exactly the two Korean frame chains (guard)",
+      KO_FRAME_CASES == ("g_ok_ko", "h_ko_def_ok"), KO_FRAME_CASES)
 tmp = tempfile.mkdtemp(prefix="b102t_goc_")
 try:
     g = subprocess.run(["true"]) if TINH else subprocess.run(["git", "-C", os.path.dirname(BACKEND), "archive", GOC, "Backend"], capture_output=True,
@@ -833,12 +842,25 @@ try:
                                   all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
                             va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
                             vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
+                            # KHOAN-KO-NHAN-RONG-V2 (narrow exception, KO_FRAME_CASES): the old tree framed this
+                            # Korean production chain with the English word Production; the new tree frames it
+                            # with the bare Korean metric. Map only that first frame word of the old text, and
+                            # pin the new frame line absolutely (factory and June 2026 period included).
+                            check("G %s.%d: new frame is the absolute Korean production frame" % (ten, i),
+                                  va.startswith("**생산량** · TMS · 01/06/2026 – 30/06/2026"), va[:120])
+                            vb = vb.replace("**Production**", "**생산량**", 1)
                         if ten == "h_ko_def_ok" and b:
                             # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
                             # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), nhan khoi dau Defects, ngu canh luu defect;
                             # goi MES / http / error / bang / chart van y het GOC. Chi doi dung cac gia tri nay o GOC truoc khi so.
                             if k == "chat_text" and isinstance(vb, str):
-                                vb = vb.replace("**Production**", "**Defects**", 1)
+                                # KHOAN-KO-NHAN-RONG-V2 (narrow exception, KO_FRAME_CASES): the frame word this
+                                # mapping targets is now the Korean defect label, not the English Defects of the
+                                # V1 tree; the new frame is pinned absolutely before the old text is mapped.
+                                if isinstance(va, str):
+                                    check("G %s.%d: new frame is the absolute Korean defect frame" % (ten, i),
+                                          va.startswith("**불량** · "), va[:120])
+                                vb = vb.replace("**Production**", "**불량**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
                         if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(vb, list):
