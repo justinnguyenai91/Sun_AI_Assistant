@@ -7,11 +7,11 @@ MES data run), a fake KG index monkeypatched onto dw_reader.kg_index from
 tests/fixtures/kg_gia_43_g3.json, and a fake MES catalogue gateway (mes_gateway.request).
 
 CONTRACT (design section 8; where the design leaves a shape open, this suite pins it as follows):
-  - Flag HIEU_CAU_KHUNG: since 1B.5 (commit fdaecb82) tool_selector.che_do_khung() no longer
-    reads it and always returns "bat", so tat and bong must behave exactly like bat (same
-    answer, same kg_index calls); bat -> a turn whose frame has mappable doi_tuong items uses
-    the new path, a warehouse failure (DwUnavailable from kg_index) falls back to the old path.
-    (The pre-1B.5 tat/bong pins were replaced under KHOAN-MHM-P1-NO-V2, S2 classification (C).)
+  - Flag HIEU_CAU_KHUNG (tool_selector.che_do_khung): tat -> the old path byte for byte, kg_index is
+    never called; bong -> the answer is exactly the tat answer, the new path is only computed and a
+    comparison log line starting with "[G3]" is emitted (the log line must NOT contain the question
+    text); bat -> a turn whose frame has mappable doi_tuong items uses the new path, a warehouse
+    failure (DwUnavailable from kg_index) falls back to the old path.
   - app.planner.node_filters.to_filters(resolve_result, cfg) is pure. cfg is a dict holding the
     ontology khung mapping under key "loc_theo_cap": {node_type: filter key or None}. The result is
     a dict in the _kiem_ma_go shape: "ma_go" {code: filter key}. A resolved node whose own node_type
@@ -54,7 +54,7 @@ MUTATIONS FOR THE GRADER (each must turn this suite red):
   1. Drop the rights filter when loading other-factory indexes -> other-factory no-right case red.
   2. Drop the second typed line code -> every two-code case red.
   3. not_found silently returns whole-factory numbers -> catalog empty/error cases red.
-  4. che_do_khung reads HIEU_CAU_KHUNG again (tat/bong change the answer or the kg_index calls) -> 1B.5 cases red.
+  4. tat differs by one byte from the old path (or calls kg_index) -> tat cases red.
   5. to_filters ignores cfg / hard-codes filter keys -> cfg-swap and null-mapping cases red.
   6. mes_catalog accepts a near-miss code (no exact re-check) -> near-miss case red.
 
@@ -564,25 +564,21 @@ finally:
 try:
     _items2 = [{"loai": "line", "nguyen_van": "FC01"}, {"loai": "line", "nguyen_van": "FC02"}]
     _q2 = "sản lượng FC01 và FC02 hôm nay"
-    # 1B.5 (commit fdaecb82, KE-HOACH-VIEC line 295: the old path and the frame modes were
-    # removed on purpose): tool_selector.che_do_khung() no longer reads HIEU_CAU_KHUNG and
-    # always returns "bat". Setting the flag to tat or bong must therefore change nothing:
-    # the answer and the kg_index calls are exactly the bat ones (S2 classification (C),
-    # KHOAN-MHM-P1-NO-V2 item 4; the dead tat/bong branches left in app.py are a separate
-    # ticket, not this suite).
-    res_bat = ask(_q2, _items2, "hôm nay", flag="bat")
-    _kg_bat = list(KG_CALLS)
-    _plans_bat = plan_filters()
-    check("e2e: 1B.5 reference run (flag bat) uses the new path (kg_index called, data plan runs)",
-          _kg_bat != [] and len(_plans_bat) >= 1,
-          {"kg": _kg_bat, "plans_bat": _plans_bat})
-    for _flag in ("tat", "bong"):
-        res_f = ask(_q2, _items2, "hôm nay", flag=_flag)
-        check("e2e: 1B.5 flag %s -> answer and kg_index calls identical to bat (flag no longer read)" % _flag,
-              stripped_body(res_f) == stripped_body(res_bat) and list(KG_CALLS) == _kg_bat,
-              {"kg": list(KG_CALLS), "kg_bat": _kg_bat})
+    res_tat = ask(_q2, _items2, "hôm nay", flag="tat")
+    _kg_tat = list(KG_CALLS)
+    _plans_tat = plan_filters()
+    res_off = ask(_q2, _items2, "hôm nay", flag=None)
+    check("e2e: flag tat -> kg_index never called and the answer is identical to the flag-off (root) answer",
+          _kg_tat == [] and stripped_body(res_tat) == stripped_body(res_off),
+          {"kg": _kg_tat, "plans_tat": _plans_tat})
+    res_bong = ask(_q2, _items2, "hôm nay", flag="bong")
+    _g3_logs = [m for m in LOG_RECORDS if m.startswith("[G3]")]
+    check("e2e: flag bong -> answer identical to tat, plus a [G3] comparison log line that does not contain the question",
+          stripped_body(res_bong) == stripped_body(res_tat) and len(_g3_logs) >= 1
+          and all(_q2 not in m for m in _g3_logs),
+          {"logs": _g3_logs[:3], "all_logs": LOG_RECORDS[:5]})
 except Exception as ex:  # noqa: BLE001
-    check("e2e: flag 1B.5", False, "%s: %s" % (type(ex).__name__, ex))
+    check("e2e: flag tat/bong", False, "%s: %s" % (type(ex).__name__, ex))
 
 
 # ------------------------------------------------------------------ ratchet (AST)
