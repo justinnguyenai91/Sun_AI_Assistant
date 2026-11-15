@@ -42,6 +42,19 @@ a GET, a write path), the screen is checked against it first for a
 missing period (ask wins over blocked), and otherwise blocked with
 its reason ("data_api_masked" when the data API is still masked,
 "not_get" when it is not a GET, "write_path" for a mutation path).
+
+A provided value is never dropped silently. When the chosen API
+takes a differently-named date group with the same meaning as the
+provided period (for example planDateFrom/planDateTo for from/to),
+the period is mapped into that group, which is the API's most-called
+date group, and the mapped names land in params_used. A provided
+period that cannot be applied to the chosen API at all (no date
+parameter, a month-only API given from/to, ...) blocks the question
+as "period_not_supported" with the unapplied names, and MES is never
+called: a number from unfiltered data would be the wrong number.
+Any other provided filter the API does not take (a material code, a
+line code, ...) blocks as "filter_not_supported" once the period is
+settled. Every ready result carries an empty unapplied list.
 """
 from typing import NamedTuple
 
@@ -55,13 +68,18 @@ class PlanResult(NamedTuple):
     kind is "ready", "ask" or "blocked"; reason names the outcome
     ("ok", "missing_params", "pick_api", "ambiguous_screen",
     "unknown_screen", "data_api_masked", "not_get", "write_path",
-    "no_callable_api"). api is the chosen path template (None when no
-    API was chosen). params_used holds only parameters of the chosen
-    API, constants first. missing lists {"name", "kind"} for period
-    parameters still missing. candidates lists API paths (pick_api),
-    screens (ambiguous_screen), or role screens to suggest when the
-    screen is unknown (unknown_screen). fields lists the chosen API's
-    parameter names.
+    "no_callable_api", "period_not_supported", "filter_not_supported").
+    api is the chosen path template (None when no API was chosen).
+    params_used holds only parameters of the chosen API, constants
+    first. missing lists {"name", "kind"} for period parameters still
+    missing. candidates lists API paths (pick_api), screens
+    (ambiguous_screen), or role screens to suggest when the screen is
+    unknown (unknown_screen). fields lists the chosen API's parameter
+    names. unapplied lists provided parameter names the chosen API
+    could not take (a period mapped into a differently-named date
+    group does not count as unapplied); it is empty on every ready
+    result, and names the parameter that blocked the question on a
+    "period_not_supported" / "filter_not_supported" result.
     """
 
     kind: str
@@ -73,12 +91,16 @@ class PlanResult(NamedTuple):
     missing: list
     candidates: list
     fields: list
+    unapplied: list
 
 
 # Parameters that only scope a call to a factory or filter by state:
 # when the nearly-always-sent parameters of an API hold nothing but
 # these, the API is a shared reference lookup, not a data API.
 _LOOKUP_SCOPE = frozenset({"factoryCode", "factoryPks", "state"})
+
+# Period parameter names a user question can provide.
+_PERIOD_PARAMS = frozenset({"from", "to", "month"})
 
 
 def _period_names(api):
@@ -101,7 +123,9 @@ def _is_lookup(api):
     is nearly always called with (>=95% of calls, the catalog's
     required_candidate) are only factory scope and the state flag.
     """
-    if _period_names(api):
+    # Any date group counts as a period, even a differently-named one
+    # (planDateFrom/planDateTo): such an API is a list, not a lookup.
+    if _period_names(api) or _date_groups(api):
         return False
     if any(param.name in ("page", "size") for param in api.params):
         return False
@@ -218,7 +242,49 @@ def _fill_params(api, provided):
     for name, value in (api.constant or {}).items():
         if any(p.name == name for p in api.params):
             params_used[name] = value
+    _map_period(api, provided, params_used)
     return params_used
+
+
+def _map_period(api, provided, params_used):
+    """Map a provided from/to into the API's own date group, if any.
+
+    Only when the API takes no from/to of its own: the mapped group
+    is the API's most-called date group, and only a (XFrom, XTo) pair
+    can take a from/to period (a single month parameter cannot, and
+    no date is ever invented). A mapped value counts as used, never
+    as unapplied.
+    """
+    names = {param.name for param in api.params}
+    if "from" in names or "to" in names:
+        return
+    group = _best_date_group(api)
+    if group is None or len(group) != 2:
+        return
+    for target, source in zip(group, ("from", "to")):
+        if source in provided:
+            params_used[target] = provided[source]
+
+
+def _unapplied(api, provided, params_used):
+    """Provided parameter names the chosen API could not take.
+
+    factoryCode is added by the caller, not given by the user, so it
+    never counts as unapplied. A period mapped into a differently-
+    named date group counts as used: its source name is unapplied
+    only when the mapped target never landed in params_used. Order
+    follows the provided values.
+    """
+    used = set(params_used)
+    names = {param.name for param in api.params}
+    if "from" not in names and "to" not in names:
+        group = _best_date_group(api)
+        if group is not None and len(group) == 2:
+            for target, source in zip(group, ("from", "to")):
+                if target in used:
+                    used.add(source)
+    return [key for key in (provided or {})
+            if key != "factoryCode" and key not in used]
 
 
 def _param_kind(api, name):
@@ -242,17 +308,11 @@ def _date_groups(api):
     return groups
 
 
-def _askable_period(api):
-    """The API's period: its most-called date group, if it is askable.
-
-    Only (from, to) and (month,) can be filled from the ticket and
-    asked of the user. When another date group wins (for example the
-    expiry window of a stock report), the period is not askable: the
-    ticket cannot fill it and the user cannot be asked for it.
-    """
+def _best_date_group(api):
+    """The API's most-called date group, or None when it has none."""
     groups = _date_groups(api)
     if not groups:
-        return []
+        return None
     best = None
     best_calls = -1
     for prefix, names in groups.items():
@@ -263,6 +323,18 @@ def _askable_period(api):
                                   and prefix in ("", "month")):
             best_calls = calls
             best = names
+    return best
+
+
+def _askable_period(api):
+    """The API's period: its most-called date group, if it is askable.
+
+    Only (from, to) and (month,) can be filled from the ticket and
+    asked of the user. When another date group wins (for example the
+    expiry window of a stock report), the period is not askable: the
+    ticket cannot fill it and the user cannot be asked for it.
+    """
+    best = _best_date_group(api)
     if best in (("from", "to"), ("month",)):
         return list(best)
     return []
@@ -317,31 +389,46 @@ def plan_screen_read(screen, catalog, factory=None, provided=None, *,
             else []
         return PlanResult("ask", "unknown_screen",
                           str(factory or ""), "", None, {}, [],
-                          candidates, [])
+                          candidates, [], [])
     if len(matches) > 1:
         return PlanResult(
             "ask", "ambiguous_screen", str(factory or ""), "", None, {},
             [], ["%s/%s" % (fac, scr.screen_code)
-                 for fac, scr in matches], [])
+                 for fac, scr in matches], [], [])
     fac, scr = matches[0]
     chosen, pick, fallback = _choose_api(scr, catalog)
     if pick is not None:
         return PlanResult("ask", "pick_api", fac, scr.screen_code, None,
-                          {}, [], pick, [])
+                          {}, [], pick, [], [])
     api = chosen if chosen is not None else fallback
     if api is None:
         return PlanResult("blocked", "no_callable_api", fac,
-                          scr.screen_code, None, {}, [], [], [])
+                          scr.screen_code, None, {}, [], [], [], [])
     params_used = _fill_params(api, provided)
+    unapplied = _unapplied(api, provided, params_used)
     missing = _missing_period(api, params_used, provided)
     fields = [p.name for p in api.params]
+    if chosen is not None and any(name in _PERIOD_PARAMS
+                                  for name in unapplied):
+        # A provided period the callable API cannot take (no date
+        # parameter, a month-only API given from/to, ...): block
+        # rather than answer with unfiltered data. MES is not called.
+        return PlanResult("blocked", "period_not_supported", fac,
+                          scr.screen_code, api.path_template, params_used,
+                          [], [], fields, unapplied)
     if missing:
         return PlanResult("ask", "missing_params", fac, scr.screen_code,
                           api.path_template, params_used, missing, [],
-                          fields)
+                          fields, unapplied)
     if chosen is None:
         return PlanResult("blocked", _blocked_reason(api), fac,
                           scr.screen_code, api.path_template, params_used,
-                          [], [], fields)
+                          [], [], fields, unapplied)
+    if unapplied:
+        # Every other provided filter the API does not take: block
+        # rather than answer as if the filter had applied.
+        return PlanResult("blocked", "filter_not_supported", fac,
+                          scr.screen_code, api.path_template, params_used,
+                          [], [], fields, unapplied)
     return PlanResult("ready", "ok", fac, scr.screen_code,
-                      api.path_template, params_used, [], [], fields)
+                      api.path_template, params_used, [], [], fields, [])

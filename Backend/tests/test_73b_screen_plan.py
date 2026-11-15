@@ -86,6 +86,12 @@ def make_catalog():
                  make_param("to", 100, 100, "date")]),
     ]
     catalog.screens[("FAC01", "LOOKUP")] = look
+    pmap = cat.Screen("FAC01", "PERIODMAP", "Period Map", True, False)
+    pmap.apis = [cat.Api("GET", "/api/rest/v1/periodmap/search", 100, 5,
+                         [make_param("factoryCode", 100, 100),
+                          make_param("planDateFrom", 100, 100, "date"),
+                          make_param("planDateTo", 100, 100, "date")])]
+    catalog.screens[("FAC01", "PERIODMAP")] = pmap
     postfall = cat.Screen("FAC01", "POSTFALL", "Post Fallback", True, False)
     postfall.apis = [
         cat.Api("POST", "/api/rest/v1/post/list", 10000, 15,
@@ -120,6 +126,7 @@ def chay(mod, cat_mod):
     r = mod.plan_screen_read("PP02010401", fx, "DJVN1", dict(full))
     ck("ready: data API, hang filled, nothing else",
        r.kind == "ready" and r.reason == "ok"
+       and r.unapplied == []
        and r.api == "/api/rest/v1/gi/recovered/search"
        and r.params_used == dict(full, binDisplay="true",
                                  factoryPks="2",
@@ -174,11 +181,40 @@ def chay(mod, cat_mod):
     r = mod.plan_screen_read("MM01010201", fx, "FAC01",
                              {"factoryCode": "FAC01", "from": "2026-11-01",
                               "to": "2026-11-10"})
-    ck("FAC01 row has no from/to params: period drops out, still ready",
-       r.kind == "ready"
+    ck("FAC01 row has no date params: period is unapplied, blocked, "
+       "no unfiltered number",
+       r.kind == "blocked" and r.reason == "period_not_supported"
        and r.api == "/api/rest/v1/recovered/search"
        and r.params_used == {"factoryCode": "FAC01",
-                             "factoryPks": "1"}, str(r))
+                             "factoryPks": "1"}
+       and r.unapplied == ["from", "to"], str(r))
+    r = mod.plan_screen_read("MM01010405", fx, "DJVN1",
+                             {"factoryCode": "DJVN1", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("month-only API given from/to: period_not_supported",
+       r.kind == "blocked" and r.reason == "period_not_supported"
+       and r.api == "/api/rest/v1/recovered/search"
+       and r.unapplied == ["from", "to"], str(r))
+    r = mod.plan_screen_read("PP01020101", fx, "DJVN1",
+                             {"factoryCode": "DJVN1", "month": "2026-10"})
+    ck("from/to API given a month: period_not_supported",
+       r.kind == "blocked" and r.reason == "period_not_supported"
+       and r.api == "/api/rest/v1/productionOrder/search"
+       and r.unapplied == ["month"], str(r))
+    r = mod.plan_screen_read("PP01020101", fx, "DJVN1",
+                             {"factoryCode": "DJVN1", "from": "2026-11-01",
+                              "to": "2026-11-10", "materialCode": "MAT001"})
+    ck("filter the API does not take: filter_not_supported",
+       r.kind == "blocked" and r.reason == "filter_not_supported"
+       and r.api == "/api/rest/v1/productionOrder/search"
+       and r.unapplied == ["materialCode"], str(r))
+    r = mod.plan_screen_read("PP01020101", fx, "DJVN1",
+                             {"factoryCode": "DJVN1", "from": "2026-11-01",
+                              "to": "2026-11-10", "lineCode": "CA01"})
+    ck("lineCode the API does not take: filter_not_supported",
+       r.kind == "blocked" and r.reason == "filter_not_supported"
+       and r.api == "/api/rest/v1/productionOrder/search"
+       and r.unapplied == ["lineCode"], str(r))
     r = mod.plan_screen_read("MM01010405", fx, "DJVN1",
                              {"factoryCode": "DJVN1"})
     ck("masked data API: missing month asked first",
@@ -249,6 +285,16 @@ def chay(mod, cat_mod):
                              {"factoryCode": "FAC01"})
     ck("detail-only screen (no period anywhere): blocked masked",
        r.kind == "blocked" and r.reason == "data_api_masked", str(r))
+    r = mod.plan_screen_read("PERIODMAP", syn, "FAC01",
+                             {"factoryCode": "FAC01", "from": "2026-11-01",
+                              "to": "2026-11-10"})
+    ck("period maps into a differently-named date group",
+       r.kind == "ready" and r.reason == "ok"
+       and r.api == "/api/rest/v1/periodmap/search"
+       and r.params_used == {"factoryCode": "FAC01",
+                             "planDateFrom": "2026-11-01",
+                             "planDateTo": "2026-11-10"}
+       and r.unapplied == [], str(r))
     r = mod.plan_screen_read("cho xem man PP01020101 thang 10", fx,
                              "DJVN1", {"factoryCode": "DJVN1",
                                        "materialCode": "MAT001"})
@@ -356,6 +402,11 @@ DOT_BIEN = [
        "                and not _screen_path_has_period(\n"
        "                    catalog, screen.screen_code, api.path_template)):\n            continue",
        "        if False:\n            continue")]),
+    ("(h) drop the unapplied check",
+     [("    if chosen is not None and any(name in _PERIOD_PARAMS",
+       "    if False and any(name in _PERIOD_PARAMS"),
+      ("    if unapplied:\n        # Every other provided filter",
+       "    if False:\n        # Every other provided filter")]),
     ("(g) bo loai tra cuu dung chung",
      [("        if _is_lookup(api):\n            continue",
        "        if False:\n            continue")]),

@@ -15,7 +15,11 @@ user-facing text; wording the answer is layer C's job):
      "unknown_screen"} with the role's screens as suggestions.
   c. plan_screen_read. A missing required parameter -> {"kind": "ask",
      "reason": "missing_params"} with the parameter name and kind; a
-     blocked plan -> {"kind": "blocked", "reason": <reason>}.
+     blocked plan -> {"kind": "blocked", "reason": <reason>} with the
+     "unapplied" names when a provided value could not be applied
+     (a period the API cannot take -> "period_not_supported", any
+     other filter -> "filter_not_supported"); no MES call is made
+     for a blocked plan, so no number is ever returned unfiltered.
   d. read_screen_api (or the injected `mes` stub in tests). The 3-calls-
      per-turn counter is reset at the start of every question, so one
      question never inherits the previous turn's count. An MES error or
@@ -23,8 +27,9 @@ user-facing text; wording the answer is layer C's job):
      ever used: read_screen_api takes no method at all. A declaration
      error (LOI_KHAI_BAO) is never swallowed: it propagates, as in R4.
   e. {"kind": "ready", "screen", "api", "params_used", "rows",
-     "total"} plus evidence {"api", "params_used", "fields"} for the
-     VI SAO questions. Numbers come from the data, never recomputed:
+     "total", "unapplied": []} plus evidence {"api", "params_used",
+     "fields"} for the VI SAO questions. Numbers come from the data,
+     never recomputed:
      total is the data's own total when it has one, else the row count.
 
 The caller's headers (the asking user's own token) are forwarded
@@ -65,9 +70,10 @@ def _catalog_or_default(catalog):
     return _default_catalog
 
 
-def _blocked(reason, screen=None, factory="", detail=""):
+def _blocked(reason, screen=None, factory="", detail="", unapplied=None):
     out = {"kind": "blocked", "reason": reason, "screen": screen,
-           "factory": factory, "mes_calls": 0}
+           "factory": factory, "mes_calls": 0,
+           "unapplied": list(unapplied or [])}
     if detail:
         out["detail"] = detail
     return out
@@ -165,9 +171,18 @@ async def answer_screen_question(screen_ref, factory, user_email, params,
             "missing": plan.missing,
             "missing_names": [m["name"] for m in plan.missing],
             "candidates": plan.candidates, "mes_calls": 0,
+            "unapplied": list(plan.unapplied),
         }
     if plan.kind == "blocked":
-        return _blocked(plan.reason, plan.screen_code or None, plan.factory)
+        # The blocked plan keeps the chosen API and its parameters so
+        # layer C can explain the block (which API, which names were
+        # unapplied); the API name is never revealed when the user has
+        # no permission; that case returns above, not here.
+        out = _blocked(plan.reason, plan.screen_code or None,
+                       plan.factory, unapplied=plan.unapplied)
+        out["api"] = plan.api
+        out["params_used"] = plan.params_used
+        return out
     # (d) Read the screen API (exactly one MES call per question).
     try:
         if mes is not None:
@@ -200,6 +215,7 @@ async def answer_screen_question(screen_ref, factory, user_email, params,
         "screen": plan.screen_code, "factory": plan.factory,
         "api": plan.api, "params_used": plan.params_used,
         "rows": rows, "total": total, "fields": fields, "mes_calls": 1,
+        "unapplied": list(plan.unapplied),
         "evidence": {"api": plan.api, "params_used": plan.params_used,
                      "fields": fields},
     }

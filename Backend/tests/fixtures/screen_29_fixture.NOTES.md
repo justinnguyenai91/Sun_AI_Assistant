@@ -48,8 +48,11 @@ allow-list and the fill rule, never a real constant.
   119 calls on FAC01+DJVN1 alone (22131 vs 22012) — the thinnest call
   in the table. On all catalog factories `{x}` totals 24463, but it is
   excluded anyway: it is masked and takes no period (planDate only).
-- MM01010201 FAC01: the `{x}/search` row has no `from`/`to` parameters,
-  so a provided period drops out of `params_used` (case #9).
+- MM01010201 FAC01: the `{x}/search` row has no date parameter at all
+  (no `from`/`to`, no `month`, no other date group), so a provided
+  period is unapplied and case #9 blocks as `period_not_supported`
+  with no MES call (S2 V3; the fixture is NOT changed to force a
+  number — S2 cross-checks the real MES API, CAN-S2-TRA-LOI).
 - PP05010101 `search-adjustment`: the most-called date group is
   `expiryDateFrom`/`expiryDateTo` (~89%), not `from`/`to` (~2%), so
   no period is asked (case #5).

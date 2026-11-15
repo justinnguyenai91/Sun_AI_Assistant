@@ -6,8 +6,16 @@ each row records only {screen_ref = the span the LLM would copy,
 provided = the ticket's resolved values} — never the full user
 sentence as input (except the one mutation-(e) case, which proves the
 sentence text is not parsed). SO (14) -> ready with the right screen
-+ data API; HOI (12) -> ask/missing_params with the right missing
-names; VI SAO (3) -> ready with evidence {api, params_used, fields}.
++ data API, except #9: its FAC01 data API takes no date parameter at
+all, so the provided period is unapplied and the question blocks as
+period_not_supported with no MES call (the fixture is not changed to
+force a number; S2 cross-checks the real MES API — see
+DOC_46_OVERRIDE below and CAN-S2-TRA-LOI). HOI (12) ->
+ask/missing_params with the right missing names; VI SAO (3) -> ready
+with evidence {api, params_used, fields}. Every ready result carries
+unapplied == []; every blocked result carries the names that could
+not be applied. The table itself is checked against doc 4.6 section 3
+(parsed straight from the doc file, never hand-copied) by doc_46_rows.
 The MES side is a stub returning fixed rows (total 5 for 2 rows, so
 total is read from the data, never recomputed). Doc 4.6 section 4
 extras: P1 (role without Stock Report) is S1 below; P2 (screen not in
@@ -104,9 +112,9 @@ ROWS_29 = [
     (2, "PP01020101", "DJVN1", {},
      "ask", "missing_params", PO,
      {"factoryCode": "DJVN1", "factoryPks": "2"}, ["from", "to"]),
-    (3, "PP03010101", "FAC01", {"from": FROM, "to": TO},
+    (3, "PP03010101", "DJVN1", {"from": FROM, "to": TO},
      "ready", "ok", INSP,
-     {"factoryCode": "FAC01", "factoryPks": "1",
+     {"factoryCode": "DJVN1", "factoryPks": "2",
       "from": FROM, "to": TO}, []),
     (4, "PP03010101", "FAC01", {},
      "ask", "missing_params", INSP,
@@ -127,7 +135,7 @@ ROWS_29 = [
      dict({"factoryCode": "FAC01", "factoryPks": "1",
            "materialCode": MAT}, **HANG_SM105), []),
     (9, "MM01010201", "FAC01", {"from": FROM, "to": TO},
-     "ready", "ok", REC,
+     "blocked", "period_not_supported", REC,
      {"factoryCode": "FAC01", "factoryPks": "1"}, []),
     (10, "MM01010201", "DJVN1", {},
      "ask", "missing_params", REC,
@@ -247,6 +255,62 @@ OLD_29 = {
     29: ("ready", "ok", INSP, []),
 }
 
+# Names the chosen API could not take, per row (default []): only #9
+# has any — its FAC01 data API takes no date parameter at all.
+UNAPPLIED_29 = {9: ["from", "to"]}
+
+DOC_46 = os.path.join(os.path.dirname(BACKEND), "docs", "phien",
+                      "4.6-29-cau-nghiem-thu-man-hinh.md")
+# Doc 4.6 section 3 answers #9 with SO, but the fixture's FAC01 data
+# API takes no date parameter at all (verified from the fixture row:
+# factoryCode, factoryPks, materialCode, partnerCode, quotationType,
+# state, status — no from/to, no month, no other date group), so the
+# October period cannot be applied and the question blocks as
+# period_not_supported instead. S2 (V3) cross-checks the real MES API;
+# the fixture is NOT changed to force a number (CAN-S2-TRA-LOI).
+DOC_46_OVERRIDE = {9: ("blocked", "period_not_supported")}
+
+
+def doc_46_rows():
+    """Parse the doc 4.6 section 3 table straight from the doc file.
+
+    Returns {n: (screen_code, factory, [param names], kind, reason)}.
+    Nothing is hand-copied: any drift between ROWS_29 above and the
+    doc fails the test (flip a factory in ROWS_29 and this check goes
+    red). Factory words map TMS -> FAC01, DJVN -> DJVN1; a dash in the
+    parameter column means no parameter was given.
+    """
+    text = open(DOC_46, encoding="utf-8").read()
+    rows = {}
+    in_table = False
+    for line in text.splitlines():
+        if line.startswith("## 3."):
+            in_table = True
+            continue
+        if in_table and line.startswith("## "):
+            break
+        if not in_table or not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 7 or not cells[0].isdigit():
+            continue
+        n = int(cells[0])
+        code = cells[1].split()[0]
+        factory = {"TMS": "FAC01", "DJVN": "DJVN1"}[cells[3]]
+        raw = cells[5]
+        params = [] if raw.startswith("\u2013") else \
+            [p.strip() for p in raw.split(",")]
+        answer = cells[6]
+        if answer.startswith("S\u1ed0") or answer.startswith("V\u00cc SAO"):
+            kind, reason = "ready", "ok"
+        elif answer.startswith("H\u1eceI"):
+            kind, reason = "ask", "missing_params"
+        else:
+            raise ValueError("unknown answer in doc 4.6 row %d: %r"
+                             % (n, answer))
+        rows[n] = (code, factory, params, kind, reason)
+    return rows
+
 fails = 0
 total = 0
 
@@ -279,7 +343,10 @@ def chay(svc_mod, rc_mod):
         results.append((n, r))
         ok = (r.get("kind") == kind and r.get("reason") == reason
               and r.get("api") == api
-              and r.get("params_used") == params_used)
+              and r.get("params_used") == params_used
+              and r.get("unapplied") == UNAPPLIED_29.get(n, []))
+        if kind == "blocked":
+            ok = ok and r.get("mes_calls") == 0
         if kind == "ask":
             ok = ok and r.get("missing_names") == missing \
                 and r.get("mes_calls") == 0
@@ -295,8 +362,24 @@ def chay(svc_mod, rc_mod):
         print("%2d %-5s %s/%s %s" % (n, kind, r.get("kind"),
                                      r.get("reason"), r.get("api")))
         ck("row %d" % n, ok, str(r))
-    ck("stub MES called exactly once per ready row (17)",
-       len(stub.calls) == 17, str(len(stub.calls)))
+    ck("stub MES called exactly once per ready row (16)",
+       len(stub.calls) == 16, str(len(stub.calls)))
+    # The 29-row table against doc 4.6 section 3, parsed from the doc
+    # file itself (see doc_46_rows): screen, factory, parameters given
+    # and answer kind must match the doc, except #9 (DOC_46_OVERRIDE).
+    doc = doc_46_rows()
+    ck("doc 4.6 section 3 parses to 29 rows", len(doc) == 29,
+       str(len(doc)))
+    for row in ROWS_29:
+        n, ref, fac, prov, kind, reason, _api, _pu, _miss = row
+        want = doc[n]
+        want_kind, want_reason = DOC_46_OVERRIDE.get(
+            n, (want[3], want[4]))
+        ck("doc 4.6 row %d" % n,
+           ref == want[0] and fac == want[1]
+           and sorted(prov) == sorted(want[2])
+           and (kind, reason) == (want_kind, want_reason),
+           "test=%r doc=%r" % (row, want))
     ck("every stub call forwarded the caller's own headers object",
        all(c["headers"] is HEADERS for c in stub.calls))
     ck("no question used more than 3 MES calls",
@@ -360,9 +443,15 @@ def chay(svc_mod, rc_mod):
        r["kind"] == "ask" and r["reason"] == "missing_params"
        and r.get("missing_names") == ["from", "to"]
        and len(stub6.calls) == 0, str(r))
+    # Part 2 supplies no materialCode: productionOrder/search does not
+    # take one, and the unapplied rule blocks a question whose filter
+    # the API cannot apply. The sentence-not-parsed property is still
+    # proven here (the period comes from the ticket, never from the
+    # "thang 10" words) and in part 1 above (materialCode present,
+    # period still asked, month never read).
     r = asyncio.run(svc_mod.answer_screen_question(
         "cho xem man PP01020101 thang 10", "DJVN1", EMAIL,
-        {"materialCode": MAT, "from": FROM, "to": TO}, HEADERS,
+        {"from": FROM, "to": TO}, HEADERS,
         catalog=fx, mes=stub6, get_role=role_all()))
     ck("(e) same sentence, period provided: ready (month is ticket data)",
        r["kind"] == "ready"
