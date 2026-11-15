@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-CT1511-DJVN-V1: nha may tuong minh cua luot danh_muc la ngu canh nha may cua phien trong ngay.
+"""KHOAN-CT1511-DJVN-V2: nha may tuong minh cua luot danh_muc la ngu canh nha may cua phien trong ngay.
 
 Goc (chat that bct-CT1511, phien TMS): luot 1 "cho minh xin ten danh muc may dang co cua DJVN di" tra danh muc DJVN dung; luot 2 "danh sach may moc ay" lai tra danh muc may TMS (TMS-BAS-05-0001, TMS-045-0001...) vi luot danh_muc khong ghi factory vao ngu canh phien (turn_record.save khong tong hop planner cho question_type catalogue, extract_and_save_context bo factory khi khong phai luot du lieu - GS E117).
 
-Sua (1 cho): app.py nhanh danh_muc ghi factory_code tu khung da kiem (context_manager.nha_may_tuong_minh_tu_khung: co span nha_may_nguyen_van + dung 1 ma API) qua update_context; chi factory, khong cham data_topic / scope / last_entity.
+Sua (V2): app.py nhanh danh_muc ghi factory_code = _fc_dm (routing key da kiem) khi context_manager.frame_names_factory(khung) dung (co span nha_may_nguyen_van + dung 1 ma) qua update_context; chi factory, khong cham data_topic / scope / last_entity.
 
 E2E /analyze, MES gia, LLM stub theo khung that (tickets viet tay theo de bai, khong chep cau cua bo test khac). KG gia: moi nha may 1 line (DJVN-L1 / TMS-L1). Phien TMS, locale vi/en/ko.
 Ca giu: luot 2 neu ro TMS -> TMS; sang ngay VN moi -> nha may phien (Q5); luot du lieu sau luot danh muc DJVN, khong neu nha may -> DJVN; data_topic doi tuong/ky khong doi sau luot danh muc (E117).
@@ -96,11 +96,17 @@ class Ctx:
             _khung = ts.khung_luot()
         except Exception:
             _khung = None
-        _span = (semantic_plan.get("khung") or {}).get("nha_may_nguyen_van") if isinstance(semantic_plan.get("khung"), dict) else None
-        _codes = (_khung or {}).get("nha_may") if isinstance(_khung, dict) else None
-        _co_span = bool(_span) or bool(isinstance(_codes, list) and any(isinstance(x, str) and x.strip() for x in _codes))
+        _sem_frame = semantic_plan.get("khung") if isinstance(semantic_plan, dict) else None
+        _helper = getattr(cm_mod, "frame_names_factory", None)
+        _has_span = bool(_helper and (_helper(_sem_frame) or _helper(_khung)))
+        if not _has_span:
+            _scope = execution_plan.get("_pham_vi_nha_may")
+            _fc0 = filters.get("factoryCode")
+            _has_span = bool(isinstance(_scope, (list, tuple)) and len(_scope) > 1
+                             and isinstance(_fc0, str) and _fc0.strip()
+                             and str(_scope[0]).strip().upper() == _fc0.strip().upper())
         updates = {}
-        if _co_span and filters.get("factoryCode"):
+        if _has_span and filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
         _fcs = execution_plan.get("_pham_vi_nha_may")
         updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
@@ -225,6 +231,7 @@ def _dm(args, span, codes, follow=False, doi=None):
     return fs.data("danh_muc", args, period={"kieu": "khong_co", "nguyen_van": ""}, nha_may_nguyen_van=span, nha_may=codes, tham_chieu_cau_truoc=follow, doi_tuong=doi or [])
 TICKETS = {
     "cho mình xin tên danh mục máy đang có của DJVN đi": _dm({"factory": "DJVN"}, "DJVN", ["DJVN1"], doi=[{"nguyen_van": "danh mục", "loai": "may"}]),
+    "liệt kê danh mục máy của DJVN đi": _dm({"factory": "DJVN"}, "DJVN", ["ZZZ9"], doi=[{"nguyen_van": "danh mục", "loai": "may"}]),
     "danh sách máy móc ấy": _dm({}, None, [], follow=True, doi=[{"nguyen_van": "danh sách", "loai": "may"}]),
     "danh sách máy móc của TMS": _dm({"factory": "TMS"}, "TMS", ["FAC01"], doi=[{"nguyen_van": "danh sách", "loai": "may"}]),
     "sản lượng hôm nay": fs.data("san_luong", {}, period=fs.calendar("hôm nay", "ngay", "nay")),
@@ -235,15 +242,43 @@ TICKETS = {
 }
 def reply_for(q):
     return TICKETS.get(q)
-# --- Helper unit: nha_may_tuong_minh_tu_khung --------------------------------
+# --- Helper unit: frame_names_factory (bool) ----------------------------------
 # getattr: tren goc (chua co helper) cac ca nay do thay vi vo ca file.
-_hm = getattr(cm_mod, "nha_may_tuong_minh_tu_khung", lambda khung: "THIEU_HELPER")
-check("H span + 1 ma -> DJVN", _hm({"nha_may_nguyen_van": "DJVN", "nha_may": ["DJVN1"]}) == "DJVN")
-check("H khong span + co ma -> None", _hm({"nha_may": ["DJVN1"]}) is None)
-check("H span + 2 ma -> None", _hm({"nha_may_nguyen_van": "DJVN TMS", "nha_may": ["DJVN1", "FAC01"]}) is None)
-check("H span + khong ma -> None", _hm({"nha_may_nguyen_van": "DJVN", "nha_may": []}) is None)
-check("H khung None -> None", _hm(None) is None)
-check("H span dang list -> ma", _hm({"nha_may_nguyen_van": ["DJVN"], "nha_may": ["DJVN1", "DJVN1"]}) == "DJVN")
+_hm = getattr(cm_mod, "frame_names_factory", lambda frame: "THIEU_HELPER")
+check("H span + 1 ma -> True", _hm({"nha_may_nguyen_van": "DJVN", "nha_may": ["DJVN1"]}) is True)
+check("H khong span + co ma -> False", _hm({"nha_may": ["DJVN1"]}) is False)
+check("H span + 2 ma -> False", _hm({"nha_may_nguyen_van": "DJVN TMS", "nha_may": ["DJVN1", "FAC01"]}) is False)
+check("H span + khong ma -> False", _hm({"nha_may_nguyen_van": "DJVN", "nha_may": []}) is False)
+check("H khung None -> False", _hm(None) is False)
+check("H span dang list -> True", _hm({"nha_may_nguyen_van": ["DJVN"], "nha_may": ["DJVN1", "DJVN1"]}) is True)
+check("H span rong -> False", _hm({"nha_may_nguyen_van": "  ", "nha_may": ["DJVN1"]}) is False)
+check("H span + ma la -> True", _hm({"nha_may_nguyen_van": "DJVN", "nha_may": ["ZZZ9"]}) is True)
+
+# --- Luot du lieu: extract_and_save_context (ban sao harness) ------------------
+# factory luu goc = patch o 3 dang: co span / khong span / nhieu nha may.
+# Goi truc tiep Ctx gia; ts.khung_luot duoc gan tam de khoa duong khung luot.
+def _run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+_orig_khung_luot = ts.khung_luot
+def _extract_case(sid, sem, exe, turn_frame):
+    _reset(sid)
+    ts.khung_luot = lambda: turn_frame
+    try:
+        _run(CTX.extract_and_save_context(sid, sem, exe))
+    finally:
+        ts.khung_luot = _orig_khung_luot
+    return ctx_of(sid)
+_exe_data = {"entity": "production", "filters": {"factoryCode": "DJVN"}}
+_ctx = _extract_case("ct1511-x1", {"khung": {"nha_may_nguyen_van": "DJVN", "nha_may": ["DJVN1"]}}, dict(_exe_data), None)
+check("X1 du lieu co span -> luu DJVN", _ctx.get("factory_code") == "DJVN", str(_ctx))
+_ctx = _extract_case("ct1511-x2", {"khung": {}}, dict(_exe_data), None)
+check("X2 du lieu khong span -> khong luu", "factory_code" not in _ctx, str(_ctx))
+_ctx = _extract_case("ct1511-x3", {"khung": {"nha_may_nguyen_van": "DJVN TMS", "nha_may": ["DJVN1", "FAC01"]}}, {"entity": "production", "filters": {"factoryCode": "DJVN"}, "_pham_vi_nha_may": ["DJVN", "TMS"]}, None)
+check("X3 du lieu nhieu nha may, fc0 la ma dau -> luu DJVN", _ctx.get("factory_code") == "DJVN", str(_ctx))
+_ctx = _extract_case("ct1511-x4", {"khung": {"nha_may_nguyen_van": "DJVN TMS", "nha_may": ["DJVN1", "FAC01"]}}, {"entity": "production", "filters": {"factoryCode": "DJVN"}, "_pham_vi_nha_may": ["TMS", "DJVN"]}, None)
+check("X4 du lieu nhieu nha may, fc0 khong phai ma dau -> khong luu", "factory_code" not in _ctx, str(_ctx))
+_ctx = _extract_case("ct1511-x5", {}, dict(_exe_data), {"nha_may_nguyen_van": "DJVN", "nha_may": ["DJVN1"]})
+check("X5 du lieu khung luot co span -> luu DJVN", _ctx.get("factory_code") == "DJVN", str(_ctx))
 
 install()
 def _locale_pair(sid, q1, q2, locale, tag):
@@ -300,18 +335,33 @@ check("G4 data_topic khong doi sau danh muc", (ctx_of(_sid).get("data_topic") or
 check("G4 last_entity van production", ctx_of(_sid).get("last_entity") == "production", str(ctx_of(_sid)))
 check("G4 factory_code phien la DJVN", ctx_of(_sid).get("factory_code") == "DJVN", str(ctx_of(_sid)))
 
+# --- G5: ma API la (khong co trong registry) o khung danh muc ------------------
+# Selector tra khung neu span DJVN nhung ma ZZZ9 (khong map duoc): khung da kiem
+# (kiem_khung) giai ma lai tu span nen nhanh danh muc chi thay DJVN1; ca nay
+# chung minh ma la trong JSON tho khong lot vao ngu canh. Quy tac "khong ghi ma
+# tho" o nhanh danh muc do helper chi tra bool + nhanh ghi _fc_dm da kiem; ca
+# helper "H span + ma la -> True" o tren ghim phan do.
+_sid = "ct1511-g5"
+_reset(_sid)
+c, b = ask("liệt kê danh mục máy của DJVN đi", _sid)
+check("G5 ma la: L1 di DJVN (%s %s)" % (c, _fc(b)), c == 200 and _fc(b) in ("DJVN", "DJVN1"), str(b)[:300])
+check("G5 ma la: ctx sau L1 la DJVN, khong phai ZZZ9", ctx_of(_sid).get("factory_code") == "DJVN", str(ctx_of(_sid)))
+c, b = ask("danh sách máy móc ấy", _sid)
+check("G5 ma la: L2 di DJVN (%s %s)" % (c, _fc(b)), c == 200 and _fc(b) in ("DJVN", "DJVN1"), str(b)[:300])
+
 # --- Dot bien (khoi phuc sach sau moi dot bien) --------------------------------
-_orig_helper = getattr(cm_mod, "nha_may_tuong_minh_tu_khung", None)
-cm_mod.nha_may_tuong_minh_tu_khung = lambda khung: None
+_orig_helper = getattr(cm_mod, "frame_names_factory", None)
+cm_mod.frame_names_factory = lambda frame: False
 _sid = "ct1511-m1"
 _reset(_sid)
 ask("cho mình xin tên danh mục máy đang có của DJVN đi", _sid)
 c, b = ask("danh sách máy móc ấy", _sid)
 check("MUT bo ghi factory danh muc -> luot 2 ve TMS (do)", c == 200 and _fc(b) in ("TMS", "FAC01"), str(b)[:300])
 if _orig_helper is None:
-    delattr(cm_mod, "nha_may_tuong_minh_tu_khung")
+    if hasattr(cm_mod, "frame_names_factory"):
+        delattr(cm_mod, "frame_names_factory")
 else:
-    cm_mod.nha_may_tuong_minh_tu_khung = _orig_helper
+    cm_mod.frame_names_factory = _orig_helper
 _orig_topic = cm_mod.next_data_topic
 _prev = {"doi_tuong": [], "last_entity": "production"}
 cm_mod.next_data_topic = lambda prev, turn: {**(prev or {}), "doi_tuong": turn.get("doi_tuong")}
@@ -330,8 +380,13 @@ Ctx.by_sid[_sid] = _stored
 c, b = ask("danh sách máy móc ấy", _sid)
 check("MUT bo dieu kien cung ngay -> ngay moi van giu DJVN (do)", c == 200 and _fc(b) in ("DJVN", "DJVN1"), str(b)[:300])
 cm_mod._drop_if_stale = _orig_drop
+cm_mod.frame_names_factory = lambda frame: True
+_sid = "ct1511-m4"
+_reset(_sid)
+c, b = ask("danh sách máy móc ấy", _sid)
+check("MUT helper span luon True -> luot khong span ghi factory phien (do)", ctx_of(_sid).get("factory_code") == "TMS", str(ctx_of(_sid)))
+cm_mod.frame_names_factory = _orig_helper
 print("test_catalogue_factory_followup: %s \u2014 %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), TOTAL[0]))
 if FAILS:
     print("SAI:", FAILS)
 sys.exit(1 if FAILS else 0)
-
