@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from _unreceived_rule import strip_unreceived, unreceived_matches_rule  # noqa: E402
 from app.adapters import supply_service as SUP, wh_service as WH  # noqa: E402
 
 HONG: list = []
@@ -25,6 +27,12 @@ def ck(ten, ok):
     if not ok:
         HONG.append(ten)
         print("HONG:", ten)
+
+
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258: the old
+# payload differs only by this column), so comparing against the old code must
+# strip it first, then check it separately against the rule.
 
 
 W = WH.WhService
@@ -203,8 +211,11 @@ if ok_goc:
     ck("goc: norm_inspection 400 dong y het", n2 == o2)
     mg = m.WhService.__new__(m.WhService)
     for dims in (["type"], ["month"], ["date"], ["material"]):
-        ck("goc: view_grgi %s y het" % dims, w._view_grgi(n1, dims, ["type", "month", "date", "material"]) ==
-           mg._view_grgi(o1, dims, ["type", "month", "date", "material"]))
+        moi_view = w._view_grgi(n1, dims, ["type", "month", "date", "material"])
+        cu_view = mg._view_grgi(o1, dims, ["type", "month", "date", "material"])
+        ck("goc: view_grgi %s y het" % dims, strip_unreceived(moi_view) == cu_view)
+        ck("goc: view_grgi %s docs_not_received dung luat" % dims,
+           unreceived_matches_rule(n1, moi_view, cu_view))
     for dims in (["qc_type"], ["month"], ["material"]):
         ck("goc: view_inspection %s y het" % dims, w._view_inspection(n2, dims) == mg._view_inspection(o2, dims))
 

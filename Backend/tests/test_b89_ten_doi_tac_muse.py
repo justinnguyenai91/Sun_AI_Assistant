@@ -14,8 +14,10 @@ import random
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from _unreceived_rule import strip_unreceived, strip_unreceived_row, unreceived_matches_rule  # noqa: E402
 from app.adapters import wh_service as WH  # noqa: E402
 
 W = WH.WhService
@@ -101,6 +103,12 @@ def _old_view_grgi(rows, dims, allowed, bucket_fn):
 def strip_pn(d):
     """Loai bo partner_name de so voi ban cu."""
     return {k: v for k, v in d.items() if k != "partner_name"}
+
+
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258: the old
+# payload differs only by this column), so comparing against the old code must
+# strip it first, then check it separately against the rule.
 
 
 def ngr(code, name, plan_qty=100, actual_qty=50, material="M1", date="2026-12-31"):
@@ -274,8 +282,10 @@ o_res = _old_view_grgi(copy.deepcopy(o_gr), dims_wp, ALLOWED, w._bucket)
 ck("view_grgi(partner): so dong y ban cu", len(n_res) == len(o_res))
 ck("view_grgi(partner): moi co partner_name", all("partner_name" in r for r in n_res))
 ck("view_grgi(partner): cu khong co partner_name", all("partner_name" not in r for r in o_res))
-ck("view_grgi(partner): cot khac partner_name y ban cu",
-   all(strip_pn(nr) == orow for nr, orow in zip(n_res, o_res)))
+ck("view_grgi(partner): cot cu y ban cu",
+   all(strip_unreceived_row(strip_pn(nr)) == orow for nr, orow in zip(n_res, o_res)))
+ck("view_grgi(partner): docs_not_received dung luat",
+   unreceived_matches_rule(n_gr, n_res, o_res))
 
 # --- _view_grgi comparison (khong co partner trong dims) ---
 dims_np = ["type", "material", "month"]
@@ -283,12 +293,14 @@ n_res2 = w._view_grgi(copy.deepcopy(n_gr), dims_np, ALLOWED)
 o_res2 = _old_view_grgi(copy.deepcopy(o_gr), dims_np, ALLOWED, w._bucket)
 ck("view_grgi(khong partner): so dong y ban cu", len(n_res2) == len(o_res2))
 ck("view_grgi(khong partner): khong co partner_name", all("partner_name" not in r for r in n_res2))
-ck("view_grgi(khong partner): cot y ban cu", n_res2 == o_res2)
+ck("view_grgi(khong partner): cot cu y ban cu", strip_unreceived(n_res2) == o_res2)
+ck("view_grgi(khong partner): docs_not_received dung luat",
+   unreceived_matches_rule(n_gr, n_res2, o_res2))
 
 # --- so sanh thu tu dong (order) ---
 ck("view_grgi(partner): thu tu dong y ban cu",
-   [tuple(sorted(strip_pn(r).items())) for r in n_res] ==
-   [tuple(sorted(strip_pn(r).items())) for r in o_res])
+   [tuple(sorted(strip_unreceived_row(strip_pn(r)).items())) for r in n_res] ==
+   [tuple(sorted(strip_unreceived_row(strip_pn(r)).items())) for r in o_res])
 
 # ============================================================ Final
 print("DAT — 0 loi / %d ca" % N if not HONG else "HONG — %d loi / %d ca" % (len(HONG), N))

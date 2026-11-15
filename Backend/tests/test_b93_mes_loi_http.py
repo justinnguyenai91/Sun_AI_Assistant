@@ -123,8 +123,11 @@ def _template_mac_dinh(entity):
 def _hang_ok(loai, loc):
     """Hang bang ky vong cho ca MES 200, tinh tu fixture: moi nhom gom _FIXTURE_ROWS dong MES;
     fixture khong co planQty/actualQty nen plan/actual = 0.0. nhap_ko co 2 nhom (PRODUCTION +
-    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap."""
-    hang = {"month": "", "docs": _FIXTURE_ROWS, "plan_qty": 0.0, "actual_qty": 0.0,
+    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap.
+    The new column docs_not_received (GS E264): the fixture has no actualQty/status,
+    so every row is not received (actual 0.0, status '') -> docs_not_received = _FIXTURE_ROWS."""
+    hang = {"month": "", "docs": _FIXTURE_ROWS, "docs_not_received": _FIXTURE_ROWS,
+            "plan_qty": 0.0, "actual_qty": 0.0,
             "fulfillment_pct": None, "factoryCode": "TMS"}
     if loai == "nhap":
         if loc == "ko":
@@ -134,9 +137,10 @@ def _hang_ok(loai, loc):
 
 
 def _cot_ok(loai):
-    """Cot bang ky vong o chieu mac dinh: chieu nhom dau tien + month/docs/cac chi so."""
+    """Cot bang ky vong o chieu mac dinh: chieu nhom dau tien + month/docs/cac chi so.
+    The new column docs_not_received is always present, right after 'docs'."""
     dau = "type" if loai == "nhap" else "partner_type"
-    return [dau, "month", "docs", "plan_qty", "actual_qty", "fulfillment_pct", "factoryCode"]
+    return [dau, "month", "docs", "docs_not_received", "plan_qty", "actual_qty", "fulfillment_pct", "factoryCode"]
 
 
 def _sap_hang(rows):
@@ -173,6 +177,51 @@ def _bo_chieu(d):
             moi_blocks.append(bl)
         d["blocks"] = moi_blocks
     return d
+
+
+def _is_warehouse_decision(dec):
+    """True when a decision (read from the NEW body) is a warehouse in/out one.
+
+    Either the template id (wh.gr* / wh.gi*) or the fixed view (gr / gi) says so.
+    """
+    if not isinstance(dec, dict):
+        return False
+    template_id = str(dec.get("template_id") or "")
+    if template_id.startswith("wh.gr") or template_id.startswith("wh.gi"):
+        return True
+    fixed = dec.get("fixed_params")
+    return isinstance(fixed, dict) and str(fixed.get("view") or "") in ("gr", "gi")
+
+
+def _bo_chieu_cap(moi_d, cu_d):
+    """Strip the direction-dependent parts from a new/old body pair.
+
+    As _bo_chieu, plus the E264 column: when the NEW decision provides
+    unreceived_docs, the OLD one lacks it, and the NEW decision is a warehouse
+    in/out decision, the key is inserted into the OLD provides at the NEW
+    position, so the remaining bodies must still be identical. Any other
+    decision difference still fails the comparison.
+    """
+    is_warehouse = _is_warehouse_decision(moi_d.get("decision") if isinstance(moi_d, dict) else None)
+    moi = _bo_chieu(moi_d)
+    cu = _bo_chieu(cu_d)
+    if not isinstance(moi, dict) or not isinstance(cu, dict):
+        return moi, cu
+    moi_dec = moi.get("decision")
+    cu_dec = cu.get("decision")
+    if not isinstance(moi_dec, dict) or not isinstance(cu_dec, dict):
+        return moi, cu
+    moi_provides = moi_dec.get("provides")
+    cu_provides = cu_dec.get("provides")
+    if not isinstance(moi_provides, list) or "unreceived_docs" not in moi_provides:
+        return moi, cu
+    if not isinstance(cu_provides, list) or "unreceived_docs" in cu_provides:
+        return moi, cu
+    if not is_warehouse:
+        return moi, cu
+    cu_provides = list(cu_provides)
+    cu_provides.insert(moi_provides.index("unreceived_docs"), "unreceived_docs")
+    return moi, dict(cu, decision=dict(cu_dec, provides=cu_provides))
 
 
 # ---------------------------------------------------------------- 1. hanh vi tren cay hien tai
@@ -281,6 +330,11 @@ try:
                 check("%s: template mac dinh cua cong cu (E172, doc tu cau hinh)" % ten,
                       _dec.get("template_id") == _template_mac_dinh(_dec.get("entity")))
                 check("%s: khong chia_theo (group_by None, E172)" % ten, _dec.get("group_by") is None)
+                _is_receipt = str(_dec.get("template_id") or "").startswith("wh.gr") or (
+                    isinstance(_dec.get("fixed_params"), dict) and _dec["fixed_params"].get("view") == "gr")
+                if _is_receipt:
+                    check("%s: decision.provides co unreceived_docs (E264, ghim)" % ten,
+                          "unreceived_docs" in (_dec.get("provides") or []))
                 _bang = [bl for bl in (_body.get("blocks") or [])
                          if isinstance(bl, dict) and bl.get("type") == "table"]
                 check("%s: bang mac dinh co dung 1 khoi table" % ten, len(_bang) == 1)
@@ -293,8 +347,9 @@ try:
                     check("%s: source coverage.row_count = so hang bang (E172)" % ten,
                           len(_src) == 1 and (_src[0].get("coverage") or {}).get("row_count")
                           == len(_hang_ok(_loai, _loc)))
+                _moi_map, _cu_map = _bo_chieu_cap(chuan(moi.get("raw") or ""), chuan(cu.get("raw") or ""))
                 check("%s: phan con lai cua body nhu %s (qua map, tru phan phu thuoc chieu)" % (ten, GOC),
-                      _bo_chieu(chuan(moi.get("raw") or "")) == _bo_chieu(chuan(cu.get("raw") or "")))
+                      _moi_map == _cu_map)
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),

@@ -24,8 +24,10 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from _unreceived_rule import strip_unreceived_row, unreceived_matches_rule  # noqa: E402
 from app.adapters import wh_service as WH  # noqa: E402
 from app.planner import chi_so as _cs  # noqa: E402,F401  (ban cu dung _cs.so)
 
@@ -358,6 +360,12 @@ def bo_pn(d):
     return {k: v for k, v in d.items() if k != "partner_name"}
 
 
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258: the old
+# payload differs only by this column), so comparing against the old code must
+# strip it first, then check it separately against the rule.
+
+
 so_bo = 0
 loi_bo = []
 for b in range(300):
@@ -383,11 +391,13 @@ for b in range(300):
                 dims.insert(rnd.randint(0, len(dims)), "partner")
             kn = w._view_grgi(copy.deepcopy(n), list(dims), list(allowed))
             ko = old._view_grgi(copy.deepcopy(o), list(dims), list(allowed))
-            if [bo_pn(x) for x in kn] != ko:
+            if [strip_unreceived_row(bo_pn(x)) for x in kn] != ko:
                 loi_bo.append("bo %d %s dims=%s: view khac ban cu (so/thu tu dong/cot)" % (b, ham, dims))
                 continue
-            if any([k for k in x if k != "partner_name"] != list(y) for x, y in zip(kn, ko)):
+            if any([k for k in x if k not in ("partner_name", "docs_not_received")] != list(y) for x, y in zip(kn, ko)):
                 loi_bo.append("bo %d %s dims=%s: thu tu cot view khac ban cu" % (b, ham, dims))
+            if not unreceived_matches_rule(n, kn, ko):
+                loi_bo.append("bo %d %s dims=%s: docs_not_received sai luat" % (b, ham, dims))
             co_partner = all("partner" in y for y in ko) and bool(ko) and "partner" in ko[0]
             if not ko:
                 continue
@@ -403,7 +413,7 @@ for b in range(300):
                 loi_bo.append("bo %d %s dims=%s: co partner_name khi khong gom partner" % (b, ham, dims))
 for e in loi_bo[:10]:
     print("  ", e)
-ck("ngau nhien: %d bo (gr+gi) x 3 dims y ban cu + partner_name dung (%d loi)" % (so_bo, len(loi_bo)), not loi_bo)
+ck("ngau nhien: %d bo (gr+gi) x 3 dims y ban cu + partner_name dung + docs_not_received dung luat (%d loi)" % (so_bo, len(loi_bo)), not loi_bo)
 ck("ngau nhien: du >= 200 bo", so_bo >= 200)
 
 # ------------------------------------------------------------------ 5. chu ky ham

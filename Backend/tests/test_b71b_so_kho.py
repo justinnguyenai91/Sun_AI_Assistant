@@ -17,8 +17,10 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from _unreceived_rule import strip_unreceived, unreceived_matches_rule  # noqa: E402
 from app.adapters import supply_service as SUP, wh_service as WH  # noqa: E402
 
 BASE = "306567b"
@@ -32,6 +34,12 @@ def ck(ten, ok):
     if not ok:
         HONG.append(ten)
         print("HONG:", ten)
+
+
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258: the old
+# payload differs only by this column), so comparing against the old code must
+# strip it first, then check it separately against the rule.
 
 
 def nap_goc(rel, ten):
@@ -89,9 +97,11 @@ if WH0:
     ck("norm_inspection y goc (320 dong)", n_in == o_in)
     w, w0 = WH.WhService.__new__(WH.WhService), WH0.WhService.__new__(WH0.WhService)
     for dims in (["type"], ["month"], ["material"], ["date"]):
-        ck("view_grgi y goc dims=%s" % dims,
-           w._view_grgi(n_gr, dims, ["type", "month", "date", "material"]) ==
-           w0._view_grgi(o_gr, dims, ["type", "month", "date", "material"]))
+        moi_view = w._view_grgi(n_gr, dims, ["type", "month", "date", "material"])
+        cu_view = w0._view_grgi(o_gr, dims, ["type", "month", "date", "material"])
+        ck("view_grgi y goc dims=%s" % dims, strip_unreceived(moi_view) == cu_view)
+        ck("view_grgi docs_not_received dung luat dims=%s" % dims,
+           unreceived_matches_rule(n_gr, moi_view, cu_view))
     for dims in (["qc_type"], ["month"], ["material"]):
         ck("view_inspection y goc dims=%s" % dims, w._view_inspection(n_in, dims) == w0._view_inspection(o_in, dims))
 
