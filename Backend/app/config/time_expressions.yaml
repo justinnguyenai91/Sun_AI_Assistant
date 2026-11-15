@@ -526,8 +526,14 @@ expressions:
       vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?',
            'th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
       en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
-           '\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4}))?\b',
-           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b']
+           '\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+           # "may" is NOT in the two year-less patterns above: folded Vietnamese
+           # "may" = "may" (machine), so a bare "N may" / "may N" is a machine
+           # count, not May (KHOAN-B58-THOIGIAN-V3). "may" names the month only
+           # with an explicit year, like the original full-name pattern.
+           '\b(?P<month_name>may)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(?P<year>\d{4})\b',
+           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>may)\.?\s*,?\s*(?P<year>\d{4})\b']
 
   # ------------------------------------------------------ thang / quy / ngay
   # NAM dung TRUOC thang / quy (B64-5c): "nam 2026 thang 12", "cua 2025 quy 3", "in 2026 September".
@@ -611,8 +617,10 @@ expressions:
       # ("3/9/2026 - 5 loi") van la ngay.
       vi: ['(?:ng[aà]y\s*)?(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\s*/\s*(?P<year>\d{4})\b(?!@GACH@[a-z0-9])']
       en: ['(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})\b(?!@GACH@[a-z0-9])',
-           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])',
-           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})/(?P<month>\d{1,2})/(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])']
+           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])']
+      # No YYYY/MM/DD pattern here (KHOAN-B58-THOIGIAN-V3): like a raw ISO
+      # timestamp it is a data/log value, not a spoken period, so find() must
+      # not read it. The B58 guard rewrites the slashes itself, guard-side.
       ko: ['(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일']
   # Thang KHONG TON TAI kem nam ("thang 13 nam 2026", "T0/2026", "2026-13") (B64-5 v5): neu khong
   # chan, muc nam ngay duoi lay "nam 2026" / "of 2026" va ra CA NAM — nguoi dung noi mot thang

@@ -421,7 +421,54 @@ def _b65_8bb_doi_co_chu_dich(s, d, a, b):
     return m is not None and int(b["from"][5:7]) == m
 
 
+def _b58tg_doi_co_chu_dich(s, d, a, b):
+    """KHOAN-B58-THOIGIAN-V3 (HEP: key moi + key cu + dang text, moi lop 1 ly do).
+    D1 moi=day_text cu=month (en): "14 October" — cu chi doc thang, mat ngay; dang ngay + ten thang day du, khong nam, cung thang voi cu.
+    D2 moi=day_text cu=month_year (en): "14 Oct 2026" — cu chi doc thang+nam, mat ngay; dang ngay + thang (day du/viet tat) + nam, cung thang/nam voi cu.
+    E  moi=day_full cu=month_year (ko): "2026nyeon 10wol 15il" — cu chi doc thang+nam, mat ngay; dang Han nam-thang-ngay day du, cung nam/thang voi cu.
+    F  moi=day_text cu=year (vi): "nam 2026 thang 9 ngay 5" — cu lay ca nam, im lang mat ngay; cau co nam+thang+ngay ro va ngay moi dung ngay do.
+    G  moi=day_month cu=None (en): "Copy until 13/10" — cu khong doc D/M sau gioi tu en; dang gioi tu + D/M dung trong text moi.
+    Lop H (YYYY/MM/DD) KHONG dang ky: mau da bo khoi trung tam (gia tri du lieu) nen moi == cu == None.
+    Lop A/B/C ("may" tran = may tieng Viet) KHONG dang ky: loi that, da sua tan goc o trung tam."""
+    if b is None:
+        return False
+    bk = b.get("key")
+    ak = a.get("key") if isinstance(a, dict) else None
+    t = b.get("text") or ""
+    thang_en = {name: i + 1 for i, name in enumerate(_THANG_EN)}
+    thang_en.update({"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
+                     "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12})
+
+    def _thang_tu_ten(text):
+        m = re.search(r"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b", text, re.I)
+        return thang_en.get(m.group(1).lower()) if m else None
+
+    if bk == "day_text" and ak == "month":
+        if b["from"] != b["to"] or re.search(r"\d{4}", t):
+            return False
+        m = _thang_tu_ten(t)
+        return (m is not None and re.search(r"\d{1,2}", t) is not None
+                and int(b["from"][5:7]) == m and int(a["from"][5:7]) == m)
+    if bk == "day_text" and ak == "month_year":
+        if b["from"] != b["to"]:
+            return False
+        m = _thang_tu_ten(t)
+        y = re.search(r"(?:19|20)\d{2}", t)
+        return (m is not None and y is not None and int(b["from"][5:7]) == m
+                and int(a["from"][5:7]) == m and b["from"][:4] == y.group(0) == a["from"][:4])
+    if bk == "day_full" and ak == "month_year":
+        return bool(re.fullmatch(r"\s*(?:19|20)\d{2}\s*\uB144\s*(?:1[0-2]|0?[1-9])\s*\uC6D4\s*\d{1,2}\s*\uC77C\s*", t)) and b["from"][:7] == a["from"][:7]
+    if bk == "day_text" and ak == "year":
+        m = re.search(r"n[a\u0103]m\s*((?:19|20)\d{2})\s*th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\s*ng[a\u00E0]y\s*(\d{1,2})\b", s, re.I)
+        return bool(m) and b["from"] == "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+    if bk == "day_month" and a is None:
+        return bool(re.fullmatch(r"\s*(?:on|for|by|before|after|since|until|from)\s+\d{1,2}/\d{1,2}\s*", t, re.I))
+    return False
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if _b58tg_doi_co_chu_dich(s, d, a, b):
+        return True
     if _b65_8bb_doi_co_chu_dich(s, d, a, b):
         return True
     if _b65_8_doi_co_chu_dich(s, a, b):

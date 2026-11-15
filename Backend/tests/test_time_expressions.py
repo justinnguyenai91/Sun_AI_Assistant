@@ -171,7 +171,20 @@ CASES = [
     ("2026-10-06T14:30:00", NONE, REF),
     ("2026-10-19T12:00:00Z", NONE, REF),
     ("  2026-10-19T12:00:00Z  ", NONE, REF),
-    ("2026/10/06", ("2026-10-06", "2026-10-06"), REF),
+    # YYYY/MM/DD removed from the centre in KHOAN-B58-THOIGIAN-V3: like a raw
+    # ISO timestamp it is a data/log value, not a spoken period. The B58 guard
+    # still reads it in a reply by rewriting the slashes itself, guard-side.
+    ("2026/10/06", NONE, REF),
+    # KHOAN-B58-THOIGIAN-V3: folded Vietnamese "may" = machine, NOT the month
+    # May. A bare "N may" / "may N" must never read as May N / N May; "may"
+    # names the month only with an explicit year.
+    ("5 may hom qua", ("2026-09-18", "2026-09-18"), REF),
+    ("may 3 hom qua", ("2026-09-18", "2026-09-18"), REF),
+    ("dem 3 may hom nay", ("2026-09-19", "2026-09-19"), REF),
+    ("dung 2 may 81", NONE, REF),
+    ("cho 1 may thi sao", NONE, REF),
+    ("production on May 6, 2026", ("2026-05-06", "2026-05-06"), REF),
+    ("production on 6 May 2026", ("2026-05-06", "2026-05-06"), REF),
     ("output for 6/10", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
     ("배치잡 6/10 적재", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
     ("output for 3/4 of the lines", NONE, REF),

@@ -522,6 +522,12 @@ def _date_values(text: str, today: Optional[date] = None) -> List[Tuple[_DateVal
     # is length-preserving, so every span still indexes the caller's text,
     # and the clock tail is absorbed by the span extension below.
     text = re.sub(r"(?<=\d{4}-\d{2}-\d{2})[Tt](?=\d{1,2}:)", " ", text)
+    # Same guard-side split for a year-first slash date ("2026/10/06"): the
+    # centre deliberately does not read YYYY/MM/DD either (a data/log value,
+    # like a raw ISO timestamp), so this guard alone rewrites its slashes to
+    # dashes — also length-preserving — and the centre's YYYY-MM-DD form
+    # reads it, with every span still indexing the caller's text.
+    text = re.sub(r"\b((?:19|20)\d{2})/(\d{1,2})/(\d{1,2})\b", r"\1-\2-\3", text)
     out: List[Tuple[_DateValue, int, int]] = []
     for el in _time_expr.hieu_thoi_gian(text, today):
         if el.get("loai") != "moc" or not el.get("from") or not el.get("to"):
