@@ -107,12 +107,6 @@ chi_so:
     nguon: ""
     ghi_chu: "bin? (cần kiểm — kho Sun có `core_70/90` stock/onhand)"
     can_kiem: true
-  nhap_kho:
-    cap_thap_nhat: [factory]
-    cap_loc_api: []
-    metrics: [unreceived_docs]
-    nguon: "wh_service gr view / MES /gr/purchase/search"
-    ghi_chu: "kế hoạch nhập kho chưa nhập lần nào (GS E264, KHOAN-3258): đếm theo chứng từ GR, loại trừ đã hủy; chứng từ thuộc về một nhà máy"
 # Metrics with no single B item (design 5.1 section 3.1): avg_cycle_time and
 # takt_time have no level-specific source in tools.yaml / services, and
 # so_luot_quet spans two B items (both scan sources), so none is assigned
@@ -152,7 +146,7 @@ luat:
         chi_so: [san_luong, luot_quet_nguon_1_san_luong, luot_quet_nguon_2_equipment_raw_data, loi, dung_may_dung_line, oee]
         gio_bat_dau_tu: t_md_factory_configuration   # KHONG dat cung gio trong code
       lich:       # ngay lich 00:00 -> 24:00
-        chi_so: [ton_kho, nhap_kho]
+        chi_so: [ton_kho]
         nhom_khac: [mua_hang]
       khong_gan: [bao_tri, nhan_luc]   # chua co trong tai lieu ngay nao: khai ro la KHONG gan truc
     noi_dung: >-

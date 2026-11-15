@@ -78,9 +78,7 @@ ENDPOINT_FIELDS = {
 #   po_plan_qty/po_actual_qty; pm rows carry planned_date/done_date;
 #   inbound rows carry delivery_qty; reports rows carry report_file.
 #   wh_service gr/gi rows carry plan_qty/actual_qty, inspection rows
-#   qty/ng_qty, pm rows carry planned/done counts; gr rows also carry
-#   docs_not_received (KHOAN-3258 V1: the unreceived_docs column).
-#   hoi_sau_service
+#   qty/ng_qty, pm rows carry planned/done counts. hoi_sau_service
 #   suspect rows carry score (not suspect_score).
 VIEW_KEYS = {
     ("oee", "loss_machine"): {"loss_minutes": "loss_minutes"},
@@ -95,8 +93,7 @@ VIEW_KEYS = {
     ("views", "pm_schedule"): {"planned_date": "planned_date", "done_date": "done_date"},
     ("views", "reports"): {"report_file": "report_file"},
     ("hoi_sau", None): {"score": "score"},
-    ("wh", "gr"): {"plan_qty": "plan_qty", "actual_qty": "actual_qty",
-                  "unreceived_docs": "docs_not_received"},
+    ("wh", "gr"): {"plan_qty": "plan_qty", "actual_qty": "actual_qty"},
     ("wh", "gi"): {"plan_qty": "plan_qty", "actual_qty": "actual_qty"},
     ("wh", "inspection"): {"qty": "qty", "ng_qty": "ng_qty"},
     ("wh", "pm"): {"planned": "planned", "done": "done"},

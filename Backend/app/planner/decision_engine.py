@@ -22,32 +22,12 @@ class DecisionEngine:
         # -----------------------------
         metrics = params.pop("metrics", None)
         frame_metrics = params.pop("_frame_metrics", None)
-        # KHOAN-3258-TANG1-V2: remember whether a frame verdict was given
-        # at all. Normalisation below collapses [] to None, but an empty
-        # frame (frame present, no metric asked) is a verdict too: the
-        # defect_percent default below must not fire for it, only when
-        # no frame was given (None, the semantic path).
-        frame_present = frame_metrics is not None
         if isinstance(metrics, str) and metrics.strip():
             metrics = [metrics.strip()]
         if not isinstance(metrics, list):
             metrics = None
         else:
             metrics = [str(m).strip() for m in metrics if str(m).strip()] or None
-        # KHOAN-3258 V3: the frame's asked metrics ride on the execution plan
-        # in their OWN field, normalized the same way. They must never be
-        # merged into "metrics": metrics drives template choice, group_by
-        # and the computed-plan path, and the default template already
-        # providing a metric must not make the asked metric vanish
-        # (R-1BF Q3 keeps it out of metrics). Adapters that state an asked
-        # figure (e.g. wh_service's unreceived-docs sentence) read this
-        # field next to "metrics".
-        if isinstance(frame_metrics, str) and frame_metrics.strip():
-            frame_metrics = [frame_metrics.strip()]
-        if not isinstance(frame_metrics, list):
-            frame_metrics = None
-        else:
-            frame_metrics = [str(m).strip() for m in frame_metrics if str(m).strip()] or None
 
         inferred_entity = None
         if metrics:
@@ -188,10 +168,9 @@ class DecisionEngine:
         # A frame that already named its metrics (frame_metrics, from the
         # selector path) is a verdict: the defect_percent default below must
         # not override it (a frame asking only defect_count stays one plain
-        # defect run, not a computed percent join). An empty frame is a
-        # verdict too. No frame verdict -> the default still applies, as
-        # on the semantic path.
-        if entity == "defect" and not metrics and not frame_present:
+        # defect run, not a computed percent join). No frame verdict -> the
+        # default still applies, as on the semantic path.
+        if entity == "defect" and not metrics and frame_metrics is None:
             _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
             # N9-B93C: the canonical dimension name is processType, not process.
             if any(g in ("line", "model", "process", "processType") for g in _gb) and "symptom" not in _gb:
@@ -214,14 +193,6 @@ class DecisionEngine:
             # to pick a view (machine vs line) that group-by parsing cannot express.
             "raw_query": raw_query,
         }
-
-        # KHOAN-3258-TANG1-V2: the frame's asked metrics ride on the plan
-        # ONLY when the frame asked some. A question whose frame asked
-        # nothing (or with no frame at all) keeps the origin plan
-        # byte-identical, so no key is set then. Adapters read it with
-        # plan.get("frame_metrics").
-        if frame_metrics:
-            plan["frame_metrics"] = frame_metrics
 
         # BAI 54 v4: KHONG chep semantic_plan["auth"] sang execution plan: token nguoi hoi chi lay tu khai bao
         # (auth_plan.nguoi_hoi), plan khong con la nguon.
@@ -379,22 +350,6 @@ def _metric_available(qb: QueryBuilder, entity: str, metric: str, action: str = 
 
 def _is_computed(mdef: Any) -> bool:
     return isinstance(mdef, dict) and isinstance(mdef.get("formula"), str) and bool(mdef.get("formula").strip())
-
-
-def formula_dependencies(mdef: Any) -> list:
-    """Ontology formula dependency keys of a metric definition, else [].
-
-    The single shared reader of the ontology metric-definition keys
-    ("formula" / "depends_on"): tier-2 modules such as multi_metric
-    must use this (and _is_computed) instead of naming those keys
-    themselves, so the 3.5 ratchet keeps one source of truth.
-    """
-    if not isinstance(mdef, dict):
-        return []
-    deps = mdef.get("depends_on")
-    if not isinstance(deps, list):
-        return []
-    return [str(d).strip() for d in deps if isinstance(d, str) and str(d).strip()]
 
 
 def _template_provides_metric(qb: QueryBuilder, tpl: Any, metric: str) -> bool:

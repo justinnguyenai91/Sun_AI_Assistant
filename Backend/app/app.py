@@ -6232,11 +6232,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             planner_response.pop("_semantic_plan", None)
             # Rename _execution_plan to decision for client
             if execution_plan:
-                # KHOAN-3258-TANG1-V2: frame_metrics la khoa noi bo (khung chi so
-                # hoi) cho adapter; khong duoc lo ra decision tra ve client, neu
-                # khong body doi dang so voi goc (B93b oee). execution_plan
-                # noi bo giu nguyen cho cac buoc sau dung locals().
-                decision = {k: v for k, v in execution_plan.items() if k != "frame_metrics"}
+                decision = execution_plan
                 planner_response.pop("_execution_plan", None)
         except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
@@ -6335,7 +6331,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
         # -----------------------
         analysis_text = None
-        _empty_in_90_days = False  # KHOAN-GAN-NHAT: rong ca 90 ngay -> chi cau co dinh, khong khung
         _pt_qua_llm = False  # B65-3: khoi phep tinh da vao prompt LLM va LLM tra loi
         _top_luot = None  # B53e2: doi tuong tra loi tat dinh vua chi ra (de nho cho luot sau)
         if isinstance(result, list) and len(result) == 0:
@@ -6348,36 +6343,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khoang thoi gian. Dung bien cuc bo da giu duoc.
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
-            # KHOAN-GAN-NHAT (GS E249): da tim het cua so 90 ngay, khong co ban ghi nao khop
-            # -> cau tra loi LA cau co dinh, khong them ly do / ma go (khong so, khong khung).
-            _latest_day_marker = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
-            _empty_in_90_days = isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
-                and not _latest_day_marker.get("no_date_column")
-            # KHOAN-GAN-NHAT-V4 (GS E266): latest TRONG ky ghi ro ma trong ky rong -> noi ro
-            # ky do (ten ky theo nhan_ky san co), khong lay ngay ngoai ky. Marker mang
-            # latest_within + cua so da chay; thieu thi lui ve cau 90 ngay nhu cu.
-            _ky_trong = None
-            if _empty_in_90_days and isinstance(_latest_day_marker, dict) \
-                    and _latest_day_marker.get("latest_within"):
-                _ky_f = str(_latest_day_marker.get("from") or "")[:10]
-                _ky_t = str(_latest_day_marker.get("to") or "")[:10]
-                if not _ky_f or not _ky_t:
-                    _fs_ep = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
-                              .get("filters") or {})
-                    _fs_ep = _fs_ep if isinstance(_fs_ep, dict) else {}
-                    _ky_f = str(_fs_ep.get("from") or "")[:10]
-                    _ky_t = str(_fs_ep.get("to") or "")[:10]
-                _ky_trong = ktl.nhan_ky(_ky_f, _ky_t, locale) if _ky_f and _ky_t else None
-            if _ky_trong:
-                analysis_text = ktl.cau("no_matching_data_in_period", locale, ky=_ky_trong)
-            elif _empty_in_90_days:
-                analysis_text = ktl.cau("no_matching_data_in_90_days", locale)
-            else:
-                analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
+            analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
             # B65-7 (chu SP 16/10, hoi thoai 1861): ma nguoi dung go khong co trong danh muc nao -> noi ro da tim
             # o danh muc nao, nha may nao. KHONG con cau "co the chua duoc cap quyen": chua kiem duoc thi khong doan.
             _kq_mg = locals().get("_ma_go_kq")
-            if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay") and not _empty_in_90_days:
+            if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay"):
                 from app.planner import thuc_the as _tt_r
                 _ct = _tt_r.cau_khong_thay_ma(_kq_mg, locale)
                 if _ct:
@@ -6604,15 +6574,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
-        # KHOAN-GAN-NHAT (GS E249): the turn asked for the nearest day WITH DATA —
-        # name that day before the main answer, in the same slot as the range notes.
-        _latest_day = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
-        if isinstance(_latest_day, dict) and _latest_day.get("day"):
-            _latest_day_note = ktl.cau("nearest_day_with_data", locale, day=_latest_day["day"])
-            kiem_so.ghi_nguon(van_ban=_latest_day_note)
-            _truoc_chinh.append(_latest_day_note)
-            response_content["latest_day_with_data"] = {"day": _latest_day["day"]}
-
         # 4.5 G3: a resolved shift frame narrows the figures, so the frame
         # note goes before the main answer, in the same slot as range notes.
         _note_ca = (tool_plan or {}).get("shift_frame_note") if isinstance(tool_plan, dict) else None
@@ -6632,21 +6593,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _fs_tl = _plan_tl.get("filters") if isinstance(_plan_tl.get("filters"), dict) else {}
         if isinstance(result, list):
             # Dong KHUNG cho MOI cau tra loi co du lieu (ke ca bang rong): ky = nhan tu from/to da chay, khong LLM
-            if _empty_in_90_days:
-                _khung_tl = None  # rong ca 90 ngay: chi cau co dinh, khong khung (khung in ngay cua so)
-            elif isinstance(_latest_day, dict) and _latest_day.get("day"):
-                # KHOAN-GAN-NHAT: bang chi co 1 ngay -> khung hep ve ngay do thay vi cua so 90 ngay da tim.
-                _latest_day_plan = dict(_plan_tl)
-                _latest_day_filters = dict(_fs_tl)
-                _latest_day_filters["from"] = _latest_day_filters["to"] = _latest_day["day"]
-                _latest_day_plan["filters"] = _latest_day_filters
-                _khung_tl = _khung_tu_ke_hoach(_latest_day_plan, locale)
-            else:
-                _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
+            _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
             # "Bộ lọc đã dùng" giu dung pham vi cu (chi cau bang rong — B09d2d); cau co so da co khoi nguon (source
             # block: nha may / ky / pham vi) nen khong them dong trung. Co thi luon o CUOI.
             _bl_tl = _dong_bo_loc(_plan_tl, locale).strip() if not result else ""
-            if _bl_tl and not _empty_in_90_days:
+            if _bl_tl:
                 _cuoi_tl.append(_bl_tl)
 
         # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.

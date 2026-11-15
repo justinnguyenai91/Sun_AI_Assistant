@@ -34,13 +34,6 @@ chosen tool's entity is not in runnable_entities (when given) is not
 run in the multi-metric path: it is reported as unsupported with reason
 ask_separately, while the other runs still execute.
 
-E264 (#3258 type): a frame key of the chosen tool's own entity does not
-deactivate the rule above when every other-entity key is absorbed by the
-chosen tool (a computed metric one of whose dependencies the chosen tool
-lists, e.g. variance_qty via plan_qty); and when the chosen tool's
-own-entity key runs, an absorbed unlisted key is dropped instead of
-reported ask_separately.
-
 Chosen tool (1B.5): when the caller passes chosen_tool, the name of the
 tool the language model already chose for this turn, that tool declares
 a metrics list in tools.yaml, and no key's ontology entity equals the
@@ -62,8 +55,6 @@ key. There is no silent default.
 """
 
 from typing import Any, Dict, List, Optional
-
-from .decision_engine import _is_computed, formula_dependencies
 
 
 def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
@@ -134,21 +125,6 @@ def _tool_for_entity(tools: Any, entity: str) -> Optional[str]:
     return None
 
 
-def _absorbed(key: str, metrics: Dict[str, Any], chosen_metrics: set) -> bool:
-    """True when the key is a computed metric (ontology formula) one of whose
-    dependencies the chosen tool itself lists: the key was tagged from a
-    schema that overlaps the chosen tool, not asked as a separate object."""
-    definition = metrics.get(key)
-    if not isinstance(definition, dict):
-        return False
-    # The ontology metric-definition keys live in decision_engine
-    # (_is_computed / formula_dependencies, the shared readers): this
-    # module must not name them, per the 3.5 ratchet.
-    if not _is_computed(definition):
-        return False
-    return any(d in chosen_metrics for d in formula_dependencies(definition))
-
-
 def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:
     """Plan one tool run per distinct metric key that has a tool."""
     if not isinstance(ontology, dict):
@@ -212,37 +188,8 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
             if isinstance(entity, str) and entity.strip():
                 frame_entities.add(entity.strip())
         if chosen_entity in frame_entities:
-            # GS E264 (#3258 type): the chosen tool's own-entity key (e.g.
-            # unreceived_docs on nhap_kho) does not by itself make the frame
-            # multi-object. The frame spans several objects only when some
-            # other key belongs to another entity AND is not absorbed by the
-            # chosen tool (see _absorbed below): E07/E08/E11 keep the old
-            # deactivation, the #3258 frame does not.
-            shared = False
-            for key in keys:
-                definition = metrics.get(key)
-                entity = definition.get("entity") if isinstance(definition, dict) else None
-                if isinstance(entity, str) and entity.strip() == chosen_entity:
-                    continue
-                if not _absorbed(key, metrics, chosen_metrics):
-                    shared = True
-            if shared:
-                chosen_name = None
-                chosen_metrics = set()
-    # GS E264 (#3258 type): when the chosen tool's own-entity metric runs on
-    # it, an unlisted key absorbed by the chosen tool (a computed metric one
-    # of whose dependencies the chosen tool lists - variance_qty depends on
-    # plan_qty, which nhap_kho lists) is a mistagged companion of the same
-    # question, not a separate question: it is dropped, not ask_separately.
-    chosen_exclusive_runs = False
-    if chosen_name is not None and chosen_entity:
-        for key in keys:
-            if key not in chosen_metrics:
-                continue
-            definition = metrics.get(key)
-            entity = definition.get("entity") if isinstance(definition, dict) else None
-            if isinstance(entity, str) and entity.strip() == chosen_entity:
-                chosen_exclusive_runs = True
+            chosen_name = None
+            chosen_metrics = set()
     runs: List[Dict[str, Any]] = []
     unsupported: List[Dict[str, Any]] = []
     for key in keys:
@@ -251,8 +198,6 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
         if isinstance(entity, str):
             entity = entity.strip()
         if chosen_name is not None and key not in chosen_metrics:
-            if chosen_exclusive_runs and _absorbed(key, metrics, chosen_metrics):
-                continue
             unsupported.append({"name": key, "reason": "ask_separately"})
             continue
         tool_name = chosen_name if chosen_name is not None else _tool_for_metric(tools, key, entity)

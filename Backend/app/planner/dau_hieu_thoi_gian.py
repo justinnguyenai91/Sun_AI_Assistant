@@ -74,13 +74,8 @@ _NOI_HUM = r"[\s_]{0,3}"
 # "mới đây nhất" = moi nhat nhu "gần đây nhất"
 _MOI_DAY = _cum("mới đây", _S1) + r"(?!\s{0,3}" + _cum("nhất", "") + ")"
 
-# KHOAN-GAN-NHAT (GS E249): "gần nhất" / "mới nhất" TRAN (khong "đây") = tin hieu ky.
-# Khac _GAN_DAY/_MOI_DAY o tren ("gần/mới đây nhất" = truy vet, khong phai ky).
-_GAN_NHAT = _cum("gần nhất", _S1)
-_MOI_NHAT = _cum("mới nhất", _S1)
-
 _VI = [
-    "hqua", "hnay", _cum("dạo này", _S1), _GAN_DAY, _MOI_DAY, _GAN_NHAT, _MOI_NHAT, _cum("hồi hôm", _S1), _SO_DV_VI,
+    "hqua", "hnay", _cum("dạo này", _S1), _GAN_DAY, _MOI_DAY, _cum("hồi hôm", _S1), _SO_DV_VI,
     # "wa" = "qua" go tat; chi tinh sau hum/hôm/bữa ("wa" dung mot minh: wafer, ten rieng)
     _ghep(["hum"], ["qua", "wa", "nay"], _NOI_HUM),
     # "vừa rồi"/"vừa qua" chi tinh SAU don vi: dung mot minh "vừa rồi" co the la "bang vua roi", "vừa qua QC"
@@ -101,10 +96,8 @@ _DV_EN = r"(?:days?|weeks?|wks?|months?|years?|yrs?|hours?|hrs?|shifts?|quarters
 # (?<!\w)/(?!\w) tu loai "line_A3"/"ma_last" (khong khop "last" dinh lien chu cai/so/_); chi cho phep
 # "_" o VI TRI noi giua cac tu trong cum en (thay doi pham vi _NOI chu khong giam ranh gioi ngoai).
 _NOI = "[\\s\\-‐-―−_]{0,3}"
-# "most recently" = moi nhat, khong phai ky. KHOAN-GAN-NHAT: bare "latest" / "most recent" = tin hieu ky
-# ("most recently" van loai: sau "recent" con "ly" (\w) nen ranh gioi ngoai (?!\w) cua _LATIN_RE khong khop).
+# "most recently" = moi nhat, khong phai ky
 _EN = [r"yesterday", r"yday", r"today", r"tonight", r"tomorrow", r"tmrw?", r"(?<!most\s)recently", r"lately",
-       r"latest", r"most\s{1,3}recent",
        r"so\s{1,3}far", r"the\s{1,3}other\s{1,3}day",
        # (1) "2 weeks ago", "a couple of days ago", "3-day ago"
        _SO_EN + r"(?:\s{1,3}of)?" + _NOI + _DV_EN + r"\s{1,3}ago",

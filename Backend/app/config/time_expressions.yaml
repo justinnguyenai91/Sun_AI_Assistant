@@ -472,24 +472,6 @@ expressions:
         - '\b(?:last|latest|most@KT1@recent)@KT1@(?:full|complete|completed)@KT1@week\b'
         - '\b(?:latest|most@KT1@recent)@KT1@week\b'
 
-  # KHOAN-GAN-NHAT-V2 (LOI 1): "gan nhat / moi nhat / latest / most recent / 최근" di LIEN SAU
-  # mot danh tu don vi ky (ca, tuan, thang, quy, nam, nua nam; shift/week/month/quarter/year;
-  # 주/달/월/분기/년) -> KHONG phai ngay gan nhat co du lieu. Dat TRUOC latest_day_with_data
-  # (va SAU last_week, last_n_*) nen "tuan gan nhat" van ra last_week, "3 ngay gan nhat" van
-  # ra last_n_days. Chua co muc rieng cho don vi do -> hoi_lai (find tra None, dung hanh vi
-  # goc; KHONG tu dat nghia "thang truoc"). "ngay gan nhat" / "latest day" khong vao day
-  # (don vi la ngay). Mau dung cach viet san co cua cac muc ke ben, khong danh sach moi.
-  - key: period_unit_latest
-    rule: hoi_lai
-    patterns:
-      vi:
-        - '(?:n[uửứ]a@KT@n[aă]m|\bca|tu[aầ]n|th[aá]ng|qu[yý]|n[aă]m)@KT@(?:g[aầ]n|m[oớ]i)@KT@nh[aấ]t'
-      en:
-        - '\b(?:latest|most@KT1@recent)@KT1@(?:shift|week|month|quarter|year)s?\b'
-      ko:
-        - '(?:주|달|월|분기|년)@KT@최근'
-
-
   # Nua nam (B65-8 L1, dieu phoi 16/10): truoc khong co muc -> "nua dau nam nay" ra CA nam nay (so sai lang le).
   # Nua 1 = 01/01..30/06, nua 2 = 01/07..31/12. Chi nam so di kem o day; nam tuong doi ("nam nay", "last year",
   # "올해") ghep o _ky_nam_tuong_doi (dung chung voi quy/thang). Khong co nam nao -> hoi lai (khong doan nam).
@@ -985,18 +967,6 @@ expressions:
         # "the past week" khong so: tuan truoc hay 7 ngay qua? chua co luat -> hoi lai ("past 7 days" la moc o tren)
         - '\bpast@KT1@(?:week|month|year|quarter)\b'
 
-  # KHOAN-GAN-NHAT-V3 (LOI 3): muc nay dat CUOI danh sach. find() tra muc khop DAU TIEN
-  # nen de o giua thi 'gan nhat' trong cau co ky ghi ro ('trong thang 10', 'nam 2025',
-  # 'tuan truoc') thang truoc ky do, ra cua so 90 ngay sai lang le. Dat cuoi: chi khi KHONG
-  # co muc ky nao khac khop thi 'gan nhat' moi la latest_day_with_data; cac muc hoi_lai
-  # (period_unit_latest, mot_phan_ky...) van dung truoc nen 'thang gan nhat' van hoi lai.
-  # Patterns need 'nhat' right after gan/moi, so 'gan day nhat' (B65-4b) does NOT match.
-  - key: latest_day_with_data
-    rule: latest_day_with_data
-    patterns:
-      vi: ['g[aầ]n@KT@nh[aấ]t', 'm[oớ]i@KT@nh[aấ]t']
-      en: ['\blatest\b', '\bmost@KT1@recent\b']
-      ko: ['최근(?:\s*(?:결과|데이터|검사)|\s*$)']
 # Cac moc DUA VAO LOI NHAC cho LLM (tinh san, LLM chi viec chon, khong tu tinh).
 prompt_anchors:
   - {what: today,                label: "hôm nay / today / 오늘"}
