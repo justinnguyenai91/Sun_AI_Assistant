@@ -319,3 +319,96 @@ def old_to_new_g3_total(old, new, expected):
         if isinstance(bg, dict) and isinstance(bm, dict) and bg.get("type") == "table" == bm.get("type"):
             bg["rows"] = _rows(bg.get("rows"), bm.get("rows"))
     return g
+
+
+# GS E264 (KHOAN-3258): the warehouse gr/gi view gained one column, docs_not_received (the
+# unreceived_docs metric, ontology source_fields [docs_not_received]; templates wh.gr.default /
+# wh.gi.default provide it), and the gr template's decision.provides gained the unreceived_docs
+# metric itself. Bodies from before E264 have neither. Tests comparing with an
+# older body translate ONLY that column: the old row gains the column at the same position the new
+# body carries it, with the value the E264 rule derives from the OLD row itself - a group whose
+# actual_qty total is None or 0 has no received document (quantities are non-negative, so a zero
+# total means every document in the group is unreceived), hence docs_not_received == docs. When
+# the old total is positive the per-document split cannot be derived from the aggregate, so the
+# row is left untranslated and the comparison still fails, as it must.
+UNRECEIVED_KEY = "docs_not_received"
+PROVIDES_KEY = "unreceived_docs"
+
+
+def _unreceived_value(old_row):
+    if not isinstance(old_row, dict) or UNRECEIVED_KEY in old_row:
+        return None
+    if "docs" not in old_row or "actual_qty" not in old_row:
+        return None
+    actual = old_row.get("actual_qty")
+    if actual is not None and actual != 0:
+        return None
+    return old_row.get("docs")
+
+
+def old_to_new_unreceived_docs(old, new):
+    """Copy of the normalised old body with the E264 docs_not_received column inserted into each
+    table block (columns + rows) and planner_result row whose counterpart in `new` carries it,
+    plus the E264 unreceived_docs entry inserted into decision.provides at the position the new
+    body carries it - only when the new provides has it, the old provides lacks it, and the new
+    body is a warehouse gr/gi body (its decision template_id / fixed_params view, read from the
+    new body itself). Anything else stays, so the compare still fails on any other difference."""
+    import copy
+    g = copy.deepcopy(old)
+    if not (isinstance(g, dict) and isinstance(new, dict)):
+        return g
+
+    def _rows(rows_old, rows_new):
+        out = []
+        for i, r in enumerate(rows_old or []):
+            m = (rows_new or [])[i] if i < len(rows_new or []) else None
+            v = _unreceived_value(r)
+            if v is not None and isinstance(m, dict) and m.get(UNRECEIVED_KEY) == v:
+                r = dict(r)
+                r[UNRECEIVED_KEY] = v
+            out.append(r)
+        return out if isinstance(rows_old, list) else rows_old
+
+    pg, pm = g.get("planner_result"), new.get("planner_result")
+    if isinstance(pg, dict) and isinstance(pm, dict) and isinstance(pg.get("data"), list):
+        pg["data"] = _rows(pg.get("data"), pm.get("data"))
+    for bg, bm in zip(g.get("blocks") or [], new.get("blocks") or []):
+        if not (isinstance(bg, dict) and isinstance(bm, dict) and bg.get("type") == "table" == bm.get("type")):
+            continue
+        rows_g, rows_m = bg.get("rows") or [], bm.get("rows") or []
+        # The column descriptor is taken from the new block only when every row of the block
+        # translated (each derived value equals the new value); a changed figure leaves the
+        # descriptor untranslated too, so the comparison still fails.
+        all_rows_ok = len(rows_g) == len(rows_m) and all(
+            _unreceived_value(r) is not None and isinstance(m, dict)
+            and m.get(UNRECEIVED_KEY) == _unreceived_value(r)
+            for r, m in zip(rows_g, rows_m)) if rows_g else False
+        bg["rows"] = _rows(bg.get("rows"), bm.get("rows"))
+        cols_g, cols_m = bg.get("columns"), bm.get("columns")
+        if all_rows_ok and isinstance(cols_g, list) and isinstance(cols_m, list):
+            keys_m = [c.get("key") if isinstance(c, dict) else None for c in cols_m]
+            keys_g = [c.get("key") if isinstance(c, dict) else None for c in cols_g]
+            if UNRECEIVED_KEY in keys_m and UNRECEIVED_KEY not in keys_g:
+                idx = keys_m.index(UNRECEIVED_KEY)
+                src = cols_m[idx] if isinstance(cols_m[idx], dict) else {"key": UNRECEIVED_KEY}
+                cols_g = list(cols_g)
+                cols_g.insert(idx, dict(src))
+                bg["columns"] = cols_g
+    # E264, decision.provides: the same change one level up - the gr template now provides the
+    # unreceived_docs metric, so the new decision lists it where the old one did not. Insert it
+    # into the old provides at the new body's position, only for a warehouse gr/gi body: the
+    # view is read from the NEW decision itself (template_id wh.gr.* / wh.gi.*, or its
+    # fixed_params view gr/gi), never guessed from the case name. Any other provides
+    # difference stays untouched, so the comparison still fails on it.
+    dec_g, dec_m = g.get("decision"), new.get("decision")
+    if isinstance(dec_g, dict) and isinstance(dec_m, dict):
+        prov_g, prov_m = dec_g.get("provides"), dec_m.get("provides")
+        tid_m = str(dec_m.get("template_id") or "")
+        fp_m = dec_m.get("fixed_params") if isinstance(dec_m.get("fixed_params"), dict) else {}
+        is_wh_grgi = tid_m.startswith(("wh.gr", "wh.gi")) or fp_m.get("view") in ("gr", "gi")
+        if is_wh_grgi and isinstance(prov_g, list) and isinstance(prov_m, list) \
+                and PROVIDES_KEY in prov_m and PROVIDES_KEY not in prov_g:
+            prov_g = list(prov_g)
+            prov_g.insert(prov_m.index(PROVIDES_KEY), PROVIDES_KEY)
+            dec_g["provides"] = prov_g
+    return g
