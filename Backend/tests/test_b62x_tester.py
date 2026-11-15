@@ -32,6 +32,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 REPO = os.path.abspath(os.path.join(BACKEND, ".."))
 CU = "a7b9c56"
+
+sys.path.insert(0, HERE)
+
+from _unreceived_rule import collect_unreceived_values, strip_unreceived_json  # noqa: E402
 TA, TB, TDV = "TOKGIA-B62X-AAAA", "TOKGIA-B62X-BBBB", "TOKGIA-B62X-DICHVU"
 T401, T403 = "TOKGIA-B62X-401", "TOKGIA-B62X-403"
 TAG = {"Bearer " + TA: "TAGAAA", "Bearer " + TB: "TAGBBB", "Bearer " + TDV: "TAGDV", "Bearer ": "TAGNONE"}
@@ -44,48 +48,12 @@ HONG = [("so", {"mes_token": 123}), ("nul", {"mes_token": "a\x00b"}), ("sur", {"
         ("nl", {"mes_token": "a\nb"}), ("bearer_tron", {"mes_token": "Bearer "})]
 
 
-# KHOAN-WH-COT-CHUANHAP-V1 (GS E264): cot moi docs_not_received LUON co trong
-# moi dong _view_grgi (thiet ke 3258) nen kq JSON cua adapter wh khac cay cu
-# o dung cot nay. So kq phai bo cot nay ra, roi kiem cot moi RIENG bang luat:
-# fixture S1 co dong actualQty 8 / status DONE -> docs_not_received = 0.
-
-
-def _bo_cot_moi_json(s):
-    try:
-        d = json.loads(s)
-    except Exception:  # noqa: BLE001 — kq khong phai JSON (EXC:...) thi giu nguyen
-        return s
-
-    def _bo(x):
-        if isinstance(x, dict):
-            return {k: _bo(v) for k, v in x.items() if k != "docs_not_received"}
-        if isinstance(x, list):
-            return [_bo(v) for v in x]
-        return x
-
-    return json.dumps(_bo(d), sort_keys=True, default=str, ensure_ascii=True)
-
-
-def _cot_moi_wh(kq):
-    """Cac gia tri docs_not_received trong moi dict co 'docs' cua kq JSON."""
-    try:
-        d = json.loads(kq)
-    except Exception:  # noqa: BLE001
-        return []
-    out = []
-
-    def _gom(x):
-        if isinstance(x, dict):
-            if "docs" in x:
-                out.append(x.get("docs_not_received"))
-            for v in x.values():
-                _gom(v)
-        elif isinstance(x, list):
-            for v in x:
-                _gom(v)
-
-    _gom(d)
-    return out
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258), so the
+# wh adapter's result JSON differs from the old tree by this column only.
+# Comparing results must strip it first, then check it separately: the S1
+# fixture has one received row (actualQty 8 / status DONE -> 0) and, for the
+# purchase search only, one unreceived row (actualQty 0 -> 1).
 
 
 
@@ -228,6 +196,11 @@ def probe(root):
             "materialName": "Mat " + tag, "partnerName": "Ptn " + tag, "itemCode": "I" + tag, "itemName": tag,
             "warehouseName": "W" + tag, "factoryCode": "FAC01", "workDate": "2026-08-03", "date": "2026-08-03",
             "qty": 5, "quantity": 5, "planQty": 10, "actualQty": 8, "goodQty": 7, "status": "DONE", "note": tag}]
+        if rows and "/gr/purchase/search" in (url or ""):
+            # One unreceived fixture row (actualQty 0, same group as the
+            # received row) so the new-column rule is checked on both sides:
+            # the PURCHASE group counts 1, the PRODUCTION group counts 0.
+            rows.append(dict(rows[0], actualQty=0, note=tag + "-UNRECV"))
         return Resp(200, json.dumps({"data": rows, "totalPages": 1, "totalElements": len(rows)}))
 
     mes_gateway.request = fake
@@ -469,11 +442,11 @@ def danh_gia(moi, cu, nhan=""):
         c = cu["S1"].get(k)
         check(p + "S1 %s request y het a7b9c56" % k, c is not None and v["reqs"] == c["reqs"],
               "moi=%s cu=%s" % ([x[2] for x in v["reqs"]][:3], [x[2] for x in (c or {}).get("reqs", [])][:3]))
-        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and _bo_cot_moi_json(v["kq"]) == _bo_cot_moi_json(c["kq"]), v["kq"][:80])
+        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and strip_unreceived_json(v["kq"]) == strip_unreceived_json(c["kq"]), v["kq"][:80])
         if k.startswith("wh|"):
-            _cot = _cot_moi_wh(v["kq"])
-            check(p + "S1 %s docs_not_received dung luat (actual 8/DONE -> 0)" % k,
-                  bool(_cot) and all(x == 0 for x in _cot), str(_cot)[:80])
+            _cot = collect_unreceived_values(v["kq"])
+            check(p + "S1 %s docs_not_received dung luat (PURCHASE 1 chua nhan, PRODUCTION 0)" % k,
+                  sorted(_cot) == [0, 1], str(_cot)[:80])
         lab = k.split("|")[1]
         if lab in ("khong_gui", "mes_none"):
             check(p + "S1 %s khong gui -> chi token dich vu (nhu cu)" % k,
@@ -533,7 +506,7 @@ def danh_gia(moi, cu, nhan=""):
         check(p + "S4 %s chi goi bang token nguoi hoi" % k, auths == {tok}, str(auths))
         check(p + "S4 %s khong co du lieu dich vu trong ket qua" % k, "TAGDV" not in v["kq"])
         c = cu["S4"].get(k)
-        check(p + "S4 %s ket qua nhu a7b9c56" % k, c is not None and _bo_cot_moi_json(c["kq"]) == _bo_cot_moi_json(v["kq"]), v["kq"][:60])
+        check(p + "S4 %s ket qua nhu a7b9c56" % k, c is not None and strip_unreceived_json(c["kq"]) == strip_unreceived_json(v["kq"]), v["kq"][:60])
     # S5: cache
     for lab, v in moi["S5"].items():
         c = cu["S5"][lab]

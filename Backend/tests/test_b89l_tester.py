@@ -24,8 +24,10 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from _unreceived_rule import strip_unreceived_row, unreceived_matches_rule  # noqa: E402
 from app.adapters import wh_service as WH  # noqa: E402
 from app.planner import chi_so as _cs  # noqa: E402,F401  (ban cu dung _cs.so)
 
@@ -358,49 +360,10 @@ def bo_pn(d):
     return {k: v for k, v in d.items() if k != "partner_name"}
 
 
-def bo_moi(d):
-    return {k: v for k, v in d.items() if k not in ("partner_name", "docs_not_received")}
-
-
-# KHOAN-WH-COT-CHUANHAP-V1 (GS E264 / luat I.Q14, doc lap voi san pham):
-# cot moi docs_not_received LUON co trong moi dong _view_grgi (thiet ke 3258:
-# payload cu chi khac cot moi) nen phep so voi ban cu phai bo cot nay ra,
-# roi kiem cot moi RIENG bang luat: actual None/0 va status khong phai
-# CANCELLED (ma D019006 trong lookup.yaml prod_status).
-_HUY = {"D019006", "CANCELLED"}
-
-
-def _chua_nhan(row):
-    a = row.get("actual_qty")
-    if a is not None and a != 0:
-        return False
-    return str(row.get("status") or "").strip().upper() not in _HUY
-
-
-def _cot_moi_dung(rows_in, moi, cu):
-    """Moi dong ket qua: docs_not_received = so dong vao cung nhom chua nhan.
-    Khoa nhom lay tu dong ban cu (chinh la dims hieu dung); month/date suy tu plan_date."""
-    cot_so = {"docs", "plan_qty", "actual_qty", "fulfillment_pct"}
-    for out, old in zip(moi, cu):
-        dims = [k for k in old if k not in cot_so]
-        dem = 0
-        for r in rows_in:
-            ok = True
-            for d in dims:
-                if d == "month":
-                    gv = str(r.get("plan_date") or "")[:7]
-                elif d == "date":
-                    gv = r.get("plan_date")
-                else:
-                    gv = r.get(d, "")
-                if gv != out[d]:
-                    ok = False
-                    break
-            if ok and _chua_nhan(r):
-                dem += 1
-        if out.get("docs_not_received") != dem:
-            return False
-    return True
+# Shared rule for the new docs_not_received column (see _unreceived_rule.py):
+# the column is always present in every _view_grgi row (design 3258: the old
+# payload differs only by this column), so comparing against the old code must
+# strip it first, then check it separately against the rule.
 
 
 so_bo = 0
@@ -428,12 +391,12 @@ for b in range(300):
                 dims.insert(rnd.randint(0, len(dims)), "partner")
             kn = w._view_grgi(copy.deepcopy(n), list(dims), list(allowed))
             ko = old._view_grgi(copy.deepcopy(o), list(dims), list(allowed))
-            if [bo_moi(x) for x in kn] != ko:
+            if [strip_unreceived_row(bo_pn(x)) for x in kn] != ko:
                 loi_bo.append("bo %d %s dims=%s: view khac ban cu (so/thu tu dong/cot)" % (b, ham, dims))
                 continue
             if any([k for k in x if k not in ("partner_name", "docs_not_received")] != list(y) for x, y in zip(kn, ko)):
                 loi_bo.append("bo %d %s dims=%s: thu tu cot view khac ban cu" % (b, ham, dims))
-            if not _cot_moi_dung(n, kn, ko):
+            if not unreceived_matches_rule(n, kn, ko):
                 loi_bo.append("bo %d %s dims=%s: docs_not_received sai luat" % (b, ham, dims))
             co_partner = all("partner" in y for y in ko) and bool(ko) and "partner" in ko[0]
             if not ko:
