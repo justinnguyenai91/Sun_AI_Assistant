@@ -549,7 +549,7 @@ def kiem(kq, goc_kq=None, ds=None):
                 # V6 absolute pin replacing the old-tree comparison for this case (the V5
                 # count 0 pin below stays): the empty defect dataset answers with the ko no-defects
                 # sentence the new tree produces, not the old tree's legacy-path count 1.
-                check("%s: no-defects sentence (ko)" % ten, "**defects 기록이 없습니다**" in v["chat_text"],
+                check("%s: no-defects sentence (ko)" % ten, "**불량 기록이 없습니다**" in v["chat_text"],
                       v["chat_text"][:200])
             if ten in ("ok_loi0_vi", "ok_loi0_en", "ok_loi0_ko"):
                 # V5 dataset (a): zero defect rows -> count 0 on both trees (compared below).

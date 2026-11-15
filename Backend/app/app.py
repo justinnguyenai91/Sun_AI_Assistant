@@ -1728,9 +1728,9 @@ def _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out) -> bool:
         duoc = []
         for t in _tools_m():
             if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
-                lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
-                if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
-                    duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
+                lb = _entity_label(str(t.get("entity")), locale)
+                if lb and lb not in duoc:
+                    duoc.append(lb)
         cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
         if duoc:
             cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
@@ -2475,20 +2475,29 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     return {"tuyen": "data", "ly_do": "follow_up_cau_truc" if _struct else "mac_dinh"}
 
 
-# Doi tuong dang SU KIEN: khong co ban ghi nghia la "khong xay ra" — day la cau
-# tra loi that, thuong con la tin tot. Khac han "chua co du lieu".
-_EVENT_ENTITY_LABELS = {
-    "loss_time": ("loss time (thời gian dừng máy)", "downtime (loss time)"),
-    "defect": ("lỗi", "defects"),
-    "maintenance": ("lượt bảo trì", "maintenance records"),
-    "inspection": ("phiếu kiểm tra chất lượng", "inspection records"),
-    "goods_receipt": ("phiếu nhập kho", "goods receipts"),
-    "goods_issue": ("phiếu xuất kho", "goods issues"),
+# Event entities: no record means "it did not happen" — a real answer, often
+# good news, unlike "no data yet" (the data entities below). The user-visible
+# labels live in khung_tra_loi as (vi, en, ko) triples under empty_label_*
+# keys; these maps only name the key per entity, so no locale falls back to
+# English (the old local (vi, en) pairs made ko print the English label).
+_EVENT_ENTITY_LABEL_KEYS = {
+    "loss_time": "empty_label_loss_time",
+    "defect": "empty_label_defect",
+    "maintenance": "empty_label_maintenance",
+    "inspection": "empty_label_inspection",
+    "goods_receipt": "empty_label_goods_receipt",
+    "goods_issue": "empty_label_goods_issue",
 }
-_DATA_ENTITY_LABELS = {
-    "production": ("dữ liệu sản lượng", "production data"),
-    "oee": ("dữ liệu OEE", "OEE data"),
+_DATA_ENTITY_LABEL_KEYS = {
+    "production": "empty_label_production",
+    "oee": "empty_label_oee",
 }
+
+
+def _entity_label(entity: str, locale: str):
+    """Empty-result label of an entity in the user's locale, or None for an unknown entity."""
+    key = _EVENT_ENTITY_LABEL_KEYS.get(entity) or _DATA_ENTITY_LABEL_KEYS.get(entity)
+    return ktl.cau(key, locale) if key else None
 
 
 def _period_phrase(d_from: str, d_to: str, locale) -> str:
@@ -3088,11 +3097,11 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
         except Exception:
             factory = str(fs["factoryCode"])
 
-    label_pair = _EVENT_ENTITY_LABELS.get(entity)
-    is_event = label_pair is not None
-    if not label_pair:
-        label_pair = _DATA_ENTITY_LABELS.get(entity)
-    label = ktl.chon_cap(*label_pair[:2], locale) if label_pair else ktl.cau("rong_nhan_mac_dinh", locale)
+    label_key = _EVENT_ENTITY_LABEL_KEYS.get(entity)
+    is_event = label_key is not None
+    if not label_key:
+        label_key = _DATA_ENTITY_LABEL_KEYS.get(entity)
+    label = ktl.cau(label_key, locale) if label_key else ktl.cau("rong_nhan_mac_dinh", locale)
 
     where = ktl.cau("rong_noi", locale, ten=factory) if factory else ""
     when = ktl.cau("rong_luc", locale, ky=period) if period else ""
@@ -3160,9 +3169,9 @@ def _dong_bo_loc(plan: dict, locale) -> str:
         if v not in (None, "") and str(v).strip():
             phan.append("%s %s" % (ktl.cau(ma_ten, locale), str(v).strip()))
     entity = str(plan.get("entity") or "")
-    lp = _EVENT_ENTITY_LABELS.get(entity) or _DATA_ENTITY_LABELS.get(entity)
-    if lp:
-        phan.append(ktl.cau("loc_chi_so", locale, v=ktl.chon_cap(lp[0], lp[1], locale)))
+    lb = _entity_label(entity, locale)
+    if lb:
+        phan.append(ktl.cau("loc_chi_so", locale, v=lb))
     if not phan:
         return ""
     return ktl.cau("loc_dong", locale, ds=" · ".join(phan))
@@ -3184,8 +3193,10 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
         plan = plan if isinstance(plan, dict) else {}
         fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
         ent = str(plan.get("entity") or "")
-        lp = _EVENT_ENTITY_LABELS.get(ent) or _DATA_ENTITY_LABELS.get(ent) or _KHUNG_NHAN_RIENG.get(ent)
-        cs = ktl.chon_cap(lp[0], lp[1], locale) if lp else None
+        cs = _entity_label(ent, locale)
+        if cs is None:
+            lp = _KHUNG_NHAN_RIENG.get(ent)
+            cs = ktl.chon_cap(lp[0], lp[1], locale) if lp else None
         if cs and cs.startswith("dữ liệu "):
             cs = cs[len("dữ liệu "):]
         if cs and cs.endswith(" data"):

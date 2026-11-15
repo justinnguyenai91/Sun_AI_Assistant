@@ -755,6 +755,17 @@ _CAU: Dict[str, tuple] = {
                       " (Filtered by %(ds)s; drop it for a wider view.)",
                       " (%(ds)s(으)로 필터링된 조회입니다. 조건을 줄이면 더 넓은 범위를 볼 수 있습니다.)"),
     "rong_nhan_mac_dinh": ("dữ liệu phù hợp", "matching data", "해당 데이터"),
+    # Empty-result entity labels (app._empty_result_core + filter line): one (vi, en, ko) triple per
+    # entity, so ko never falls back to the English label. vi/en keep the exact wording the local
+    # pairs in app.py had before this move.
+    "empty_label_loss_time": ("loss time (thời gian dừng máy)", "downtime (loss time)", "설비 정지 시간"),
+    "empty_label_defect": ("lỗi", "defects", "불량"),
+    "empty_label_maintenance": ("lượt bảo trì", "maintenance records", "보전"),
+    "empty_label_inspection": ("phiếu kiểm tra chất lượng", "inspection records", "품질 검사"),
+    "empty_label_goods_receipt": ("phiếu nhập kho", "goods receipts", "입고"),
+    "empty_label_goods_issue": ("phiếu xuất kho", "goods issues", "출고"),
+    "empty_label_production": ("dữ liệu sản lượng", "production data", "생산량 데이터"),
+    "empty_label_oee": ("dữ liệu OEE", "OEE data", "OEE 데이터"),
     "ky_ngay": ("ngày %(d)s", "on %(d)s", "%(d)s"),
     "ky_thang": ("tháng %(m)d/%(y)d", "in %(m02)s/%(y)d", "%(y)d년 %(m)d월"),
     "ky_nam": ("năm %(y)d", "in %(y)d", "%(y)d년"),
