@@ -28,6 +28,20 @@ class DecisionEngine:
             metrics = None
         else:
             metrics = [str(m).strip() for m in metrics if str(m).strip()] or None
+        # KHOAN-3258 V3: the frame's asked metrics ride on the execution plan
+        # in their OWN field, normalized the same way. They must never be
+        # merged into "metrics": metrics drives template choice, group_by
+        # and the computed-plan path, and the default template already
+        # providing a metric must not make the asked metric vanish
+        # (R-1BF Q3 keeps it out of metrics). Adapters that state an asked
+        # figure (e.g. wh_service's unreceived-docs sentence) read this
+        # field next to "metrics".
+        if isinstance(frame_metrics, str) and frame_metrics.strip():
+            frame_metrics = [frame_metrics.strip()]
+        if not isinstance(frame_metrics, list):
+            frame_metrics = None
+        else:
+            frame_metrics = [str(m).strip() for m in frame_metrics if str(m).strip()] or None
 
         inferred_entity = None
         if metrics:
@@ -189,6 +203,7 @@ class DecisionEngine:
             "order_by": order_by,
             "limit": limit,
             "metrics": metrics,
+            "frame_metrics": frame_metrics,
             # Composite adapters (e.g. OEE service) may need the original wording
             # to pick a view (machine vs line) that group-by parsing cannot express.
             "raw_query": raw_query,

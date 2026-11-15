@@ -574,8 +574,12 @@ class WhService:
         # GS E264: when the plan asked for the unreceived-documents metric,
         # state its total as one answer sentence (key wh_unreceived_docs in
         # khung_tra_loi); the figure comes from the docs_not_received column.
-        _metrics = plan.get("metrics")
-        if view in ("gr", "gi") and isinstance(_metrics, list) and "unreceived_docs" in [str(m) for m in _metrics]:
+        # KHOAN-3258 V3: the asked metric is read from "metrics" OR from the
+        # plan's own "frame_metrics" field (DecisionEngine carries the
+        # frame's asked metrics there, since a metric the default template
+        # already provides never enters "metrics", R-1BF Q3).
+        _asked = [str(m) for m in (plan.get("metrics") or [])] + [str(m) for m in (plan.get("frame_metrics") or [])]
+        if view in ("gr", "gi") and "unreceived_docs" in _asked:
             data_notes.ghi_cau("wh_unreceived_docs", n=sum(int(r.get("docs_not_received") or 0) for r in result))
         return result
 
