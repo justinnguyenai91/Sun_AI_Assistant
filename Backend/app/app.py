@@ -6232,10 +6232,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             planner_response.pop("_semantic_plan", None)
             # Rename _execution_plan to decision for client
             if execution_plan:
-                # KHOAN-3258-TANG1-V2: frame_metrics la khoa noi bo (khung chi so
-                # hoi) cho adapter; khong duoc lo ra decision tra ve client, neu
-                # khong body doi dang so voi goc (B93b oee). execution_plan
-                # noi bo giu nguyen cho cac buoc sau dung locals().
+                # KHOAN-3258-TANG1-V2: frame_metrics is an internal key (the
+                # frame's asked metrics) for adapters; it must not leak into the
+                # decision returned to the client, or the body shape drifts from
+                # origin (B93b oee). The internal execution_plan stays intact for
+                # later steps that read locals().
                 decision = {k: v for k, v in execution_plan.items() if k != "frame_metrics"}
                 planner_response.pop("_execution_plan", None)
         except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
