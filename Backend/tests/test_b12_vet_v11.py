@@ -73,13 +73,13 @@ check("R4.3 giu nguyen do dai 173 va neo chu de du lieu",
 # shrank 699 -> 663, the pin follows the new text and still catches a silent edit. GS E192 added
 # "the asked value," (680); GS E197 removed it again (measured: it pushed BT04-B156 to an ask-back,
 # and machine-only replies pass without it), so the pin is back at 663.
-check("history_askback 856/856 (3.1b R4.2 + GS E239 R4.4)",
-      stats["history_askback"]["chars"] == 856 and stats["history_askback"]["budget_chars"] == 856,
+check("history_askback 663/700 (3.1b R4.2)",
+      stats["history_askback"]["chars"] == 663 and stats["history_askback"]["budget_chars"] == 700,
       stats["history_askback"])
 
 # --- 3. Tran sentence_kind theo GS E126; khong muc nao vuot --------------------
-check("sentence_kind 3245/3245 (GS E126 + GS E239 R2.10)",
-      stats["sentence_kind"]["chars"] == 3245 and stats["sentence_kind"]["budget_chars"] == 3245,
+check("sentence_kind 3168/3176 (GS E126)",
+      stats["sentence_kind"]["chars"] == 3168 and stats["sentence_kind"]["budget_chars"] == 3176,
       stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})

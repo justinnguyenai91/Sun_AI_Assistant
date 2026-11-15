@@ -30,7 +30,7 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    budget_chars: 3245
+    budget_chars: 3176
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -70,7 +70,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model, station or machine asks about the whole factory, and is not missing an object."
+        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. An acknowledgement alone is not a question: `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model, station or machine asks about the whole factory, and is not missing an object."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
@@ -112,7 +112,7 @@ sections:
         text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
-    budget_chars: 856
+    budget_chars: 700
     rules:
       - id: R4.1
         source: "thiết kế 1B C3"
@@ -122,11 +122,6 @@ sections:
         source: "B-hỏi lại"
         text: "After an ask-back, a message giving only a period, factory or filter continues the asked question: `du_lieu`, same tool, factory and filters, plus the new value, even if the asked value is still missing. A new question or chat (another metric, object or topic) ignores the ask-back."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
-      - id: R4.4
-        source: "GS E235 (2); KHOAN-XACNHAN-NGAN"
-        text: "A brief confirmation to go ahead, with no new subject, right after a data turn: `du_lieu` with that turn's tool, factory, period and group_by. After an ask-back, follow R4.2. Never `chao_hoi`."
-        tests: [test_pr_prompt_build, test_pr_prompt_lint]
-
       - id: R4.3
         source: "GS E112; GS E121"
         text: "A follow-up asking if a quantity is supported asks for data on the data topic (latest data turn's object and tool), when a tool describes it; with no data topic it does not."
