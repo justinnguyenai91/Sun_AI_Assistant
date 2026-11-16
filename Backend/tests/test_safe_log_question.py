@@ -18,6 +18,13 @@ app.py, owned by another lane this round) and fails on any logger call that
 passes a raw user question (user_input, or a bare text / phrase / t, or
 period["text"]) outside safe_log_text(...).
 
+The kiem_so section drives kiem_so.ban_ghi (the [KiemSo] log line): the
+logged copy of the record must carry the safe form of the question while
+the returned record keeps the raw question unchanged, and the static scan
+additionally flags a logger call in kiem_so.py that dumps the returned
+record itself (json.dumps(rec)) — the shape the raw question used to leak
+through, which the bare-name scan above cannot see.
+
 Run: python tests/test_safe_log_question.py (from the Backend directory).
 On the cut package (app/ai/groq_keys.py absent) run it through the stub:
 python3 /tmp/run_stub_groq.py tests/test_safe_log_question.py
@@ -57,11 +64,13 @@ from app.ai import groq_keys as _gk  # noqa: E402
 from app.planner import ticket_adapter as ta  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.ai import kiem_so as ks  # noqa: E402
 
 SAFE_RE = re.compile(r"len=\d+ sha256=[0-9a-f]{8}")
 LOGGERS = [logging.getLogger("app.planner.tool_selector"),
            logging.getLogger("app.planner.time_expressions"),
-           logging.getLogger("app.planner.ticket_adapter")]
+           logging.getLogger("app.planner.ticket_adapter"),
+           logging.getLogger("app.ai.kiem_so")]
 
 
 class _Cap(logging.Handler):
@@ -220,6 +229,36 @@ check("khoang failure logs the safe form of both endpoints",
 check("khoang failure leaks no 4-gram of either endpoint",
       not _leaks(_TU, _logged(cap)) and not _leaks(_DEN, _logged(cap)), _logged(cap))
 
+# ---------------------------------------------------------------- kiem_so.ban_ghi: the [KiemSo] log line
+# The returned record is stored in response_json for internal review and
+# keeps the raw question; only the log line changes to the safe form.
+_KS_PAYLOAD = {"chat_text": "Ket qua: 424242 san pham.", "intent": {"source": "safe-log-test"}}
+_KS_QUESTIONS = [
+    ("vi", "Sản lượng máy TMS-999-0001 tháng 9 của Nguyễn Văn An"),
+    ("en", "How many units did machine TMS-999-0002 make for Nguyen Van An"),
+    ("ko", "Nguyen Van An의 기계 TMS-999-0003 9월 생산량은 얼마인가요"),
+]
+ks.begin()
+for _lang, _q in _KS_QUESTIONS:
+    cap = _capture()
+    try:
+        _rec = ks.ban_ghi(_KS_PAYLOAD, _q, request_id="safe-log-" + _lang, answer_kind="analysis")
+    finally:
+        _release(cap)
+    _lines = [t for t in cap.texts if t.startswith("[KiemSo] {")]
+    check("kiem_so %s: ban_ghi returns a record" % _lang, isinstance(_rec, dict), _rec)
+    check("kiem_so %s: returned record keeps the raw question" % _lang,
+          isinstance(_rec, dict) and _rec.get("cau_hoi") == _q, _rec)
+    check("kiem_so %s: exactly one [KiemSo] log line" % _lang, len(_lines) == 1, cap.texts)
+    _logged_rec = json.loads(_lines[0][len("[KiemSo] "):]) if _lines else {}
+    check("kiem_so %s: log cau_hoi is the safe form (len= + sha256=)" % _lang,
+          _logged_rec.get("cau_hoi") == te.safe_log_text(_q)
+          and SAFE_RE.fullmatch(str(_logged_rec.get("cau_hoi") or "")) is not None, _lines)
+    check("kiem_so %s: log keeps request_id for correlation" % _lang,
+          _logged_rec.get("request_id") == "safe-log-" + _lang, _lines)
+    check("kiem_so %s: log leaks no 4-gram of the question" % _lang,
+          not _leaks(_q, _logged(cap)), _logged(cap))
+
 # ---------------------------------------------------------------- static scan
 import ast  # noqa: E402
 
@@ -258,6 +297,15 @@ def _raw_name_in(node):
     return False
 
 
+def _dumps_returned_rec(node):
+    """True when `node` contains json.dumps(rec): dumping the record that
+    ban_ghi returns would put its raw cau_hoi into the log."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "dumps":
+        if node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == "rec":
+            return True
+    return any(_dumps_returned_rec(child) for child in ast.iter_child_nodes(node))
+
+
 def _scan_file(path):
     tree = ast.parse(open(path, encoding="utf-8").read())
     hits = []
@@ -276,6 +324,9 @@ def _scan_file(path):
         for arg in list(node.args) + [kw.value for kw in node.keywords]:
             if _raw_name_in(arg):
                 hits.append("%s:%d raw user text in logger call" % (path, node.lineno))
+                break
+            if os.path.basename(path) == "kiem_so.py" and _dumps_returned_rec(arg):
+                hits.append("%s:%d logger dumps the returned kiem_so record (raw cau_hoi)" % (path, node.lineno))
                 break
     return hits
 
