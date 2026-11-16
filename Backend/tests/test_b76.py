@@ -98,11 +98,23 @@ try:
         c = DH.cau_khung_chua_toi(cau, "vi")
         check("3 21:30 %r: khung da qua / khong khung -> None (%s)" % (cau, c), c is None)
     src = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-    # B76 v2: ca hai nhanh cau co dinh (cong B70a _tra_chan_ca + nhanh som chua_co_cong_cu) qua mot helper; hanh vi
-    # /analyze vi/en/ko do test_b76_tester (S1) kiem.
-    check("3 app: helper _them_khung_chua_toi dung cau_khung_chua_toi, goi o >= 2 nhanh cau co dinh",
+    # KHOAN-B76-HELPER-V1 (class H): the two fixed-phrase branches that existed when the helper was
+    # introduced (the B70a gate and the early no-tool branch) are now ONE shared responder, _tra_chan_ca
+    # (its intent source is still "chua_co_cong_cu" for window questions), and both of its call sites
+    # (threshold-on-old-table, main gate) go through it. The helper therefore has exactly ONE call site
+    # by design, inside _tra_chan_ca; the old ">= 2 call sites" count pinned the pre-consolidation shape,
+    # not the behavior. Behavior is pinned by test_b76_tester section 5 (/analyze: exactly one not-yet
+    # sentence per fixed-phrase question at 00:30, none for a past window) and by the cau_khung_chua_toi
+    # unit checks in this section.
+    _i_fn = src.find("async def _tra_chan_ca")
+    _i_call = src.find("_them_khung_chua_toi(_msg_c")
+    _i_next = src.find("# B55a", _i_fn)
+    check("3 app: helper delegates to cau_khung_chua_toi, single call inside shared _tra_chan_ca, both _tra_chan_ca call sites present",
           "dau_hieu_ca.cau_khung_chua_toi(text, locale)" in src
-          and src.count("_them_khung_chua_toi(") >= 3)
+          and src.count("_them_khung_chua_toi(") == 2
+          and 0 <= _i_fn < _i_call < _i_next
+          and src.count("await _tra_chan_ca(") == 2,
+          (src.count("_them_khung_chua_toi("), src.count("await _tra_chan_ca("), _i_fn, _i_call, _i_next))
 finally:
     gio_vn.bay_gio = _GOC
 
