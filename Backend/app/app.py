@@ -526,7 +526,11 @@ _FOLLOWUP_MARK = re.compile(
     r"(th[eế]\s*c[oò]n|c[oò]n\s.{0,25}(th[iì]\s*sao|th[eế]\s*n[aà]o)|how\s+about|what\s+about|"
     r"^(v[aậ]y|th[eế])\b|nh[eé]\s*$|^(theo|chia|g[oộ]p|b[oỏ]|th[eê]m)\b)", re.IGNORECASE)
 # Loai du lieu khong gan voi mot ky nhat dinh -> khong hoi lai moc thoi gian.
-_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report"}
+# inventory (ton_kho) is a point-in-time snapshot (tools.yaml ton_kho contract:
+# "stock on hand at a point in time, not receipts over a period"), so no period
+# means the CURRENT stock; the handler defaults a missing period to the current
+# month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
+_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report", "inventory"}
 
 
 def _has_period(text: str, strong: bool = False) -> bool:
@@ -5096,7 +5100,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "planner_result": {"data": _kq_tv["rows"], "count": len(_kq_tv["rows"])},
                 "chat_text": _kq_tv["chat_text"],
                 "session_id": session_id,
-                # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại, tính đến HH:MM") lap o lap_payload
+                # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại lúc HH:MM ngày dd/mm") lap o lap_payload
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
             })
 
