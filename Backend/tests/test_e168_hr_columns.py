@@ -93,5 +93,6 @@ for _f in bc.sql_files():
     for _c in sorted(bc.HR_PERSON_COLUMNS):
         check("%s does not emit %s" % (_name, _c), not re.search(r"\b%s\b" % _c, _body))
 
-print("%s — %d failures (%d checks)" % ("PASS" if fails == 0 else "FAIL", fails, n_checks))
+# Result line in the tier-1 contract (run_all._SCORE_RES): "DAT/HONG — N loi"; any other wording scores "?"
+print("%s — %d loi (%d checks)" % ("DAT" if fails == 0 else "HONG", fails, n_checks))
 sys.exit(1 if fails else 0)
