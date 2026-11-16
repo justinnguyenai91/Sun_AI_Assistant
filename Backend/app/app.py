@@ -526,7 +526,11 @@ _FOLLOWUP_MARK = re.compile(
     r"(th[eế]\s*c[oò]n|c[oò]n\s.{0,25}(th[iì]\s*sao|th[eế]\s*n[aà]o)|how\s+about|what\s+about|"
     r"^(v[aậ]y|th[eế])\b|nh[eé]\s*$|^(theo|chia|g[oộ]p|b[oỏ]|th[eê]m)\b)", re.IGNORECASE)
 # Loai du lieu khong gan voi mot ky nhat dinh -> khong hoi lai moc thoi gian.
-_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report"}
+# inventory (ton_kho) is a point-in-time snapshot (tools.yaml ton_kho contract:
+# "stock on hand at a point in time, not receipts over a period"), so no period
+# means the CURRENT stock; the handler defaults a missing period to the current
+# month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
+_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report", "inventory"}
 
 
 def _has_period(text: str, strong: bool = False) -> bool:
@@ -5096,7 +5100,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "planner_result": {"data": _kq_tv["rows"], "count": len(_kq_tv["rows"])},
                 "chat_text": _kq_tv["chat_text"],
                 "session_id": session_id,
-                # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại, tính đến HH:MM") lap o lap_payload
+                # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại lúc HH:MM ngày dd/mm") lap o lap_payload
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
             })
 
@@ -5239,6 +5243,143 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
                 **({"_phan_tl": _section_pi} if _pi_rows else {}),
             })
+
+        # KHOAN-411C (7.3): MES screen read (slice C). The selector's
+        # man_hinh plan runs here, next to the other tool branches:
+        # answer_screen_question (role -> plan -> one MES read) and the
+        # answer is built from fixed khung_tra_loi sentences only.
+        # The branch runs only when the HOI_MAN_HINH flag is on AND the
+        # asking user is identified by an email (MES sends userId =
+        # email); without an email no role can be checked, so the turn
+        # falls through to the pre-411C unsupported path (test_411a E).
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "man_hinh":
+            from app.mes_screens import read_client as _mh_rc
+            from app.mes_screens import screen_service as _mh_ss
+            _mh_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+            _mh_span = str(_mh_args.get("screen") or "").strip()
+            _mh_email = str(user_id or "").strip()
+            if _mh_rc.hoi_man_hinh_enabled() and "@" in _mh_email and _mh_span:
+                _fc_mh = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
+                if not _fc_mh or not _is_fc(_fc_mh):
+                    ask = _hoi_nha_may(locale)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                    return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                            "needs_factory": True}
+                # Only values the validated plan resolved are passed on:
+                # the period (from/to/month, reconciled from the question)
+                # and object filters (line/model/equipment/process).
+                _mh_provided = {k: _mh_args[k] for k in ("from", "to", "month", "line", "model", "equipment", "process")
+                                 if _mh_args.get(k) not in (None, "")}
+                # The service layer works in MES codes (the catalog is
+                # keyed FAC01/DJVN1); the turn factory is a routing key
+                # (TMS/DJVN), so it is converted here. api_code is
+                # idempotent, so a MES code passes through unchanged.
+                from app.planner.factory_registry import api_code as _mh_api_code
+                _mh_factory = _mh_api_code(_fc_mh)
+                try:
+                    _mh_headers = {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}
+                    _mh_kq = await _mh_ss.answer_screen_question(
+                        _mh_span, _mh_factory, _mh_email, _mh_provided, _mh_headers)
+                except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors surface, never swallowed
+                    raise
+                except MesAuthError as e:
+                    return await _tra_loi_mes_auth(e)
+                _mh_name = _mh_ss.screen_display_name(None, _mh_factory, _mh_kq.get("screen")) or _mh_span
+                _mh_code = str(_mh_kq.get("screen") or _mh_span)
+                if _mh_kq.get("kind") == "ready":
+                    _mh_rows = [r for r in (_mh_kq.get("rows") or []) if isinstance(r, dict)]
+                    _mh_params = _mh_kq.get("params_used") or {}
+                    _mh_fields = [str(f) for f in (_mh_kq.get("fields") or [])]
+                    _mh_api = str(_mh_kq.get("api") or "")
+                    _mh_params_txt = ", ".join("%s=%s" % (k, v) for k, v in _mh_params.items())
+                    # VN period for the source note, from the parameters
+                    # actually sent (dates as DD/MM/YYYY, month as MM/YYYY).
+                    def _mh_dmy(_iso):
+                        _p = str(_iso)[:10].split("-")
+                        return "%s/%s/%s" % (_p[2], _p[1], _p[0]) if len(_p) == 3 else str(_iso)
+                    if _mh_params.get("from") and _mh_params.get("to"):
+                        _mh_period = "%s-%s" % (_mh_dmy(_mh_params["from"]), _mh_dmy(_mh_params["to"]))
+                    elif _mh_params.get("month"):
+                        _mp = str(_mh_params["month"])[:7].split("-")
+                        _mh_period = "%s/%s" % (_mp[1], _mp[0]) if len(_mp) == 2 else str(_mh_params["month"])
+                    else:
+                        _mh_period = ""
+                    _mh_txt = ktl.dong_bang_man_hinh(_mh_rows, locale)
+                    _mh_cuoi = [ktl.khoi_nguon_man_hinh(_mh_name, _mh_code, _mh_api, _mh_params_txt, _mh_period, locale)]
+                    if _mh_fields:
+                        _mh_cuoi.append(ktl.cau_man_hinh_ly_do(", ".join(_mh_fields), _mh_name, _mh_params_txt, locale))
+                    kiem_so.ghi_nguon(rows=_mh_rows, van_ban=_mh_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_mh_txt[:4000])
+                    _mh_filters = {"factoryCode": _fc_mh}
+                    if _mh_params.get("from") and _mh_params.get("to"):
+                        _mh_filters.update({"from": str(_mh_params["from"])[:10], "to": str(_mh_params["to"])[:10]})
+                    elif _mh_params.get("month"):
+                        from datetime import date as _d_mh, timedelta as _td_mh
+                        _my, _mm = int(str(_mh_params["month"])[:4]), int(str(_mh_params["month"])[5:7])
+                        _first_mh = _d_mh(_my, _mm, 1)
+                        _next_mh = _d_mh(_my + 1, 1, 1) if _mm == 12 else _d_mh(_my, _mm + 1, 1)
+                        _mh_filters.update({"from": _first_mh.isoformat(), "to": (_next_mh - _td_mh(days=1)).isoformat()})
+                    _mh_dec = {"mode": "table" if _mh_rows else "query", "viz": "table" if _mh_rows else None,
+                               "target": None, "entity": "mes_screen", "filters": _mh_filters}
+                    _mh_khung = _khung_tu_ke_hoach(_mh_dec, locale)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "query", "source": "man_hinh"},
+                        "decision": _mh_dec,
+                        "planner_result": {"data": _mh_rows, "count": len(_mh_rows)},
+                        "data_source": {"origins": ["mes_api"], "oldest_fetch": time.time()},
+                        "chat_text": _mh_txt,
+                        "session_id": session_id,
+                        **({"_phan_tl": {"khung": _mh_khung, "cuoi": _mh_cuoi}} if _mh_khung else {"_phan_tl": {"cuoi": _mh_cuoi}}),
+                    })
+                if _mh_kq.get("kind") == "ask":
+                    _mh_reason = str(_mh_kq.get("reason") or "")
+                    _mh_missing = [str(m) for m in (_mh_kq.get("missing_names") or [])]
+                    _mh_cands = []
+                    for _c in list(_mh_kq.get("candidates") or [])[:3]:
+                        _c_code = str(_c).split("/")[-1].strip()
+                        _c_name = _mh_ss.screen_display_name(None, _mh_factory, _c_code)
+                        _mh_cands.append("%s (%s)" % (_c_name, _c_code) if _c_name else _c_code)
+                    if _mh_reason == "missing_params":
+                        # Suggested value from the clock (never data):
+                        # the last 7 days for a period, this month for a month.
+                        from app.planner.time_expressions import today_vn as _today_vn_mh
+                        from datetime import timedelta as _td_vd
+                        _hn_mh = _today_vn_mh()
+                        if _mh_missing == ["month"]:
+                            _mh_vd = _hn_mh.strftime("%m/%Y")
+                        else:
+                            _mh_vd = "%s - %s" % ((_hn_mh - _td_vd(days=6)).strftime("%d/%m/%Y"), _hn_mh.strftime("%d/%m/%Y"))
+                        _mh_ask = ktl.cau_man_hinh_hoi(_mh_reason, _mh_name, locale, example=_mh_vd, missing=_mh_missing)
+                    else:
+                        _mh_ask = ktl.cau_man_hinh_hoi(_mh_reason, _mh_name, locale, candidates=_mh_cands, missing=_mh_missing)
+                    kiem_so.ghi_nguon(van_ban=_mh_ask)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_mh_ask)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "clarify", "source": "man_hinh"},
+                        "decision": {"mode": "clarify", "viz": None, "target": None},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _mh_ask,
+                        "session_id": session_id,
+                        "needs_clarification": True,
+                        "missing": _mh_missing or (["screen"] if _mh_reason in ("unknown_screen", "ambiguous_screen") else []),
+                    })
+                # blocked (no_permission / role_unknown / masked / period /
+                # filter / mes_error / ...): one fixed sentence, no numbers.
+                _mh_reason = str(_mh_kq.get("reason") or "")
+                _mh_detail = ", ".join(str(u) for u in (_mh_kq.get("unapplied") or [])) or str(_mh_kq.get("detail") or "")
+                _mh_txt = ktl.cau_man_hinh_chan(_mh_reason, _mh_name, locale, detail=_mh_detail)
+                kiem_so.ghi_nguon(van_ban=_mh_txt)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_mh_txt)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "man_hinh"},
+                    "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_mh}},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _mh_txt,
+                    "session_id": session_id,
+                })
 
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
         # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.

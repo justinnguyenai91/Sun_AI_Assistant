@@ -15,6 +15,7 @@ gateway is replaced by a recording fake.
 Run: cd Backend && python tests/test_72c_limits.py
 """
 import asyncio
+from collections import Counter
 import json
 import logging
 import os
@@ -35,6 +36,7 @@ from app.adapters import oee_service, supply_service, wh_service  # noqa: E402
 from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.mes_screens import catalog as cat  # noqa: E402
 from app.mes_screens import read_client as rc  # noqa: E402
+from app.mes_screens.role_screens import RoleScreens  # noqa: E402
 from app.usage import meter  # noqa: E402
 
 fails = 0
@@ -98,6 +100,9 @@ def make_catalog():
 
 
 SYNTH = make_catalog()
+
+FULL_ROLE = RoleScreens(role_code="R1", role_name="Role",
+                        screens={"SCR1": "Menu"}, skipped=Counter())
 HEADERS = {"Authorization": "Bearer FAKE-TOKEN-72C-VALUE"}
 os.environ["MES_FACTORY_BASE_URLS"] = json.dumps(
     {"FAC01": "http://fac01.example.invalid"})
@@ -110,7 +115,7 @@ def run(coro):
 async def one_call(params=None, path="/api/test/search"):
     return await rc.read_screen_api("FAC01", "SCR1", path,
                                     params or {"factoryCode": "FAC01"},
-                                    HEADERS, catalog=SYNTH)
+                                    HEADERS, catalog=SYNTH, role_screens=FULL_ROLE)
 
 
 async def call_n(n, params=None):
