@@ -1439,10 +1439,15 @@ CHAT_LICH_SU_KY_TU = 600
 def _chat_lich_su(rows, cau_hien_tai=()) -> list:
     """Tin cu cua phien -> messages cho LLM (cu -> moi). Chi role user/assistant, noi dung chuoi khong rong, cat dai.
     Tin cuoi la cau nguoi dung TRUNG cau hien tai (luot nay da luu truoc khi goi chat) -> bo, khong gui hai lan.
-    Dau vao hong (None / khong phai list / dong la) -> bo qua dong do, khong loi."""
+    Dau vao hong (None / khong phai list / dong la) -> bo qua dong do, khong loi.
+    E321-P1: an assistant message marked number_checked=False never went through the number gate, so its
+    numbers are unverified — drop it instead of sending it to the LLM. A row without the mark (older callers
+    and plain test rows) is kept; only recent_messages sets the mark. User messages are always kept."""
     out = []
     for m in rows if isinstance(rows, (list, tuple)) else []:
         if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        if m.get("role") == "assistant" and m.get("number_checked") is False:
             continue
         c = m.get("content")
         if not isinstance(c, str) or not c.strip():
