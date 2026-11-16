@@ -182,6 +182,8 @@ def _frame_schema(ontology_doc: dict) -> Dict[str, Any]:
     for key, entry in pham_vi.items():
         values = _keys((entry or {}).get("gia_tri")) if isinstance(entry, dict) else []
         value_schema = _enum(values) if values else _string()
+        if isinstance(entry, dict) and bool(entry.get("multi_value")) and values:
+            value_schema = {"anyOf": [value_schema, _string_array(value_schema)]}
         pham_vi_props[str(key)] = _obj({"gia_tri": value_schema, "nguyen_van": _string()}, required=["gia_tri"])
     hien_thi_cfg = khung.get("hien_thi") if isinstance(khung.get("hien_thi"), dict) else {}
     cot_schema = _string_array(_enum(list(dict.fromkeys(dimensions + metrics)))) if (dimensions or metrics) else _string_array()
