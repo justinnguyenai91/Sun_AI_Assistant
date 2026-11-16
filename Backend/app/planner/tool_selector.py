@@ -1295,6 +1295,50 @@ def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) ->
         return False
     return _last_record_type(ctx) == "ask_back"
 
+def _ontology_metrics() -> dict:
+    """ontology.metrics, through the same stamp cache _ontology_khung keeps."""
+    _ontology_khung()
+    doc = _ONT_DOC if isinstance(_ONT_DOC, dict) else {}
+    mets = doc.get("metrics")
+    return mets if isinstance(mets, dict) else {}
+
+
+def _tool_from_frame_metrics(frame: Any) -> Optional[dict]:
+    """The tool a no-tool data frame names through its metrics alone (E298).
+
+    The frame must carry at least two metric keys, every key must be in
+    ontology.metrics, and every key must have a tool under multi_metric's
+    own choice law (_tool_for_metric: the tools listing the key, preferring
+    the one whose entity equals the key's ontology entity). The chosen tool
+    is the FIRST key's tool, in frame order - the standing convention for
+    multi-object frames, whose ticket tool is the first metric's tool;
+    plan_metrics deactivates that choice there and runs each metric on its
+    own tool. Anything else (fewer than two keys, an unknown key, a key
+    with no tool) names nothing: no guessing. The question text is never
+    read here."""
+    if not isinstance(frame, dict):
+        return None
+    cs = [str(x).strip() for x in (frame.get("chi_so") or []) if str(x).strip()]
+    if len(cs) < 2:
+        return None
+    mets = _ontology_metrics()
+    if not mets:
+        return None
+    from .multi_metric import _tool_for_metric
+
+    all_t = tools()
+    names = []
+    for c in cs:
+        spec = mets.get(c)
+        if not isinstance(spec, dict):
+            return None
+        name = _tool_for_metric(all_t, c, spec.get("entity"))
+        if name is None:
+            return None
+        names.append(name)
+    return tool_by_name(names[0])
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1437,6 +1481,16 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         # name nothing and the answer stays unusable, exactly as before.
         _cand = _unique_metrics_tool(_frame_for_validate(obj, ctx, khung))
         if _cand:
+            t = _cand
+            obj = dict(obj, tool=_cand["name"])
+    if not t:
+        # E298: the unique rule names nothing when the metrics span several
+        # tools, but a data frame whose every metric has a tool is still a
+        # data question: the first metric's tool stands for the plan, and
+        # plan_metrics runs each metric on its own tool.
+        _cand = _tool_from_frame_metrics(_frame_for_validate(obj, ctx, khung))
+        if _cand:
+            logger.info("[Schema] no tool named; frame metrics name tool %s", _cand["name"])
             t = _cand
             obj = dict(obj, tool=_cand["name"])
     if not t:
