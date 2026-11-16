@@ -3171,7 +3171,19 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     history (turn_record.record_of, its doi_tuong and its period frame).
     Those sources are structured data the system already settled, not new
     meaning read from the raw text. A span in none of these sources is
-    still fabricated and is dropped. Machine spans come from
+    still fabricated and is dropped.
+    KHOAN-KHUNG-GIO-CAP-V3 (A): an hour mark (gio_bat_dau/ket_thuc_
+    nguyen_van) also counts as stated when it occurs as a substring of the
+    frame's own thoi_gian nguyen_van and that nguyen_van itself occurs as
+    a contiguous token run in the question (_contains_tokens). The question
+    often glues both marks into one token ("8h-10h", "8\uc2dc\ubd80\ud130"),
+    so the marks are substrings of the stated frame text, not new claims.
+    The gate is the frame text itself: a mark outside it ("9h" inside
+    "8h-10h ...") is still fabricated. The substring must start at the
+    text start or after a non-alphanumeric character, so "8h" is not
+    rescued by "18h". The raw question is never re-read for this: only
+    the ticket frame's own text and the question tokens are compared.
+    Machine spans come from
     _named_items(frame, "may"); time spans from the frame's thoi_gian
     nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A fabricated machine
     drops args equipment, adds missing "may" and removes the span from the
@@ -3266,8 +3278,49 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
                                           and str(it.get("nguyen_van") or "").strip() in bad_machines)]
         changed = True
     tg = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
-    time_spans = [tg.get(k) for k in ("nguyen_van", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van")]
-    bad_times = [s for s in time_spans if isinstance(s, str) and s.strip() and not _stated(s)]
+
+    def _hour_span_in_stated_frame_text(span):
+        """True when an hour mark is a substring of the frame's own time
+        text and that text itself occurs in the question.
+
+        Both checks use the normalized token forms (_toks): the frame text
+        must occur as one contiguous token run in the question tokens, and
+        the mark must occur inside the joined normalized frame text. The
+        mark's first character must start the text or follow a character
+        that is not a letter or digit, so a shorter mark is never rescued
+        by a longer hour it sits inside ("8h" inside "18h"). A trailing
+        particle ("8\uc2dc" inside "8\uc2dc\ubd80\ud130") needs no boundary:
+        the particle is part of the same glued token."""
+        frame_text = tg.get("nguyen_van")
+        if not isinstance(frame_text, str) or not frame_text.strip():
+            return False
+        frame_toks = _toks(frame_text)
+        if not frame_toks or not _contains_tokens(q_tokens, frame_toks):
+            return False
+        span_text = " ".join(_toks(span))
+        frame_joined = " ".join(frame_toks)
+        if not span_text:
+            return False
+        start = 0
+        while True:
+            at = frame_joined.find(span_text, start)
+            if at < 0:
+                return False
+            if at == 0 or not frame_joined[at - 1].isalnum():
+                return True
+            start = at + 1
+
+    bad_times = []
+    for _key, _span in (("nguyen_van", tg.get("nguyen_van")),
+                        ("gio_bat_dau_nguyen_van", tg.get("gio_bat_dau_nguyen_van")),
+                        ("gio_ket_thuc_nguyen_van", tg.get("gio_ket_thuc_nguyen_van"))):
+        if not isinstance(_span, str) or not _span.strip():
+            continue
+        if _stated(_span):
+            continue
+        if _key != "nguyen_van" and _hour_span_in_stated_frame_text(_span):
+            continue
+        bad_times.append(_span)
     if bad_times:
         args.pop("from", None)
         args.pop("to", None)
