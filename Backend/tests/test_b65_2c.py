@@ -271,6 +271,21 @@ class PhienGia:
         if k.hong_execute and k.hong_execute(ten, k.so_execute):
             raise RuntimeError("b65-2c: DB hong giua chung")
         p = stmt.compile().params
+        # DOSAN-GATE7 (harness M): recent_turns / recent_messages cua context_manager (1B.3) la select COT +
+        # JOIN theo session_id, khong loc conversation_id nhu cac select entity ma kho gia nay mo phong;
+        # truoc day chung roi ve _Res([]) -> cua so lich su luon rong -> cong G1/G2 (turn_record.table_on_screen,
+        # GS-QUYET-0411) khong thay bang cua luot truoc -> about_result bi ha xuong chat o phan B.
+        # Tra dong cua phien theo dung cac cot da select, id giam dan nhu ORDER BY cua cau lenh (caller tu cat limit).
+        if "session_id_1" in p and "conversation_id_1" not in p:
+            try:
+                _cot = [c.key for c in stmt.selected_columns]
+            except Exception:  # noqa: BLE001
+                _cot = []
+            if _cot and _cot[0] == "role" and "content" in _cot:
+                _cids = {c.id for c in k.convs if c.session_id == p.get("session_id_1")}
+                _rows = [m for m in k.msgs if m.conversation_id in _cids]
+                _rows.sort(key=lambda m: m.id, reverse=True)
+                return _Res([tuple(getattr(m, _k2, None) for _k2 in _cot) for m in _rows])
         if ten == "Conversation":
             return _Res([c for c in k.convs if c.session_id == p.get("session_id_1")])
         if ten == "SessionContext":
@@ -575,9 +590,17 @@ def phan_c():
 
 
 # ============================================================================ D. ca bien
+# DOSAN-GATE7 (K, nguon 1B.4): ban chep 9acd455 duoi day giu nguyen than ham cua no; co HAI chuyen doi co
+# ten, ca hai chi de mo phong dung phan KIEM_SO_CHAN cua ban cu ngay trong ung dung hien tai (mau khoa
+# N9-B93C v3): (1) chu ky nhan them turn_record= — caller hien tai (app.py, _persist_exchange) truyen khoa
+# 1B.4 nay, ban 9acd455 chua co; (2) than ham luu khoa turn_record vao stored nhu history.py hien tai,
+# de luot sau trong kich ban (cong G1/G2 doc turn_record cua luot truoc) di CUNG mot tuyen o ca hai phia —
+# phep so nay co lap tac dong cua co KIEM_SO_CHAN, khong co lap ca tinh nang 1B.4. Khoa turn_record trong
+# response_json van duoc _chuan_hoa loai khi so sanh (nhu request_id/usage; phong khi hai luot chay xuyen
+# qua nua dem VN) va su co mat cua no duoc ghim rieng o phan_d_co_tat (chong dat gia).
 _OLD_SRC = '''
 async def record_exchange_9acd455(*, session_id, user_id, factory_code, locale, question, payload,
-                                  started_at, request_id, kiem_so=None):
+                                  started_at, request_id, kiem_so=None, turn_record=None):
     from app.models.conversation import Conversation, Message
     from app.models.database import get_db_session
 
@@ -591,6 +614,8 @@ async def record_exchange_9acd455(*, session_id, user_id, factory_code, locale, 
     }
     if isinstance(kiem_so, dict):
         stored[KHOA_KIEM_SO] = kiem_so
+    if isinstance(turn_record, dict):
+        stored["turn_record"] = turn_record  # DOSAN-GATE7 chuyen doi co ten (2) — xem ghi chu tren _OLD_SRC
     try:
         async with get_db_session() as db:
             if db is None:
@@ -646,6 +671,7 @@ def _chuan_hoa(tins):
         if isinstance(rj, dict):
             rj.pop("request_id", None)
             rj.pop("usage", None)
+            rj.pop("turn_record", None)  # 1B.4 (DOSAN-GATE7): khoa ghi luot, ban 9acd455 khong co — xem ghi chu o _OLD_SRC
             if isinstance(rj.get("kiem_so"), dict):
                 rj["kiem_so"].pop("request_id", None)
         out.append(json.dumps({"role": m.role, "content": m.content, "rj": rj}, ensure_ascii=False,
@@ -682,6 +708,12 @@ KICH_BAN = [(Q_DATA, P_DATA, CAU_BIA, VIET_LAI_BAN, None), (Q_ABOUT, P_ABOUT, CA
 def phan_d_co_tat():
     for co in (None, "0", "off", "rác"):
         moi = _chay_kich_ban(REAL["record"], co, KICH_BAN)
+        if co is None:
+            # Chong dat gia cho phep chuan hoa turn_record (1B.4): phia MOI that su co ghi khoa nay vao
+            # response_json — neu mot ngay no khong con ghi nua, phep loai o _chuan_hoa se che mat viec do.
+            check("D co tat: phia moi co turn_record trong response_json (1B.4)",
+                  any(isinstance(m.response_json, dict) and isinstance(m.response_json.get("turn_record"), dict)
+                      for m in KHO[0].msgs if m.role == "assistant"))
         cu = _chay_kich_ban(RECORD_9ACD455, co, KICH_BAN)
         for i, ((c1, d1, ch1), (c0, d0, ch0)) in enumerate(zip(moi, cu)):
             check("D co tat %r kb %d: 200, DB giong tung dong ban 9acd455" % (co, i), c1 == c0 == 200 and d1 == d0)
