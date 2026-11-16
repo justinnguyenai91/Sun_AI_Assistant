@@ -1,0 +1,13 @@
+KHOAN-LOG-CAU-THO-KIEMSO-V2 (M3) — tiep V1 (GS E385) — S2 17/11. Mot nhom: dong log [KiemSo] khong in cau nguoi dung.
+GOC: goc V1 a7c77798 + patch V1 (4044124: kiem_so.py, kiem_so_chay_lai.py, test_safe_log_question.py) + de nay, tren muse/M3-TICHHOP (S2 ghi commit luc giao).
+VIEC:
+1) test_kiem_so_chung (GS E385 DUYET E300 phuong an (a)): CHI hai cho :328 (D1) va :623-624 (E) doi thanh "dong log == rec TRU truong cau_hoi; cau_hoi trong log == time_expressions.safe_log_text(cau da che)". Moi truong khac (request_id, answer_kind, nguon, so_la, so_cau, chan...) van so nguyen. Khong dong nao khac cua file nay doi. XONG ghi diff TUNG DONG (truoc/sau) cua file nay.
+2) kiem_so_chay_lai.py (nguoi parse log) — DIEU KIEN GS E385: ghep cau_hoi qua request_id. Khoanh: cong cu tu goi /analyze hay doc log co san? Neu chinh no gui request (tu sinh/nhan request_id) -> luu request_id <-> cau khi gui, ghep log bang request_id. Co test (0$, khong LLM) chung minh chay lai van dung: log dang moi (chi co hash) ghep dung so_cau/so_la tung cau, cau khac khong ghep nham. Neu KHONG the ghep bang request_id (log chi co san, khong biet request_id cua cau) -> DUNG, CAN-S2 kem file:dong; KHONG tu giu ghep bang hash.
+3) Bo _safe_form va import hashlib: neu con can dang an toan thi dung safe_log_text qua module (goc.time_expressions.safe_log_text hoac import), KHONG chep cong thuc.
+4) Thut le 4 khoang nhu file.
+GUARD .venv goc vs patch (xen ke, ghi gio): test_safe_log_question, test_kiem_so_chung (ky vong 0/400 sau sua), test_chan_so*, test_b11c_lop_d, test_b11c_tester, test_b56d, test_b65_2_luot2, test_b65_2b_l2*, test_b65_2c, test_b87*, test_ra_soat_phan_loai*, test_pr_prompt_build, test moi cua muc 2.
+CHI PHI (E372): 0$. Khong doc chat that / DB that (E312).
+FILE SO HUU: Backend/app/ai/kiem_so.py (khoi log), tests/eval/kiem_so_chay_lai.py, test_safe_log_question.py, test_kiem_so_chung.py (CHI :328 + :623-624), test moi. KHONG app.py (M1), screen_service.py (M2), time_expressions.py (M4).
+Code + chu thich + commit 100% tieng Anh. Khong doi prompt.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M3.
+XONG.txt: diff tung dong test_kiem_so_chung, cach ghep request_id + test chay lai, guard goc vs patch, chi phi.
