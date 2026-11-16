@@ -859,6 +859,18 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
                       thong_diep=msg[:600])
         out("KET QUA: HONG MOT PHAN — " + msg)
         return EXIT_STEP
+    # Owner 17/11 (GS E397): keep one raw copy. load_raw still keeps DW_KEEP copies while loading, so the
+    # previous copy is dropped only here, after every step of this night passed on the new copy. A failed
+    # drop is a warning, never a failed night (the warehouse is already built and checked).
+    with open(log_path, "a", encoding="utf-8") as lf:
+        lf.write("----- keep_newest_only bat dau %s\n" % _now())
+    rc_keep, line_keep = run_step([python, "-m", "app.dw.load_raw", "--keep-newest-only"], env, log_path, lock,
+                                  token)
+    emit({"buoc": "load_raw --keep-newest-only", "ket_thuc": _now(), "ma": rc_keep, "ket_qua": line_keep})
+    out("keep_newest_only: ma %s — %s" % (rc_keep, line_keep or "(khong co KET QUA)"))
+    if rc_keep != 0:
+        warn.append("giu 1 ban raw: ma %s — %s" % (rc_keep, line_keep or "(khong co KET QUA)"))
+        tail = " | CANH BAO: " + "; ".join(warn)
     status.update(ket_qua=KQ_DAT, buoc_dang=None, ma=EXIT_OK,
                   thong_diep="DU %d buoc%s%s" % (done, "" if chup else " (bo chup)", tail))
     out("KET QUA: DU %d buoc%s%s" % (done, "" if chup else " (bo chup)", tail))
