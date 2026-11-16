@@ -9,8 +9,10 @@ be gone. Expectations, stated in words from the brief:
 
 A. A pre-V1 log record (cleaned question in cau_hoi) still joins its own
    case, with that case's so_cau / so_la.
-B. A current log record (cau_hoi is only the safe form) joins nothing:
-   no hash join is kept.
+B. A current log record (cau_hoi is only the safe form) joins nothing
+   for a case without request_id: no hash join is kept. Since V3 the
+   eval record can carry request_id, and then the same current record
+   joins that case by request_id (B2 in main()).
 C. A record belonging to a different question never joins a case, and
    two cases each join only their own record.
 D. The replay tool source has no hashlib, no _safe_form, no sha256: the
@@ -46,17 +48,22 @@ def check(ten, ok, chi_tiet=""):
     print("%s %s %s" % ("DUNG" if ok else "SAI ", ten, chi_tiet if not ok else ""))
 
 
-def _cau(cid, q, text, gia_tri):
-    return {"id": cid, "cau_hoi": q, "text": text,
-            "nguon": {"rows": [[{"a": gia_tri}]], "nhan_dinh": [], "van_ban": []}}
+def _cau(cid, q, text, gia_tri, rid=None):
+    c = {"id": cid, "cau_hoi": q, "text": text,
+         "nguon": {"rows": [[{"a": gia_tri}]], "nhan_dinh": [], "van_ban": []}}
+    if rid is not None:
+        c["request_id"] = rid
+    return c
 
 
-def _rec(q, text, nguon, dang_moi=False):
+def _rec(q, text, nguon, dang_moi=False, rid=None):
     kq = ks.kiem(text, q, nguon)
     r = {"cau_hoi": ks._lam_sach(q)[:ks.CAU_HOI_LOG], "so_cau": kq["so_cau"],
          "so_la": kq["so_la"], "so_la_tong": len(kq["so_la"])}
     if dang_moi:
         r["cau_hoi"] = te.safe_log_text(q)
+    if rid is not None:
+        r["request_id"] = rid
     return r
 
 
@@ -77,6 +84,19 @@ def main():
     check("B fixture record is safe-form only", r_new["cau_hoi"].startswith("len="))
     check("B new-format record joins 0 cases", cl.noi_log(ks, [c], [dict(r_new)]) == 0)
     check("B case stays unjoined", "log" not in c)
+    # B2 (V3): the same current record joins a case whose eval record
+    # carries the same request_id; a different request_id joins nothing.
+    r_rid = _rec(q1, t1, _cau("c1", q1, t1, 100)["nguon"], dang_moi=True, rid="rid-1")
+    c = _cau("c1", q1, t1, 100, rid="rid-1")
+    check("B2 new-format record joins by request_id", cl.noi_log(ks, [c], [dict(r_rid)]) == 1)
+    check("B2 joined case carries that record", c.get("log", {}).get("so_cau") == r_rid["so_cau"]
+          and [x["gia_tri"] for x in c["log"]["so_la"]] == [x["gia_tri"] for x in r_rid["so_la"]])
+    c = _cau("c1", q1, t1, 100, rid="rid-2")
+    check("B2 different request_id joins 0", cl.noi_log(ks, [c], [dict(r_rid)]) == 0 and "log" not in c)
+    c = _cau("c1", q1, t1, 100)
+    cl.noi_log(ks, [c], [dict(r_rid)])
+    check("B2 no-request_id case is flagged on a current log",
+          c.get("khong_ghep") == "khong ghep duoc (file eval khong co request_id)")
     # C: another question's record never joins; two cases join only their own
     c = _cau("c1", q1, t1, 100)
     r_other = _rec(q2, t2, _cau("c2", q2, t2, 50)["nguon"])

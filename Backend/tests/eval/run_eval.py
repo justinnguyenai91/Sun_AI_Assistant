@@ -559,7 +559,22 @@ def ask(base: str, key: str, case: dict, timeout: float, session_id: str | None 
     body = {"input": case["question"], "context": ctx}
     r = httpx.post(base + "/analyze", json=body, headers={"Authorization": "Bearer " + key}, timeout=timeout)
     r.raise_for_status()
-    return r.json()
+    data = r.json()
+    if not isinstance(data, dict):
+        return data
+    # Carry the response's x-request-id on the payload object itself (a
+    # plain dict in every other respect: same keys, same scoring) so
+    # run_one can store it on the eval record. The middleware generates
+    # the id when the client sends none and echoes it in this header.
+    out = _AskResult(data)
+    out.request_id = r.headers.get("x-request-id")
+    return out
+
+
+class _AskResult(dict):
+    """A response payload dict that also carries its request_id."""
+
+    request_id = None
 
 
 def _files(path: str) -> list:
@@ -716,7 +731,11 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
             "rate_limited": _is_429(exc, resp), "auth_error": _is_auth(exc),
             "entity": (resp.get("decision") or {}).get("entity"),
             "rows": len((resp.get("planner_result") or {}).get("data") or []),
-            "usage": resp.get("usage"), "raw": _raw(resp)}
+            "usage": resp.get("usage"), "raw": _raw(resp),
+            # The one new field: the request id of THIS call, from the
+            # response header (None when the response carried none, e.g.
+            # a failed call or a stand-in ask in tests).
+            "request_id": getattr(resp, "request_id", None) if exc is None else None}
 
 
 def score_resp(case: dict, resp: dict) -> list:
