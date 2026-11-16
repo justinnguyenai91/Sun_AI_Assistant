@@ -132,10 +132,10 @@ def sql_po_cua_nhan_sp(v=V):
 def sql_po_cua_nhan_vt(v=V):
     """$1 factory, $2 bigint[] id nhan VT, $3 tran+1 -> (po_id, so_nhan_vt, so_luot_xuat, ngay_dau, ngay_cuoi).
 
-    KHONG dung som theo PO duoc (KHOAN-KG-TRUYVET-XUOI-V1): PO la DAU RA cua GROUP BY, dau vao
-    chi co id nhan VT — khong co danh sach PO de duyet truoc. Muon biet PO nao nho nhat va gom du
-    moi PO (count DISTINCT nhan VT, sum, min/max) thi phai quet het canh cua moi nhan VT, chinh la
-    cau cu; gom lai theo PO sau do khong tiet kiem duoc lan quet nao. Giu nguyen."""
+    No early stop per PO (KHOAN-KG-TRUYVET-XUOI-V1): the PO is the OUTPUT of the GROUP BY and the
+    input holds only material label ids, so there is no PO list to walk first. Finding the smallest
+    PO with complete aggregates (count DISTINCT, sum, min/max) needs every edge of every material
+    label, which is exactly this query. Kept as is."""
     return ("SELECT e.src_id, count(DISTINCT e.dst_id), sum(e.n_rows), min(e.first_date), max(e.last_date) "
             "FROM {v}.kg_tt_edge e WHERE e.factory = $1::text AND e.src_type = 'po' AND e.rel = '{r}' "
             "AND e.dst_type = 'nhan_vt' AND e.dst_id = ANY($2::bigint[]) GROUP BY 1 ORDER BY 1 LIMIT $3::int"
@@ -161,10 +161,10 @@ def sql_nhan_vt_cua_po(v=V):
     """$1 factory, $2 bigint[] id PO, $3 tran+1 -> (po_id, nhan_vt_id, code, lot_no, state, so_luot, ngay_dau,
     ngay_cuoi). so_luot = so LUOT xuat (n_rows), khong phai so luong.
 
-    Dung som theo PO nhu sql_nhan_sp_cua_po (KHOAN-KG-TRUYVET-XUOI-V1): duyet PO tang dan, moi PO
-    chi gom canh cua PO do (LATERAL, src_id = p.po); sum/min/max van gom theo cap (po, vt) khi 1 cap
-    co nhieu canh; ORDER BY dung p.po (xem ghi chu o sql_nhan_sp_cua_po) de planner dung
-    Incremental Sort va dung khi du $3 dong."""
+    Early stop per PO like sql_nhan_sp_cua_po (KHOAN-KG-TRUYVET-XUOI-V1): POs are walked in
+    ascending order and each one aggregates only its own edges (LATERAL, src_id = p.po); sum/min/max
+    still group by (po, vt) when a pair has several edges. ORDER BY uses p.po (see the note on
+    sql_nhan_sp_cua_po) so the planner picks Incremental Sort and stops once $3 rows are out."""
     return ("SELECT p.po, g.vt, n.code, n.lot_no, n.state, g.luot, g.d0, g.d1 FROM (SELECT DISTINCT p.id AS po "
             "FROM unnest($2::bigint[]) p(id) ORDER BY 1) p JOIN LATERAL (SELECT e.src_id AS po, "
             "e.dst_id AS vt, sum(e.n_rows) AS luot, min(e.first_date) AS d0, max(e.last_date) AS d1 "
@@ -177,10 +177,9 @@ def sql_vat_tu_cua_po(v=V):
     """$1 factory, $2 bigint[] id PO, $3 tran+1 -> (material_id, so_nhan_vt, code, name, state). Tinh tren MOI nhan
     da xuat cho PO (khong chi phan nhan da hien) -> tap vat tu day du ke ca khi buoc nhan VT bi cat.
 
-    KHONG dung som theo PO duoc (KHOAN-KG-TRUYVET-XUOI-V1): thu tu tra la theo CODE vat tu, khong
-    theo PO — PO sau co the dong gop vat tu sap truoc vat tu cua PO truoc, nen dung o PO thu k se
-    doi ket qua. Cung vi hop dong 'tinh tren MOI nhan' o tren, tap vat tu phai gom het moi PO.
-    Giu nguyen."""
+    No early stop per PO (KHOAN-KG-TRUYVET-XUOI-V1): rows are ordered by material CODE, not by PO,
+    so a later PO can contribute a material that sorts first and stopping at PO k would change the
+    result. The 'every issued label' contract above also needs all POs aggregated. Kept as is."""
     return ("SELECT m.id, m.so, d.code, d.name, d.state FROM (SELECT l.dst_id AS id, count(DISTINCT l.src_id) AS so "
             "FROM {v}.kg_tt_edge l WHERE l.factory = $1::text AND l.src_type = 'nhan_vt' AND l.rel = '{rl}' "
             "AND l.dst_type = 'material' AND l.src_id IN (SELECT e.dst_id FROM {v}.kg_tt_edge e "
@@ -202,13 +201,14 @@ def sql_ncc_cua_vat_tu(v=V):
 def sql_nhan_sp_cua_po(v=V):
     """$1 factory, $2 bigint[] id PO, $3 tran+1 -> (po_id, nhan_sp_id, code, state, ngay_nhan).
 
-    Dung som theo PO (KHOAN-KG-TRUYVET-XUOI-V1): duyet PO theo thu tu tang dan, moi PO chi gom canh
-    cua PO do (LATERAL, dst_id = p.po), roi ORDER BY po, code, sp, dung khi du $3 dong. Ket qua giong
-    het cau cu: min(first_date) van gom theo cap (po, sp) khi 1 cap co nhieu canh; p.po = g.po theo
-    dieu kien lateral nen SELECT p.po thay g.po. ORDER BY phai dung p.po (cot cua danh sach PO da
-    sap xep) chu khong dung g.po: neu dung g.po, planner khong biet cot do da sap xep nen chon Sort
-    thuong, nuot het canh cua moi PO truoc LIMIT (do tren fixture 84 PO / 62k canh: 12,6 s /
-    250218 buffer thay vi 19,6 ms / 6058 buffer khi dung p.po, Incremental Sort)."""
+    Early stop per PO (KHOAN-KG-TRUYVET-XUOI-V1): POs are walked in ascending order, each one
+    aggregates only its own edges (LATERAL, dst_id = p.po), then ORDER BY po, code, sp stops once $3
+    rows are out. Same result as the old query: min(first_date) still groups by (po, sp) when a pair
+    has several edges; p.po = g.po by the lateral condition, so SELECT p.po stands for g.po. ORDER BY
+    must use p.po (the column of the sorted PO list), not g.po: with g.po the planner does not know
+    the column is sorted, picks a plain Sort and reads every edge of every PO before the LIMIT
+    (fixture 84 PO / 62k edges: 12.6 s / 250218 buffers instead of 19.6 ms / 6058 with p.po,
+    Incremental Sort)."""
     return ("SELECT p.po, g.sp, n.code, n.state, g.d0 FROM (SELECT DISTINCT p.id AS po "
             "FROM unnest($2::bigint[]) p(id) ORDER BY 1) p JOIN LATERAL (SELECT e.dst_id AS po, "
             "e.src_id AS sp, min(e.first_date) AS d0 FROM {v}.kg_tt_edge e WHERE e.factory = $1::text "
