@@ -1352,6 +1352,9 @@ khung:
     cong_cu_them: [so_man_hinh]
     doi_tuong_loai_them: [man_hinh]
     pham_vi_them: [huong_truy_vet, cung_lo]
+    pham_vi_them_gia_tri:
+      huong_truy_vet: [xuoi, nguoc]
+      cung_lo: [co]
     y_dinh: [theo_doi, so_sanh, tim_nguyen_nhan, bao_cao, kiem_tra_ke_hoach, khac]
     tham_chieu: [khong, cau_truoc, ket_qua_tren_man]
     thieu: [chu_de, doi_tuong, nha_may]
