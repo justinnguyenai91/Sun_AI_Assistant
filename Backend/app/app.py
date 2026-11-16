@@ -59,10 +59,10 @@ def _validate_frame_config() -> None:
     kiem_khung silently drops every chua_hieu item when ontology.khung.chua_hieu_loai is missing, so a
     missing key must be a loud error code here instead of a silent behaviour change at request time.
     plan_metrics has the same hard requirement for khung.max_metrics_per_question, checked together.
-    The value itself is read through the one shared reader (planner.multi_metric.frame_metric_limit),
-    so this check and the planner can never disagree about the cap."""
+    The value is checked with the shared reader's own rule (planner.multi_metric.frame_metric_limit_problem,
+    used by frame_metric_limit), so this check and the planner can never disagree about the cap."""
     from app.planner.domain_registry import get_registry
-    from app.planner.multi_metric import frame_metric_limit
+    from app.planner.multi_metric import frame_metric_limit_problem
 
     doc = getattr(get_registry(), "_doc", None) or {}
     khung = doc.get("khung")
@@ -76,11 +76,9 @@ def _validate_frame_config() -> None:
         raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.chua_hieu_loai")
     if not isinstance(kinds, list) or not kinds or any(not isinstance(k, str) or not k.strip() for k in kinds):
         raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.chua_hieu_loai:VALUE=%r" % (kinds,))
-    try:
-        frame_metric_limit(doc)
-    except ValueError:
-        if "max_metrics_per_question" not in khung:
-            raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.max_metrics_per_question")
+    if "max_metrics_per_question" not in khung:
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.max_metrics_per_question")
+    if frame_metric_limit_problem(doc) is not None:
         raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.max_metrics_per_question:VALUE=%r" % (khung.get("max_metrics_per_question"),))
 
 

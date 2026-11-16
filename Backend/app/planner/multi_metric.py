@@ -210,15 +210,27 @@ def frame_metric_limit(ontology: Any) -> int:
     the same number. Raises ValueError naming the offending key when
     khung is missing or not a dict, or when the value is missing, a
     bool, not an int, or not positive. There is no silent default."""
+    bad = frame_metric_limit_problem(ontology)
+    if bad is not None:
+        raise ValueError(bad)
+    return ontology["khung"]["max_metrics_per_question"]
+
+
+def frame_metric_limit_problem(ontology: Any) -> Optional[str]:
+    """The key frame_metric_limit would reject ("khung" or
+    "max_metrics_per_question"), or None when the cap is valid.
+
+    Lets the app startup check validate the cap with the same rule
+    without wrapping the reader in try/except (BAI 54 ratchet R4)."""
     if not isinstance(ontology, dict):
-        raise ValueError("khung")
+        return "khung"
     khung = ontology.get("khung")
     if not isinstance(khung, dict):
-        raise ValueError("khung")
+        return "khung"
     limit = khung.get("max_metrics_per_question")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-        raise ValueError("max_metrics_per_question")
-    return limit
+        return "max_metrics_per_question"
+    return None
 
 
 def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:
