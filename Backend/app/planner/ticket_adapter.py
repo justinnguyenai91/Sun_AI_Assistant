@@ -16,7 +16,11 @@ Scope keys that only exist on the ticket (huong_truy_vet, cung_lo) have no
 legacy frame slot; they are routed to the arg destinations ticket_args
 defines for them (huong, cung_lo), and the nhan/lo/serial object kinds go
 to the code arg the same way. Any other scope key missing from ontology
-khung.pham_vi is dropped with a warning, never silently.
+khung.pham_vi is dropped with a warning, never silently. A scope key
+declared multi_value in the ontology keeps every stated value (in ticket
+order, duplicates removed) with one nguyen_van per kept value; a single
+stated value stays a single string, and any other key keeps the old
+behaviour where the later item overwrites the earlier one.
 """
 import logging
 from typing import Any, Dict, List, Optional
@@ -63,6 +67,17 @@ def _str_list(value: Any) -> List[str]:
     if isinstance(value, list):
         return [x for x in value if isinstance(x, str) and x]
     return []
+
+
+def _scope_values(value: Any) -> List[str]:
+    """One ticket scope item as a value list: a string is one value, a
+    list is its string members, anything else is one empty value. The
+    list is never empty, so a single-value item behaves exactly like the
+    old single-string read."""
+    if isinstance(value, list):
+        out = [_str(v) for v in value]
+        return out if out else [""]
+    return [_str(value)]
 
 
 class TicketConfigError(RuntimeError):
@@ -667,15 +682,36 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
     if doi_tuong:
         frame["doi_tuong"] = doi_tuong
     pham_vi: Dict[str, Any] = {}
+    scope_cfg = khung_cfg.get("pham_vi") if isinstance(khung_cfg.get("pham_vi"), dict) else {}
     for item in ticket.get("pham_vi") or []:
         if not isinstance(item, dict):
             continue
         khoa = _str(item.get("khoa"))
         if khoa in scope_keys:
-            pham_vi[khoa] = {"gia_tri": _str(item.get("gia_tri")),
-                             "nguyen_van": _str(item.get("nguyen_van"))}
+            entry = scope_cfg.get(khoa) if isinstance(scope_cfg.get(khoa), dict) else {}
+            values = _scope_values(item.get("gia_tri"))
+            nv = _str(item.get("nguyen_van"))
+            if bool(entry.get("multi_value")):
+                # A multi-value key keeps every stated value, in ticket
+                # order with duplicates removed, with one nguyen_van per
+                # kept value. The list is flattened below when it holds
+                # a single value, so one stated value stays a string.
+                cur = pham_vi.get(khoa)
+                if not isinstance(cur, dict) or not isinstance(cur.get("gia_tri"), list):
+                    cur = {"gia_tri": [], "nguyen_van": []}
+                    pham_vi[khoa] = cur
+                for value in values:
+                    if value not in cur["gia_tri"]:
+                        cur["gia_tri"].append(value)
+                        cur["nguyen_van"].append(nv)
+                continue
+            pham_vi[khoa] = {"gia_tri": values[0], "nguyen_van": nv}
         elif khoa and khoa not in _TICKET_ONLY_SCOPE:
             logger.warning("[TicketAdapter] pham_vi khong co trong ontology khung.pham_vi: %s", khoa)
+    for entry in pham_vi.values():
+        if isinstance(entry, dict) and isinstance(entry.get("gia_tri"), list) and len(entry["gia_tri"]) == 1:
+            entry["gia_tri"] = entry["gia_tri"][0]
+            entry["nguyen_van"] = entry["nguyen_van"][0] if entry.get("nguyen_van") else ""
     if pham_vi:
         frame["pham_vi"] = pham_vi
     hien_thi = ticket.get("hien_thi") if isinstance(ticket.get("hien_thi"), dict) else {}

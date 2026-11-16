@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-TON-SCHEMA-AP-V1 (M2): a scope key declared multi-value in the
-ontology accepts a set of values in the selection schema.
+"""KHOAN-TON-SCHEMA-AP-V3-V1 (M2): the AP V1 anyOf is removed from the
+selection schema.
 
-Only a key with multi_value: true gets gia_tri as anyOf(string enum,
-array of the same enum), following the nha_may_nguyen_van pattern in
-select_schema.py. Every other scope key keeps the single string enum.
-The validator (hieu_cau._pham_vi) already accepts the list, so this file
-also checks the ticket path end to end: a model-stated list reaches
-pham_vi as a list and maps to the list of API codes in the plan scope.
+A scope key declared multi-value in the ontology no longer gets gia_tri
+as anyOf(string enum, array of the same enum) in select_schema.py: every
+scope key keeps the single string enum there, and several stated values
+are written as one ticket item per value (prompt_spec.yaml R3.5). The
+validator (hieu_cau._pham_vi) still accepts a list for a multi-value key,
+so this file keeps checking the frame path end to end: a stated list
+reaches pham_vi as a list and maps to the list of API codes in the plan
+scope.
 
 Pure Python, no network / LLM / DB. Expectations come from hand-built
 config docs and from the ontology doc itself, never from copying product
@@ -90,39 +92,43 @@ def pham_vi_props(schema):
 # ---------------------------------------------------------------- synthetic
 syn = build_select_schema(tools_doc(), ontology_doc())
 syn_pv = pham_vi_props(syn)
-check("multi key: gia_tri is anyOf enum + array of enum",
-      syn_pv["da_nguon"]["properties"]["gia_tri"] == {
-          "anyOf": [{"type": "string", "enum": ["a", "b", "c"]},
-                    {"type": "array", "items": {"type": "string", "enum": ["a", "b", "c"]}}]},
+check("multi key: gia_tri is a plain string enum (no anyOf since V3)",
+      syn_pv["da_nguon"]["properties"]["gia_tri"] == {"type": "string", "enum": ["a", "b", "c"]},
       json.dumps(syn_pv["da_nguon"], ensure_ascii=False))
 check("plain key: gia_tri stays a single string enum",
       syn_pv["don"]["properties"]["gia_tri"] == {"type": "string", "enum": ["x", "y"]})
 check("key without values: gia_tri stays a plain string",
       syn_pv["rong"]["properties"]["gia_tri"] == {"type": "string"})
-check("multi key without values: no anyOf, plain string",
+check("multi key without values: plain string",
       syn_pv["da_khong_gia_tri"]["properties"]["gia_tri"] == {"type": "string"})
+check("no scope key carries anyOf",
+      all("anyOf" not in props["properties"]["gia_tri"] for props in syn_pv.values()),
+      json.dumps(syn_pv, ensure_ascii=False))
 
-# The flag, not the key name, drives the shape: turn it off and the list
-# no longer fits; move it to another key and that key gets the anyOf.
+# The selection schema no longer varies with the flag: with or without
+# multi_value every scope key is a plain string enum, and a list never
+# fits any of them there (lists live in the ticket/frame path, not here).
 _noflag = ontology_doc()
 _noflag["khung"]["pham_vi"]["da_nguon"].pop("multi_value")
 _noflag_pv = pham_vi_props(build_select_schema(tools_doc(), _noflag))
-check("flag off: multi key falls back to a single string enum",
+check("flag off: multi key is still a single string enum",
       _noflag_pv["da_nguon"]["properties"]["gia_tri"] == {"type": "string", "enum": ["a", "b", "c"]})
-check("flag off: a list no longer fits the key",
+check("flag off: a list still does not fit the key",
       not validate({"gia_tri": ["a", "b"], "nguyen_van": "a b"}, _noflag_pv["da_nguon"]))
 _moved = ontology_doc(multi_key="khoa_khac")
 _moved_pv = pham_vi_props(build_select_schema(tools_doc(), _moved))
-check("flag moved: the other key gets the anyOf",
-      "anyOf" in _moved_pv["khoa_khac"]["properties"]["gia_tri"])
-check("flag moved: the first key stays a single enum",
-      "anyOf" not in _moved_pv["don"]["properties"]["gia_tri"])
+check("flag moved: the other key is a plain string enum too",
+      _moved_pv["khoa_khac"]["properties"]["gia_tri"] == {"type": "string", "enum": ["a", "b", "c"]})
+check("flag moved: no key carries anyOf",
+      all("anyOf" not in props["properties"]["gia_tri"] for props in _moved_pv.values()))
 
 # The emitted values fit / do not fit the schema as the rule requires.
+# Since V3 a list fits no scope key in the selection schema; single
+# values fit, unknown values fail.
 _multi = syn_pv["da_nguon"]
 _plain = syn_pv["don"]
 check("multi: a single value fits", validate({"gia_tri": "a", "nguyen_van": "a"}, _multi))
-check("multi: a list of values fits", validate({"gia_tri": ["a", "c"], "nguyen_van": "a c"}, _multi))
+check("multi: a list of values does not fit", not validate({"gia_tri": ["a", "c"], "nguyen_van": "a c"}, _multi))
 check("multi: a list with an unknown value fails", not validate({"gia_tri": ["a", "z"], "nguyen_van": "a z"}, _multi))
 check("plain: a single value fits", validate({"gia_tri": "x", "nguyen_van": "x"}, _plain))
 check("plain: a list fails", not validate({"gia_tri": ["x", "y"], "nguyen_van": "x y"}, _plain))
@@ -139,18 +145,16 @@ check("real config: every ontology scope key is in the schema",
 for _key, _entry in _DM.items():
     _vals = [str(k) for k in ((_entry or {}).get("gia_tri") or {})]
     _got = _real_pv[_key]["properties"]["gia_tri"]
-    if bool((_entry or {}).get("multi_value")) and _vals:
-        check("real %s: multi_value key gets anyOf" % _key,
-              _got == {"anyOf": [{"type": "string", "enum": _vals},
-                                 {"type": "array", "items": {"type": "string", "enum": _vals}}]},
-              json.dumps(_got, ensure_ascii=False))
-    elif _vals:
-        check("real %s: plain key keeps a single string enum" % _key,
+    if _vals:
+        check("real %s: plain string enum, no anyOf" % _key,
               _got == {"type": "string", "enum": _vals}, json.dumps(_got, ensure_ascii=False))
+    else:
+        check("real %s: no values, plain string" % _key,
+              _got == {"type": "string"}, json.dumps(_got, ensure_ascii=False))
 check("real config: only nguon_ton is multi-value",
       [k for k, e in _DM.items() if bool((e or {}).get("multi_value"))] == ["nguon_ton"])
 check("real nguon_ton: enum keys are the three sources",
-      _real_pv["nguon_ton"]["properties"]["gia_tri"]["anyOf"][0]["enum"] == ["tren_line", "ncc", "nxt"])
+      _real_pv["nguon_ton"]["properties"]["gia_tri"]["enum"] == ["tren_line", "ncc", "nxt"])
 
 # ---------------------------------------------------------------- ticket path
 # The validator accepts a model-stated list for the multi-value key, and the
@@ -166,9 +170,12 @@ _scope = frame_scope_params({"pham_vi": _pv}, "ton_kho").get("_scope", {})
 check("scope: list maps to the list of API codes",
       _scope.get("nguon_ton") == ["line-stock-report", "supplier-stock-report"],
       json.dumps(_scope, ensure_ascii=False))
-check("schema: the accepted list frame fits the real schema",
-      validate({"gia_tri": ["tren_line", "ncc"], "nguyen_van": "tren line va o nha cung cap"},
-               _real_pv["nguon_ton"]))
+check("schema: each per-item value fits the real schema",
+      validate({"gia_tri": "tren_line", "nguyen_van": "tren line"}, _real_pv["nguon_ton"])
+      and validate({"gia_tri": "ncc", "nguyen_van": "o nha cung cap"}, _real_pv["nguon_ton"]))
+check("schema: a list no longer fits the real schema (per-item form now)",
+      not validate({"gia_tri": ["tren_line", "ncc"], "nguyen_van": "tren line va o nha cung cap"},
+                   _real_pv["nguon_ton"]))
 _pv1 = _pham_vi({"nguon_ton": {"gia_tri": "ncc", "nguyen_van": "o nha cung cap"}},
                 _DM, "ton_kho", None, _CAU, _CAU)
 check("hieu_cau: a single stated value stays a single string",
