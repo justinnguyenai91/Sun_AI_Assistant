@@ -1755,7 +1755,7 @@ khung:
       examples:
         - {text: "lỗi gần nhất của line ARMA nhà máy DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
         - {text: "latest defects on line ARMA at DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
-        - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}}
+        - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}, contrast: "ko"}
     khong_co: {nguyen_van_cho_phep: [nguyen_van]}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
