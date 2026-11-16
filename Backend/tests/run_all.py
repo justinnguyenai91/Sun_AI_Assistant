@@ -1328,6 +1328,8 @@ UNIT = [
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
      ["tests/test_76_serial_defect.py"], ""),
+    ("KHOAN-TRACE-LOT-SQL-V1 - sql_serials_in_lot loc lo truoc roi moi sap xep/LIMIT (CTE MATERIALIZED, EXISTS defect di du index (factory, label_id)): cu = moi tren fixture postgres that, EXPLAIN khong Index Scan (node_type, code), buffer moi < cu; count/seqs khong doi",
+     ["tests/test_trace_lot_sql_plan.py"], ""),
     ("KHOAN-KG-TRUYVET-XUOI-V1 - sql_nhan_sp_cua_po / sql_nhan_vt_cua_po dung som theo PO (LATERAL tung PO, ORDER BY p.po, Incremental Sort): cu = moi tren fixture dict (nhieu PO, 1 cap nhieu canh, PO khong nhan, LIMIT cat giua PO, ma trung, 2 nha may), ghim hinh dang SQL, 3 dot bien",
      ["tests/test_kg_trace_forward_sql.py"], ""),
 
