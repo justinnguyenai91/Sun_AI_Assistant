@@ -18,7 +18,6 @@ Chi stdlib + app.ai.kiem_so.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib.util
 import io
 import json
@@ -66,14 +65,6 @@ def _ten_so(tok: Any) -> str:
     return "%s%s" % (tok[1][:20], "%" if tok[3] else "")
 
 
-def _safe_form(text: Any) -> str:
-    """Safe log form of a question: length plus the first 8 hex chars of its
-    sha256, no content. Same format as time_expressions.safe_log_text (the
-    eval tools stay stdlib-only, so the one-line formula is restated here)."""
-    raw = str(text or "")
-    return "len=%d sha256=%s" % (len(raw), hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:8])
-
-
 def noi_log(goc: Any, cau: List[Dict[str, Any]], recs: List[Dict[str, Any]]) -> int:
     """Bu nguon con thieu bang log [KiemSo] that cua cung cau tra loi (ban kiem_so cu sinh ra log do).
 
@@ -87,13 +78,15 @@ def noi_log(goc: Any, cau: List[Dict[str, Any]], recs: List[Dict[str, Any]]) -> 
     ghep = 0
     for c in cau:
         toks = goc._token_so(c["text"])[0]
-        # Match keys: old logs carry the cleaned question (first CAU_HOI_LOG
-        # chars); new logs carry only its safe form (length + short hash, the
-        # shared safe_log_text format), so the candidate key set holds both.
-        # request_id cannot join here: eval files carry a case id, not the
-        # per-request id that was logged.
-        ds_ds = [con[k] for k in (goc._lam_sach(c["cau_hoi"])[:goc.CAU_HOI_LOG],
-                                  _safe_form(c["cau_hoi"])) if con.get(k)]
+        # Match key: pre-V1 logs carry the cleaned question (first
+        # CAU_HOI_LOG chars). Current logs carry only its safe form, and
+        # they cannot be joined here: this tool only reads pre-existing
+        # eval files and log files (it never sends a request), and the
+        # eval files carry a case id, not the per-request id that was
+        # logged, so no request_id join is possible (GS E385, CAN-S2).
+        # The V1 hash join is removed, not kept.
+        ds_ds = [con[k] for k in (goc._lam_sach(c["cau_hoi"])[:goc.CAU_HOI_LOG],)
+                 if con.get(k)]
         so_cau = goc.kiem(c["text"], c["cau_hoi"], c["nguon"])["so_cau"]
         ten = [_ten_so(t) for t in toks]
         _ghep_dau = ghep
