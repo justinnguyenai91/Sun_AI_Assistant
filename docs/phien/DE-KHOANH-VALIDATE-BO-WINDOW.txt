@@ -1,0 +1,15 @@
+KHOAN-KHOANH-VALIDATE-BO-WINDOW-V1 (M1) — khoanh 0$, chi doc (GS E390 muc 2) — S2 17/11. Mot nhom (E84): tool_selector._validate bo khung gio (window) cua phieu LLM = code ghi de lua chon LLM (trai Mot nao E312).
+GOC: cay ap-l5app de80907c (dot 9 + E321 + LOG-APP + L5 + L5-APP; app.py moi nhat) + de nay, tren muse/M1-TICHHOP (S2 ghi commit luc giao).
+BANG CHUNG CO SAN (M4, KHOAN-B65-KO-BUOI-HOILAI-V2 cline.log, probe /analyze fake LLM 0$): cau '7-9 오늘 오후 Plasma 1B 시리얼 몇 개' + phieu LLM args.time_window 19:00-21:00 ngay 2026-11-17 (ISO, dung contract _time_window_for_frame), frame {kieu: trong_ngay, nguyen_van: '오늘 오후'} -> 200, intent clarify, intent_source dem_serial, missing ["khung_gio"], mes_calls 0; select(): plan chi con args {"factory": "TMS"}, window bi loai trong _validate, time_result {"hoi_lai": "khong_ro"}. Them: V1 cua M4 (khong gop) cho thay cong khung gio app.py:4731 (block :4750-4752) chay truoc cong hoi ky :5730.
+VIEC (chi doc + probe tam ngoai cay, KHONG sua file, KHONG commit code):
+1) Vi sao _validate bo window cua phieu: file:dong, dieu kien chinh xac (nhanh nao, kiem gi — span chong bia? doi chieu frame? ngay?), lich su commit dua nhanh do vao (git log -L / blame) va ly do ghi trong commit/test.
+2) Phieu LLM cho 11 ca B65 ('7-9/1-3/10-11 오늘 오전|오후|저녁', '1-3 분 오늘 오후', '1-3 시간 오늘 오전') ra gi tai _validate (phieu gia lap hop le theo contract; ghi ro moi ca: window giu/bo, ly do). 0 LLM that.
+3) Neu giu window phieu: cong khung gio app.py:4731 va cau tra loi ra sao (probe /analyze fake): co du lieu dem_serial / san_luong, hay block "chua co cong cu:khung_gio", hay hoi lai.
+4) Ket luan huong sua GOC o tool_selector: giu phieu LLM, chi kiem span chong bia (span co trong cau goc). Liet ke test cu ghim hanh vi bo window (grep test_*validate*, test_ticket*, test_koen*, test_b65_8*, test_32r*) — E371/E300: ca nao doi -> ghi ro de S2/GS quyet. De xuat FILE SO HUU + guard cho vong sua.
+CHI PHI (E372): 0$ — khong LLM that, khong DO, khong MES that, khong doc chat that (E312).
+FILE SO HUU: khong (chi doc). M1 dang giu app.py nen khong chong.
+GUARD: chay bang python cua Muse + stub groq_keys ngoai cay (muse_dev khong doc duoc /home/sun_agent/sun/.venv); S2 chay lai .venv.
+Ghi ra 100% tieng Anh cho moi doan code/probe; XONG.txt tieng Viet duoc.
+PHIEU CAU NOI: khong can AP_PATCH (khong co patch). Neu can phieu: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M1.
+XONG.txt: muc 1-4 file:dong, bang 11 ca, de xuat sua goc + file so huu + guard + test cu bi anh huong.
+GS E390: giao M1 khoanh 0$; huong: sua goc o tool_selector (giu phieu LLM, chi kiem span chong bia).

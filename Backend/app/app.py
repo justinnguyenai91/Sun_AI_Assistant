@@ -4458,7 +4458,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 raise
             except Exception:  # noqa: BLE001 - history unreadable: ask back without it
                 _hist_cl = []
+            # Pass this turn's unresolved phrases (dict slot -> verbatim phrase) when the selector carried
+            # any; anything else stays None, exactly the old call.
             _txt_cl = _abr_cl.compose(locale, tool_selector.khung_luot() if tool_selector.ENABLED else None, _hist_cl,
+                                      missing_phrases=tool_plan.get("missing_phrases") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("missing_phrases"), dict) else None,
                                       candidates=tool_plan.get("candidates") if isinstance(tool_plan, dict) else None,
                                       phrase=tool_plan.get("phrase") if isinstance(tool_plan, dict) else None)
             await _persist_exchange(_txt_cl)
