@@ -104,7 +104,9 @@ for s, bia in (("On Oct 14, 2026 line L1 made 777 units.", "777"), ("14 Oct 2026
     r = K.kiem(s, "", {})
     check("B2 so bia canh thang van bi bat: %r -> %s" % (s, bia), bia in [x["gia_tri"] for x in r["so_la"]], r)
 r = K.kiem("Oct 14, 2026 L1 làm 500", "", {"rows": [[{"q": 500}]]})
-check("B3 so dung khong co, ngay khong co", r["so_la"] == [] and any(x["ly_do"] == "ngay" for x in r["loai_tru"]), r)
+# GS E308: since B58 (6df1724c) the time reader parses 'Oct 14, 2026' as one date, so the
+# whole span is excluded as 'moc_ky'; exactly that label, so a B58 regression turns this red.
+check("B3 so dung khong co, ngay khong co", r["so_la"] == [] and any(x["gia_tri"] == "Oct 14, 2026" and x["ly_do"] == "moc_ky" for x in r["loai_tru"]), r)
 # Chu cai ben trong tu khac khong bi coi la ten thang ("doctor 14", "decimal 9")
 r = K.kiem("doctor 14, decimal 9, mars 3", "", {})
 check("B4 tu chua 'oct'/'dec'/'mar' khong la ten thang", sorted(x["gia_tri"] for x in r["so_la"]) == ["14", "3", "9"], r)
