@@ -288,15 +288,28 @@ def part_b():
         fixture = json.load(f)
     doc = _load_doc()
     probes = build_probes(doc)
-    check("(b) probe set matches fixture", [t for _s, t in probes] == fixture["probes"],
-          "generated %d, fixture %d" % (len(probes), len(fixture["probes"])))
-    check("(b) probe sections match fixture", [s for s, _t in probes] == fixture["sections"])
-    if len(probes) != len(fixture["probes"]):
-        return
+    # No early return when the probe set grows: compare every probe the
+    # fixture already covers (keyed by (section, text), so a new ontology
+    # entry shifting later probes does not hide the comparison), and list
+    # the new probes separately instead of failing on the count alone.
+    fixture_by_key = {}
+    for i, (sec, text) in enumerate(zip(fixture["sections"], fixture["probes"])):
+        fixture_by_key.setdefault((sec, text), fixture["results"][i])
+    generated_keys = [(sec, text) for sec, text in probes]
+    common = [k for k in generated_keys if k in fixture_by_key]
+    new_probes = [k for k in generated_keys if k not in fixture_by_key]
+    lost = [k for k in fixture_by_key if k not in set(generated_keys)]
+    print("(b) generated %d probes, fixture covers %d, common %d, new %d, lost %d"
+          % (len(probes), len(fixture_by_key), len(common), len(new_probes), len(lost)))
+    if new_probes:
+        print("(b) new probes (not in fixture):")
+        for sec, text in new_probes:
+            print("    new: [%s] %r" % (sec, text))
+    check("(b) no fixture probe lost", not lost, "%d lost" % len(lost))
     reg = get_registry()
     attr_of = dict((name, attr) for name, attr, _specs in _sections(doc))
     mismatches = 0
-    for i, (sec_name, text) in enumerate(probes):
+    for sec_name, text in common:
         spans = {}
         for j, m in enumerate(getattr(reg, attr_of[sec_name])):
             hits = [list(h.span(1)) for h in m.pattern.finditer(text)]
@@ -310,13 +323,13 @@ def part_b():
             reg.parse_metrics(text),
             reg.parse_chieu_hoi(text),
         ]
-        expected = fixture["results"][i]
+        expected = fixture_by_key[(sec_name, text)]
         if spans != expected["spans"] or api != expected["api"]:
             mismatches += 1
             if mismatches <= 5:
-                print("  SAI: (b) probe %d %r\n    spans got %s want %s\n    api got %s want %s"
-                      % (i, text, spans, expected["spans"], api, expected["api"]))
-    check("(b) all %d probes identical to root fixture" % len(probes), mismatches == 0,
+                print("  SAI: (b) probe %r\n    spans got %s want %s\n    api got %s want %s"
+                      % (text, spans, expected["spans"], api, expected["api"]))
+    check("(b) all %d common probes identical to fixture" % len(common), mismatches == 0,
           "%d mismatches" % mismatches)
 
 
