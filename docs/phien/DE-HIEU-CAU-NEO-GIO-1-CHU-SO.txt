@@ -1,0 +1,16 @@
+KHOAN-HIEU-CAU-NEO-GIO-1-CHU-SO (M1) — sua goc B65-KO-BUOI (GS E394 muc 1, chon (A); noi tiep KHOAN-KHOANH-VALIDATE-BO-WINDOW-V1 M1 DAT) — S2 17/11. Mot nhom (E84): kiem span chong bia tu choi gio 1 chu so trong khoang gio.
+GOC: cay ap-l5app de80907c (dot 9 + E321 + LOG-APP + L5 + L5-APP) + de nay, tren muse/M1-TICHHOP (S2 ghi commit luc giao).
+LOI (khoanh M1 vong truoc): hieu_cau._neo (Backend/app/planner/hieu_cau.py:110-123) tu choi gia tri ngan hon _CUM_TOI_THIEU=2 (:59) -> mark gio '7','9','1','3' cua '7-9 오늘 오후', '1-3 시간 오늘 오전'... khong neo duoc -> _kiem_thoi_gian (:1332-1339) tra None ca frame -> kiem_khung_thoi_gian {kieu: khong_ro} -> hoi lai. 8/11 ca B65; ca '10-11' (2 ky tu) qua. GS E394 dinh chinh: _validate bo window KHONG phai ghi de LLM (schema khong co time_window).
+VIEC:
+1) Sua kiem span: gia tri gio 1 chu so CHI duoc neo khi chinh no nam trong mot token khoang gio '<so>-<so>' (vd '7-9', '1-3', chap nhan dau '-' va bien the gach noi/khoang trang xung quanh neu repo da coi la mot) CO THAT trong cau goc, tren ranh tu; vi tri neo = vi tri chu so trong token do. Moi truong hop khac giu nguyen: so don le khong nam trong khoang gio (vd '7 cai', 'line 3', '3') van bi tu choi. Khong doi _CUM_TOI_THIEU cho cac truong khac, khong doi luat ranh tu.
+2) Khong doi prompt / schema / tool_selector / app.py logic. Neu can sua file ngoai FILE SO HUU -> DUNG, CAN-S2.
+3) Test FILE MOI (ten tieng Anh, 0$): 11 ca B65 ('7-9|1-3|10-11 오늘 오전|오후|저녁', '1-3 분 오늘 오후', '1-3 시간 오늘 오전') + vi/en ('7-9h chieu nay', '7-9 pm today'): mark neo dung vi tri; frame co gio. Dot bien BAT BUOC: so don le ngoai khoang gio ('7 cai Plasma', 'line 3 hom nay', '3') van bi tu choi -> giu None; bo dieu kien token khoang gio -> test do.
+4) Ghi XONG: 11 ca B65 qua /analyze (fake LLM phieu hop le, MES gia, 0$) ra gi truoc/sau (intent, tool, from/to/window, cau hoi lai/du lieu), ghim gio probe (dung co che ghim gio_vn san co nhu test_b98/test_koen) va ghi gio ghim. Ca '오후/저녁' -> +12 dung chua (doi_moc); neu sai thi GHI RO, khong sua ngoai pham vi.
+NGHIEM THU CHU SP (E371/E300): 32r R5 (test_32r_v4.py:336-355) PHAI giu xanh; grep test_32r*/CT-*/fixture_duyet ve gio/khoang gio; test cu nao doi ky vong -> DUNG, CAN-S2.
+GUARD (python cua Muse + stub groq_keys ngoai cay; S2 chay lai .venv): test moi, test_koen_serial_window, test_b98_hour_range_spans, test_b98_tester, test_31b_ask_back_keeps_tool, test_32r_acceptance, test_32r_a_v2, test_32r_v4, test_b70a_ca, test_thoi_gian_chung, test_hieu_cau*, test_b65_5*, test_pr_prompt_build.
+CHI PHI (E372): 0$ — test local, fake LLM, khong DO, khong MES that, khong doc chat that (E312).
+FILE SO HUU: CHI Backend/app/planner/hieu_cau.py (_neo + helper moi) + test moi. KHONG app.py, tool_selector.py, dem_serial_service.py / kieu_thoi_gian.py (M4 SHIFT V2B), khung_tra_loi/test_70 (M2), build_core (M3).
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M1. AP_PATCH chi sau khi S2 cham DAT.
+XONG.txt: diff, bang 11 ca truoc/sau (frame + /analyze), dot bien, 32r R5, guard, chi phi.
+GS E394: (A) — sua kiem span hieu_cau._neo cho gio 1 chu so CHI trong token khoang gio '<so>-<so>' (span co that); so don le ngoai khoang gio van tu choi (dot bien); 32r R5 giu xanh; 11 ca B65 qua /analyze ghi XONG.
