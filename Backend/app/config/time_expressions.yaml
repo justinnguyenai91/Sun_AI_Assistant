@@ -589,15 +589,16 @@ expressions:
     rule: day
     patterns:
       vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<year>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?P<month>1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?ng[aà]y@KT@(?P<day>[12]\d|3[01]|0?[1-9])(?!\d)(?!@KT@(?:/|-|n[aă]m)@KT@\d)']
-  # KHOAN-B58-THOIGIAN-V5: the first VI pattern below excludes the Feb 29 tail
-  # (month 2 + "ngay 29"). Feb 29 is a real day in leap years, so a stated
-  # non-leap year makes the DAY unusable, not the phrase ambiguous: the reader
-  # falls through to the stated year (the old result) instead of asking back.
-  # Days that never exist (Feb 30, Sep 31) keep the ask-back below.
+  # KHOAN-KOEN-SERIAL-GIO-V5-V1 item 2a: the Feb 29 tail is NOT excluded
+  # any more (B58-V5 excluded it, so a stated non-leap year fell through
+  # to the stated year). A day that does not exist asks back, never a
+  # broader period: the reader falls through to this ask-back entry like
+  # Feb 30 / Sep 31. A real Feb 29 in a leap year still reads via the
+  # day_text entry above, which matches first and computes the day.
   - key: month_year_mo_ho
     rule: hoi_lai
     patterns:
-      vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?:19|20)\d{2}(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?!0?2(?!\d)@KT@(?:,@KT@)?ng[aà]y@KT@29(?!\d))(?:1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?(?:/|-|n[aă]m|ng[aà]y)@KT@\d',
+      vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?:19|20)\d{2}(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?:1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?(?:/|-|n[aă]m|ng[aà]y)@KT@\d',
            # "nam 0000 thang 9": nam ngoai 1900..2100 dung truoc -> truoc bo nam, ra thang 9 nam nay im lang
            '\bn[aă]m@KT@(?!(?:19|20)\d{2}(?!\d))\d{4}(?!\d)@KT@(?:[-–,]@KT@)?(?:th[aá]ng|qu[yý])@KT@\d']
   - key: month_year

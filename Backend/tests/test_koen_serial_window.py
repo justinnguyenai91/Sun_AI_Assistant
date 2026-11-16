@@ -16,6 +16,14 @@ pre-existing gap as the T1c en SAI in test_b98_tester.py; noted as out of scope,
 Item 2 (V4, E296): a machine or time span the ticket states but the question never did is dropped:
 a fabricated machine asks back for the machine, a fabricated time asks back for the time.
 
+Item 1 (V5): a day-part phrase bound by an anchor word ('since this morning',
+ko '오늘 아침부터') is only one bound of the time anchor, not the whole anchor:
+find() returns None (ask back), never a whole-day today. A day-part that IS
+the whole anchor still reads as today.
+
+Item 2a (V5): a day that does not exist ('năm 2026 tháng 2 ngày 29') asks back,
+never a broader period. A real Feb 29 in a leap year still reads.
+
 0 LLM / 0 MES: planner-only imports, fixed reference date. Run: python tests/test_koen_serial_window.py
 """
 import os
@@ -115,6 +123,47 @@ f = te.find("오늘 오전 8시~10시", REF)
 check("ko window with buoi combines", isinstance(f, dict) and f.get("key") == "time_window"
       and f.get("gio_tu") == "08:00" and f.get("gio_den") == "10:00", f)
 
+# V5 item 1: a day-part phrase bound by an anchor word is only one bound of
+# the time anchor, not the whole anchor -- find() returns None (ask back),
+# never a whole-day today. (The anchor's other bound -- 'now', ko '지금' --
+# would otherwise match a later 'now' entry for the same whole day.)
+for q in ["how many serials on machine EOLE 1 since this morning",
+          "since this morning how many defects on line CA01",
+          "how many serials from this morning",
+          "how many serials until this morning",
+          "how many serials after this morning",
+          "how many serials before this afternoon",
+          "how many serials since early this morning",
+          "this morning until now how many serials",
+          "this afternoon after lunch how many defects",
+          "how many serials this evening before the meeting",
+          "설비 EOLE 1 오늘 아침부터 지금까지 시리얼 몇 개",
+          "오늘 아침부터 정지",
+          "오늘 아침부터 지금까지 생산량",
+          "오늘 오전부터 시리얼 몇 개",
+          "오늘 오후까지 시리얼 몇 개"]:
+    f = te.find(q, REF)
+    check("anchored day-part asks back: %s" % q, f is None, f)
+# A day-part that IS the whole anchor still reads as today.
+for q, text in [("this morning output", "this morning"),
+                ("this afternoon output", "this afternoon"),
+                ("this evening output", "this evening"),
+                ("오늘 아침", "오늘 아침")]:
+    f = te.find(q, REF)
+    check("whole-anchor day-part still today: %s" % q,
+          isinstance(f, dict) and f.get("key") == "today" and f.get("text") == text, f)
+
+# V5 item 2a: a day that does not exist asks back, never a broader period.
+for q in ["năm 2026 tháng 2 ngày 29", "năm 2026 tháng 9 ngày 31",
+          "năm 2026 tháng 2 ngày 30"]:
+    f = te.find(q, REF)
+    check("nonexistent day asks back: %s" % q,
+          f is None and "hoi_lai" in [x["loai"] for x in te.hieu_thoi_gian(q, REF)], f)
+f = te.find("năm 2028 tháng 2 ngày 29", REF)
+check("leap Feb 29 still reads", isinstance(f, dict) and f.get("from") == "2028-02-29"
+      and f.get("to") == "2028-02-29", f)
+
+
 # V4 item 2 (E296): ticket spans the question never stated are dropped.
 def ticket_with_frame(frame, args=None, missing=None):
     t = ticket()
@@ -170,5 +219,5 @@ check("no object no period keeps missing", rp.get("missing") == ["may"], rp.get(
 check("no object no period keeps stated day", (rp.get("args") or {}).get("from") == DAY
       and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
 
-print("%s — %d loi / 81 ca" % ("DAT" if not fails else "CO LOI", fails))
+print("%s — %d loi / 104 ca" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
