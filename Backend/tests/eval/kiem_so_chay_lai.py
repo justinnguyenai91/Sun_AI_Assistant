@@ -53,8 +53,7 @@ def doc_cau(duong_dan: List[str]) -> List[Dict[str, Any]]:
             sid = r.get("session_id")
             truoc = phien.setdefault(sid, {"rows": [], "nhan_dinh": []}) if sid else {"rows": [], "nhan_dinh": []}
             rows = [data] if isinstance(data, list) and data else []
-            out.append({"id": r.get("id"), "request_id": r.get("request_id"),
-                        "cau_hoi": r.get("question") or "", "text": raw["chat_text"],
+            out.append({"id": r.get("id"), "cau_hoi": r.get("question") or "", "text": raw["chat_text"],
                         "nguon": {"rows": list(truoc["rows"]) + rows,
                                   "nhan_dinh": list(truoc["nhan_dinh"]) + [khoi, con_lai], "van_ban": []}})
             truoc["rows"].extend(rows)
@@ -74,40 +73,15 @@ def noi_log(goc: Any, cau: List[Dict[str, Any]], recs: List[Dict[str, Any]]) -> 
     moi so la cua log nam trong cac so ban cu tach ra; log bi cat (so_la_tong > so_la liet ke) -> khong bu (khong
     biet so nao la). Tra so cau ghep duoc."""
     con: Dict[str, List[Dict[str, Any]]] = {}
-    theo_rid: Dict[str, Dict[str, Any]] = {}
     for r in recs:
         con.setdefault(str(r.get("cau_hoi") or ""), []).append(r)
-        rid_r = r.get("request_id")
-        if isinstance(rid_r, (str, int)) and not isinstance(rid_r, bool) and rid_r != "":
-            theo_rid.setdefault(str(rid_r), r)
-    co_log_moi = bool(theo_rid)
     ghep = 0
     for c in cau:
         toks = goc._token_so(c["text"])[0]
-        # Match keys, in order:
-        # 1. request_id — current logs carry only the safe form of the
-        #    question, so a case whose eval record stores the request_id
-        #    (run_eval saves the response's x-request-id) joins its log
-        #    record by that id, and by nothing else first.
-        # 2. The pre-V1 key — the cleaned question (first CAU_HOI_LOG
-        #    chars) — kept for old-format log records, and for cases
-        #    whose eval record has no request_id when the log is old.
-        # A case with no request_id facing only current-format records
-        # joins nothing and is flagged on the case (khong_ghep) instead
-        # of being guessed by another key; the V1 hash join stays removed.
-        ds_ds = []
-        rid = c.get("request_id")
-        if isinstance(rid, (str, int)) and not isinstance(rid, bool) and rid != "":
-            r_rid = theo_rid.get(str(rid))
-            if r_rid is not None:
-                ds_ds.append([r_rid])
-        ds_ds += [con[k] for k in (goc._lam_sach(c["cau_hoi"])[:goc.CAU_HOI_LOG],)
-                  if con.get(k)]
+        ds = con.get(goc._lam_sach(c["cau_hoi"])[:goc.CAU_HOI_LOG]) or []
         so_cau = goc.kiem(c["text"], c["cau_hoi"], c["nguon"])["so_cau"]
         ten = [_ten_so(t) for t in toks]
-        _ghep_dau = ghep
-        for ds in ds_ds:
-          for i, r in enumerate(ds):
+        for i, r in enumerate(ds):
             la = [str(x.get("gia_tri")) for x in (r.get("so_la") or []) if isinstance(x, dict)]
             if r.get("so_cau") != so_cau or r.get("so_la_tong") != len(la):
                 continue
@@ -129,15 +103,6 @@ def noi_log(goc: Any, cau: List[Dict[str, Any]], recs: List[Dict[str, Any]]) -> 
             ds.pop(i)
             ghep += 1
             break
-          if ghep > _ghep_dau:
-            break
-        if "log" in c and isinstance(rid, (str, int)) and not isinstance(rid, bool) and rid != "":
-            theo_rid.pop(str(rid), None)
-        elif "log" not in c and not (isinstance(rid, (str, int)) and not isinstance(rid, bool) and rid != "") and co_log_moi:
-            # The eval record predates request_id saving and the only
-            # log records are current-format: say so on the case instead
-            # of guessing a join by another key.
-            c["khong_ghep"] = "khong ghep duoc (file eval khong co request_id)"
     return ghep
 
 
@@ -193,9 +158,6 @@ def main(argv: Optional[List[str]] = None, out: Any = None) -> int:
                 continue
         recs = doc_log(dong)[0]
         out.write("ghep log: %d / %d cau (log co %d ban ghi)\n" % (noi_log(goc, cau, recs), len(cau), len(recs)))
-        for c in cau:
-            if c.get("khong_ghep"):
-                out.write("  %s: %s\n" % (c.get("id"), c["khong_ghep"]))
         if a.chi_ghep:
             cau = [c for c in cau if "log" in c]
     if goc is not None:

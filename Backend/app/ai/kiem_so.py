@@ -26,7 +26,6 @@ import unicodedata
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.planner import chi_so
-from app.planner import time_expressions
 
 logger = logging.getLogger(__name__)
 
@@ -830,14 +829,7 @@ def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any
         if chan is not None:  # B65-2b L2: chi co khi bat co -> log / response_json cu giu nguyen khi tat
             rec["chan"] = chan
         import json as _json
-        # The returned record keeps the raw question: history stores it in
-        # response_json for internal review. The log line must not carry it:
-        # the logged copy replaces cau_hoi with the shared safe form (length
-        # plus short hash), so log lines still correlate by request_id / hash
-        # but no character of the user question reaches the container log.
-        log_rec = dict(rec)
-        log_rec["cau_hoi"] = time_expressions.safe_log_text(q)
-        logger.info("[KiemSo] " + _json.dumps(log_rec, ensure_ascii=False, default=str))
+        logger.info("[KiemSo] " + _json.dumps(rec, ensure_ascii=False, default=str))
         return rec
     except Exception as e:  # noqa: BLE001
         logger.warning("[KiemSo] ghi log loi: %s", type(e).__name__)

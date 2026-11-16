@@ -325,10 +325,7 @@ def phan_d():
 
     rec = contextvars.copy_context().run(_chay)
     logs = _kiemso_log()
-    check("D1 mot dong [KiemSo] JSON", len(logs) == 1
-          and {k: v for k, v in logs[0].items() if k != "cau_hoi"}
-          == {k: v for k, v in json.loads(json.dumps(rec, default=str)).items() if k != "cau_hoi"}
-          and logs[0].get("cau_hoi") == te.safe_log_text(mt.scrub_secrets(cau, [tok])))
+    check("D1 mot dong [KiemSo] JSON", len(logs) == 1 and logs[0] == json.loads(json.dumps(rec, default=str)))
     check("D2 khoa log", set(rec) >= {"request_id", "answer_kind", "nguon", "cau_hoi", "so_la", "so_cau"}
           and rec["request_id"] == "r1" and rec["answer_kind"] == "analysis" and rec["nguon"] == "b65-2")
     check("D3 cau hoi <= 80 ky tu", len(rec["cau_hoi"]) <= 80)
@@ -624,11 +621,7 @@ def _so_sanh(client, ten, text, plan, saved=None, bang=None, cat=False, mong_ngu
     check("E %s: co dung 1 dong [KiemSo] (%d)" % (ten, len(logs)), len(logs) == 1)
     rec = logs[0] if logs else {}
     check("E %s: record_exchange nhan kiem_so == dong log" % ten,
-          len(recs) == 1
-          and {k: v for k, v in json.loads(json.dumps(recs[0].get("kiem_so"), default=str)).items()
-               if k != "cau_hoi"}
-          == {k: v for k, v in rec.items() if k != "cau_hoi"}
-          and rec.get("cau_hoi") == te.safe_log_text(text))
+          len(recs) == 1 and json.loads(json.dumps(recs[0].get("kiem_so"), default=str)) == rec)
     check("E %s: log nguon == intent.source (%r)" % (ten, nguon), rec.get("nguon") == (str(nguon) if nguon else None))
     if mong_nguon is not None:
         check("E %s: intent.source %r == %r" % (ten, nguon, mong_nguon), nguon == mong_nguon)
