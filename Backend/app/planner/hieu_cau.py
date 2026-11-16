@@ -795,32 +795,11 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if len(found) == 1:
             g, nv = next(iter(found.items()))
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
-        elif len(found) > 1 and _is_multi_value(muc):
-            # Multi-value key: the question states a set, keep every matched value.
-            ordered = [str(x) for x in (muc.get("gia_tri") or {}) if str(x) in found]
-            out[khoa] = {"gia_tri": ordered, "nguyen_van": [found[x] for x in ordered]}
-    # Multi-value keys: the question may state a second value the model did not
-    # (the model stated one). The stated set wins over the single model value.
-    for khoa, muc in danh_muc.items():
-        if not isinstance(khoa, str) or not _is_multi_value(muc) or khoa not in out:
-            continue
-        if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
-            continue
-        entry = out[khoa]
-        if not isinstance(entry, dict) or not isinstance(entry.get("gia_tri"), str):
-            continue
-        found = _match_phrase_values(muc, cau_chuan, cau_bo_dau)
-        stated = {str(x) for x in (muc.get("gia_tri") or {}) if str(x) in found}
-        stated.add(entry["gia_tri"])
-        if len(stated) > 1:
-            ordered = [str(x) for x in (muc.get("gia_tri") or {}) if str(x) in stated]
-            nvs = []
-            for x in ordered:
-                if x in found:
-                    nvs.append(found[x])
-                elif x == entry.get("gia_tri") and isinstance(entry.get("nguyen_van"), str):
-                    nvs.append(entry["nguyen_van"])
-            out[khoa] = {"gia_tri": ordered, "nguyen_van": nvs}
+    # V3 (GS E286): no second brain. A multi-value key the model did not state
+    # is left unset when the question matches more than one value, exactly like
+    # a single-value key; a single model value is never expanded from the
+    # question. Only a set the model itself stated (handled above) may hold
+    # more than one value.
     # 1B-G6b follow-up inheritance: when the current frame has no such key at
     # all, take the previous frame's key/value if this tool is in its cong_cu.
     # A key the current frame states (even with a different value) always wins.

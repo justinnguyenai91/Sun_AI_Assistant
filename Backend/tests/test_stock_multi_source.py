@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 """Multi-source stock scope (KHOAN-TON-DA-NGUON-V1, M2).
 
-A question naming more than one stock source (ontology pham_vi.nguon_ton,
-declared multi-value with multi_value) carries the SET of those sources in the
-scope; the stock view then shows only the asked sources' columns and keeps
+A SET of stock sources (ontology pham_vi.nguon_ton, declared multi-value
+with multi_value) reaches the scope ONLY when the model itself states the
+set; the stock view then shows only the asked sources' columns and keeps
 only rows with at least one asked source non-zero. A set containing the
 warehouse source (nxt) is a union too: warehouse + line, warehouse +
-supplier, all three; it never carries factory_stock_qty. One source, or no
-source stated, keeps the current behaviour byte for byte. Other scope keys stay
-single-value: only a key declared multi-value may hold a list.
+supplier, all three; it never carries factory_stock_qty. The question alone
+never builds a set: when the model states one value, that one value stays
+a single string even if the question names a second source, and when the
+model states no value, a question naming two or more sources leaves the
+key unset (the unscoped view, five rows with every column). One source, or
+no source stated, keeps the current behaviour byte for byte. Other scope
+keys stay single-value: only a key declared multi-value may hold a list.
 
 0 Groq / MES / DB. Run: python tests/test_stock_multi_source.py (from Backend).
 """
@@ -71,11 +75,21 @@ def _scope_of(question, llm_frame=None):
 # The Vietnamese warehouse question states no ontology warehouse phrase
 # ("ton kho" alone matches no nxt phrase), so it stays unscoped on purpose:
 # the current no-source behaviour, five rows with every column, is preserved.
+# V3 (GS E286): these cases pass no model frame, so a question naming two or
+# more sources leaves nguon_ton unset and the view unscoped, like the warehouse case.
+_ROWS_UNSCOPED = [("M2", (("factory_stock_qty", 80.0), ("line_stock_qty", 0.0),
+                         ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
+                  ("M1", (("factory_stock_qty", 70.0), ("line_stock_qty", 20.0),
+                         ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
+                  ("FG1", (("factory_stock_qty", 30.0), ("line_stock_qty", 0.0),
+                          ("stock_qty", 30.0), ("supplier_stock_qty", 0.0))),
+                  ("M3", (("factory_stock_qty", 5.0), ("line_stock_qty", 5.0),
+                         ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
+                  ("M4", (("factory_stock_qty", 0.0), ("line_stock_qty", 0.0),
+                         ("stock_qty", 0.0), ("supplier_stock_qty", 0.0)))]
+
 _CASES = [
-    ("vi", "line_sup", "t\u1ed3n tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
-     ["tren_line", "ncc"], ["line-stock-report", "supplier-stock-report"],
-     [("M1", (("line_stock_qty", 20.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("supplier_stock_qty", 7.0)))]),
+    ("vi", "line_sup", "t\u1ed3n tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026", None, None, _ROWS_UNSCOPED),
     ("vi", "line", "t\u1ed3n tr\u00ean line TMS th\u00e1ng 9/2026",
      "tren_line", "line-stock-report",
      [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
@@ -88,10 +102,7 @@ _CASES = [
       ("FG1", (("factory_stock_qty", 30.0), ("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0))),
       ("M3", (("factory_stock_qty", 5.0), ("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
       ("M4", (("factory_stock_qty", 0.0), ("line_stock_qty", 0.0), ("stock_qty", 0.0), ("supplier_stock_qty", 0.0)))]),
-    ("en", "line_sup", "line stock and supplier stock for TMS September 2026",
-     ["tren_line", "ncc"], ["line-stock-report", "supplier-stock-report"],
-     [("M1", (("line_stock_qty", 20.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("supplier_stock_qty", 7.0)))]),
+    ("en", "line_sup", "line stock and supplier stock for TMS September 2026", None, None, _ROWS_UNSCOPED),
     ("en", "line", "line stock for TMS September 2026",
      "tren_line", "line-stock-report",
      [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
@@ -101,10 +112,7 @@ _CASES = [
     ("en", "wh", "warehouse stock for TMS September 2026",
      "nxt", "stock-closing-report",
      [("M2", (("stock_qty", 80.0),)), ("M1", (("stock_qty", 50.0),)), ("FG1", (("stock_qty", 30.0),))]),
-    ("ko", "line_sup", "2026\ub144 9\uc6d4 TMS \ub77c\uc778 \uc7ac\uace0 \ubc0f \ud611\ub825\uc0ac \uc7ac\uace0",
-     ["tren_line", "ncc"], ["line-stock-report", "supplier-stock-report"],
-     [("M1", (("line_stock_qty", 20.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("supplier_stock_qty", 7.0)))]),
+    ("ko", "line_sup", "2026\ub144 9\uc6d4 TMS \ub77c\uc778 \uc7ac\uace0 \ubc0f \ud611\ub825\uc0ac \uc7ac\uace0", None, None, _ROWS_UNSCOPED),
     ("ko", "line", "2026\ub144 9\uc6d4 TMS \ub77c\uc778 \uc7ac\uace0",
      "tren_line", "line-stock-report",
      [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
@@ -114,60 +122,15 @@ _CASES = [
     ("ko", "wh", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0",
      "nxt", "stock-closing-report",
      [("M2", (("stock_qty", 80.0),)), ("M1", (("stock_qty", 50.0),)), ("FG1", (("stock_qty", 30.0),))]),
-    ("vi", "wh_line", "t\u1ed3n trong kho v\u00e0 tr\u00ean line TMS th\u00e1ng 9/2026",
-     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
-    ("vi", "wh_sup", "t\u1ed3n trong kho v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
-     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
-     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
-    ("vi", "wh_line_sup", "t\u1ed3n trong kho, tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
-     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
-    ("en", "wh_line", "warehouse stock and line stock for TMS September 2026",
-     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
-    ("en", "wh_sup", "warehouse stock and supplier stock for TMS September 2026",
-     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
-     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
-    ("en", "wh_line_sup", "warehouse stock, line stock and supplier stock for TMS September 2026",
-     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
-    ("ko", "wh_line", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ub77c\uc778 \uc7ac\uace0",
-     ["tren_line", "nxt"], ["line-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0)))]),
-    ("ko", "wh_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0",
-     ["ncc", "nxt"], ["supplier-stock-report", "stock-closing-report"],
-     [("M3", (("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("M1", (("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
-    ("ko", "wh_line_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0, \ub77c\uc778 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0",
-     ["tren_line", "ncc", "nxt"], ["line-stock-report", "supplier-stock-report", "stock-closing-report"],
-     [("M1", (("line_stock_qty", 20.0), ("stock_qty", 50.0), ("supplier_stock_qty", 0.0))),
-      ("M3", (("line_stock_qty", 5.0), ("stock_qty", 0.0), ("supplier_stock_qty", 7.0))),
-      ("M2", (("line_stock_qty", 0.0), ("stock_qty", 80.0), ("supplier_stock_qty", 0.0))),
-      ("FG1", (("line_stock_qty", 0.0), ("stock_qty", 30.0), ("supplier_stock_qty", 0.0)))]),
+    ("vi", "wh_line", "t\u1ed3n trong kho v\u00e0 tr\u00ean line TMS th\u00e1ng 9/2026", None, None, _ROWS_UNSCOPED),
+    ("vi", "wh_sup", "t\u1ed3n trong kho v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026", None, None, _ROWS_UNSCOPED),
+    ("vi", "wh_line_sup", "t\u1ed3n trong kho, tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026", None, None, _ROWS_UNSCOPED),
+    ("en", "wh_line", "warehouse stock and line stock for TMS September 2026", None, None, _ROWS_UNSCOPED),
+    ("en", "wh_sup", "warehouse stock and supplier stock for TMS September 2026", None, None, _ROWS_UNSCOPED),
+    ("en", "wh_line_sup", "warehouse stock, line stock and supplier stock for TMS September 2026", None, None, _ROWS_UNSCOPED),
+    ("ko", "wh_line", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ub77c\uc778 \uc7ac\uace0", None, None, _ROWS_UNSCOPED),
+    ("ko", "wh_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0", None, None, _ROWS_UNSCOPED),
+    ("ko", "wh_line_sup", "2026\ub144 9\uc6d4 TMS \ucc3d\uace0 \uc7ac\uace0, \ub77c\uc778 \uc7ac\uace0\uc640 \ud611\ub825\uc0ac \uc7ac\uace0", None, None, _ROWS_UNSCOPED),
 ]
 
 for _lg, _tag, _q, _pv_want, _scope_want, _rows_want in _CASES:
@@ -190,11 +153,26 @@ check("llm list: pham_vi keeps the list", (_pv.get("nguon_ton") or {}).get("gia_
 check("llm list: scope maps every value", _scope.get("nguon_ton") == ["line-stock-report", "supplier-stock-report"],
       json.dumps(_scope, ensure_ascii=False))
 
-# A model value plus a second value stated in the question still yields the set.
+# V3 (GS E286): a model value plus a second value stated in the question
+# keeps exactly the model value; the question never expands it to the set.
 _pv, _scope = _scope_of("t\u1ed3n tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
                         {"nguon_ton": {"gia_tri": "tren_line", "nguyen_van": "tr\u00ean line"}})
-check("llm single + stated second: merged to the set",
-      (_pv.get("nguon_ton") or {}).get("gia_tri") == ["tren_line", "ncc"], json.dumps(_pv, ensure_ascii=False))
+check("llm single + stated second: keeps the LLM value",
+      (_pv.get("nguon_ton") or {}).get("gia_tri") == "tren_line", json.dumps(_pv, ensure_ascii=False))
+check("llm single + stated second: scope stays a string",
+      _scope.get("nguon_ton") == "line-stock-report", json.dumps(_scope, ensure_ascii=False))
+
+# V3: the model states no value, the question names two sources -> no set.
+_pv, _scope = _scope_of("t\u1ed3n tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026")
+check("llm silent, two stated: key unset", "nguon_ton" not in _pv, json.dumps(_pv, ensure_ascii=False))
+check("llm silent, two stated: scope unset", _scope.get("nguon_ton") is None, json.dumps(_scope, ensure_ascii=False))
+
+# V3: a model-stated set whose span is not a substring of the question is
+# dropped by the model-stated-set branch, exactly as before.
+_pv, _scope = _scope_of("t\u1ed3n tr\u00ean line v\u00e0 nh\u00e0 cung c\u1ea5p TMS th\u00e1ng 9/2026",
+                        {"nguon_ton": {"gia_tri": ["tren_line", "ncc"], "nguyen_van": "ton kho tong"}})
+check("llm list, span not a substring: key dropped", "nguon_ton" not in _pv, json.dumps(_pv, ensure_ascii=False))
+check("llm list, span not a substring: scope unset", _scope.get("nguon_ton") is None, json.dumps(_scope, ensure_ascii=False))
 
 # One value stated stays a single string, exactly as before.
 _pv, _scope = _scope_of("t\u1ed3n tr\u00ean line TMS th\u00e1ng 9/2026",
