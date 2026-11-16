@@ -1814,3 +1814,34 @@ labels:
     processType: {vi: "công đoạn", en: "process", ko: "공정"}
     equipment: {vi: "máy", en: "machine", ko: "설비"}
     prodStatus: {vi: "trạng thái lệnh", en: "order status", ko: "지시 상태"}
+  endpoint:
+    production_order_search: {vi: "sản lượng / lệnh sản xuất", en: "production orders", ko: "생산량 / 생산 지시"}
+    production_result_search: {vi: "kết quả sản xuất", en: "production results", ko: "생산 결과"}
+    process_defect_search: {vi: "lỗi chất lượng", en: "quality defects", ko: "품질 불량"}
+    production_line_downtime_search: {vi: "thời gian dừng theo line", en: "line downtime", ko: "라인 정지 시간"}
+    machine_downtime_search: {vi: "thời gian dừng theo máy", en: "machine downtime", ko: "설비 정지 시간"}
+    work_calendar_search: {vi: "lịch làm việc", en: "work calendar", ko: "근무 일정"}
+    equipment_search: {vi: "danh mục thiết bị", en: "equipment master", ko: "설비 목록"}
+    purchase_goods_receipt_search: {vi: "nhập kho mua hàng", en: "purchase goods receipt", ko: "구매 입고"}
+    production_goods_receipt_search: {vi: "nhập kho sản xuất", en: "production goods receipt", ko: "생산 입고"}
+    goods_issue_search: {vi: "xuất kho", en: "goods issue", ko: "출고"}
+    inspection_search: {vi: "kiểm tra chất lượng", en: "inspection", ko: "품질 검사"}
+    maintenance_search: {vi: "bảo trì", en: "maintenance", ko: "보전"}
+    warehouse_stock_search: {vi: "tồn kho", en: "warehouse stock", ko: "재고"}
+    line_stock_search: {vi: "tồn trên line", en: "line stock", ko: "라인 재고"}
+    supplier_stock_search: {vi: "tồn ở nhà cung cấp", en: "supplier stock", ko: "공급사 재고"}
+    stock_detail_search: {vi: "chi tiết tồn kho", en: "stock detail", ko: "재고 상세"}
+    demand_forecast_search: {vi: "nhu cầu dự báo", en: "demand forecast", ko: "수요 예측"}
+    shipping_plan_search: {vi: "kế hoạch giao hàng", en: "shipping plan", ko: "배송 계획"}
+    bom_search: {vi: "định mức BOM", en: "BOM", ko: "BOM"}
+    inbound_delivery_search: {vi: "hàng đang về", en: "inbound delivery", ko: "입고 예정"}
+  special:
+    serial_count: {vi: "số serial", en: "serial count", ko: "시리얼 수"}
+    trace: {vi: "truy vết", en: "trace", ko: "추적"}
+  kind:
+    lineCode: {vi: "line", en: "line", ko: "라인"}
+    equipmentCode: {vi: "máy", en: "machine", ko: "설비"}
+    modelCode: {vi: "model", en: "model", ko: "모델"}
+    materialCode: {vi: "vật tư", en: "material", ko: "자재"}
+    processCode: {vi: "công đoạn", en: "process", ko: "공정"}
+    partnerCode: {vi: "nhà cung cấp", en: "supplier", ko: "공급사"}
