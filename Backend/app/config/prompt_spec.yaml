@@ -97,7 +97,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"
-        text: "Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them. When a scope key declared multi-value in the ontology has more than one value stated in the message, list every stated value in pham_vi.<key>.gia_tri as an array, with nguyen_van copied from the message span covering them; a single stated value stays a single string."
+        text: "Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them. When a multi-value scope key has several values stated, add one pham_vi item per stated value (same khoa), each with its own nguyen_van."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.6
         source: "CLAUDE.md luật 5"

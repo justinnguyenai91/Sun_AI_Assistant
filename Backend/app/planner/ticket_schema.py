@@ -5,7 +5,8 @@ tool, metrics, verbatim spans); code builds per-tool arguments from the
 ticket plus tools.yaml. Every enum is generated from the live
 configuration (tools.yaml through tool_selector, ontology.yaml through
 domain_registry, sentence_kind, factory_registry, phep_tinh) - no
-catalogue value is typed here. Every field is required and has exactly
+catalogue value is typed here, except the three free-string values of
+the ticket-only scope keys (see _collect_enums). Every field is required and has exactly
 one type; empty means "" or [], never null. No anyOf/oneOf/allOf/$ref.
 """
 import json
@@ -89,6 +90,23 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
     for dim in _keys(ontology_doc.get("dimensions")):
         if dim not in chia_theo:
             chia_theo.append(dim)
+    # Union of every ontology scope value code, in ontology order: the
+    # ticket's pham_vi items share one gia_tri field, so one enum must
+    # cover every key's catalogue. Ticket-only scope keys (khung.phieu
+    # .pham_vi_them: huong_truy_vet, cung_lo) have no ontology value
+    # table; their values are free strings attested by the trace tests
+    # (huong_truy_vet: xuoi/nguoc, cung_lo: co). They join the enum so
+    # spec-mode structured output still accepts a trace ticket; every
+    # catalogue code above still comes from the ontology, none is typed.
+    pham_vi_cfg = khung.get("pham_vi") if isinstance(khung.get("pham_vi"), dict) else {}
+    pham_vi_gia_tri: List[str] = [""]
+    for entry in pham_vi_cfg.values():
+        for code in _keys(entry.get("gia_tri") if isinstance(entry, dict) else None):
+            if code not in pham_vi_gia_tri:
+                pham_vi_gia_tri.append(code)
+    for free in ("xuoi", "nguoc", "co"):
+        if free not in pham_vi_gia_tri:
+            pham_vi_gia_tri.append(free)
     return {
         "loai_cau": list(SENTENCE_KINDS),
         "cong_cu": _dedupe([""] + [str(t["name"]) for t in entries] + _str_list(phieu.get("cong_cu_them"))),
@@ -98,6 +116,7 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
         "thoi_gian_kieu": _keys(khung.get("thoi_gian_kieu")),
         "doi_tuong_loai": _dedupe(_keys(khung.get("doi_tuong_loai")) + _str_list(phieu.get("doi_tuong_loai_them"))),
         "pham_vi_khoa": _dedupe(_keys(khung.get("pham_vi")) + _str_list(phieu.get("pham_vi_them"))),
+        "pham_vi_gia_tri": pham_vi_gia_tri,
         "chia_theo": chia_theo,
         "sap_xep_chieu": _dedupe([""] + _str_list(khung.get("sap_xep"))),
         "phep_tinh_loai": _dedupe([""] + [str(x) for x in _calc.LOAI]),
@@ -172,7 +191,7 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
         "nha_may_nguyen_van": _string(),
         "thoi_gian": _obj(time_props, required=list(_TIME_FIELDS)),
         "doi_tuong": _string_array_items(_obj({"loai": _enum(e["doi_tuong_loai"]), "nguyen_van": _string()}, required=["loai", "nguyen_van"])),
-        "pham_vi": _string_array_items(_obj({"khoa": _enum(e["pham_vi_khoa"]), "gia_tri": _string(), "nguyen_van": _string()}, required=["khoa", "gia_tri", "nguyen_van"])),
+        "pham_vi": _string_array_items(_obj({"khoa": _enum(e["pham_vi_khoa"]), "gia_tri": _enum(e["pham_vi_gia_tri"]), "nguyen_van": _string()}, required=["khoa", "gia_tri", "nguyen_van"])),
         "chia_theo": _string_array(_enum(e["chia_theo"])),
         "sap_xep": _obj({"chieu": _enum(e["sap_xep_chieu"]), "so_luong_nguyen_van": _string()}, required=["chieu", "so_luong_nguyen_van"]),
         "phep_tinh": _obj({"loai": _enum(e["phep_tinh_loai"]), "muc_tieu_nguyen_van": _string()}, required=["loai", "muc_tieu_nguyen_van"]),
