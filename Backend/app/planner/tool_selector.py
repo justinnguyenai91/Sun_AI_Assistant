@@ -1295,6 +1295,50 @@ def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) ->
         return False
     return _last_record_type(ctx) == "ask_back"
 
+def _ontology_metrics() -> dict:
+    """ontology.metrics, through the same stamp cache _ontology_khung keeps."""
+    _ontology_khung()
+    doc = _ONT_DOC if isinstance(_ONT_DOC, dict) else {}
+    mets = doc.get("metrics")
+    return mets if isinstance(mets, dict) else {}
+
+
+def _tool_from_frame_metrics(frame: Any) -> Optional[dict]:
+    """The tool a no-tool data frame names through its metrics alone (E298).
+
+    The frame must carry at least two metric keys, every key must be in
+    ontology.metrics, and every key must have a tool under multi_metric's
+    own choice law (_tool_for_metric: the tools listing the key, preferring
+    the one whose entity equals the key's ontology entity). The chosen tool
+    is the FIRST key's tool, in frame order - the standing convention for
+    multi-object frames, whose ticket tool is the first metric's tool;
+    plan_metrics deactivates that choice there and runs each metric on its
+    own tool. Anything else (fewer than two keys, an unknown key, a key
+    with no tool) names nothing: no guessing. The question text is never
+    read here."""
+    if not isinstance(frame, dict):
+        return None
+    cs = [str(x).strip() for x in (frame.get("chi_so") or []) if str(x).strip()]
+    if len(cs) < 2:
+        return None
+    mets = _ontology_metrics()
+    if not mets:
+        return None
+    from .multi_metric import _tool_for_metric
+
+    all_t = tools()
+    names = []
+    for c in cs:
+        spec = mets.get(c)
+        if not isinstance(spec, dict):
+            return None
+        name = _tool_for_metric(all_t, c, spec.get("entity"))
+        if name is None:
+            return None
+        names.append(name)
+    return tool_by_name(names[0])
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1437,6 +1481,16 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         # name nothing and the answer stays unusable, exactly as before.
         _cand = _unique_metrics_tool(_frame_for_validate(obj, ctx, khung))
         if _cand:
+            t = _cand
+            obj = dict(obj, tool=_cand["name"])
+    if not t:
+        # E298: the unique rule names nothing when the metrics span several
+        # tools, but a data frame whose every metric has a tool is still a
+        # data question: the first metric's tool stands for the plan, and
+        # plan_metrics runs each metric on its own tool.
+        _cand = _tool_from_frame_metrics(_frame_for_validate(obj, ctx, khung))
+        if _cand:
+            logger.info("[Schema] no tool named; frame metrics name tool %s", _cand["name"])
             t = _cand
             obj = dict(obj, tool=_cand["name"])
     if not t:
@@ -3008,6 +3062,79 @@ def _serial_named_again(plan, question, ctx):
             return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": args}
     return plan
 
+def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx: dict) -> dict:
+    """E296: drop ticket spans the question never stated (dem_serial only).
+
+    The ticket (plan + its frame) may name a machine or a time the user never
+    asked about; answering from it would return a number for the wrong machine
+    or the wrong hours. Only the ticket's own spans are checked, never the
+    question re-read for meaning: a span counts as stated only when its
+    normalized tokens (ten_goi_map.chuan, accent-stripped) appear as one
+    contiguous run in the normalized question tokens (_contains_tokens).
+    Machine spans come from _named_items(frame, "may"); time spans from the
+    frame's thoi_gian nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A
+    fabricated machine drops args equipment, adds missing "may" and removes
+    the span from the frame carried on the result; a fabricated time drops
+    from/to/time_window and marks time_result hoi_lai so the turn asks back
+    instead of answering. A ticket with no object and no period keeps its
+    missing list as it is. The frame is read from the plan first, then the
+    current turn (khung_luot), then ctx: plan carries the validated ticket.
+    """
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    if frame is None:
+        try:
+            frame = khung_luot()
+        except Exception:  # noqa: BLE001 - no turn frame -> nothing to check
+            frame = None
+    if not isinstance(frame, dict) and isinstance(ctx, dict) and isinstance(ctx.get("khung"), dict):
+        frame = ctx["khung"]
+    if not isinstance(frame, dict):
+        return result
+    from .ten_goi_map import chuan as _chuan
+    q_tokens = tuple(_chuan(str(user_input or "")).split())
+
+    def _stated(span):
+        toks = tuple(_chuan(str(span or "")).split())
+        return bool(toks) and _contains_tokens(q_tokens, toks)
+
+    out = dict(result)
+    args = dict(out.get("args") or {})
+    missing = [str(m) for m in (out.get("missing") or [])]
+    new_frame = dict(frame)
+    changed = False
+    bad_machines = [p for p in _named_items(frame, "may") if not _stated(p)]
+    if bad_machines:
+        args.pop("equipment", None)
+        if "may" not in missing:
+            missing.append("may")
+        for key in ("doi_tuong", "chua_hieu"):
+            items = new_frame.get(key)
+            if isinstance(items, list):
+                new_frame[key] = [it for it in items
+                                  if not (isinstance(it, dict)
+                                          and str(it.get("nguyen_van") or "").strip() in bad_machines)]
+        changed = True
+    tg = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
+    time_spans = [tg.get(k) for k in ("nguyen_van", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van")]
+    bad_times = [s for s in time_spans if isinstance(s, str) and s.strip() and not _stated(s)]
+    if bad_times:
+        args.pop("from", None)
+        args.pop("to", None)
+        args.pop("time_window", None)
+        out["time_result"] = {"hoi_lai": "khong_ro", "nguyen_van": bad_times[0], "phrase": bad_times[0]}
+        new_frame.pop("thoi_gian", None)
+        changed = True
+    if not changed:
+        return result
+    out["args"] = args
+    if missing:
+        out["missing"] = missing
+    elif "missing" in out:
+        del out["missing"]
+    out["khung"] = new_frame
+    return out
+
+
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of dem_serial (scan count included) and hoi_sau, read by their rule
     parsers AFTER the LLM picked the tool; truy_vet reads only its ticket args (E138-R5B).
@@ -3036,10 +3163,25 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
         # empty args: it is a different tool.
         _rp = scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx)
         if _rp is None:
-            return None
+            # GS E293 / 1B.5: the LLM picked dem_serial, so keep the
+            # choice. No rule parser may discard the LLM tool when its
+            # own patterns do not match (ko/en questions have no
+            # Vietnamese machine words for dem_serial_plan to find).
+            # Params are validated downstream, not by regex: the
+            # machine is resolved by the service (KG resolver, then
+            # catalogue) and asked back when unresolvable; the window
+            # comes from reconcile_with_text below. The ticket's
+            # missing list (e.g. may) is kept, so an unresolvable
+            # machine still asks back instead of returning a number.
+            # E296: a machine or time the ticket states but the question
+            # never did is dropped by _drop_fabricated_ticket_spans.
+            return _drop_fabricated_ticket_spans(
+                reconcile_with_text(dict(plan, args=dict(plan.get("args") or {})), user_input, ctx),
+                plan, user_input, ctx)
         if str(_rp.get("tool") or "") == "dem_serial":
             _out = dict(_rp, args=dict(plan.get("args") or {}))
-            return reconcile_with_text(_out, user_input, ctx)
+            return _drop_fabricated_ticket_spans(reconcile_with_text(_out, user_input, ctx),
+                                                  plan, user_input, ctx)
         return _rp
     if tool == "hoi_sau":
         return hoi_sau_plan(user_input, ctx) or _llm_hoi_sau_plan(plan, user_input, ctx)
@@ -3744,9 +3886,14 @@ def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
         # "da co" toan cuc).
         if m.get("khoa") in ("dem_serial", "khung_gio") and dem_serial_plan(text, {}):
             return None
-        # ten / goi_y la du lieu domain_registry chi co vi + en; ko dung chu en trong khung cau ko
-        ten = ktl.chon_cap(m.get("ten_vi") or m.get("khoa"), m.get("ten_en") or m.get("khoa"), locale)
-        goi_y = ktl.chon_cap(m.get("goi_y_vi") or "", m.get("goi_y_en") or "", locale)
+        # ten / goi_y are (vi, en, ko) triples; a missing ko text falls back to en, never empty.
+        idx = ktl.ngon_ngu(locale)
+        ten = (m.get("ten_vi") or m.get("khoa"),
+               m.get("ten_en") or m.get("khoa"),
+               m.get("ten_ko") or m.get("ten_en") or m.get("khoa"))[idx]
+        goi_y = (m.get("goi_y_vi") or "",
+                 m.get("goi_y_en") or "",
+                 m.get("goi_y_ko") or m.get("goi_y_en") or "")[idx]
         msg = ktl.cau("cccc", locale, ten=ten, goi_y=goi_y)
         return str(m.get("khoa")), msg
     except Exception:

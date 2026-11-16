@@ -1,0 +1,174 @@
+# -*- coding: utf-8 -*-
+"""KHOAN-KOEN-SERIAL-GIO-V4-V1 (GS E293 / 1B.5, E296): ko/en serial-count questions keep the LLM dem_serial choice.
+
+When the LLM picks dem_serial, _rule_tool_params keeps the ticket instead of dropping it when the
+Vietnamese regex gate (dem_serial_plan / scan_count_plan) does not match. The machine is resolved
+downstream by the service (KG resolver, then catalogue) and asked back when unresolvable; the window
+comes from reconcile_with_text. No regex was widened: dem_serial_plan still matches only vi.
+
+Item 1 (V4): a day-part phrase standing alone ('this morning' / '오늘 오전') reads as today, like
+'sáng nay' (whole day today); with an hour range ('between 7 and 9 this evening') it must not
+swallow the range into a whole day -- find() returns no whole-day period there (base behaviour),
+or a real window if the shared layer ever combines one. The en date+hour combination
+('this morning from 7:00 to 9:00') is still not combined by the shared time layer -- the same
+pre-existing gap as the T1c en SAI in test_b98_tester.py; noted as out of scope, not asserted here.
+
+Item 2 (V4, E296): a machine or time span the ticket states but the question never did is dropped:
+a fabricated machine asks back for the machine, a fabricated time asks back for the time.
+
+0 LLM / 0 MES: planner-only imports, fixed reference date. Run: python tests/test_koen_serial_window.py
+"""
+import os
+import sys
+from datetime import date
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from app.planner import time_expressions as te  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+fails = 0
+
+
+def check(name, cond, got=None):
+    global fails
+    if not cond:
+        fails += 1
+        print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+REF = date(2026, 11, 16)
+DAY = "2026-11-16"
+
+
+def ticket():
+    return {"kind": "data", "tool": "dem_serial", "entity": "serial_count",
+            "args": {"factory": "FAC01"}, "missing": ["may"]}
+
+
+# (label, question, machine named, dated window expected in kept args)
+QS = [
+    ("vi may+gio", "bao nhiêu serial qua máy plasma 1 từ 8h đến 10h hôm nay", True, True),
+    ("ko may+gio", "오늘 8시부터 10시까지 플라즈마 1호기 시리얼 몇 개", True, True),
+    ("en may+gio", "how many serials passed plasma 1 this morning from 7:00 to 9:00", True, None),
+    ("vi may no gio", "máy plasma 1 hôm nay có bao nhiêu serial", True, True),
+    ("ko may no gio", "플라즈마 1호기 오늘 시리얼 몇 개", True, True),
+    ("en may no gio", "how many serials passed plasma 1 today", True, True),
+    ("vi no may+gio", "hôm nay từ 8h đến 10h có bao nhiêu serial", False, True),
+    ("ko no may+gio", "오늘 8시부터 10시까지 시리얼 몇 개", False, True),
+    ("en no may+gio", "how many serials passed this morning from 7:00 to 9:00", False, None),
+    ("vi no may no gio", "hôm nay có bao nhiêu serial", False, True),
+    ("ko no may no gio", "오늘 시리얼 몇 개", False, True),
+    ("en no may no gio", "how many serials passed today", False, True),
+]
+
+for label, q, has_may, has_window in QS:
+    rp = ts._rule_tool_params(ticket(), q, {})
+    check(label + " keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+    if not isinstance(rp, dict):
+        continue
+    check(label + " keeps factory", (rp.get("args") or {}).get("factory") == "FAC01", rp.get("args"))
+    if has_window is True:
+        check(label + " window is today", (rp.get("args") or {}).get("from") == DAY and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+    elif has_window is False:
+        check(label + " no window", "from" not in (rp.get("args") or {}) and "to" not in (rp.get("args") or {}), rp.get("args"))
+    else:
+        # en date+hour: the shared layer does not combine it yet, so no window
+        # is the current outcome; a real window (from/to today) is equally
+        # acceptable. Neither outcome is pinned as the correct one.
+        _a = rp.get("args") or {}
+        check(label + " window is none or today only",
+              ("from" not in _a and "to" not in _a) or (_a.get("from") == DAY and _a.get("to") == DAY), _a)
+    if label.startswith("vi may"):
+        # vi machine cases come from the rule-parser plan, which carries no missing;
+        # select() merges the ticket's missing back, so the ask-back marker survives.
+        pass
+    else:
+        check(label + " keeps missing may", rp.get("missing") == ["may"], rp.get("missing"))
+
+# The regex gate itself is unchanged: it still matches only vi.
+check("gate still matches vi may+gio", ts.dem_serial_plan(QS[0][1], {}) is not None)
+check("gate still misses ko may+gio", ts.dem_serial_plan(QS[1][1], {}) is None)
+check("gate still misses en may+gio", ts.dem_serial_plan(QS[2][1], {}) is None)
+check("scan gate still misses ko/en", ts.scan_count_plan(QS[1][1], {}) is None and ts.scan_count_plan(QS[2][1], {}) is None)
+
+# Item 3: standalone 'this morning' / '오늘 오전' reads as today, like 'sáng nay'.
+for q, text in [("sáng nay", "sáng nay"), ("this morning", "this morning"), ("오늘 오전", "오늘 오전"),
+                ("this afternoon", "this afternoon"), ("오늘 오후", "오늘 오후")]:
+    f = te.find(q, REF)
+    check("today: %s" % q, isinstance(f, dict) and f.get("from") == DAY and f.get("to") == DAY
+          and f.get("key") == "today" and f.get("text") == text, f)
+# Dated windows still combine for vi/ko.
+f = te.find("sáng nay từ 8h đến 10h", REF)
+check("vi window still combines", isinstance(f, dict) and f.get("gio_tu") == "08:00" and f.get("gio_den") == "10:00", f)
+f = te.find("오늘 8시부터 10시까지", REF)
+check("ko window still combines", isinstance(f, dict) and f.get("gio_tu") == "08:00" and f.get("gio_den") == "10:00", f)
+# V4 item 1: a day-part phrase with an hour range must never swallow the range
+# into a whole day. Either outcome is acceptable -- no period (base behaviour)
+# or a real window -- but never a bare whole-day today.
+for q in ["between 7 and 9 this evening", "this evening between 7 and 9",
+          "between 7 and 9 this morning", "7 to 9 this evening",
+          "this morning from 7:00 to 9:00", "오늘 오후 3시부터 5시까지"]:
+    f = te.find(q, REF)
+    check("no whole-day swallow: %s" % q, f is None or f.get("key") != "today", f)
+f = te.find("오늘 오전 8시~10시", REF)
+check("ko window with buoi combines", isinstance(f, dict) and f.get("key") == "time_window"
+      and f.get("gio_tu") == "08:00" and f.get("gio_den") == "10:00", f)
+
+# V4 item 2 (E296): ticket spans the question never stated are dropped.
+def ticket_with_frame(frame, args=None, missing=None):
+    t = ticket()
+    t["args"] = dict({"factory": "FAC01"}, **(args or {}))
+    t["missing"] = list(missing) if missing is not None else []
+    t["khung"] = frame
+    return t
+
+# (a) Fabricated machine: the ticket names 'plasma 9', the question names no machine.
+rp = ts._rule_tool_params(
+    ticket_with_frame({"doi_tuong": [{"nguyen_van": "plasma 9", "loai": "may"}],
+                       "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "오늘"}},
+                      args={"equipment": "PLASMA9"}),
+    "오늘 시리얼 몇 개", {})
+check("fabricated machine keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+check("fabricated machine asks back for may", "may" in (rp.get("missing") or []), rp.get("missing"))
+check("fabricated machine drops equipment", "equipment" not in (rp.get("args") or {}), rp.get("args"))
+check("fabricated machine drops span from frame",
+      all(str(i.get("nguyen_van") or "") != "plasma 9"
+          for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
+check("fabricated machine keeps stated day", (rp.get("args") or {}).get("from") == DAY
+      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+
+# (b) Fabricated time: the ticket states 8-10h, the question states no such window.
+rp = ts._rule_tool_params(
+    ticket_with_frame({"doi_tuong": [],
+                       "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "từ 8h đến 10h hôm nay",
+                                     "gio_bat_dau_nguyen_van": "8h", "gio_ket_thuc_nguyen_van": "10h"}}),
+    "hôm nay có bao nhiêu serial", {})
+check("fabricated time keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+check("fabricated time drops dates", "from" not in (rp.get("args") or {}) and "to" not in (rp.get("args") or {}), rp.get("args"))
+check("fabricated time asks back for time", (rp.get("time_result") or {}).get("hoi_lai") == "khong_ro", rp.get("time_result"))
+check("fabricated time drops span from frame", "thoi_gian" not in (rp.get("khung") or {}), rp.get("khung"))
+
+# (c) Stated machine + stated time are kept untouched.
+rp = ts._rule_tool_params(
+    ticket_with_frame({"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}],
+                       "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "từ 8h đến 10h hôm nay",
+                                     "gio_bat_dau_nguyen_van": "8h", "gio_ket_thuc_nguyen_van": "10h"}},
+                      args={"equipment": "PLASMA1"}, missing=[]),
+    "bao nhiêu serial qua máy plasma 1 từ 8h đến 10h hôm nay", {})
+check("stated spans keep dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+check("stated machine keeps equipment", (rp.get("args") or {}).get("equipment") == "PLASMA1", rp.get("args"))
+check("stated machine asks nothing back", (rp.get("missing") or []) == [], rp.get("missing"))
+check("stated time keeps window", (rp.get("args") or {}).get("from") == DAY
+      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+check("stated time asks nothing back", not (rp.get("time_result") or {}).get("hoi_lai"), rp.get("time_result"))
+
+# (d) No object and no period in the ticket: missing stays as it is.
+rp = ts._rule_tool_params(ticket_with_frame({}, missing=["may"]), "hôm nay có bao nhiêu serial", {})
+check("no object no period keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+check("no object no period keeps missing", rp.get("missing") == ["may"], rp.get("missing"))
+check("no object no period keeps stated day", (rp.get("args") or {}).get("from") == DAY
+      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+
+print("%s — %d loi / 81 ca" % ("DAT" if not fails else "CO LOI", fails))
+sys.exit(1 if fails else 0)
