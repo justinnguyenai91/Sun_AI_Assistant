@@ -7,6 +7,9 @@ phien moi, vi) -> Sun hoi lai ky. Ton kho la anh chup tai mot thoi diem
 
 Sua: entity inventory vao _PERIOD_OPTIONAL_ENTITIES (app.py) + dong moc
 khong from/to ghi ca ngay dd/mm (khung_tra_loi.py, GS E367).
+V2: _ensure_time_range bo qua inventory (decision_engine.py) de /analyze
+ton khong ky hien dung moc 'hien tai luc HH:MM ngay dd/mm' thay vi khung
+thang mo; ky neu ro (thang 9) giu nguyen.
 
 Test qua DUONG DAY DU POST /analyze voi MES gia (khong IDS): bo chon that
 (Groq gia tra plan) -> cong _needs_period_question that -> planner that ->
@@ -17,9 +20,9 @@ PHAT HIEN DO DUOC (2026-11-16, ghi trong CAN-S2, khong sua test cho hop):
   (decision_engine._ensure_time_range, inventory nam trong
   _TIME_BASED_ENTITIES) -> khung /analyze la ky mo '01/mm/yyyy - dd/mm/yyyy,
   tinh den HH:MM ngay dd/mm - ky dang mo', KHONG phai nhanh khong from/to
-  'hien tai luc HH:MM ngay dd/mm' cua dong_khung. Nhanh do chi duoc pin o
-  muc don vi (phan_b). De cau tra loi /analyze hien dung chu do can mien
-  inventory khoi _ensure_time_range (ngoai pham vi M4) -> CAN-S2.
+  'hien tai luc HH:MM ngay dd/mm' cua dong_khung. DA SUA o V2 (CAN-S2 muc 1):
+  _ensure_time_range bo qua inventory; phan_c duoi day kiem moc hien tai
+  that qua /analyze, phan_d dot bien bo nhanh bo qua -> khung thang tro lai.
 - Bo chon tu suy ky tu CAU (kiem_khung), bo args from/to va khung.thoi_gian
   cua plan script: ky ro phai nam trong cau ('thang 9'), khong script duoc.
   Ngay khong ton tai ('ngay 30 thang 2') bi kep ve thang (thang 2), khong ra
@@ -205,16 +208,16 @@ def restore():
 
 client = TestClient(appmod.app, raise_server_exceptions=False)
 
-# Khung /analyze ton khong ky: planner mac dinh ky thang-toi-nay (ky mo) nen
-# khung hien khoang thang + moc gio hien tai, KHONG phai nhanh khong from/to
-# 'hien tai luc ...' (nhanh do pin o phan_b). MOC = moc gio 'tinh den HH:MM
-# ngay dd/mm' trong khung ky mo; MTD = khoang thang-toi-nay; OPEN = nhan ky mo.
-# Khung ky mo ghi ngay day du dd/mm/yyyy (dong_khung dung hn = %d/%m/%Y),
-# nen regex chap ca '17/11' va '17/11/2026'.
-MOC = {
-    "vi": re.compile(r"tính đến \d{2}:\d{2} ngày " + re.escape(DDMM) + r"(?:/\d{4})?"),
-    "en": re.compile(r"as of \d{2}:\d{2} on " + re.escape(DDMM) + r"(?:/\d{4})?"),
-    "ko": re.compile(re.escape(DDMM) + r"(?:/\d{4})? \d{2}:\d{2} 기준"),
+# Khung /analyze ton khong ky (V2): _ensure_time_range bo qua inventory nen
+# plan khong co from/to -> dong_khung chay nhanh khong from/to 'hien tai luc
+# HH:MM ngay dd/mm' (vi) / 'current, as of HH:MM on dd/mm' (en) /
+# 'hien tai, dd/mm HH:MM co ban' (ko). HIEN_TAI = moc hien tai do; MTD/OPEN
+# chi con dung lam kiem am (khung thang mo khong duoc quay lai). Dong_khung
+# ghi dd/mm khong nam o nhanh nay, nen regex khong chap '/yyyy'.
+HIEN_TAI = {
+    "vi": re.compile(r"hiện tại lúc \d{2}:\d{2} ngày " + re.escape(DDMM)),
+    "en": re.compile(r"current, as of \d{2}:\d{2} on " + re.escape(DDMM)),
+    "ko": re.compile(re.escape("현재, " + DDMM + " ") + r"\d{2}:\d{2} 기준"), 
 }
 MTD = "01/" + TODAY.strftime("%m/%Y") + " – " + TODAY.strftime("%d/%m/%Y")
 OPEN = {"vi": "kỳ đang mở", "en": "period still open", "ko": "진행 중인 기간"}
@@ -282,6 +285,23 @@ def phan_a():
     check("A ton khung khong_ro -> van hoi",
           q({"kind": "data", "entity": "inventory", "args": {},
              "khung": {"thoi_gian": {"kieu": "khong_ro"}}}, {}, time_result={}) is True)
+    # V2: _ensure_time_range bo qua inventory, truc tiep o muc don vi.
+    from app.planner import decision_engine as DE
+    from app.dw import gio_vn
+    p_inv = DE._ensure_time_range({"entity": "inventory", "filters": {"factoryCode": "TMS"}})
+    check("A _ensure ton khong ky -> khong gan from/to/time_defaulted",
+          "from" not in p_inv.get("filters", {}) and "to" not in p_inv.get("filters", {})
+          and "time_defaulted" not in p_inv, p_inv)
+    p_inv_ky = DE._ensure_time_range({"entity": "inventory", "filters": {"factoryCode": "TMS",
+                                       "from": "2026-09-01", "to": "2026-09-30"}})
+    check("A _ensure ton co ky -> giu nguyen",
+          p_inv_ky["filters"]["from"] == "2026-09-01" and p_inv_ky["filters"]["to"] == "2026-09-30"
+          and "time_defaulted" not in p_inv_ky, p_inv_ky)
+    dau, hn = gio_vn.ky_mac_dinh()
+    p_sx = DE._ensure_time_range({"entity": "production", "filters": {"factoryCode": "TMS"}})
+    check("A _ensure san luong khong ky -> van mac dinh thang-toi-nay",
+          p_sx["filters"].get("from") == dau.isoformat() and p_sx["filters"].get("to") == hn.isoformat()
+          and p_sx.get("time_defaulted") == {"from": dau.isoformat(), "to": hn.isoformat()}, p_sx)
 
 
 # ------------------------------------------------------------------ B. dong moc (GS E367)
@@ -303,11 +323,12 @@ def phan_c():
     def khung_ok(body, loc):
         # Khung /analyze ton KHONG co nhan chi so: inventory vang mat trong ca
         # 3 bang nhan o app.py (_EVENT/_DATA_ENTITY_LABELS, _KHUNG_NHAN_RIENG)
-        # nen _khung_tu_ke_hoach truyen cs=None vao dong_khung (co san, CAN-S2).
-        # Chi kiem: ten nha may + khoang thang-toi-nay + moc gio + nhan ky mo.
+        # nen _khung_tu_ke_hoach truyen cs=None vao dong_khung (co san, CAN-S2
+        # muc 2, KHONG lam vong nay). Chi kiem: ten nha may + moc hien tai
+        # that, va KHONG con khoang thang-toi-nay / nhan ky mo (V2).
         p1 = first_para(str(body.get("chat_text") or ""))
-        return ("TMS" in p1 and bool(MOC[loc].search(p1))
-                and MTD in p1 and OPEN[loc] in p1)
+        return ("TMS" in p1 and bool(HIEN_TAI[loc].search(p1))
+                and MTD not in p1 and OPEN[loc] not in p1)
 
     def thang_mes():
         return sorted({m for _k, m in MES.calls if _k in ("wh", "line", "sup")})
@@ -316,7 +337,7 @@ def phan_c():
     code, b = ask("tồn kho vật tư TMS trên line và ở nhà cung cấp", plan_ton())
     check("C1 200", code == 200, (code, b.get("error")))
     check("C1 khong hoi ky", not is_clarify(b), b.get("decision"))
-    check("C1 khung ky thang co moc gio hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
+    check("C1 khung moc hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
     check("C1 MES doc thang hien tai", thang_mes() == [MONTH], MES.calls)
     r1 = [r for r in rows_of(b) if r.get("material_code") == "M1"]
     check("C1 bang co M1 line 4 + NCC 6", len(r1) == 1 and r1[0].get("line_stock_qty") == 4
@@ -325,24 +346,24 @@ def phan_c():
     # C2: bo 'vat tu'
     code, b = ask("tồn kho TMS trên line và ở nhà cung cấp", plan_ton())
     check("C2 bo 'vat tu' -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
-    check("C2 khung ky thang co moc gio hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
+    check("C2 khung moc hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
 
     # C3: 1 nguon (chi tren line), khong neu ten nha may trong cau
     code, b = ask("tồn kho trên line", plan_ton())
     check("C3 1 nguon -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
-    check("C3 khung ky thang co moc gio hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
+    check("C3 khung moc hien tai", khung_ok(b, "vi"), first_para(str(b.get("chat_text") or ""))[:200])
     r3 = [r for r in rows_of(b) if r.get("material_code") == "M1"]
     check("C3 bang co M1 line 4", len(r3) == 1 and r3[0].get("line_stock_qty") == 4, rows_of(b))
 
     # C4: en
     code, b = ask("inventory stock at TMS on the line and at the supplier", plan_ton(), locale="en")
     check("C4 en -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
-    check("C4 khung en ky thang co moc gio hien tai", khung_ok(b, "en"), first_para(str(b.get("chat_text") or ""))[:200])
+    check("C4 khung en moc hien tai", khung_ok(b, "en"), first_para(str(b.get("chat_text") or ""))[:200])
 
     # C5: ko
     code, b = ask("TMS 라인 및 공급업체 재고", plan_ton(), locale="ko")
     check("C5 ko -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
-    check("C5 khung ko ky thang co moc gio hien tai", khung_ok(b, "ko"), first_para(str(b.get("chat_text") or ""))[:200])
+    check("C5 khung ko moc hien tai", khung_ok(b, "ko"), first_para(str(b.get("chat_text") or ""))[:200])
 
     # C6: ton co ky neu ro TRONG CAU -> duong ton chot ky nhu cu. Ky phai nam
     # trong cau ('thang 9'): bo chon tu suy ky tu cau, bo args from/to script
@@ -351,7 +372,7 @@ def phan_c():
     check("C6 co ky -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
     check("C6 khung la ky thang 9", "01/09/2026 – 30/09/2026" in first_para(str(b.get("chat_text") or "")),
           first_para(str(b.get("chat_text") or ""))[:200])
-    check("C6 khung khong phai moc hien tai", not MOC["vi"].search(first_para(str(b.get("chat_text") or ""))),
+    check("C6 khung khong phai moc hien tai", not HIEN_TAI["vi"].search(first_para(str(b.get("chat_text") or ""))),
           first_para(str(b.get("chat_text") or ""))[:200])
     check("C6 MES doc thang 9", thang_mes() == ["2026-09"], MES.calls)
 
@@ -396,6 +417,39 @@ def phan_d():
         appmod._PERIOD_OPTIONAL_ENTITIES = goc
     code, b = ask("tồn kho vật tư TMS trên line và ở nhà cung cấp", plan_ton())
     check("D khoi phuc mien -> ton khong ky lai khong hoi", code == 200 and not is_clarify(b), (code, b.get("decision")))
+    # Dot bien V2: bo nhanh bo qua (khoi phuc _ensure_time_range cu: mac dinh
+    # thang-toi-nay cho inventory) -> khung thang mo tro lai, khong con moc
+    # hien tai; khoi phuc ham goc -> moc hien tai tro lai.
+    from app.planner import decision_engine as DE
+    goc_ensure = DE._ensure_time_range
+
+    def ensure_cu(plan):
+        ent = str(plan.get("entity") or "")
+        if ent not in DE._TIME_BASED_ENTITIES:
+            return plan
+        fs = plan.get("filters") or {}
+        if fs.get("from") and fs.get("to"):
+            return plan
+        from app.dw import gio_vn as _gv
+        d_from, d_to = _gv.ky_mac_dinh()
+        fs["from"] = d_from.isoformat()
+        fs["to"] = d_to.isoformat()
+        plan["filters"] = fs
+        plan["time_defaulted"] = {"from": fs["from"], "to": fs["to"]}
+        return plan
+    try:
+        DE._ensure_time_range = ensure_cu
+        code, b = ask("tồn kho vật tư TMS trên line và ở nhà cung cấp", plan_ton())
+        p1 = first_para(str(b.get("chat_text") or ""))
+        check("D bo nhanh bo qua -> khung thang tro lai",
+              code == 200 and not is_clarify(b) and MTD in p1 and OPEN["vi"] in p1
+              and not HIEN_TAI["vi"].search(p1), p1[:200])
+    finally:
+        DE._ensure_time_range = goc_ensure
+    code, b = ask("tồn kho vật tư TMS trên line và ở nhà cung cấp", plan_ton())
+    check("D khoi phuc nhanh bo qua -> khung moc hien tai",
+          code == 200 and not is_clarify(b) and bool(HIEN_TAI["vi"].search(first_para(str(b.get("chat_text") or "")))),
+          first_para(str(b.get("chat_text") or ""))[:200])
 
 
 try:

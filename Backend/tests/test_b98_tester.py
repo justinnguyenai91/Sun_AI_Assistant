@@ -594,7 +594,7 @@ def phan_t1c(client, nhan=""):
             txt = str(b.get("chat_text") or "")
             ten = "T1c%s truy vet %s" % (nhan, loc)
             mo = "**Truy vết** · " if loc == "vi" else "**Trace** · "
-            kiem_khung(ten, txt, "hiện tại, tính đến 14:37" if loc == "vi" else "current, as of 14:37", mo)
+            kiem_khung(ten, txt, "hiện tại lúc 14:37 ngày 21/10" if loc == "vi" else "current, as of 14:37 on 21/10", mo)
             kiem_thu_tu(ten, txt, "Mã ABC123 qua **2** công đoạn.")
             check(ten + " khong lo khoa noi bo", "_phan_tl" not in raw, sorted(b))
         # --- hoi ve bang cu co ky
