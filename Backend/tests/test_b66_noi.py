@@ -178,7 +178,10 @@ def don_vi():
     # retired 1B: U1 / U3 / U4 / U7 asserted ts.tra_loi_chua_co_cong_cu, the pre-LLM "no tool yet" gate no caller uses
     # any more (the e2e cases above and the B70a gate U5 / U6 below guard the same property on the live path).
     # cong B70a (_ly_do_chan_ca): cau dem serial khong bi chan khung gio; san luong vat ngay van bi chan
-    check("U5 B70a cho cau 1860 qua", appmod._ly_do_chan_ca(cau, None, {}) is None)
+    # GS E326 (E300, behaviour confirmed E322): with no ticket (tool_plan=None, threshold/chart path) the
+    # time-window gate no longer exempts a serial question by a sentence rule; only a dem_serial ticket does.
+    check("U5 B70a chan cau 1860 khi khong co phieu dem_serial",
+          appmod._ly_do_chan_ca(cau, None, {}) == "chua_co_cong_cu:khung_gio")
     check("U6 B70a van chan san luong khung gio", appmod._ly_do_chan_ca("sản lượng từ 19h đến 20h hôm nay", None, {})
           == "chua_co_cong_cu:khung_gio")
     check("U8 khoa dem_serial KHONG nam trong khoa da co (khong ho_tro toan cuc)", "dem_serial" not in ts.khoa_cong_cu_da_co())

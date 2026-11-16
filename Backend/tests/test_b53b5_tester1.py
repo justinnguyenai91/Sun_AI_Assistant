@@ -52,6 +52,7 @@ from app.ai import chi_ra_top as crt  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _ticket as tk  # noqa: E402  (E158: phieu dung dang prod, nhu bo anh em cot_computed)
 
 fails = 0
 total = 0
@@ -252,7 +253,14 @@ def ask(client, text, plan, sid):
         return r.status_code, {}
 
 
-P_KH = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+# E158: the deterministic top-1 path reads its spec from the turn ticket
+# (chi_ra_top.nhan_dien_tu_phieu reads plan["khung"] / the turn frame); a legacy
+# {kind, tool, args} reply carries no frame, so no spec can ever be derived from
+# it whatever the limit is. Use the production ticket shape, as the sibling
+# cot_computed suite does; the T4 expectations below are unchanged.
+_T8 = tk.named_day("tháng 8/2026", month="tháng 8", year="2026")
+P_KH = tk.ticket("san_luong", metrics=["plan_attainment_percent"], tf=_T8, group_by=["line"],
+                 sort={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
 
 
 def phan_t4():

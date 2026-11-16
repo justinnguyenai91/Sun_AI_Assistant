@@ -12,6 +12,43 @@ if os.environ.get("B102V8_CON") == "1":
     sys.path.insert(0, HERE)
     os.environ["BAI54V7_CAY"] = os.path.dirname(HERE)
     import test_bai54_v7_chap_nhan as m
+    # bai54's fake cong_cu ticket (_ticket_cn) is a SCAN-COUNT ticket for bai54's own case:
+    # chi_so [so_luot_quet] + a "Thang 8/2026" frame not copied from the question. B102 questions are
+    # PRODUCTION questions: the real ticket carries chi_so actual_production_qty, chia_theo line and a
+    # time frame copied verbatim from the question (_ticket rule: time words copied verbatim, never
+    # invented). Keeping so_luot_quet routes the plan to dem_serial (tools.yaml: so_luot_quet is a
+    # dem_serial metric) and dem_serial's time-window gate runs BEFORE the name lookup, swallowing the
+    # unknown-name report. Wrap install to fix those three fields on bai54's ticket; all else unchanged.
+    sys.path.insert(0, os.path.dirname(HERE))
+    import _fake_selector as _fs
+    import _ticket as _tk
+
+    def _khung_tu_cau(q):
+        for _w in ("hôm qua", "yesterday", "어제"):
+            if _w in q:
+                return _tk.yesterday(_w)
+        for _w in ("last week", "지난주"):
+            if _w in q:
+                return _tk.calendar_period(_w, "tuan", "truoc")
+        if "tháng 8" in q:
+            return _tk.named_day("tháng 8", month="tháng 8")
+        return _tk.time_frame()
+
+    _install_goc = _fs.install
+
+    def _install_sua_phieu(reply_for, has_keys=True):
+        def _wrap(q):
+            _t = reply_for(q)
+            if _t is None:
+                return None
+            _t = dict(_t)
+            _t["chi_so"] = ["actual_production_qty"]
+            _t["chia_theo"] = ["line"]
+            _t["thoi_gian"] = _khung_tu_cau(q)
+            return _t
+        return _install_goc(_wrap, has_keys)
+
+    _fs.install = _install_sua_phieu
     CAU = json.loads(os.environ["B102V8_CAU"])
     m.CAU[:] = [(n, c, "vi" if n.startswith("vi") else "en", "FAC01", True, {"gia": 1, "ts": True, "cong_cu": "san_luong"}) for n, c in CAU]
     from fastapi.testclient import TestClient

@@ -677,6 +677,43 @@ def _warn_scope_value_dropped(khoa: str) -> None:
         logger.exception("[HieuCau] could not record the dropped-scope note for %s", khoa)
 
 
+def _is_multi_value(muc: Any) -> bool:
+    """A scope key declared multi-value in ontology (multi_value: true) may hold a set of values."""
+    return isinstance(muc, dict) and bool(muc.get("multi_value"))
+
+
+def _match_phrase_values(muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
+    """Phrase matches of one scope key on the question: {value: span}, ontology order."""
+    found: Dict[str, str] = {}
+    if not isinstance(muc, dict) or not isinstance(muc.get("phrases"), dict):
+        return found
+    allowed = {str(x) for x in (muc.get("gia_tri") or {})}
+    for g, cums in muc["phrases"].items():
+        if str(g) not in allowed:
+            continue
+        for cum in _chuoi_list(cums):
+            nv = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if nv:
+                found.setdefault(str(g), nv)
+                break
+    return found
+
+
+def _normalize_value_set(gia_tri: Any, muc: Any) -> Optional[Any]:
+    """A multi-value entry as one value or a set: a single valid value stays a string."""
+    if not isinstance(muc, dict):
+        return None
+    allowed = [str(x) for x in (muc.get("gia_tri") or {})]
+    vals = []
+    for x in (gia_tri if isinstance(gia_tri, (list, tuple)) else [gia_tri]):
+        if isinstance(x, str) and x.strip().lower() in set(allowed):
+            vals.append(x.strip().lower())
+    ordered = [x for x in allowed if x in set(vals)]
+    if not ordered:
+        return None
+    return ordered[0] if len(ordered) == 1 else ordered
+
+
 def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,
              cau_bo_dau: str, ca_cfg: Any = None, follow_up: bool = False) -> Dict[str, dict]:
     """Moi khoa: co trong ontology, cong cu dang chon nam trong cong_cu cua khoa, gia_tri co trong danh muc, va
@@ -695,6 +732,28 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if tool not in _chuoi_list(muc.get("cong_cu")):
             continue
         g = gt.get("gia_tri")
+        if isinstance(g, list) and _is_multi_value(muc):
+            # Multi-value key, the model stated a set: keep every catalogue value it names.
+            vals = []
+            for item in g:
+                if isinstance(item, str) and item.strip().lower() in {str(x) for x in (muc.get("gia_tri") or {})}:
+                    vals.append(item.strip().lower())
+                elif isinstance(item, str):
+                    resolved = _phrase_scope_value(item, muc.get("phrases"), {str(x) for x in (muc.get("gia_tri") or {})})
+                    if resolved is not None:
+                        vals.append(resolved)
+            g = _normalize_value_set(vals, muc)
+            if g is None:
+                _warn_scope_value_dropped(khoa)
+                continue
+            nv_raw = gt.get("nguyen_van")
+            nvs = [_la_chuoi_con(x, cau_chuan, cau_bo_dau) for x in _chuoi_list(nv_raw)] if isinstance(nv_raw, list) else ([_la_chuoi_con(nv_raw, cau_chuan, cau_bo_dau)] if nv_raw is not None else [])
+            nvs = [x for x in nvs if x]
+            if nvs:
+                out[khoa] = {"gia_tri": g, "nguyen_van": nvs[0] if isinstance(g, str) else nvs}
+            elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
+                out[khoa] = {"gia_tri": g}
+            continue
         if khoa == "ca":
             # PR-S2 (E39): the shift key is derived from the verbatim phrase by code (ontology ca_dau_hieu),
             # not taken from the model ("ca 2" -> ca_2, "ca đêm" -> ca_dem). No derivable key -> no shift.
@@ -732,18 +791,15 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             continue
         if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
             continue
-        found = {}
-        for g, cums in muc["phrases"].items():
-            if str(g) not in {str(x) for x in (muc.get("gia_tri") or {})}:
-                continue
-            for cum in _chuoi_list(cums):
-                nv = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
-                if nv:
-                    found.setdefault(str(g), nv)
-                    break
+        found = _match_phrase_values(muc, cau_chuan, cau_bo_dau)
         if len(found) == 1:
             g, nv = next(iter(found.items()))
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
+    # V3 (GS E286): no second brain. A multi-value key the model did not state
+    # is left unset when the question matches more than one value, exactly like
+    # a single-value key; a single model value is never expanded from the
+    # question. Only a set the model itself stated (handled above) may hold
+    # more than one value.
     # 1B-G6b follow-up inheritance: when the current frame has no such key at
     # all, take the previous frame's key/value if this tool is in its cong_cu.
     # A key the current frame states (even with a different value) always wins.
@@ -758,6 +814,11 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             if tool not in _chuoi_list(muc.get("cong_cu")):
                 continue
             g_truoc = muc_truoc.get("gia_tri")
+            if isinstance(g_truoc, list) and _is_multi_value(muc):
+                g_tap = _normalize_value_set(g_truoc, muc)
+                if g_tap is not None:
+                    out[khoa] = {"gia_tri": g_tap}
+                continue
             if not isinstance(g_truoc, str):
                 continue
             g_truoc = g_truoc.strip().lower()
@@ -1981,7 +2042,13 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                                   khung_truoc=khung_truoc, follow_up=follow_up)
     out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
     # a phrase now resolved as a scope value is no longer "not understood"
-    pv_nv = {str(x.get("nguyen_van")).lower() for x in out["pham_vi"].values() if x.get("nguyen_van")}
+    pv_nv = set()
+    for _x in out["pham_vi"].values():
+        _nv = _x.get("nguyen_van") if isinstance(_x, dict) else None
+        if isinstance(_nv, list):
+            pv_nv.update(str(_s).lower() for _s in _nv)
+        elif _nv:
+            pv_nv.add(str(_nv).lower())
     out["chua_hieu"] = [x for x in out["chua_hieu"] if str(x.get("nguyen_van")).lower() not in pv_nv]
     out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
     # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
