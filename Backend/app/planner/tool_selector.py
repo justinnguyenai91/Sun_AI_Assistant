@@ -3744,9 +3744,14 @@ def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
         # "da co" toan cuc).
         if m.get("khoa") in ("dem_serial", "khung_gio") and dem_serial_plan(text, {}):
             return None
-        # ten / goi_y la du lieu domain_registry chi co vi + en; ko dung chu en trong khung cau ko
-        ten = ktl.chon_cap(m.get("ten_vi") or m.get("khoa"), m.get("ten_en") or m.get("khoa"), locale)
-        goi_y = ktl.chon_cap(m.get("goi_y_vi") or "", m.get("goi_y_en") or "", locale)
+        # ten / goi_y are (vi, en, ko) triples; a missing ko text falls back to en, never empty.
+        idx = ktl.ngon_ngu(locale)
+        ten = (m.get("ten_vi") or m.get("khoa"),
+               m.get("ten_en") or m.get("khoa"),
+               m.get("ten_ko") or m.get("ten_en") or m.get("khoa"))[idx]
+        goi_y = (m.get("goi_y_vi") or "",
+                 m.get("goi_y_en") or "",
+                 m.get("goi_y_ko") or m.get("goi_y_en") or "")[idx]
         msg = ktl.cau("cccc", locale, ten=ten, goi_y=goi_y)
         return str(m.get("khoa")), msg
     except Exception:

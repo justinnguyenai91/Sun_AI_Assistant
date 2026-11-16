@@ -1214,6 +1214,7 @@ chua_co_cong_cu:
     ten_ko: "시리얼 개수 세기 / 기계를 통과한 제품 수 세기"
     goi_y_vi: "sản lượng ghi nhận theo line hoặc theo ngày (vd \"sản lượng line CA01 hôm nay\"), hoặc lỗi / dừng máy của line đó"
     goi_y_en: "recorded output per line or per day (e.g. \"output of line CA01 today\"), or defects / downtime of that line"
+    goi_y_ko: "라인별 또는 일자별 기록 생산량 (예: \"오늘 CA01 라인 생산량\"), 또는 해당 라인의 불량 / 가동 중단"
     khop:
       - '\b(?:bao\s+nhieu|so\s+luong|dem|how\s+many|count|number\s+of)\b.{0,40}\bseri(?:al)?s?\b'
       - '\bseri(?:al)?s?\b.{0,40}\b(?:bao\s+nhieu|so\s+luong)\b'
@@ -1233,6 +1234,7 @@ chua_co_cong_cu:
     ten_ko: "하루 중 시간대별 필터 (이 시간부터 저 시간까지)"
     goi_y_vi: "số liệu theo ngày hoặc theo ca (vd \"sản lượng theo ca hôm nay\")"
     goi_y_en: "figures per day or per shift (e.g. \"output by shift today\")"
+    goi_y_ko: "일자별 또는 교대별 수치 (예: \"오늘 교대별 생산량\")"
     khop:
       - '\b\d{1,2}\s*(?:h|gio|:)\s*(?:\d{2})?\s*(?:sang|chieu|toi|am|pm)?\s*(?:-|–|—|den|toi|to|until|->)\s*(?:luc\s+)?\d{1,2}\s*(?:h|gio|:)(?:\s*\d{2})?\b'
       # B70a v3: mot dau co don vi, dau kia so tran sat ben ("7-9h", "7-9am", "7:30~9")
@@ -1252,6 +1254,7 @@ chua_co_cong_cu:
     ten_ko: "설비 운전 파라미터 (온도, 압력, 속도 등)"
     goi_y_vi: "thời gian dừng máy, OEE hoặc lịch bảo trì của máy / line đó"
     goi_y_en: "downtime, OEE or the maintenance schedule of that machine / line"
+    goi_y_ko: "해당 설비 / 라인의 가동 중단 시간, OEE 또는 정비 일정"
     khop:
       - '\bthong\s+so\s+(?:cua\s+)?(?:may|thiet\s+bi|van\s+hanh)\b'
       - '\b(?:nhiet\s+do|ap\s+suat|toc\s+do\s+quay|do\s+rung)\b.{0,30}\b(?:may|thiet\s+bi)\b'
