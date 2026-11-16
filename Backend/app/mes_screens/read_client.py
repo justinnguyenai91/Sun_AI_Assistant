@@ -42,6 +42,7 @@ import time
 from app.adapters import mes_cau_hinh, mes_gateway, mes_token
 from app.dw import gio_vn
 from app.mes_screens.catalog import load_catalog
+from app.mes_screens.role_screens import RoleScreens  # noqa: F401  (gate type)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class ReadBlocked(Exception):
 
     reason is one of: unknown_screen, unknown_api, not_get, masked_path,
     write_path, unknown_param, no_base_url, turn_call_limit,
-    screen_disabled.
+    screen_disabled, role_unknown, no_role_permission.
     """
 
     def __init__(self, reason, detail=""):
@@ -212,7 +213,7 @@ def _parse_body(resp):
         return text
 
 
-async def read_screen_api(factory, screen_code, path_template, params, headers, *, catalog=None):
+async def read_screen_api(factory, screen_code, path_template, params, headers, *, catalog=None, role_screens):
     """Call one whitelisted screen API with GET and return its body.
 
     Returns {"status", "data", "path", "missing_required"}. A non-200
@@ -227,7 +228,13 @@ async def read_screen_api(factory, screen_code, path_template, params, headers, 
     factory has no base URL, or turn_call_limit when the turn already
     used its MAX_CALLS_PER_TURN calls. When the HOI_MAN_HINH flag is off
     the read is refused as screen_disabled before anything else, so no
-    MES call is made. Page-size parameters above
+    MES call is made. When the flag is on, the caller's role screens
+    (role_screens, a RoleScreens or None, keyword-only and required)
+    are checked next, before the catalog: None refuses the read as
+    role_unknown, and a screen_code outside role_screens.screens
+    refuses it as no_role_permission. The check order is
+    screen_disabled, role_unknown, no_role_permission, then the
+    catalog reasons (unknown_screen, unknown_api, ...). Page-size parameters above
     MAX_PAGE_SIZE are capped before the gateway call and the capped
     names are returned in page_size_capped. Every call, blocked ones
     and ones where the gateway raises (for example a network error after
@@ -247,6 +254,10 @@ async def read_screen_api(factory, screen_code, path_template, params, headers, 
     try:
         if not hoi_man_hinh_enabled():
             raise ReadBlocked("screen_disabled", "HOI_MAN_HINH is off")
+        if role_screens is None:
+            raise ReadBlocked("role_unknown", "no role screens for this turn")
+        if screen_code not in role_screens.screens:
+            raise ReadBlocked("no_role_permission", str(screen_code))
         cat = _catalog_or_default(catalog)
         screen = cat.get(factory, screen_code)
         if screen is None:
