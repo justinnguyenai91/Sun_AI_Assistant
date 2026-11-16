@@ -1,0 +1,19 @@
+KHOAN-SUA-UA-KEYS-TMS (M3) — hang A, sua goc timeout build_core --check TMS (noi tiep KHOAN-KHOANH-TIMEOUT-CHECK-TMS-V1 M3 DAT; GS E391 dieu kien) — S2 17/11. Mot nhom (E84): cau kiem _ua_keys_sql vuot statement_timeout.
+GOC: cay gop dot 9 6df1e167 + de nay, tren muse/M3-TICHHOP (S2 ghi commit luc giao).
+SO DO CUA S2 (EXPLAIN ANALYZE BUFFERS, ban sao raw_tms_20261116 trong sun_dw, BEGIN READ ONLY, 17/11 05:16 VN):
+- E1 nguyen ban, load 3,9: Execution 97,5 s (han 120 s; con 19% du); Hash Full Join 96,8 s; temp read/written 608.931 trang (~4,6 GB tran dia); shared read 862.434; ket qua 0 dong lech.
+- E2 + work_mem 512MB, load 6,5: 44,1 s; temp van 431.246 trang (~3,3 GB).
+=> Co che: hash full join tran dia do cap dong rong (CTE j MATERIALIZED, width 3133) + 11,6 trieu dong khong loc. work_mem chi giam mot nua, van tran -> F3 khong du; phai viet lai cau (F1/F2 khoanh vong truoc).
+VIEC:
+1) Viet lai _ua_keys_sql (build_core.py:4974-5000) + cho goi :5029 de: (a) khong vat chat hoa cap dong composite rong; (b) do rong hang trong hash nho (vd so sanh theo khoa + ban tom noi dung tung dong tinh doc lap hai ben, hoac chia theo thang — chon va ghi ly do); (c) KET QUA GIONG HET: cung so dong lech a/b, cung nhom loi, cung mau (5 dong) va thu tu, cung chuoi log :5028-5037; mau chi lay khi co lech.
+2) Khong tang CHECK_STATEMENT_TIMEOUT, khong doi han rieng (GS E391: chi khi co so do va ly do — vong nay khong). Khong them index/extension (luat 1). work_mem rieng cau chi khi kem viet lai va co ly do.
+3) Viet san cau EXPLAIN (BEGIN READ ONLY, chi kho Sun) cho ban moi trong XONG de S2 do: muc tieu TMS < 40 s o may ranh, khong tran temp hoac temp << ban cu.
+4) Test FILE MOI (ten tieng Anh, 0$, khong DB, mau test_build_core_khoa.py): _ua_keys_sql('TMS') va ('DJVN1') — loc moc dung (TMS khong, DJVN1 2026-06-01), du 11 cot so sanh (lay tu chuoi loi :5035-5037), khoa noi id; dang moi khong con 'AS MATERIALIZED' cap composite; ham phan tich ket qua cho cung dau ra voi fixture dong lech gia (a co / b co / ca hai / khong). Dot bien: bo 1 cot so sanh -> do; bo loc moc DJVN1 -> do.
+NGHIEM THU CHU SP (E371/E300): grep test_build_core*/test_jd0710*/test_b03f2a* ve _ua_keys_sql/fact_user_action; test cu nao ghim chuoi SQL cu -> DUNG, CAN-S2.
+GUARD (python cua Muse + stub; S2 chay lai .venv): test moi, test_build_core_khoa, test_build_core_move_rt_nhanh, test_jd0710_tester, test_b03f2a*, test_build_core*. S2 do EXPLAIN that tren ban sao truoc khi DAT.
+CHI PHI (E372): 0$ — khong LLM, khong DB (Muse khong co quyen DB; S2 do), khong MES (luat 4).
+FILE SO HUU: CHI Backend/app/dw/build_core.py (_ua_keys_sql + cho goi trong _check_user_action) + test moi + 1 dong dang ky Backend/tests/run_all.py. KHONG job_dem.py, KHONG file Sun khac (M1 hieu_cau, M2 man hinh, M4 dem_serial_service/kieu_thoi_gian).
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M3. AP_PATCH chi sau khi S2 cham DAT.
+XONG.txt: diff, cau EXPLAIN moi, test + dot bien, chung minh ket qua giong het, guard, chi phi.
+GS E395: DAT. Ket qua giong het chung minh bang fixture + so sanh EXCEPT tren ban sao (READ ONLY, S2 do); ghi thoi gian + temp truoc/sau; khong tang han/index.
