@@ -501,6 +501,13 @@ def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict
 
 def _ensure_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
     entity = str(plan.get("entity") or "")
+    # Inventory is a point-in-time snapshot: a question with no period means
+    # current stock, so no month-to-date range is set (otherwise dong_khung
+    # shows an open month instead of the current as-of mark). SupplyService
+    # defaults to the current month when "from" is missing
+    # (adapters/supply_service.py:971-975). Other entities are unchanged.
+    if entity == "inventory":
+        return plan
     if entity not in _TIME_BASED_ENTITIES:
         return plan
     filters = plan.get("filters") or {}
