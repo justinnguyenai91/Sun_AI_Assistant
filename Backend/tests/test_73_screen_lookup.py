@@ -49,6 +49,26 @@ def make_catalog():
     return catalog
 
 
+def make_catalog_paths():
+    """Catalog whose menus are full '>' paths (KHOAN-411D short names)."""
+    catalog = cat.Catalog()
+    for fac, code, menu in (
+            ("DJVN1", "PP01020101",
+             "PRODUCTION > Planning Management > Production Planning > Planning > Production Order"),
+            ("DJVN1", "PP01020102",
+             "PRODUCTION > Quality Management > Production Order"),
+            ("FAC01", "PP01020101",
+             "PRODUCTION > Planning Management > Production Planning > Planning > Production Order"),
+            ("FAC01", "PP01020103",
+             "PRODUCTION > Quality Management > Production Order"),
+            ("DJVN1", "PP02010101",
+             "PRODUCTION > Stock Management > Stock Report")):
+        screen = cat.Screen(fac, code, menu, True, False)
+        screen.apis = [cat.Api("GET", "/api/rest/v1/x/search", 10, 5, [])]
+        catalog.screens[(fac, code)] = screen
+    return catalog
+
+
 def codes(found):
     return [(fac, scr.screen_code) for fac, scr in found]
 
@@ -99,6 +119,37 @@ def chay(mod):
        codes(mod.find_screens("PP02010401 PP01010101", c)) ==
        [("DJVN1", "PP01010101"), ("DJVN1", "PP02010401"),
         ("FAC01", "PP02010401")])
+    # Short names: the whole last segment of a '>' menu path (411D).
+    c2 = make_catalog_paths()
+    short_all = [("DJVN1", "PP01020101"), ("DJVN1", "PP01020102"),
+                 ("FAC01", "PP01020101"), ("FAC01", "PP01020103")]
+    ck("short name, case-insensitive, matches every screen with that last segment",
+       codes(mod.find_screens("production order", c2)) == short_all)
+    ck("short name with extra spaces",
+       codes(mod.find_screens("  Production   Order ", c2)) == short_all)
+    ck("short name duplicated in one factory is returned whole, not guessed",
+       codes(mod.find_screens("Production Order", c2, "DJVN1")) ==
+       [("DJVN1", "PP01020101"), ("DJVN1", "PP01020102")])
+    ck("short name duplicated across factories, factory restricts",
+       codes(mod.find_screens("Production Order", c2, "FAC01")) ==
+       [("FAC01", "PP01020101"), ("FAC01", "PP01020103")])
+    ck("part of the last segment matches nothing",
+       mod.find_screens("Order", c2) == [])
+    ck("middle segment of the path matches nothing",
+       mod.find_screens("Planning Management", c2) == [])
+    ck("full menu path still matches",
+       codes(mod.find_screens(
+           "PRODUCTION > Planning Management > Production Planning > Planning > Production Order",
+           c2)) == [("DJVN1", "PP01020101"), ("FAC01", "PP01020101")])
+    ck("short name of a single screen",
+       codes(mod.find_screens("stock report", c2)) ==
+       [("DJVN1", "PP02010101")])
+    ck("allowed_codes restricts a short-name match",
+       codes(mod.find_screens("Production Order", c2,
+                              allowed_codes={"PP01020102"})) ==
+       [("DJVN1", "PP01020102")])
+    ck("part of a menu without '>' matches nothing",
+       mod.find_screens("Result", c) == [])
     return st["f"], st["n"]
 
 
@@ -137,6 +188,9 @@ DOT_BIEN = [
     ("bo loc theo role (allowed_codes bi lo)",
      [("if allowed is not None and code.upper() not in allowed:",
        "if False:")]),
+    ("khop mot phan doan cuoi thay khop tron ('Order' cung khop)",
+     [("elif last_label and last_label == span_label:",
+       "elif last_label and span_label in last_label:")]),
 ]
 for ten, pairs in DOT_BIEN:
     total += 1

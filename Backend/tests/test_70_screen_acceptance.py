@@ -42,6 +42,7 @@ Run from Backend: python tests/test_70_screen_acceptance.py [--live]
 """
 import argparse
 import asyncio
+from collections import Counter
 import io
 import json
 import os
@@ -93,11 +94,15 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import claude_client, groq_keys, llm_router, synthesis  # noqa: E402
 from app.mes_screens import read_client  # noqa: E402
 from app.mes_screens.catalog import load_catalog  # noqa: E402
+from app.mes_screens.role_screens import RoleScreens  # noqa: E402
 
 # NOTE: no sys.stdout re-wrap here: the harness above already wraps stdout,
 # and wrapping it a second time closes the underlying buffer.
 FIXTURE = os.path.join(HERE, "fixtures", "acceptance_70", "cases.yaml")
 MAX_CALLS = read_client.MAX_CALLS_PER_TURN  # read, never hard-coded (E180)
+EMAIL = "tester@example.com"  # asking user (test_411c convention); MES sends userId = email
+FULL_ROLE = RoleScreens(role_code="R1", role_name="Role",
+                        screens={"PP01020101": "Menu"}, skipped=Counter())
 MES_CALLS = [0]  # mes_gateway.request calls (fake or live) in this process
 SCREEN_CALLS = [0]  # read_screen_api calls (the screen path, not planner MES calls)
 CLAUDE_CALLS = [0]  # claude_client.chat/chat_sync calls; must stay 0
@@ -142,6 +147,14 @@ FAKE_ROWS = {
 
 async def _fake_mes(method, url, **kw):
     MES_CALLS[0] += 1
+    if "/user/email/" in str(url):
+        # Role tree with full permission: every catalog screen readable.
+        nodes = [{"name": code, "kind": "SCREEN", "permissions": ["READ"],
+                  "description": "/pages/" + code, "subFeatures": []}
+                 for code in sorted({c for (_f, c) in load_catalog().screens})]
+        body = {"data": {"profile": {"code": "R1", "name": "Role",
+                                      "featureGroupPermission": nodes}}}
+        return mes_gateway.CachedResponse(200, json.dumps(body))
     rows = FAKE_ROWS.get(CURRENT["case_id"] or "",
                          [{"code": "GEN-A", "qty": 13}])
     return mes_gateway.CachedResponse(200, json.dumps({"data": rows, "total": len(rows)}))
@@ -474,7 +487,8 @@ def ask_sun(client, case, index):
                     json={"input": case["question"],
                           "context": {"locale": case["locale"],
                                       "session_id": "s70-%s-%d" % (case["id"], index),
-                                      "factoryCode": routing}},
+                                      "factoryCode": routing,
+                                      "userId": EMAIL}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
@@ -558,20 +572,20 @@ async def _e180_calls():
     for _ in range(MAX_CALLS):
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
         ok1 += 1
     over1 = False
     try:
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
     except read_client.ReadBlocked as exc:
         over1 = exc.reason == "turn_call_limit"
     over2 = False
     try:  # turn 2 WITHOUT a reset: the budget must still be spent
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
     except read_client.ReadBlocked as exc:
         over2 = exc.reason == "turn_call_limit"
     read_client.reset_turn_calls()
@@ -579,7 +593,7 @@ async def _e180_calls():
     for _ in range(MAX_CALLS):
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
         ok2 += 1
     return ok1, over1, over2, ok2
 
