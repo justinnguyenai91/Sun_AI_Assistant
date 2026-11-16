@@ -1,0 +1,21 @@
+KHOAN-SHIFT-1NGUON-V2B (M4) — hang A, SHIFT buoc 2 (GS E393; thiet ke docs/phien/DE-SHIFT-1NGUON.md cua KHOAN-SHIFT-1NGUON-V1, buoc 1 V2A DAT trong dot 9; KHUNG-GIO-CAP da gop dot 9) — S2 17/11. Mot nhom (E84): duong "dau_ca" (dau ca) tu quyet nguon khung, khong qua current_shift_frame.
+GOC: cay gop dot 9 6df1e167 (co V2A + KHUNG-GIO-CAP) + DE-SHIFT-1NGUON.md + de nay, tren muse/M4-TICHHOP (S2 ghi commit luc giao).
+LOI (DE-SHIFT-1NGUON.md bang 9 noi, muc "Huong sua" 2 va 3):
+- dem_serial_service.py:229 moc_tu_sang tu quet dau_ca_ngay_lich/doan; giai_khung (:558) nhanh dau_ca :600, khoi tu nang K1 khi nguon mac_dinh :609-623 va va nguoc vao ket qua kieu_thoi_gian :654-662 = diem quyet nguon THU HAI ben canh current_shift_frame (shift_frame.py).
+- kieu_thoi_gian.py:939 (giai_khung dung moc_tu_sang), :1019 _het_ca_gio + :1081-1093 doi_moc: khung dau_ca-het_ca o tang planner tu quet doan, nguon theo moc_tu_sang.
+- Hang nguon trung: dem_serial_service.py:353-354 (SOURCE_FACTORY_CONFIG/SOURCE_DEFAULT) chep shift_frame.py:291-294.
+VIEC:
+1) Khoanh lai so dong tren goc (de thiet ke viet tren acc0c986; so dong co the lech) — bang file:dong truoc khi sua.
+2) Duong dau_ca cua dem_serial_service.giai_khung va kieu_thoi_gian.giai_khung/doi_moc: dung current_shift_frame (cung ham, cung lich da nap) lam DIEM QUYET NGUON DUY NHAT; bo khoi nang K1 + va nguoc. Giu chu ky giai_khung/chay. Hanh vi dung ket qua (khung, nguon, cau 'theo lich ca MES' / 'cau hinh nha may') phai GIONG nhau giua duong serial va duong san luong cho cung lich.
+3) Mot bo hang nguon: xoa hang trung :353-354, import SOURCE_* tu shift_frame.py (shift_frame.py CHI DOC, khong sua).
+4) KHONG dung duong cua so serial tuong minh / mang khung qua luot (b98 T1c, KHUNG-GIO-CAP, reconcile_with_text gio_tu/gio_den) — chi do lai.
+5) Test FILE MOI (ten tieng Anh, 0$, MES gia): lich rong/mac_dinh, lich co doan, loi_lich, factory_config — duong dau_ca serial va san luong cung khung + nguon; cung ca voi test_shift_single_source.py (cua V1) chuyen DO->DAT phan buoc 2 neu co. Dot bien: khoi phuc khoi nang K1 rieng -> test do.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet + test cu ve 'theo lich ca'/'dau ca'/moc_tu_sang/giai_khung (test_b98_tester, test_b98_synthesis, test_m1_39, test_32s, test_shift_single_source, test_b99*, test_thoi_gian_chung*): ca cu nao doi chuoi/khung -> DUNG, CAN-S2 (E300).
+GUARD (python cua Muse + stub groq_keys ngoai cay; S2 chay lai .venv): test moi, test_shift_single_source, test_b98_tester, test_b98_synthesis, test_b98_hour_range_spans, test_m1_39, test_32s, test_koen_serial_window, test_chon_may_v1, test_thoi_gian_chung, test_32r_v4, test_pr_prompt_build, test_b93_tester, test_e138c0_loi_line.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO, khong MES that (luat 4).
+FILE SO HUU: CHI Backend/app/adapters/dem_serial_service.py (moc_tu_sang/giai_khung/hang nguon) + Backend/app/planner/kieu_thoi_gian.py (nhanh dau_ca cua giai_khung/doi_moc, _het_ca_gio) + test moi. KHONG app.py / tool_selector (M1), khung_tra_loi/screen_service/test_70 (M2), build_core (M3), shift_frame.py (chi doc), production_intraday.py (TON-V3/411D-V3 dot 10).
+Neu buoc 2 can sua file ngoai FILE SO HUU -> DUNG, CAN-S2.
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M4. AP_PATCH chi sau khi S2 cham DAT.
+XONG.txt: bang file:dong, diff, bang khung/nguon truoc-sau theo 4 loai lich x serial/san luong, test + dot bien, guard, chi phi.
+GS E394: DAT. Test owner 32r*/CT-* doi -> DUNG E300. Khong chong M1 (hieu_cau).
