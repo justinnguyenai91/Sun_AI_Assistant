@@ -832,15 +832,12 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
             continue
         if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c) \
                 and not _plan_window_served(tool_plan):
-            # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
-            # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
-            try:
-                from app.planner import tool_selector as _ts_ds
-
-                if _ts_ds.dem_serial_plan(c, {}):
-                    continue
-            except Exception:  # noqa: BLE001 — luat hong = khong chac -> giu chan
-                pass
+            # RULEONLY-V2 (E320 (1)): exempt only when the TICKET says dem_serial serves it —
+            # the dem_serial service reads the time window itself, never a whole-day number. Another
+            # tool's ticket, or tool_plan=None (threshold/chart answered from the table on screen,
+            # not through the service), is still blocked.
+            if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
+                continue
             return "chua_co_cong_cu:khung_gio"
     return None
 
@@ -4547,14 +4544,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _strength != "strong":
                 if _first_factory_code(user_input):
                     _strength = "strong"
-            if _strength != "strong":
-                # B10b-2c / E138-R5B: cau dem serial (luat tool_selector) la cau du lieu — khong thi roi vao
-                # chat LLM. Truy vet khong con nhan bang luat doc cau: phieu cua LLM chon cong cu (C5).
-                try:
-                    if tool_selector.ENABLED and tool_selector.dem_serial_plan(user_input, {}):
-                        _strength = "strong"
-                except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
-                    logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
+            # RULEONLY-V2: dead block removed — its condition never held because ENABLED is
+            # False in this branch (E320c: selector-off is not a product path); a serial-count
+            # question is recognised by the LLM tool ticket (C5), not by a sentence rule here.
             _is_data_req = bool(_strength)
             if not _is_data_req:
                 try:

@@ -177,6 +177,7 @@ UNIT = [
     ("B66-noi tester S1T: dương tính giả, đầu-cuối biến thể, MES lỗi, tương tác ca B70a (53 ca)", ["tests/test_b66_noi_tester.py"], ""),
     ("B66-noi-b: dem_serial đọc khung giờ between…and / ngày d/m trần (hỏi lại, không đoán) + mẫu ko serial không máy (34 ca)", ["tests/test_b66_noi_b.py"], ""),
     ("B66-noi-b tester: cổng khung giờ nhận mọi khung của bộ đọc chung (giữa X và Y), đối chứng không chặn nhầm (60 ca)", ["tests/test_b66_noi_b_tester.py"], ""),
+    ("RULEONLY-V2 (B66): mien chan khung gio chi khi phieu noi cong cu phuc vu la dem_serial, khong theo luat doc cau (E320 (1))", ["tests/test_ruleonly_dem_serial.py"], ""),
     ("MUSE-C18 (B66): dem serial — ngoai khung khong tinh bo_dong, gio chat, nhan chuan, cuc tri nam", ["tests/test_b66_dem_muse.py"], ""),
     ("MUSE-C18 tester (B66): ca pha dem serial", ["tests/test_b66_dem_muse_tester.py"], ""),
     ("MUSE-C18 v2 tester S1: gio/khung/nhan dem serial (76 ca)", ["tests/test_c18v2_tester.py"], ""),
