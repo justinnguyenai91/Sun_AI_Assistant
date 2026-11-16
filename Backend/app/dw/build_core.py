@@ -4971,33 +4971,75 @@ def _check_onhand(db: str, have: set, bad_type: set, stats, factory: str = "") -
     return errs
 
 
-def _ua_keys_sql(factory: str) -> str:
-    """Tinh lai TUNG dong fact_user_action tu raw, DOC LAP voi core_95 va fact_filter / UA_FILTER / FACT_DATE: cot
-    raw doi ten trong CTE, ngay ep kieu truoc roi moi cat moc (viet tay tren cot da ep). Doi chieu hai chieu tren moi
-    cot cua core (tru factory): lech -> SAI, in 5 dong dau moi chieu.
+def _ua_keys_sql(factory: str, samples: bool = False) -> str:
+    """Recompute every fact_user_action row from raw, INDEPENDENT of core_95 and of the build-time
+    filter / date expressions: raw columns are renamed in the CTE, the date is cast first and the
+    go-live mark is applied by hand on the cast date. Both directions are compared on every core
+    column (except factory): a mismatch is an error, with the first 5 rows of each direction shown.
 
-    KHONG dung EXCEPT nhu fact khac: TMS 11,6 trieu dong, EXCEPT hai chieu (sap xep dong rong, tran dia) do that
-    107 giay — sat CHECK_STATEMENT_TIMEOUT 120. FULL JOIN theo khoa (hash join) 38 giay (DJVN 9), cung ket qua:
-    a = dong core khong co o raw HOAC khac noi dung, b = nguoc lai. Khoa trung (join nhan dong) thi --check dem
-    rieng (src_id trung) va dem theo thang."""
+    Why not the old form (a MATERIALIZED pair of whole-row composites over a FULL JOIN on the key
+    alone): on TMS (11.6M rows, no go-live mark) that join carried a 3133-byte row pair per row
+    through the hash table, spilled ~4.6 GB of temp and took 97.5 s against the 120 s statement
+    timeout (S2 EXPLAIN ANALYZE, 2026-11-17); raising work_mem alone still spilled ~3.3 GB, and
+    EXCEPT in both directions was worse (107 s, sorting wide rows). This form instead hashes only
+    a narrow pair: each side independently reduces a row to (id, dg), where dg is an md5 over a
+    length-prefixed, NULL-tagged rendering of all 10 compared columns, so equal rows get equal
+    digests and any single-column difference changes the digest. The FULL JOIN then runs on
+    (id, dg): its hash rows are tens of bytes, nothing wide is materialized, and the join result
+    keeps only mismatches (one side missing). a = core rows with no raw row of the same id and
+    digest (missing in raw or different content), b = the reverse. Duplicate keys multiply in the
+    join exactly as before and are still reported by the separate src_id duplicate count and the
+    per-month counts.
+
+    The default call returns only the 'n|<a>|<b>' count line. With samples=True it returns the
+    'a|...' / 'b|...' sample lines (same display columns, same string order, same limit as
+    before); the caller asks for samples only when a count is non-zero, so wide rows are touched
+    only on the error path, never on the passing path that used to time out."""
     d = go_live_date(factory)
     since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
+
+    def dg(exprs):
+        # One term per compared column: 'N' for NULL, else 'V' + length + ':' + text, so the
+        # concatenation cannot alias two different rows (no separator or NULL ambiguity).
+        return "md5(%s)" % " || chr(31) || ".join(
+            "CASE WHEN (%s) IS NULL THEN 'N' ELSE 'V' || length((%s)::text)::text || ':' || (%s)::text END"
+            % (e, e, e) for e in exprs)
+
+    raw_dg = dg(["i_user_action_log_id", "i_start_time_request", "i_action_date::date", "i_user_id",
+                 "i_page_id", "i_group_page_id", "i_widget_id", "i_method", "i_action_type",
+                 "i_time_request"])
+    core_dg = dg(["src_id", "start_time", "date", "user_id", "page_id", "group_page_id",
+                  "widget_id", "method", "action_type", "ms"])
+    if not samples:
+        return (
+            "WITH r AS (SELECT i_user_action_log_id AS id, i_action_date::date AS d, %s AS dg "
+            "FROM public.t_user_action_log), "
+            "w AS (SELECT x.id, x.dg FROM r x {since}), "
+            "c AS (SELECT src_id AS id, %s AS dg FROM {s}.{t}), "
+            "j AS (SELECT c.id AS cid, w.id AS wid FROM c FULL JOIN w ON w.id = c.id AND w.dg = c.dg "
+            "WHERE c.id IS NULL OR w.id IS NULL) "
+            "SELECT 'n|' || (SELECT count(*) FROM j WHERE cid IS NOT NULL) || '|' || "
+            "(SELECT count(*) FROM j WHERE wid IS NOT NULL)"
+            % (raw_dg, core_dg)).format(since=since, s=SCHEMA, t=UA_TABLE)
     return (
         "WITH r AS (SELECT i_user_action_log_id AS id, i_start_time_request AS st, i_action_date::date AS d, "
         "i_user_id AS em, i_page_id AS pg, i_group_page_id AS gp, i_widget_id AS wg, i_method AS me, "
-        "i_action_type AS ac, i_time_request AS ms, true AS h FROM public.t_user_action_log), "
+        "i_action_type AS ac, i_time_request AS ms, %s AS dg FROM public.t_user_action_log), "
         "w AS (SELECT x.* FROM r x {since}), "
         "c AS (SELECT src_id AS id, start_time AS st, date AS d, user_id AS em, page_id AS pg, "
-        "group_page_id AS gp, widget_id AS wg, method AS me, action_type AS ac, ms, true AS h FROM {s}.{t}), "
-        # h = co dong ben do (FULL JOIN de NULL ca dong ben thieu); so ca dong gom ca h (hai ben deu true)
-        "j AS MATERIALIZED (SELECT c.h AS hc, w.h AS hw, c AS cr, w AS wr FROM c FULL JOIN w ON w.id = c.id "
-        "WHERE c.h IS NULL OR w.h IS NULL OR (c.*) IS DISTINCT FROM (w.*)), "
-        "a AS (SELECT (cr).* FROM j WHERE hc), b AS (SELECT (wr).* FROM j WHERE hw) "
-        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
-        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "group_page_id AS gp, widget_id AS wg, method AS me, action_type AS ac, ms, %s AS dg FROM {s}.{t}), "
+        "k AS (SELECT c.id AS cid, w.id AS wid, c.st AS cst, c.d AS cd, c.pg AS cpg, c.me AS cme, "
+        "c.ac AS cac, c.ms AS cms, w.st AS wst, w.d AS wd, w.pg AS wpg, w.me AS wme, w.ac AS wac, "
+        "w.ms AS wms FROM c FULL JOIN w ON w.id = c.id AND w.dg = c.dg "
+        "WHERE c.id IS NULL OR w.id IS NULL), "
+        "a AS (SELECT cid AS id, cst AS st, cd AS d, cpg AS pg, cme AS me, cac AS ac, cms AS ms "
+        "FROM k WHERE cid IS NOT NULL), "
+        "b AS (SELECT wid AS id, wst AS st, wd AS d, wpg AS pg, wme AS me, wac AS ac, wms AS ms "
+        "FROM k WHERE wid IS NOT NULL) "
+        "(SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
         "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
-        .format(since=since, s=SCHEMA, t=UA_TABLE, n=STOCK_KEY_SHOW,
-                cols=_show_cols("id, st, d, pg, me, ac, ms")))
+        % (raw_dg, core_dg)).format(since=since, s=SCHEMA, t=UA_TABLE, n=STOCK_KEY_SHOW,
+                                    cols=_show_cols("id, st, d, pg, me, ac, ms"))
 
 
 def _check_user_action(db: str, bad_type: set, stats, factory: str = "") -> list:
@@ -5029,6 +5071,10 @@ def _check_user_action(db: str, bad_type: set, stats, factory: str = "") -> list
     rows = _psql(_ua_keys_sql(factory), db)
     head = rows[0].split("|")
     n_core, n_raw = int(head[1]), int(head[2])
+    if n_core or n_raw:
+        # Samples are fetched only on a mismatch, so the passing path runs the narrow count
+        # query alone; the parsing and the error text below are unchanged.
+        rows = rows + _psql(_ua_keys_sql(factory, samples=True), db)
     only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
     only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
     if n_core or n_raw:
