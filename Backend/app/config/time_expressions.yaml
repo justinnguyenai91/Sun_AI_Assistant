@@ -913,8 +913,9 @@ expressions:
       # B65-8b: "sang nay / chieu nay / trua nay" = hom nay, ke ca khi go khong dau ("sang nay PR01 oee": cau khong co dau
       # nen muc "nay" tran ben duoi (can_dau) bo qua). KHONG "toi nay": go khong dau la "toi" = "toi" (toi muon xem...).
       vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b(?!@KT@mai\b)', '\b(?:s[aáâ]ng|chi[eề]u|tr[uư]a)\s*nay\b']
-      en: ['\btoday\b']
-      ko: ['오늘']
+      # KHOAN-KOEN-SERIAL-GIO-V3-V1 (E293 item 3): standalone 'this morning' / '오늘 오전' reads as today, like 'sáng nay'. Longer ko forms first so the span covers the whole phrase.
+      en: ['\btoday\b', '\bthis\s+(?:morning|afternoon|evening)\b']
+      ko: ['오늘\s*(?:오전|오후|아침|저녁)', '오늘']
   # B65-8 L2 (eval H1859): "san luong TMS nay the nao" — "nay" dung GIUA cau = hom nay. Chi khi cau CO DAU tieng
   # Viet (params can_dau): cau khong dau thi "nay" co the la "nay" chua go dau ("loi nay" = loi NAY), giu nhu cu.
   # time_expressions.py (_bo_nay_rieng) bo them cac cum "nay" khong phai hom nay, theo tu dung TRUOC (tu / den /

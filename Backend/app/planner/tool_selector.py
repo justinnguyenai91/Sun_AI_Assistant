@@ -3036,7 +3036,17 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
         # empty args: it is a different tool.
         _rp = scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx)
         if _rp is None:
-            return None
+            # GS E293 / 1B.5: the LLM picked dem_serial, so keep the
+            # choice. No rule parser may discard the LLM tool when its
+            # own patterns do not match (ko/en questions have no
+            # Vietnamese machine words for dem_serial_plan to find).
+            # Params are validated downstream, not by regex: the
+            # machine is resolved by the service (KG resolver, then
+            # catalogue) and asked back when unresolvable; the window
+            # comes from reconcile_with_text below. The ticket's
+            # missing list (e.g. may) is kept, so an unresolvable
+            # machine still asks back instead of returning a number.
+            return reconcile_with_text(dict(plan, args=dict(plan.get("args") or {})), user_input, ctx)
         if str(_rp.get("tool") or "") == "dem_serial":
             _out = dict(_rp, args=dict(plan.get("args") or {}))
             return reconcile_with_text(_out, user_input, ctx)
