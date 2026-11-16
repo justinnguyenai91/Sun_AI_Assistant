@@ -5,7 +5,8 @@
 The screen sentence keeps its first line (row count + totals from
 _dong_bang) and then lists one line per row: the first text/code column
 as the label plus the values of the numeric columns _dong_bang picked
-(same column rule, same number formatting). At most
+(same column rule; per-row values are printed exactly as stored, never
+ rounded, while the totals line keeps _dong_bang formatting). At most
 MAX_LISTED_SCREEN_ROWS rows are listed; the rest are counted in one
 overflow sentence. With no text column or no numeric column the old
 sentence is kept unchanged, and _dong_bang / cau_du_phong (the dead-LLM
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.ai import khung_tra_loi as ktl  # noqa: E402
+from app.ai import kiem_so  # noqa: E402
 
 fails = 0
 n_ca = 0
@@ -104,6 +106,58 @@ def main():
     txt = ktl.dong_bang_man_hinh(
         [{"materialCode": "MAT-A", "stock": 42, "rate_pct": 50}], "vi")
     check("ratio column not listed", "50" not in txt, txt)
+
+    # Fractional values are printed exactly as stored, never rounded to
+    # 2 decimals: 1698143.766 stays 1.698.143,766 (vi) / 1,698,143.766 (en),
+    # 0.125 stays 0,125 / 0.125, 1e-3 stays 0,001 / 0.001, 12 stays 12,
+    # -5.5 stays -5,5 / -5.5, and a large int keeps every digit. The totals
+    # line still comes from _dong_bang unchanged (rounded total).
+    rows_frac = [{"materialCode": "MAT-A", "stock": 1698143.766},
+                 {"materialCode": "MAT-B", "stock": 0.125},
+                 {"materialCode": "MAT-C", "stock": 1e-3},
+                 {"materialCode": "MAT-D", "stock": 12},
+                 {"materialCode": "MAT-E", "stock": -5.5},
+                 {"materialCode": "MAT-F", "stock": 1234567890}]
+    for loc, head, per_row in (
+            ("vi", "Đã lấy 6 dòng dữ liệu — tổng: stock = 1.236.266.040.",
+             ["MAT-A: stock = 1.698.143,766", "MAT-B: stock = 0,125",
+              "MAT-C: stock = 0,001", "MAT-D: stock = 12",
+              "MAT-E: stock = -5,5", "MAT-F: stock = 1.234.567.890"]),
+            ("en", "Fetched 6 rows — totals: stock = 1,236,266,040.",
+             ["MAT-A: stock = 1,698,143.766", "MAT-B: stock = 0.125",
+              "MAT-C: stock = 0.001", "MAT-D: stock = 12",
+              "MAT-E: stock = -5.5", "MAT-F: stock = 1,234,567,890"])):
+        txt = ktl.dong_bang_man_hinh(rows_frac, loc)
+        lines = txt.split("\n")
+        check("fractional %s totals line unchanged" % loc, _line(lines, 0) == head, txt)
+        check("fractional %s per-row values exact" % loc, lines[1:] == per_row, txt)
+
+    # The exact formatter itself, per locale (vi first, then en).
+    for value, vi_exp, en_exp in ((1698143.766, "1.698.143,766", "1,698,143.766"),
+                                  (0.125, "0,125", "0.125"),
+                                  (1e-3, "0,001", "0.001"),
+                                  (12, "12", "12"),
+                                  (-5.5, "-5,5", "-5.5"),
+                                  (1234567890, "1.234.567.890", "1,234,567,890"),
+                                  (12.0, "12", "12"),
+                                  (1e20, "100.000.000.000.000.000.000",
+                                   "100,000,000,000,000,000,000")):
+        check("exact vi %r" % (value,), ktl._format_exact_number(value, True) == vi_exp,
+              ktl._format_exact_number(value, True))
+        check("exact en %r" % (value,), ktl._format_exact_number(value, False) == en_exp,
+              ktl._format_exact_number(value, False))
+
+    # chan_so / kiem_so accept every number the listing prints: the source
+    # is recorded the way chan_so does it (begin + ghi_nguon + nguon_hien_tai)
+    # and kiem() on the whole answer finds no foreign number.
+    txt_frac = ktl.dong_bang_man_hinh(rows_frac, "vi")
+    kiem_so.begin()
+    kiem_so.ghi_nguon(rows_frac, van_ban=txt_frac)
+    check("kiem_so accepts printed fractional numbers",
+          kiem_so.kiem(txt_frac, "", kiem_so.nguon_hien_tai())["so_la"] == [],
+          kiem_so.kiem(txt_frac, "", kiem_so.nguon_hien_tai())["so_la"])
+    check("kiem_so accepts per-row lines alone",
+          kiem_so.kiem("\n".join(txt_frac.split("\n")[1:]), "", {"rows": [rows_frac]})["so_la"] == [])
 
     # Dead-LLM fallback keeps its exact output: no per-row listing there.
     dp = ktl.cau_du_phong(ROWS3, None, "vi")
