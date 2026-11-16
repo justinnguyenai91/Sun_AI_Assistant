@@ -91,6 +91,47 @@ def note_display_mode(mode: Any) -> None:
         h["display_mode"] = mode.strip()
 
 
+def note_candidates(candidates: Any) -> None:
+    """KHOAN-CHON-MAY-V1 (A): the structured machine candidates of this turn's nhieu_may ask-back
+    (code, name, station when known), noted by app.py from the HoiLai. Only the shape is kept:
+    a list of dicts with a non-empty code, at most 10, no other fields."""
+    h = _holder()
+    if h is None or not isinstance(candidates, (list, tuple)):
+        return
+    kept = []
+    for c in candidates:
+        if not isinstance(c, dict):
+            continue
+        ma = str(c.get("ma") or "").strip()
+        if not ma:
+            continue
+        kept.append({"ma": ma, "ten": str(c.get("ten") or "").strip(),
+                     "tram": str(c.get("tram") or "").strip()})
+        if len(kept) >= 10:
+            break
+    if kept:
+        h["may_ung_vien"] = kept
+
+
+def pending_machine_candidates(turns: Any) -> list:
+    """KHOAN-CHON-MAY-V1 (A): the candidate machines of the last ask_back turn that asked for a
+    machine (asked_back_missing holds 'may'), or []. Only the last turn can be pending: a newer
+    turn replaces the question. Shape-checked here so readers never trust a stored record blindly."""
+    if not isinstance(turns, list) or not turns:
+        return []
+    rec = record_of(turns[-1])
+    if not isinstance(rec, dict) or rec.get("question_type") != "ask_back":
+        return []
+    if "may" not in [str(m) for m in (rec.get("asked_back_missing") or [])]:
+        return []
+    out = []
+    for c in (rec.get("may_ung_vien") or []):
+        if isinstance(c, dict) and str(c.get("ma") or "").strip():
+            out.append({"ma": str(c["ma"]).strip(), "ten": str(c.get("ten") or "").strip(),
+                        "tram": str(c.get("tram") or "").strip()})
+    return out[:10]
+
+
 def note_context_updates(updates: Any) -> None:
     """Extra session-context keys of this turn (e.g. the multi-metric frame), written by save() after the plan."""
     h = _holder()
@@ -277,6 +318,13 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
         _pay_missing = [m for m in _pay_missing if isinstance(m, str) and m]
         _plan_missing = [m for m in (plan.get("missing") or []) if isinstance(m, str) and m]
         rec["asked_back_missing"] = _pay_missing or _plan_missing or ["period"]
+        # KHOAN-CHON-MAY-V1 (A): a machine ask-back also records the structured candidates
+        # the service listed, so the next turn's selector window can show them. Only when
+        # this turn really asked for a machine; any other ask-back keeps no candidates.
+        if "may" in [str(m) for m in rec["asked_back_missing"]]:
+            _cands = h.get("may_ung_vien")
+            if isinstance(_cands, list) and _cands:
+                rec["may_ung_vien"] = [dict(c) for c in _cands if isinstance(c, dict)][:10]
     dm = h.get("display_mode")
     if not (isinstance(dm, str) and dm.strip()):
         pkh = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
