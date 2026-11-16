@@ -1655,25 +1655,6 @@ khung:
   # keeps the window and sets no hoi_lai (see tool_selector). A reason
   # NOT listed here (gio_la, khung_dao, ...) still asks back as in v2.
   schedule_dependent_time_reasons: [het_ca_la]
-  # 3.2-R v4 round 3: classification rules for the tier-1 time prompt. They
-  # live here, in the same declarative source as the examples below, so
-  # build_prompt only assembles the prompt from declarations and product
-  # .py files hold no user-language example strings (test_bai56 I1).
-  thoi_gian_huong_dan:
-    - "classify time phrase only"
-    - "return JSON frame"
-    - "copy *_nguyen_van exactly"
-    - "never invent numbers"
-    - "enum values only"
-    - "no time: khong_co"
-    - "absolute day/month/year numbers (5/10, month 9, year 2025): ngay_ten, never ky_lich"
-    - "start of week/month/quarter/year: ky_lich with vi_tri=nay"
-    - "weekday name (Monday, Tuesday): ky_lich don_vi=tuan vi_tri=nay"
-    - "counted past span (last 2 weeks, last 1 month): gan_day, so_nguyen_van keeps its unit"
-    - "bare latest with no number (gan nhat, latest, choegeun gyeolgwa): latest_day_with_data"
-    - "morning until now (sang gio, this morning): trong_ngay bat_dau=dau_ca ket_thuc=bay_gio"
-    - "hour with day-part (6h sang, 7am, 8am): bat_dau=gio, copy the whole hour phrase"
-    - "before last (the month before last, hom kia): vi_tri=truoc_nua"
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]
@@ -1686,6 +1667,7 @@ khung:
         - {text: "sản lượng hôm kia của nhà máy", frame: {kieu: ky_lich, nguyen_van: "hôm kia", don_vi: ngay, vi_tri: truoc_nua}}
         - {text: "output the week before last at the factory", frame: {kieu: ky_lich, nguyen_van: "the week before last", don_vi: tuan, vi_tri: truoc_nua}}
         - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
+        - {text: "sản lượng theo ca cùng kỳ năm trước", frame: {kieu: ky_lich, nguyen_van: "cùng kỳ năm trước", don_vi: nam, vi_tri: truoc}, contrast: "vi"}
     ngay_ten:
       nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
       examples:
@@ -1774,7 +1756,12 @@ khung:
         - {text: "lỗi gần nhất của line ARMA nhà máy DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
         - {text: "latest defects on line ARMA at DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
         - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}, contrast: "ko"}
-    khong_co: {nguyen_van_cho_phep: [nguyen_van]}
+    khong_co:
+      nguyen_van_cho_phep: [nguyen_van]
+      examples:
+        - {text: "sản lượng theo ca cùng kỳ", frame: {kieu: khong_co, nguyen_van: "cùng kỳ"}}
+        - {text: "output by shift for the same period", frame: {kieu: khong_co, nguyen_van: "the same period"}, contrast: "en"}
+        - {text: "교대별 생산량 같은 기간", frame: {kieu: khong_co, nguyen_van: "같은 기간"}, contrast: "ko"}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
   # mot loai_so moi co mat; entity khong co trong bang -> khong doan, duong bat roi ve duong cu + ghi dem.

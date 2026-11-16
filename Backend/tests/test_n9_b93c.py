@@ -179,7 +179,7 @@ def ask(question, locale):
     return r.status_code, b, list(CAP)
 
 
-FRAME = {"vi": "**Lỗi**", "en": "**Defects**", "ko": "**Defects**"}
+FRAME = {"vi": "**Lỗi**", "en": "**Defects**", "ko": "**품질 불량**"}
 
 
 def defect_branch(name, question, locale):

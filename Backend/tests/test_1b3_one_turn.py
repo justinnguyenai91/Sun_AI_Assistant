@@ -33,7 +33,6 @@ for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "
     os.environ.pop(k, None)
 
 from app.planner import tool_selector as ts  # noqa: E402
-from app.planner import time_understanding as tu  # noqa: E402
 from app.ai import groq_keys  # noqa: E402
 from app.usage import meter  # noqa: E402
 
@@ -58,14 +57,8 @@ async def fake_chat(payload, timeout=None):
     return {"choices": [{"message": {"content": json.dumps(REPLY)}, "finish_reason": "stop"}]}
 
 
-async def fake_time(text, locale="vi"):
-    TIME_CALLS.append(text)
-    return {"kieu": "khong_co"}
-
-
 groq_keys.chat_async = fake_chat
 groq_keys.has_keys = lambda: True
-tu.understand_time = fake_time
 
 # record the meter purpose active at call time
 _orig_purpose = meter.purpose
@@ -213,18 +206,10 @@ check("C9_window_passed", "context_manager.recent_turns(" in src)
 
 # M: mutations
 _m_ok = []
-_real_select_src = ts.select
 
 
-async def _mutant_select(user_input, saved_context, locale="vi", luot=None):
-    await tu.understand_time(user_input, locale)
-    return await _real_select_src(user_input, saved_context, locale, luot)
-
-
-ts.select = _mutant_select
-select_with({"factory_code": "FAC01"})
-_m_ok.append(len(TIME_CALLS) != 0)  # C1_no_time_call would go red
-ts.select = _real_select_src
+# (The C1 time-call mutant called time_understanding.understand_time, removed
+# as dead code: KHOAN-DON-THOIGIAN-CHET, GS E363.)
 _real_describe = ts.describe_turn
 ts.describe_turn = lambda a: str((a or {}).get("content") or "")
 _m_ok.append("98765" in ts.history_block(leak))  # C3_no_answer_text would go red

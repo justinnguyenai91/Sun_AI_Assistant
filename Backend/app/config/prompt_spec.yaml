@@ -77,7 +77,7 @@ sections:
         text: "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
-    budget_chars: 2544
+    budget_chars: 2979
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
@@ -109,7 +109,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense."
+        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 1027

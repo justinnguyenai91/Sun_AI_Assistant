@@ -102,7 +102,7 @@ def _ky_mo(d_to: Any, now: Any) -> bool:
 def dong_khung(chi_so: Optional[str], nha_may: Optional[str], d_from: Any, d_to: Any, locale: Any = "vi",
                now: Any = None, today: Optional[date] = None) -> str:
     """Dong 1 (khung): "**Sản lượng** · TMS · hôm nay 21/10/2026, tính đến 21:37 — kỳ đang mở".
-    Khong co from/to (bang ton hien tai...) -> "hiện tại, tính đến HH:MM". Khong bao gio rong."""
+    Khong co from/to (bang ton hien tai...) -> "hiện tại lúc HH:MM ngày dd/mm". Khong bao gio rong."""
     from app.dw import gio_vn
     ng = ngon_ngu(locale)
     co_now = now is not None
@@ -113,7 +113,11 @@ def dong_khung(chi_so: Optional[str], nha_may: Optional[str], d_from: Any, d_to:
     hhmm = now.strftime("%H:%M")
     nk = nhan_ky(d_from, d_to, locale, today)
     if nk is None:
-        ky = ("hiện tại, tính đến %s" % hhmm, "current, as of %s" % hhmm, "현재, %s 기준" % hhmm)[ng]
+        # GS E367: no from/to = current stock -> stamp the day as well, so the
+        # reader knows Sun means the stock right now (HH:MM on dd/mm, VN time).
+        ddmm = today.strftime("%d/%m")
+        ky = ("hiện tại lúc %s ngày %s" % (hhmm, ddmm), "current, as of %s on %s" % (hhmm, ddmm),
+              "현재, %s %s 기준" % (ddmm, hhmm))[ng]
     else:
         ky = nk
         if _ky_mo(d_to, now):
