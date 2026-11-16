@@ -1611,6 +1611,14 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 s, en = m.span()
                 if en <= s or any(phu[s:en]) or _bo_khop(e, t, m, co_dau):
                     continue
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                        and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
+                    # V5 item 1 (GS E326): a day-part phrase bound by an anchor
+                    # word ("since this morning", "오늘 아침부터 ...") is not a
+                    # today marker; it must ask back. Mark the span so a shorter
+                    # pattern of the same entry cannot claim inside it, then skip.
+                    _danh_dau(phu, s, en)
+                    continue
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                     r = _HOI_LAI
                 else:

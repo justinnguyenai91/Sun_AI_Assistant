@@ -48,7 +48,19 @@ CA = [
 ]
 
 check("co mac dinh TAT (yaml)", TG.bat() is False, TG.bat())
+# GS E326: intended KOEN change, exact strings only (any other diff stays red).
+# "오늘 아침부터 지금까지" binds a day-part ("오늘 아침") with anchor words
+# ("부터 ... 까지"), so V5 item 1 applies: the day-part yields no today
+# marker. find() was already None; hieu_thoi_gian() now emits only the
+# "now" moc instead of the old "today" + "now" pair. The CA row above keeps
+# the old sun/job expectation; the exemption below states the new one.
+_KOEN_E326 = {
+    "오늘 아침부터 지금까지": (None, [("moc", "now", "2026-10-21", "2026-10-21")]),
+}
+
 for cau, kv_find, kv_hieu in CA:
+    if cau in _KOEN_E326:
+        kv_find, kv_hieu = _KOEN_E326[cau]
     check("find %r y het sun/job" % cau, f(T.find(cau, TODAY)) == kv_find, f(T.find(cau, TODAY)))
     check("hieu_thoi_gian %r y het sun/job" % cau, h(cau) == kv_hieu, h(cau))
     check("find %r khong dinh khoa ghep" % cau, "ghep" not in (T.find(cau, TODAY) or {}), T.find(cau, TODAY))

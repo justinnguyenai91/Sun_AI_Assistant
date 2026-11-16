@@ -3068,17 +3068,27 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     The ticket (plan + its frame) may name a machine or a time the user never
     asked about; answering from it would return a number for the wrong machine
     or the wrong hours. Only the ticket's own spans are checked, never the
-    question re-read for meaning: a span counts as stated only when its
+    question re-read for meaning: a span counts as stated when its
     normalized tokens (ten_goi_map.chuan, accent-stripped) appear as one
     contiguous run in the normalized question tokens (_contains_tokens).
-    Machine spans come from _named_items(frame, "may"); time spans from the
-    frame's thoi_gian nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A
-    fabricated machine drops args equipment, adds missing "may" and removes
-    the span from the frame carried on the result; a fabricated time drops
-    from/to/time_window and marks time_result hoi_lai so the turn asks back
-    instead of answering. A ticket with no object and no period keeps its
-    missing list as it is. The frame is read from the plan first, then the
-    current turn (khung_luot), then ctx: plan carries the validated ticket.
+    Sentence punctuation glued to a token ("may plasma 1?") is stripped
+    from both ends of each token first, so a span the question does state
+    at a sentence end is not dropped for the punctuation.
+    A span also counts as stated when it is already settled: it appears in
+    the frame of the previous turn (ctx last_scope_frame), in the topic the
+    LLM already replaced (ctx data_topic), or in a turn record of the
+    history (turn_record.record_of, its doi_tuong and its period frame).
+    Those sources are structured data the system already settled, not new
+    meaning read from the raw text. A span in none of these sources is
+    still fabricated and is dropped. Machine spans come from
+    _named_items(frame, "may"); time spans from the frame's thoi_gian
+    nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A fabricated machine
+    drops args equipment, adds missing "may" and removes the span from the
+    frame carried on the result; a fabricated time drops from/to/time_window
+    and marks time_result hoi_lai so the turn asks back instead of
+    answering. A ticket with no object and no period keeps its missing list
+    as it is. The frame is read from the plan first, then the current turn
+    (khung_luot), then ctx: plan carries the validated ticket.
     """
     frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
     if frame is None:
@@ -3091,11 +3101,46 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     if not isinstance(frame, dict):
         return result
     from .ten_goi_map import chuan as _chuan
-    q_tokens = tuple(_chuan(str(user_input or "")).split())
+    _PUNCT = "?!.,;:()[]\"'"
+    def _toks(phrase):
+        return tuple(t for t in (tok.strip(_PUNCT) for tok in _chuan(str(phrase or "")).split()) if t)
+    q_tokens = _toks(user_input)
+    settled = set()
+    def _add_frame_spans(fr):
+        if not isinstance(fr, dict):
+            return
+        for item in fr.get("doi_tuong") or []:
+            if isinstance(item, dict):
+                settled.add(_toks(item.get("nguyen_van")))
+            elif isinstance(item, str):
+                settled.add(_toks(item))
+        tg = fr.get("thoi_gian") if isinstance(fr.get("thoi_gian"), dict) else {}
+        for k in ("nguyen_van", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van"):
+            v = tg.get(k)
+            if isinstance(v, str) and v.strip():
+                settled.add(_toks(v))
+    if isinstance(ctx, dict):
+        _add_frame_spans(ctx.get("last_scope_frame"))
+        _add_frame_spans(ctx.get("data_topic"))
+        hist = ctx.get("history")
+        if isinstance(hist, list):
+            from . import turn_record as _tr
+            for turn in hist:
+                try:
+                    rec = _tr.record_of(turn)
+                except Exception:  # noqa: BLE001 - unreadable record -> skip it
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                _add_frame_spans(rec)
+                per = rec.get("period") if isinstance(rec.get("period"), dict) else {}
+                if isinstance(per.get("frame"), dict):
+                    _add_frame_spans({"thoi_gian": per["frame"]})
+    settled.discard(())
 
     def _stated(span):
-        toks = tuple(_chuan(str(span or "")).split())
-        return bool(toks) and _contains_tokens(q_tokens, toks)
+        toks = _toks(span)
+        return bool(toks) and (_contains_tokens(q_tokens, toks) or toks in settled)
 
     out = dict(result)
     args = dict(out.get("args") or {})

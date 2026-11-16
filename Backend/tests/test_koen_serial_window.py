@@ -23,6 +23,10 @@ the whole anchor still reads as today.
 
 Item 2a (V5): a day that does not exist ('năm 2026 tháng 2 ngày 29') asks back,
 never a broader period. A real Feb 29 in a leap year still reads.
+FIX-V1 (A): a ticket span counts as stated also when it is already settled
+in the previous turn frame, the topic, or a turn record -- and a span the
+question states at a sentence end ("... plasma 1?") is not dropped for the
+trailing punctuation. A span in none of those sources is still fabricated.
 
 0 LLM / 0 MES: planner-only imports, fixed reference date. Run: python tests/test_koen_serial_window.py
 """
@@ -219,5 +223,77 @@ check("no object no period keeps missing", rp.get("missing") == ["may"], rp.get(
 check("no object no period keeps stated day", (rp.get("args") or {}).get("from") == DAY
       and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
 
-print("%s — %d loi / 104 ca" % ("DAT" if not fails else "CO LOI", fails))
+
+# FIX-V1 (A): a span already settled in the previous turn / topic / history
+# counts as stated; a span in none of those sources is still fabricated.
+# (e) Machine settled in the topic (data_topic): the follow-up states only
+# the time (e163 #2770 shape), the machine is kept.
+_ctx_e = {"data_topic": {"last_entity": "serial_count",
+                         "doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}]}}
+_frame_e = {"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}],
+            "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "từ đầu ca tới giờ"}}
+_tk_e = ticket_with_frame(_frame_e, args={"equipment": "PLASMA1"}, missing=[])
+rp = ts._drop_fabricated_ticket_spans(_tk_e, _tk_e, "tu dau ca toi gio", _ctx_e)
+check("settled machine keeps equipment", (rp.get("args") or {}).get("equipment") == "PLASMA1", rp.get("args"))
+check("settled machine asks nothing back", (rp.get("missing") or []) == [], rp.get("missing"))
+check("settled machine keeps span in frame",
+      any(str(i.get("nguyen_van") or "") == "máy plasma 1"
+          for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
+rp = ts._rule_tool_params(ticket_with_frame(_frame_e, args={"equipment": "PLASMA1"}, missing=[]),
+                          "tu dau ca toi gio", _ctx_e)
+check("settled machine keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+check("settled machine keeps equipment on rule path", (rp.get("args") or {}).get("equipment") == "PLASMA1", rp.get("args"))
+check("settled machine asks nothing back on rule path", (rp.get("missing") or []) == [], rp.get("missing"))
+
+# (f) A machine the question states at a sentence end ("... plasma 1?") is
+# kept: the trailing "?" is punctuation, not part of the machine (e201 L2).
+_frame_f = {"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}]}
+_tk_f = ticket_with_frame(_frame_f, args={"equipment": "PLASMA1"}, missing=[])
+rp = ts._drop_fabricated_ticket_spans(_tk_f, _tk_f, "vay bao nhieu so serial di qua may plasma 1?", {})
+check("sentence-end machine keeps equipment", (rp.get("args") or {}).get("equipment") == "PLASMA1", rp.get("args"))
+check("sentence-end machine asks nothing back", (rp.get("missing") or []) == [], rp.get("missing"))
+check("sentence-end machine keeps span in frame",
+      any(str(i.get("nguyen_van") or "") == "máy plasma 1"
+          for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
+
+# (g) A station settled in the topic is kept the same way (b12 B160 shape).
+_ctx_g = {"data_topic": {"last_entity": "serial_count",
+                         "doi_tuong": [{"nguyen_van": "trạm leadwire", "loai": "tram"}]}}
+_frame_g = {"doi_tuong": [{"nguyen_van": "trạm leadwire", "loai": "tram"}]}
+_tk_g = ticket_with_frame(_frame_g, args={"equipment": "LEADWIRE"}, missing=[])
+rp = ts._drop_fabricated_ticket_spans(_tk_g, _tk_g, "sáng giờ", _ctx_g)
+check("settled station keeps equipment", (rp.get("args") or {}).get("equipment") == "LEADWIRE", rp.get("args"))
+check("settled station asks nothing back", (rp.get("missing") or []) == [], rp.get("missing"))
+check("settled station keeps span in frame",
+      any(str(i.get("nguyen_van") or "") == "trạm leadwire"
+          for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
+
+# (h) Anti-fabrication is intact: a settled source for a DIFFERENT machine
+# does not rescue a fabricated span (exact match only).
+_ctx_h = {"data_topic": {"last_entity": "serial_count",
+                         "doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}]}}
+_frame_h = {"doi_tuong": [{"nguyen_van": "plasma 9", "loai": "may"}],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "오늘"}}
+_tk_h = ticket_with_frame(_frame_h, args={"equipment": "PLASMA9"}, missing=[])
+rp = ts._drop_fabricated_ticket_spans(_tk_h, _tk_h, "오늘 시리얼 몇 개", _ctx_h)
+check("other settled machine does not rescue fabrication", "may" in (rp.get("missing") or []), rp.get("missing"))
+check("fabricated machine still drops equipment", "equipment" not in (rp.get("args") or {}), rp.get("args"))
+check("fabricated machine still drops span from frame",
+      all(str(i.get("nguyen_van") or "") != "plasma 9"
+          for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
+
+# (i) A time span settled in a turn record (period frame) is kept even when
+# the follow-up states only the machine.
+_hist_i = [{"answer": {"turn_record": {"period": {"frame": {"kieu": "ky_lich", "nguyen_van": "hôm nay"}}}}}]
+_frame_i = {"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hôm nay"}}
+_tk_i = ticket_with_frame(_frame_i, args={"equipment": "PLASMA1"}, missing=[])
+rp = ts._drop_fabricated_ticket_spans(_tk_i, _tk_i, "bao nhiêu serial qua máy plasma 1", {"history": _hist_i})
+check("settled time keeps span in frame", "thoi_gian" in (rp.get("khung") or {}), rp.get("khung"))
+check("settled time asks nothing back", not (rp.get("time_result") or {}).get("hoi_lai"), rp.get("time_result"))
+# No rule-path window check here: reconcile fills from/to from the question
+# text or from the frame the rule plan carries, and the rule branch drops the
+# ticket frame -- the settled time is proven by the two _drop checks above.
+
+print("%s — %d loi / 121 ca" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
