@@ -111,7 +111,7 @@ def _model_counts(sql, factory, po_id):
 def _run(sql, params):
     """Execute the serials SQL on the hand-written rows above (tuples, in
     SELECT order). The defect flag comes from the DEFECTS set, keyed by
-    (factory, label_id) exactly like the EXISTS in the SQL under test; the
+    (factory, label_id) exactly like the defective set in the SQL under test; the
     model counts come from MODEL_DEFECTS via _model_counts above."""
     p = list(params)
     if "fact_serial_defect" in sql:
@@ -185,10 +185,12 @@ def cases():
           and bc.EXPECTED_TYPES.get("fact_serial_defect.defect_id") == frozenset({"bigint"})
           and bc.EXPECTED_TYPES.get("fact_serial_defect.label_id") == frozenset({"bigint"}))
     s = lot.sql_serials_in_lot()
-    check("serials SQL reads the defect flag from the thin table (EXISTS)",
-          "fact_serial_defect" in s and "EXISTS" in s)
-    check("EXISTS is keyed by factory AND label_id (no cross-factory leak)",
-          "d.factory = $1::text" in s and "d.label_id = p.node_id" in s)
+    check("serials SQL reads the defect flag from the thin table (defective set)",
+          "fact_serial_defect" in s and "defective AS MATERIALIZED" in s
+          and "INTERSECT" in s)
+    check("defective set is keyed by factory AND label_id (no cross-factory leak)",
+          "d.factory = $1::text" in s and "SELECT node_id FROM picked" in s
+          and "df.label_id = p.node_id" in s)
     check("serials SQL reads the PO line (DJVN support gate)", "o.line_code" in s)
     check("serials SQL reads the PO model-defect aggregate from fact_defect",
           "fact_defect" in s and "model_defect_count" in s and "model_defect_qty" in s

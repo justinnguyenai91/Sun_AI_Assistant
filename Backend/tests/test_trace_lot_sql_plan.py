@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-TRACE-LOT-SQL-V2 — picked noi nut -> edge -> PO (lot_edges MATERIALIZED).
+"""KHOAN-TRACE-LOT-SQL-V3 — has_defect tra mot lan qua CTE defective MATERIALIZED.
 
 Tren postgres that (container tam, theo mau test_lan_nghi_pham_tester_db.py):
   (a) ket qua cu = moi tren fixture tay: nhieu lo, nhieu model, serial co/khong
@@ -20,9 +20,16 @@ Tren postgres that (container tam, theo mau test_lan_nghi_pham_tester_db.py):
       LIMIT 50/500 khong cong bang vi phang cu dung sau LIMIT dong, con
       lot_edges duoc vat chat hoa cho ca lo truoc LIMIT); picked V1 khoi
       phuc tren fixture nay van tich cheo (dot bien (a));
-  (c) dot bien: (a) khoi phuc picked V1 -> ke hoach DO; (b),(c) cua V1 giu.
-  (d) bang EXISTS: Index Cond cua fact_serial_defect co/khong cot factory
-      chi GHI NHAN (in ra), khong sua view/build_core.
+  (c) dot bien: (a) khoi phuc picked V1 -> ke hoach DO; (b),(c) cua V1 giu;
+      V3 them: (a2) khoi phuc EXISTS V2 -> ke hoach DO; (b2) bo d.factory
+      trong CTE defective -> defect DJVN lot vao FAC01.
+  (d) bang V2 (chi ghi nhan): Index Cond cua EXISTS V2 tren view hai nhanh
+      chi con label_id (factory la hang so moi nhanh) — khong sua view.
+  (e) V3: bang fact_serial_defect DU LON (>= 20k dong, phan lon label ngoai
+      lo) + vai serial trong lo dich co defect; test ke hoach: SQL moi khong
+      co EXISTS tuong quan, bang defect chi quet 1 lan (loops <= 1) trong khi
+      V2 quet theo so dong, buffer LIMIT 500 moi < V2, has_defect dung tung
+      serial (co / khong defect, ke ca defect nha may khac).
 Fixture ten/ma/serial gia (E54). Khong goi Groq / MES. Khong co docker -> BO QUA.
 
 Chay: python tests/test_trace_lot_sql_plan.py (tu Backend).
@@ -145,6 +152,25 @@ def _exists_index_cond(plan):
     return None
 
 
+def _defect_loops(plan):
+    """So vong lon nhat cua cac nut quet bang fact_serial_defect. V2: EXISTS
+    tuong quan chay mot vong moi dong picked (loops = LIMIT). V3: CTE
+    defective vat chat hoa mot lan (loops = 1 moi nhanh view)."""
+    loops = []
+    for ln in plan.splitlines():
+        if "fact_serial_defect" in ln:
+            m = re.search(r"loops=(\d+)", ln)
+            if m:
+                loops.append(int(m.group(1)))
+    return max(loops) if loops else 0
+
+
+def _exec_ms(plan):
+    """Thoi gian thuc thi (ms) o dong Execution Time, -1 neu khong thay."""
+    m = re.search(r"Execution Time: ([\d.]+) ms", plan)
+    return float(m.group(1)) if m else -1.0
+
+
 # SQL cu (truoc sua), lay nguyen van tu HEAD, chi lam moc so sanh cu = moi.
 OLD_SQL = ("SELECT n.code, s.workstation_code, s.scan_time_vn, "
            "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = n.factory "
@@ -189,6 +215,35 @@ V1_SQL = ("WITH lot_nodes AS MATERIALIZED (SELECT n.node_id, n.code, n.factory "
           "FROM {v}.fact_scan_all_process a WHERE a.factory = $1::text AND a.serial_no = p.code "
           "ORDER BY a.scan_time_vn DESC, a.scan_id DESC LIMIT 1) s ON true "
           "ORDER BY p.code").format(v=V)
+
+# SQL V2 (picked lot_edges + EXISTS tuong quan), lay nguyen van tu
+# truy_vet_lot.py truoc vong V3 — moc so sanh buffer / dot bien (a2):
+# khoi phuc EXISTS thi ke hoach phai DO tren fixture defect lon.
+V2_SQL = ("WITH lot_nodes AS MATERIALIZED (SELECT n.node_id, n.code, n.factory "
+          "FROM {v}.kg_tt_node n WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' "
+          "AND n.lot_no = $2::text), "
+          "lot_edges AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, e.dst_id AS po_id "
+          "FROM lot_nodes n "
+          "JOIN {v}.kg_tt_edge e ON e.factory = n.factory AND e.rel = 'nhan_sp_thuoc_po' "
+          "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id), "
+          "picked AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, o.po_id, o.line_code, o.po_no "
+          "FROM lot_edges n "
+          "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = n.po_id "
+          "WHERE o.model_code = $3::text ORDER BY n.code LIMIT $4::int) "
+          "SELECT p.code, s.workstation_code, s.scan_time_vn, "
+          "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = $1::text "
+          "AND d.label_id = p.node_id) AS has_defect, p.line_code, p.po_no, "
+          "m.model_defect_count, m.model_defect_qty FROM picked p "
+          "LEFT JOIN LATERAL (SELECT count(*) AS model_defect_count, "
+          "coalesce(sum(f.qty), 0) AS model_defect_qty FROM {v}.fact_defect f "
+          "WHERE f.factory = $1::text AND f.po_factory_code = $1::text "
+          "AND f.po_id = p.po_id AND f.level = 'product' AND f.register_mode = 'model' "
+          "AND f.input_type = 'MANUAL') m ON true "
+          "LEFT JOIN LATERAL (SELECT a.workstation_code, a.scan_time_vn "
+          "FROM {v}.fact_scan_all_process a WHERE a.factory = $1::text AND a.serial_no = p.code "
+          "ORDER BY a.scan_time_vn DESC, a.scan_id DESC LIMIT 1) s ON true "
+          "ORDER BY p.code").format(v=V)
+
 
 def q(sql):
     return lr.psql(sql, DB)
@@ -367,6 +422,15 @@ def seed_hard():
     q("INSERT INTO %s.kg_tt_edge (factory, src_type, src_id, rel, dst_type, dst_id) "
       "SELECT 'FAC01', 'nhan_sp', 100000 + (k %% 60000) + 1, 'nhan_sp_thuoc_po', 'po', "
       "1000 + (k %% %d) FROM generate_series(1, 300000) k" % (SRC_F, N_HARD_POS))
+    # Bang defect DU LON (V3): 20k dong FAC01 cho label ngoai lo (300001+,
+    # khong nut nao trong lo dich co label nay) + 2 serial trong lo dich
+    # co defect that (H000002/H000003, node 200002/200003) + 1 dong DJVN
+    # cung label voi H000001 (node 200001) de bat loi bo loc factory.
+    q("INSERT INTO %s.fact_serial_defect (factory, defect_id, label_id) "
+       "SELECT 'FAC01', 900000 + k, 300000 + k FROM generate_series(1, 20000) k" % SRC_F)
+    q("INSERT INTO %s.fact_serial_defect VALUES "
+       "('FAC01', 910001, 200002), ('FAC01', 910002, 200003)" % SRC_F)
+    q("INSERT INTO %s.fact_serial_defect VALUES ('DJVN1', 920001, 200001)" % SRC_J)
 
 
 def ca_ke_hoach():
@@ -376,6 +440,16 @@ def ca_ke_hoach():
           run(OLD_SQL, [F, LOT_HARD, MODEL, 500]) == run(new, [F, LOT_HARD, MODEL, 500]))
     check("V1 = moi tren lo dich (limit 500)",
           run(V1_SQL, [F, LOT_HARD, MODEL, 500]) == run(new, [F, LOT_HARD, MODEL, 500]))
+    check("V2 = moi tren lo dich (limit 500)",
+          run(V2_SQL, [F, LOT_HARD, MODEL, 500]) == run(new, [F, LOT_HARD, MODEL, 500]))
+    # Fixture defect DU LON (de bai V3): >= 20k dong, phan lon label ngoai lo.
+    n_def = int(q("SELECT count(*) FROM %s.fact_serial_defect" % V)[0])
+    print("  fact_serial_defect: %s dong" % n_def)
+    check("bang defect >= 20000 dong", n_def >= 20000)
+    got_hard = dict((r[0], r[3]) for r in run(new, [F, LOT_HARD, MODEL, 500]))
+    check("has_defect lo dich: H000001 f / H000002 t / H000003 t / H000004 f",
+          got_hard.get("H000001") == "f" and got_hard.get("H000002") == "t"
+          and got_hard.get("H000003") == "t" and got_hard.get("H000004") == "f")
     for lim in (50, 500):
         plan_cu = explain_gen(OLD_SQL, [F, LOT_HARD, MODEL, lim])
         plan_v1 = explain_gen(V1_SQL, [F, LOT_HARD, MODEL, lim])
@@ -400,6 +474,22 @@ def ca_ke_hoach():
               0 <= _edge_loops(plan_moi) <= N_HARD_NODES)
         check("LIMIT %s: buffer moi < V1 (%s < %s)" % (lim, buf_moi, buf_v1),
               0 <= buf_moi < buf_v1)
+        plan_v2 = explain_gen(V2_SQL, [F, LOT_HARD, MODEL, lim])
+        buf_v2 = _buffers(plan_v2)
+        print("  LIMIT %s buffer (generic): V2 %s / moi %s / thoi gian moi %s ms"
+              % (lim, buf_v2, buf_moi, _exec_ms(plan_moi)))
+        print("  LIMIT %s vong quet defect: V2 %s / moi %s"
+              % (lim, _defect_loops(plan_v2), _defect_loops(plan_moi)))
+        print("  moi defect plan: %s" % [ln.strip() for ln in plan_moi.splitlines()
+                                          if "fact_serial_defect" in ln or "defective" in ln][:4])
+        check("LIMIT %s: SQL moi khong co EXISTS tuong quan" % lim,
+              "EXISTS" not in new)
+        check("LIMIT %s: bang defect chi quet 1 lan (%s <= 1)" % (lim, _defect_loops(plan_moi)),
+              _defect_loops(plan_moi) <= 1)
+        check("LIMIT %s: V2 quet defect theo so dong (%s > 1)" % (lim, _defect_loops(plan_v2)),
+              _defect_loops(plan_v2) > 1)
+        check("LIMIT %s: buffer moi < V2 (%s < %s)" % (lim, buf_moi, buf_v2),
+              0 <= buf_moi < buf_v2)
     # So sanh buffer voi phang cu chi cong bang khi ca hai cham du so nut:
     # lot_edges duoc vat chat hoa cho ca 1800 nut truoc LIMIT, con phang cu
     # dung sau LIMIT dong. LIMIT 2000 (qua ca lo) custom plan: moi < cu.
@@ -408,10 +498,10 @@ def ca_ke_hoach():
     print("  LIMIT 2000 buffer (custom): phang %s / moi %s" % (buf_cu_full, buf_moi_full))
     check("LIMIT 2000: buffer moi < phang cu (%s < %s)" % (buf_moi_full, buf_cu_full),
           0 <= buf_moi_full < buf_cu_full)
-    # Bang EXISTS (chi ghi nhan): tren view hai nhanh, factory la hang so moi
-    # nhanh nen Index Cond co the chi con label_id (S2 do cost 5282/vong).
-    cond = _exists_index_cond(explain(new, [F, LOT_HARD, MODEL, 500]))
-    print("  EXISTS fact_serial_defect Index Cond: %s" % cond)
+    # Bang V2 (chi ghi nhan): tren view hai nhanh, factory la hang so moi
+    # nhanh nen Index Cond cua EXISTS V2 chi con label_id (S2 do that).
+    cond = _exists_index_cond(explain_gen(V2_SQL, [F, LOT_HARD, MODEL, 500]))
+    print("  V2 EXISTS fact_serial_defect Index Cond: %s" % cond)
     plan_count = explain(lot.sql_count_serials_in_lot(), [F, LOT_HARD, MODEL])
     plan_seqs = explain(lot.sql_lot_seqs(), [F, MODEL, "2026-01-05"])
     print("  count: buffer %s / max rows %s" % (_buffers(plan_count), _max_rows(plan_count)))
@@ -427,6 +517,7 @@ def ca_dot_bien():
     # cheo PO x nut (max rows >> so nut) va quet edge gap tram lan.
     check("dot bien (a): SQL hien tai khac picked V1", new != V1_SQL)
     check("dot bien (a): SQL hien tai khac SQL cu", new != OLD_SQL)
+    check("dot bien (a2): SQL hien tai khac SQL V2 (EXISTS)", new != V2_SQL)
     plan_v1 = explain_gen(V1_SQL, [F, LOT_HARD, MODEL, 500])
     buf_v1 = _buffers(plan_v1)
     buf_moi = _buffers(explain_gen(new, [F, LOT_HARD, MODEL, 500]))
@@ -437,6 +528,15 @@ def ca_dot_bien():
           _max_rows(plan_v1) > 50 * N_HARD_NODES)
     check("dot bien (a): picked V1 ton buffer hon moi (%s > %s)" % (buf_v1, buf_moi),
           buf_v1 > buf_moi)
+    # (a2) khoi phuc EXISTS V2 -> tren fixture defect lon, bang defect lai
+    # quet theo so dong va ton buffer hon SQL moi.
+    plan_v2 = explain_gen(V2_SQL, [F, LOT_HARD, MODEL, 500])
+    print("  dot bien (a2): V2 buffer %s / vong defect %s / moi buffer %s"
+          % (_buffers(plan_v2), _defect_loops(plan_v2), buf_moi))
+    check("dot bien (a2): V2 quet defect theo so dong (%s > 1)" % _defect_loops(plan_v2),
+          _defect_loops(plan_v2) > 1)
+    check("dot bien (a2): V2 ton buffer hon moi (%s > %s)" % (_buffers(plan_v2), buf_moi),
+          _buffers(plan_v2) > buf_moi)
     # (b) bo dieu kien model_code -> serial MOD-B lot vao.
     # $3::text = $3::text: luon dung nhung giu $3 co kieu (TRUE lam PREPARE bao
     # 'could not determine data type of parameter $3').
@@ -444,9 +544,17 @@ def ca_dot_bien():
     check("dot bien (b): da bo duoc model_code", mut_b != new)
     check("dot bien (b): thieu model_code thi ZZ-D4 (MOD-B) lot vao",
           any(r[0] == "ZZ-D4" for r in run(mut_b, [F, LOT, MODEL, 500])))
+    # (b2) bo d.factory = $1 trong CTE defective -> defect nha may khac lot vao:
+    # DJVN co dong defect cho label 200001 (H000001) nen H000001 sai thanh True.
+    mut_b2 = new.replace("d.factory = $1::text", "$1::text = $1::text")
+    check("dot bien (b2): da bo duoc d.factory", mut_b2 != new)
+    got_b2 = dict((r[0], r[3]) for r in run(mut_b2, [F, LOT_HARD, MODEL, 500]))
+    check("dot bien (b2): bo loc factory thi H000001 (defect DJVN) lot vao True",
+          got_b2.get("H000001") == "t")
     # (c) has_defect luon False -> serial co defect that khong con True.
-    mut_c = re.sub(r"EXISTS \(SELECT 1 FROM .*?\) AS has_defect", "false AS has_defect", new, flags=re.S)
-    check("dot bien (c): da thay duoc EXISTS", mut_c != new)
+    mut_c = new.replace("(df.label_id IS NOT NULL) AS has_defect",
+                        "false AS has_defect")
+    check("dot bien (c): da thay duoc has_defect", mut_c != new)
     got_c = run(mut_c, [F, LOT, MODEL, 500])
     check("dot bien (c): has_defect luon False thi ZZ-D2 mat True",
           got_c != EXP_F and dict((r[0], r[3]) for r in got_c).get("ZZ-D2") == "f")

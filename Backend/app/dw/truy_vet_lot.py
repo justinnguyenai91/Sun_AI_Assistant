@@ -103,7 +103,8 @@ def sql_serials_in_lot(v=V):
     model_defect_qty) for the serials of ONE lot of ONE model (both conditions:
     a lot sequence is unique only within a model). The last station comes from
     fact_scan_all_process, latest scan_time_vn (already Vietnam time) per serial;
-    has_defect is EXISTS on the thin fact_serial_defect (factory, label_id);
+    has_defect is membership in the defective set, read once per query from
+    the thin fact_serial_defect (factory, label_id) for the picked lot rows;
     line_code is the PO line, the DJVN support gate (truy_vet_serial.DJVN_SUPPORTED_LINES);
     model_defect_count / model_defect_qty are the PO's model-registered defects
     in fact_defect (level 'product', register_mode 'model', input_type 'MANUAL',
@@ -114,11 +115,11 @@ def sql_serials_in_lot(v=V):
     Lot-first (KHOAN-TRACE-LOT-SQL-V1): lot_nodes filters factory + node_type +
     lot_no (index (node_type, lot_no)) before any sort; picked joins the PO,
     filters the model and applies ORDER BY code / LIMIT on the lot rows only;
-    the EXISTS and both LATERALs then run only for the picked (<= LIMIT) rows.
+    the defective set and both LATERALs then run only for the picked (<= LIMIT) rows.
     The old flat form let the planner serve ORDER BY n.code LIMIT from the
     (node_type, code) index, scanning every nhan_sp node and filtering lot_no
     per row (S2: 6.48 s cold, 101k nodes, 129k buffers). The factory in the
-    EXISTS / laterals is the $1 constant, not the node column, so both columns
+    defective CTE / laterals is the $1 constant, not the node column, so both columns
     of the (factory, label_id) index are bound; f.po_factory_code = $1 is the
     same set as f.po_factory_code = f.factory given f.factory = $1 (core_35).
 
@@ -133,7 +134,29 @@ def sql_serials_in_lot(v=V):
     the model. A MATERIALIZED CTE is an optimization fence: the planner can
     no longer join the PO to the nodes before the edge exists. One node
     keeps at most the edges V1 already produced (one nhan_sp_thuoc_po edge
-    per serial in real data), so columns / order / semantics are unchanged."""
+    per serial in real data), so columns / order / semantics are unchanged.
+
+    Defect set once (KHOAN-TRACE-LOT-SQL-V3): the V2 EXISTS on
+    fact_serial_defect ran once per picked row, and on the real copy each
+    probe was an Index Only Scan (factory, label_id) whose Index Cond
+    carried only label_id — factory is a per-branch constant of the
+    two-branch view, so it became a One-Time Filter and every probe
+    scanned a whole label branch (~654 pages x 500 rows = 327k buffers,
+    1.46 s; S2 EXPLAIN, E298). A fourth MATERIALIZED CTE, defective,
+    reads the defect labels of THIS lot once, as a set INTERSECT of
+    this factory's defect labels with the picked node ids, and
+    has_defect is a LEFT JOIN against that set (df.label_id IS NOT
+    NULL), so the defect table is touched once per query, not once
+    per row. INTERSECT (not IN) matters: measured on the fixture, an
+    IN (SELECT node_id FROM picked) — in the SELECT list or in the
+    CTE — is planned as a nested loop over picked, because the
+    generic plan estimates picked as 1 row and the per-id scan then
+    looks cheap (Seq Scan on fact_serial_defect loops = LIMIT, 64k
+    buffers for defective alone, total identical to V2). INTERSECT
+    is implemented by hashing both sides, so the defect table is
+    scanned once however picked is estimated. Same columns,
+    order and semantics: True exactly when a fact_serial_defect row
+    exists for this factory and this label."""
     return ("WITH lot_nodes AS MATERIALIZED (SELECT n.node_id, n.code, n.factory "
             "FROM {v}.kg_tt_node n WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' "
             "AND n.lot_no = $2::text), "
@@ -144,11 +167,14 @@ def sql_serials_in_lot(v=V):
             "picked AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, o.po_id, o.line_code, o.po_no "
             "FROM lot_edges n "
             "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = n.po_id "
-            "WHERE o.model_code = $3::text ORDER BY n.code LIMIT $4::int) "
+            "WHERE o.model_code = $3::text ORDER BY n.code LIMIT $4::int), "
+            "defective AS MATERIALIZED (SELECT d.label_id "
+            "FROM {v}.fact_serial_defect d WHERE d.factory = $1::text "
+            "INTERSECT SELECT node_id FROM picked) "
             "SELECT p.code, s.workstation_code, s.scan_time_vn, "
-            "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = $1::text "
-            "AND d.label_id = p.node_id) AS has_defect, p.line_code, p.po_no, "
+            "(df.label_id IS NOT NULL) AS has_defect, p.line_code, p.po_no, "
             "m.model_defect_count, m.model_defect_qty FROM picked p "
+            "LEFT JOIN defective df ON df.label_id = p.node_id "
             "LEFT JOIN LATERAL (SELECT count(*) AS model_defect_count, "
             "coalesce(sum(f.qty), 0) AS model_defect_qty FROM {v}.fact_defect f "
             "WHERE f.factory = $1::text AND f.po_factory_code = $1::text "
