@@ -1629,17 +1629,6 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                     # word ("since this morning", "오늘 아침부터 ...") is not a
                     # today marker; it must ask back. Mark the span so a shorter
                     # pattern of the same entry cannot claim inside it, then skip.
-                    # KHOAN-B65-KO-BUOI-HOILAI-V1: a bare hour range with no
-                    # anchor ("7-9 오늘 오전") drops the same way, but the drop
-                    # must leave an ask-back trace: add a time_window hoi_lai
-                    # for the span, like _khung_gio does for an unreadable
-                    # window. Key time_window keeps _co_moc_duoi from counting
-                    # it as a date anchor. An anchor-bound day-part stays
-                    # trace-free: find() already returns None for it.
-                    if not _has_day_part_anchor(t, m):
-                        x = _phan_tu(t, s, en, lead, key="time_window", loai="hoi_lai")
-                        out.append(x)
-                        bat_dau[x["span"][0] - lead] = ("time_window", "hoi_lai")
                     _danh_dau(phu, s, en)
                     continue
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):

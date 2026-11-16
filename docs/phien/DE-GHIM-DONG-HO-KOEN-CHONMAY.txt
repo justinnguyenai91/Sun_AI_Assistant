@@ -1,0 +1,16 @@
+KHOAN-GHIM-DONG-HO-KOEN-CHONMAY-V1 (M4) — hang B (E371/E372; khoanh KHOANH-DO-THEO-GIO-V1 M2 DAT 14/14 la (A) loi test) — S2 17/11. Mot nhom (E84): hai bo test do theo gio chay that.
+GOC: cay gop dot 9 6df1e167 + de nay, tren muse/M4-TICHHOP (S2 ghi commit luc giao).
+LOI (khoanh M2, S2 ghi GS-QUYET 01:2x 17/11): test_koen_serial_window 13/121 va test_chon_may_v1 1/58 do sau nua dem / theo ngay he thong. Duong san pham _rule_tool_params doc gio that (tool_selector.py:2325/2329; time_expressions.find khong truyen today) — hanh vi Sun DUNG (khung chua toi -> hoi lai; 'hom nay' = ngay lich moi, B99). test_chon_may_v1.py:419 ghi cung chuoi "15/11" trong khi YESTERDAY tinh dong. Tang 1 dem (01:30 VN) thay do gia.
+VIEC:
+1) test_koen_serial_window.py: ghim dong ho (gio VN + ngay) cho moi ca phu thuoc gio bang co che ghim san co trong repo (grep cach test khac ghim gio_vn / today_vn, vd test_b98_hour_range_spans V7) — KHONG them thu vien, KHONG sua code san pham. Gia tri REF trong test va dong ho ghim phai cung ngay.
+2) test_chon_may_v1.py:419: suy chuoi ngay tu YESTERDAY (cung dinh dang), bo "15/11" cung.
+3) KHONG doi ky vong nao (E300): ca nao chi DAT khi doi ky vong -> DUNG, CAN-S2. Phan 13 do 'ticket_adapter' cua koen: khoanh truoc — neu khong phai do gio (do ca o 12h trua) thi GIU NGUYEN va bao rieng, khong sua.
+4) Chung minh: chay moi bo o 3 gio he thong gia lap (00:30, 09:00, 23:30 VN; dung faketime? KHONG — chi dung co che ghim trong test) -> ket qua giong nhau.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet ve cac ca nay; co rang buoc -> DUNG.
+GUARD (python cua Muse + stub groq_keys ngoai cay; S2 chay lai .venv): test_koen_serial_window, test_chon_may_v1, test_b98_hour_range_spans, test_thoi_gian_chung, test_32r_v4, test_pr_prompt_build.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO.
+FILE SO HUU: CHI Backend/tests/test_koen_serial_window.py va Backend/tests/test_chon_may_v1.py. KHONG file san pham nao (app.py M1, kiem_so/run_eval M3, khung_tra_loi/ontology/screen_service M2, time_expressions, tool_selector).
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M4.
+XONG.txt: diff, bang ca truoc/sau o 3 gio, 13 ca ticket_adapter khoanh, guard, chi phi.
+GS E390: DAT (chi 2 file test, hang B). Guard bang python cua Muse + stub; S2 chay lai .venv.
