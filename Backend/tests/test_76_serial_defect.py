@@ -94,13 +94,15 @@ SCANS = [
 def _model_counts(sql, factory, po_id):
     """Model-registered defects of one PO, mirroring the SQL under test: the
     counts come from MODEL_DEFECTS only when the SQL keys them by factory AND
-    PO (a mutation dropping either key counts another PO / factory instead)."""
+    PO (a mutation dropping either key counts another PO / factory instead).
+    KHOAN-TRACE-LOT-SQL-V1: the lot-first SQL keys the model branch by the $1
+    factory constant and p.po_id from the picked CTE — same keys, new spelling."""
     if "f.register_mode = 'model'" not in sql:
         return (0, 0)
-    if "f.po_id = o.po_id" not in sql:
+    if "f.po_id = p.po_id" not in sql:
         other = [v for (f, p), v in MODEL_DEFECTS.items() if f == factory and p != po_id]
         return other[0] if other else (0, 0)
-    if "f.factory = n.factory" not in sql or "f.po_factory_code = f.factory" not in sql:
+    if "f.factory = $1::text" not in sql or "f.po_factory_code = $1::text" not in sql:
         other = [v for (f, p), v in MODEL_DEFECTS.items() if f != factory]
         return other[0] if other else (0, 0)
     return MODEL_DEFECTS.get((factory, po_id), (0, 0))
@@ -186,14 +188,14 @@ def cases():
     check("serials SQL reads the defect flag from the thin table (EXISTS)",
           "fact_serial_defect" in s and "EXISTS" in s)
     check("EXISTS is keyed by factory AND label_id (no cross-factory leak)",
-          "d.factory = n.factory" in s and "d.label_id = n.node_id" in s)
+          "d.factory = $1::text" in s and "d.label_id = p.node_id" in s)
     check("serials SQL reads the PO line (DJVN support gate)", "o.line_code" in s)
     check("serials SQL reads the PO model-defect aggregate from fact_defect",
           "fact_defect" in s and "model_defect_count" in s and "model_defect_qty" in s
           and "o.po_no" in s)
     check("model branch is keyed by factory AND PO (no cross-PO / cross-factory leak)",
-          "f.factory = n.factory" in s and "f.po_factory_code = f.factory" in s
-          and "f.po_id = o.po_id" in s)
+          "f.factory = $1::text" in s and "f.po_factory_code = $1::text" in s
+          and "f.po_id = p.po_id" in s)
     check("model branch counts only product MANUAL model-registered defects",
           "f.level = 'product'" in s and "f.register_mode = 'model'" in s
           and "f.input_type = 'MANUAL'" in s)

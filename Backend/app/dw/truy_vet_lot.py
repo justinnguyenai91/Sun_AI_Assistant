@@ -109,25 +109,40 @@ def sql_serials_in_lot(v=V):
     in fact_defect (level 'product', register_mode 'model', input_type 'MANUAL',
     factory = po_factory_code — the core_35_po_defect definition), counted per PO
     so the reader can tell 'no serial defect row, but the PO has model defects'
-    (None) from 'no defect at all' (False)."""
-    return ("SELECT n.code, s.workstation_code, s.scan_time_vn, "
-            "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = n.factory "
-            "AND d.label_id = n.node_id) AS has_defect, o.line_code, o.po_no, "
-            "m.model_defect_count, m.model_defect_qty FROM {v}.kg_tt_node n "
+    (None) from 'no defect at all' (False).
+
+    Lot-first (KHOAN-TRACE-LOT-SQL-V1): lot_nodes filters factory + node_type +
+    lot_no (index (node_type, lot_no)) before any sort; picked joins the PO,
+    filters the model and applies ORDER BY code / LIMIT on the lot rows only;
+    the EXISTS and both LATERALs then run only for the picked (<= LIMIT) rows.
+    The old flat form let the planner serve ORDER BY n.code LIMIT from the
+    (node_type, code) index, scanning every nhan_sp node and filtering lot_no
+    per row (S2: 6.48 s cold, 101k nodes, 129k buffers). The factory in the
+    EXISTS / laterals is the $1 constant, not the node column, so both columns
+    of the (factory, label_id) index are bound; f.po_factory_code = $1 is the
+    same set as f.po_factory_code = f.factory given f.factory = $1 (core_35)."""
+    return ("WITH lot_nodes AS MATERIALIZED (SELECT n.node_id, n.code, n.factory "
+            "FROM {v}.kg_tt_node n WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' "
+            "AND n.lot_no = $2::text), "
+            "picked AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, o.po_id, o.line_code, o.po_no "
+            "FROM lot_nodes n "
             "JOIN {v}.kg_tt_edge e ON e.factory = n.factory AND e.rel = 'nhan_sp_thuoc_po' "
             "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id "
             "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = e.dst_id "
+            "WHERE o.model_code = $3::text ORDER BY n.code LIMIT $4::int) "
+            "SELECT p.code, s.workstation_code, s.scan_time_vn, "
+            "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = $1::text "
+            "AND d.label_id = p.node_id) AS has_defect, p.line_code, p.po_no, "
+            "m.model_defect_count, m.model_defect_qty FROM picked p "
             "LEFT JOIN LATERAL (SELECT count(*) AS model_defect_count, "
             "coalesce(sum(f.qty), 0) AS model_defect_qty FROM {v}.fact_defect f "
-            "WHERE f.factory = n.factory AND f.po_factory_code = f.factory "
-            "AND f.po_id = o.po_id AND f.level = 'product' AND f.register_mode = 'model' "
+            "WHERE f.factory = $1::text AND f.po_factory_code = $1::text "
+            "AND f.po_id = p.po_id AND f.level = 'product' AND f.register_mode = 'model' "
             "AND f.input_type = 'MANUAL') m ON true "
             "LEFT JOIN LATERAL (SELECT a.workstation_code, a.scan_time_vn "
-            "FROM {v}.fact_scan_all_process a WHERE a.factory = n.factory AND a.serial_no = n.code "
+            "FROM {v}.fact_scan_all_process a WHERE a.factory = $1::text AND a.serial_no = p.code "
             "ORDER BY a.scan_time_vn DESC, a.scan_id DESC LIMIT 1) s ON true "
-            "WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' AND n.lot_no = $2::text "
-            "AND o.model_code = $3::text "
-            "ORDER BY n.code LIMIT $4::int").format(v=v)
+            "ORDER BY p.code").format(v=v)
 
 
 def sql_lot_seqs(v=V):
