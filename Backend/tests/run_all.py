@@ -1777,6 +1777,7 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
     ("KHOAN-MM-TOOL-V1: plan_metrics honours the LLM-chosen tool (1B.5, #3258)", ["tests/test_mm_chosen_tool.py"], ""),
+    ("KHOAN-MM-VARIANCE-V1: 13 real variance_qty frames pinned to current law (E279c)", ["tests/test_mm_variance.py"], ""),
     ("MUSE-1B-G4: metric-to-tool alignment (tools.yaml metrics, frame align, multi-metric ask_separately, giai_may hoi_may)", ["tests/test_g4_metric_tool_align.py"], ""),
     ("PR-TOOLS: tool contracts in tools.yaml (returns, use when, do not use when naming a close tool, parameters), "
      "tool_contract_block, no L0 4-gram leak, prompt _build_messages byte-identical",
