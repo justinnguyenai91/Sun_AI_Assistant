@@ -1,0 +1,21 @@
+KHOAN-HIEU-CAU-NEO-GIO-1-CHU-SO-V2 (M1) — vong sua tiep (GS E394 (A) nhom; V1 S2 cham SUA 17/11). Mot nhom (E84): neo gio 1 chu so trong khoang gio.
+GOC: goc V1 + patch V1 (0f94043) + de nay, tren muse/M1-TICHHOP (S2 ghi commit luc giao).
+S2 CHAM V1: SUA. Phan kiem span dung (dot bien bat, 32r R5 xanh, guard giong goc). NHUNG bang /analyze cua chinh M1 cho thay V1 bien hoi-lai an toan thanh tra loi SAI KHUNG:
+- "7-9 오늘 오후/저녁", "7-9h chieu nay", "7-9 pm today" -> query khung 07:00-09:00 (buoi sang). Nguoi hoi muon 19:00-21:00 (hoac it nhat la mo ho). Truoc V1 Sun hoi lai (dung luat 6); sau V1 Sun tra so cua khung khac -> sai so (luat 5), te hon hoi lai.
+- "1-3 분 ..." (1-3 phut) va "1-3 시간 ..." (1-3 tieng, do dai) -> query khung 01:00-03:00. Day khong phai khoang gio dong ho.
+- Cach hieu "오후 7-9" = 19-21 dang cho chu SP (hang HOI CHU SP) — KHONG duoc tu chon.
+VIEC:
+0) V1 VI PHAM BAI 59: regex _KHOANG_GIO_MOT_CHU_SO_RE trong hieu_cau.py co literal Hangul ('시', '시간') va coi '시간' (do dai) la dau gio. Bo moi literal Hangul khoi .py (don vi doc tu yaml nhu muc 1); '시간' KHONG phai dau gio dong ho. Chay test_bai59_chap_nhan (ratchet Hangul) trong guard.
+1) Giu nhanh neo moi cua V1, them hai dieu kien TU CHOI (khong neo -> giu hoi lai nhu goc):
+   (a) Cau co dau buoi chieu/toi (ko: 오후, 저녁, 밤; vi: chieu, toi, dem — co dau va khong dau; en: pm, p.m., evening, tonight) -> khong neo gio 1 chu so. KHONG literal Hangul trong .py (BAI 59 ratchet). Doc danh sach co san: Backend/app/config/thoi_gian_ghep.yaml:27 (pm: ['pm','오후']) va :89 (buoi_khac: chieu/afternoon/오후/toi/evening/저녁) — dung chung, KHONG chep; them tu thieu (밤, dem, tonight...) CHI bang khoa/gia tri moi trong thoi_gian_ghep.yaml neu that can, chung minh van tay prompt (Tools/prompt_env / test_pr_prompt_build) khong doi — doi -> DUNG, CAN-S2 (E41). Chu thich ly do trong code: meridiem chua co luat chu SP, hoi lai thay vi doan.
+   (b) Token khoang gio di ngay sau (bo khoang trang) bang don vi do dai (ko: 분, 시간; vi: phut, tieng; en: min, minute(s), hour(s), hr(s)) -> khong neo. Don vi gio dong ho (ko 시, vi h / gio, en o'clock) van neo. Don vi doc tu yaml (grep time_expressions.yaml / thoi_gian_ghep.yaml truoc; thieu -> khoa moi trong thoi_gian_ghep.yaml, cung luat van tay nhu (a)).
+2) Ca 오전 / am / sang van neo nhu V1 (07:00-09:00 dung).
+3) Ca 2 chu so (10-11 오후 -> 10:00-11:00) la hanh vi CO SAN, ngoai pham vi — KHONG sua, chi ghi lai trong XONG (S2 bao GS rieng).
+4) Test: mo rong test_b65_neo_single_digit_hour.py: 13 ca B65 + am: 오후/저녁/pm/chieu -> khong neo (frame khong_ro -> /analyze hoi lai ky nhu goc); 분/시간/phut -> khong neo; 오전/am -> neo. Dot bien: bo (a) -> ca 오후 neo -> do; bo (b) -> ca 분 neo -> do.
+5) XONG: bang 13 ca + 4 ca am moi, frame va /analyze truoc (goc) / V1 / V2.
+NGHIEM THU CHU SP (E371/E300): nhu V1 (32r R5 test_32r_v4.py:336-355 giu xanh; test_32r*/CT-*/fixture_duyet ve 오후/pm/chieu: ca nao doi -> DUNG, CAN-S2).
+GUARD (python cua Muse + stub; S2 chay lai .venv): nhu V1 (20 bo run_all --chi + test_b98_hour_range_spans) + test moi.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO, khong MES that.
+FILE SO HUU: CHI Backend/app/planner/hieu_cau.py + Backend/tests/test_b65_neo_single_digit_hour.py + (chi khoa moi neu thieu) Backend/app/config/thoi_gian_ghep.yaml. KHONG app.py (M2 giu, GS E395), kieu_thoi_gian.py (M4), tool_selector, ontology.yaml (chi doc).
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M1. AP_PATCH chi sau khi S2 cham DAT.

@@ -106,12 +106,59 @@ class _Neo(NamedTuple):
     vi_tri: Tuple[Tuple[int, int], ...]
 
 
+# One-digit hour inside a real hour-range token (B65-KO-BUOI, GS E394
+# option A): '<n>-<m>' with a range dash the time layer already treats
+# as one ('-', U+2013, '~'; kieu_thoi_gian.hour_range_in_text), optional
+# spaces around the dash, and an optional hour marker attached to either
+# endpoint ('h', 'gio'/'giờ', '시', '시간', ':MM'). The token starts on
+# a word boundary and is not preceded by a digit or a dash, so a date
+# range ('1-31/08', '2026-1-3') never counts as an hour range.
+_KHOANG_GIO_MOT_CHU_SO_RE = re.compile(
+    r"(?<![\w-])(\d{1,2})(?:h|gio|giờ|시|시간|:\d{2})?\s*[-–~]\s*"
+    r"(\d{1,2})(?:h|gio|giờ|시|시간|:\d{2})?(?!\w)")
+
+
+def _neo_gio_mot_chu_so(chu_so: str, cau_chuan: str, cau_bo_dau: str) -> Optional[_Neo]:
+    """Anchor a one-digit hour value inside a real hour-range token.
+
+    The digit anchors only when it is exactly one endpoint of a
+    '<n>-<m>' token in the question, at that digit's own position;
+    both endpoints must be plausible hours (0-23, increasing), so a
+    date range never anchors a lone digit. A lone digit outside such
+    a token ('7 cai', 'line 3', '3') stays unanchored (None).
+    """
+    for cau in (cau_chuan, cau_bo_dau):
+        if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+            break  # positions on the accent-free copy do not map back
+        vi_tri = []
+        for m in _KHOANG_GIO_MOT_CHU_SO_RE.finditer(cau):
+            dau, cuoi = int(m.group(1)), int(m.group(2))
+            if not 0 <= dau <= 23 or not 0 <= cuoi <= 23 or dau >= cuoi:
+                continue
+            if m.group(1) == chu_so:
+                vi_tri.append((m.start(1), m.end(1)))
+            elif m.group(2) == chu_so:
+                vi_tri.append((m.start(2), m.end(2)))
+        if vi_tri:
+            hoa = _CAU_HOA.get()
+            goc = hoa if isinstance(hoa, str) and len(hoa) == len(cau_chuan) and hoa.lower() == cau_chuan else cau_chuan
+            nv = goc[vi_tri[0][0]:vi_tri[0][1]].strip() or None
+            return _Neo(nv, tuple(vi_tri)) if nv else None
+    return None
+
+
 def _neo(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[_Neo]:
     """Gia tri LLM tra la chuoi con cua cau (tren ranh tu) -> _Neo; khong neo duoc -> None (truong bi bo, khong doan)."""
     if not isinstance(gia_tri, str):
         return None
     g = _chuan(gia_tri)
-    if len(g) < _CUM_TOI_THIEU or len(g) > _CUM_TOI_DA:
+    if len(g) < _CUM_TOI_THIEU:
+        # A one-digit hour anchors only inside a real hour-range token
+        # ('7' of '7-9'); any other short value stays unanchored.
+        if len(g) == 1 and g.isdigit():
+            return _neo_gio_mot_chu_so(g, cau_chuan, cau_bo_dau)
+        return None
+    if len(g) > _CUM_TOI_DA:
         return None
     ms = _cac_khop_ranh_tu(g, cau_chuan)
     if not ms and len(g) >= _CUM_NGAN:
