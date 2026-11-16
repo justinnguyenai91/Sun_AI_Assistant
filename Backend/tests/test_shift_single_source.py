@@ -88,9 +88,9 @@ WRAPPED = [{"workCalendarSummaryItem": SEGS}]
 CFG = [{"code": "ST00000001", "paramValue": "06:00:00"}]
 
 
-def pscan(day, hhmm, qty):
+def pscan(day, hhmm, qty, line="CA01"):
     t = _utc(day, hhmm)
-    return {"factoryCode": "TMS", "lineCode": "CA01", "modelCode": "M9", "serialQty": qty,
+    return {"factoryCode": "TMS", "lineCode": line, "modelCode": "M9", "serialQty": qty,
             "finalYn": "Y", "reflect": "Y",
             "productionTime": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
 
@@ -103,14 +103,18 @@ SCANS = [pscan(DAY, "05:30", 50), pscan(DAY, "06:30", 5), pscan(DAY, "12:00", 3)
 class Mes:
     """Fake MES service: one calendar reply shape for every caller."""
 
-    def __init__(self, cal_items):
+    def __init__(self, cal_items, scans=None, fail_cal=False):
         self.cal_items = cal_items
+        self.scans = SCANS if scans is None else scans
+        self.fail_cal = fail_cal
 
     async def fetch(self, factory, path, params, token=None):
         if path == "/work-calendar/search":
+            if self.fail_cal:
+                raise RuntimeError("fake MES calendar failure")
             return _Rows(self.cal_items)
         if path == SCAN_PATH:
-            return _Rows(SCANS)
+            return _Rows(self.scans)
         if path == "/factory-configuration/search":
             return _Rows(CFG)
         return _Rows()
@@ -119,16 +123,16 @@ class Mes:
 REAL_BAY = gio_vn.bay_gio
 
 
-async def run_turn(mes, start_symbol):
+async def run_turn(mes, start_symbol, now=NOW, day=DAY):
     """One production turn of the session: production_intraday with the
     tier-1 symbolic window the planner builds for that turn's phrasing."""
     svc = get_oee_service()
     saved = svc._fetch_all
     svc._fetch_all = mes.fetch
-    gio_vn.bay_gio = lambda x=None: NOW if x is None else REAL_BAY(x)
+    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
     try:
         with auth_plan.nguoi_hoi({"mes_token": "tok-gia"}):
-            window = {"start": start_symbol, "end": "bay_gio", "day": DAY.isoformat()}
+            window = {"start": start_symbol, "end": "bay_gio", "day": day.isoformat()}
             return await pi.run({"filters": {"factoryCode": "TMS"},
                                  "args": {"time_window": window}, "text": "x", "locale": "vi"})
     finally:
@@ -174,9 +178,15 @@ check("A turn3 (current_shift, wrapped calendar): source is the MES calendar",
 check("A both turns name the SAME source",
       source_of(t1.get("chat_text")) == source_of(t3.get("chat_text")),
       (source_of(t1.get("chat_text")), source_of(t3.get("chat_text"))))
-check("A both turns start 06:00 with the same total 10",
-      (t1.get("rows") or [{}])[0].get("start") == "06:00" and (t3.get("rows") or [{}])[0].get("start") == "06:00"
-      and (t1.get("rows") or [{}])[0].get("total") == 10 and (t3.get("rows") or [{}])[0].get("total") == 10,
+# V2A correction (flagged in CAN-S2): the V1 wording of this check asserted
+# that turn 3 also starts 06:00 with total 10. That was the root coincidence
+# itself (the K1 fallback window covers the whole day and the config hour
+# coincides with shift 1), not the semantics: at 19:41 the running shift is
+# SHIFT 2 from 18:00, exactly as the flat control case C below asserts for
+# the same calendar. With the wrapper read, A must equal C.
+check("A turn1 starts 06:00 total 10; turn3 (running shift) starts 18:00 total 2, as in C",
+      (t1.get("rows") or [{}])[0].get("start") == "06:00" and (t1.get("rows") or [{}])[0].get("total") == 10
+      and (t3.get("rows") or [{}])[0].get("start") == "18:00" and (t3.get("rows") or [{}])[0].get("total") == 2,
       (t1.get("rows"), t3.get("rows")))
 
 # ---------------------------------------------- B: no calendar at all
@@ -204,6 +214,60 @@ check("C turn1 (dau_ca, flat calendar): source is the MES calendar, 06:00, total
 check("C turn3 (current_shift, flat calendar): source is the MES calendar, 18:00, total 2",
       source_of(t3.get("chat_text")) == "lich" and (t3.get("rows") or [{}])[0].get("start") == "18:00"
       and (t3.get("rows") or [{}])[0].get("total") == 2, (t3.get("chat_text"), t3.get("rows")))
+
+# ------------------------------------------- D: wrapped but EMPTY calendar
+# A summary record whose segment list is empty is an empty calendar (K1
+# semantics, DE-SHIFT-1NGUON section 3.4): both turns fall back to the
+# factory configuration, exactly like the no-record case B. It must NOT be
+# read as a calendar error.
+t1, t3 = two_turns([{"workCalendarSummaryItem": []}])
+check("D turn1 (dau_ca, wrapped-empty calendar): source is the factory configuration",
+      source_of(t1.get("chat_text")) == "factory_config", t1.get("chat_text"))
+check("D turn3 (current_shift, wrapped-empty calendar): source is the factory configuration, 06:00, total 10",
+      source_of(t3.get("chat_text")) == "factory_config"
+      and (t3.get("rows") or [{}])[0].get("start") == "06:00" and (t3.get("rows") or [{}])[0].get("total") == 10,
+      (t3.get("chat_text"), t3.get("rows")))
+
+# ------------------------------------------- E: calendar read ERROR
+# A failed calendar read is 'loi_lich' on both turns; it must not be
+# silently turned into an empty calendar (which would name the factory
+# configuration or the default instead).
+_mes_err = Mes(WRAPPED, fail_cal=True)
+t1 = asyncio.run(run_turn(_mes_err, "dau_ca"))
+t3 = asyncio.run(run_turn(_mes_err, "current_shift"))
+check("E turn1 (dau_ca, calendar error): source is loi_lich",
+      source_of(t1.get("chat_text")) == "loi_lich", t1.get("chat_text"))
+check("E turn3 (current_shift, calendar error): source is loi_lich",
+      source_of(t3.get("chat_text")) == "loi_lich", t3.get("chat_text"))
+
+# ------------------------------------------- F: overnight shift at 02:00
+# At 02:00 on the next calendar day the running shift is the previous
+# day's SHIFT 2 (18:00-06:00) from the wrapped reply: the window starts
+# 18:00 of the previous day, names the calendar, and counts the 19:00
+# scan (2) plus the 01:00 scan (4); the day-time scans are outside it.
+_next = DAY + timedelta(days=1)
+_now2 = datetime(_next.year, _next.month, _next.day, 2, 0, tzinfo=VN)
+_mes_f = Mes(WRAPPED, scans=SCANS + [pscan(_next, "01:00", 4)])
+t3 = asyncio.run(run_turn(_mes_f, "current_shift", now=_now2, day=_next))
+check("F current_shift at 02:00 (wrapped calendar): source is the MES calendar, start 18:00, total 6",
+      source_of(t3.get("chat_text")) == "lich"
+      and (t3.get("rows") or [{}])[0].get("start") == "18:00" and (t3.get("rows") or [{}])[0].get("total") == 6,
+      (t3.get("chat_text"), t3.get("rows")))
+
+# ------------------------------------------- G: line without its own calendar
+# The wrapped reply carries CA01's own shifts plus a factory-level SHIFT 2
+# (no line code). CA02 has no calendar of its own, so it runs on the
+# factory frame (E201): its 19:00 scan (3) counts from 18:00, its 12:00
+# scan (100) does not. On the K1 fallback (06:00) the total would be 105.
+_fac_seg = seg("", "D001002", "SHIFT 2", "18:00", "06:00", DAY)
+_mes_g = Mes([{"workCalendarSummaryItem": SEGS + [_fac_seg]}],
+             scans=[pscan(DAY, "19:00", 2), pscan(DAY, "19:00", 3, line="CA02"),
+                    pscan(DAY, "12:00", 100, line="CA02")])
+t3 = asyncio.run(run_turn(_mes_g, "current_shift"))
+check("G current_shift (wrapped, CA02 has no calendar): factory frame 18:00, source is the MES calendar, total 5",
+      source_of(t3.get("chat_text")) == "lich"
+      and (t3.get("rows") or [{}])[0].get("start") == "18:00" and (t3.get("rows") or [{}])[0].get("total") == 5,
+      (t3.get("chat_text"), t3.get("rows")))
 
 print("%s - %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), COUNT[0]))
 if FAILS:
