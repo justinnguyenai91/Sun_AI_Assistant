@@ -120,15 +120,30 @@ def sql_serials_in_lot(v=V):
     per row (S2: 6.48 s cold, 101k nodes, 129k buffers). The factory in the
     EXISTS / laterals is the $1 constant, not the node column, so both columns
     of the (factory, label_id) index are bound; f.po_factory_code = $1 is the
-    same set as f.po_factory_code = f.factory given f.factory = $1 (core_35)."""
+    same set as f.po_factory_code = f.factory given f.factory = $1 (core_35).
+
+    Lot-edges first (KHOAN-TRACE-LOT-SQL-V2): the V1 picked let the planner
+    reorder the joins and serve the PO first — on the real copy (lot 2611131,
+    1822 nodes, one model with 184 POs) it hash-joined the 184 POs with the
+    1822 lot nodes on factory alone (335,248 rows) and only then probed
+    kg_tt_edge 335,248 times (2.38M buffers at LIMIT 50 vs 129k before).
+    So a second MATERIALIZED CTE, lot_edges, joins lot_nodes to kg_tt_edge
+    on (src_type, src_id) + rel FIRST and materializes it; picked then only
+    joins lot_edges to fact_production_order on po_id = dst_id and filters
+    the model. A MATERIALIZED CTE is an optimization fence: the planner can
+    no longer join the PO to the nodes before the edge exists. One node
+    keeps at most the edges V1 already produced (one nhan_sp_thuoc_po edge
+    per serial in real data), so columns / order / semantics are unchanged."""
     return ("WITH lot_nodes AS MATERIALIZED (SELECT n.node_id, n.code, n.factory "
             "FROM {v}.kg_tt_node n WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' "
             "AND n.lot_no = $2::text), "
-            "picked AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, o.po_id, o.line_code, o.po_no "
+            "lot_edges AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, e.dst_id AS po_id "
             "FROM lot_nodes n "
             "JOIN {v}.kg_tt_edge e ON e.factory = n.factory AND e.rel = 'nhan_sp_thuoc_po' "
-            "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id "
-            "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = e.dst_id "
+            "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id), "
+            "picked AS MATERIALIZED (SELECT n.node_id, n.code, n.factory, o.po_id, o.line_code, o.po_no "
+            "FROM lot_edges n "
+            "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = n.po_id "
             "WHERE o.model_code = $3::text ORDER BY n.code LIMIT $4::int) "
             "SELECT p.code, s.workstation_code, s.scan_time_vn, "
             "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = $1::text "
