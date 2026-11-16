@@ -5260,6 +5260,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # the turn payload (a second note_plan here would break
                 # the single-note scan of test_1b4 S3).
                 _ds_missing = [e.missing] if isinstance(e, _dss.HoiLai) and getattr(e, "missing", None) else None
+                # KHOAN-CHON-MAY-V1 (A): a nhieu_may ask-back notes its structured candidates
+                # into this turn's record, so the next turn's selector window lists them. The
+                # note is read by turn_record.build at the single exit save; other HoiLai
+                # reasons carry no candidates and note nothing.
+                if isinstance(e, _dss.HoiLai) and getattr(e, "ly_do", None) == "nhieu_may":
+                    _cands_ds = getattr(e, "candidates", None)
+                    if _cands_ds:
+                        from app.planner import turn_record as _tr_cands
+
+                        _tr_cands.note_candidates(_cands_ds)
                 # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
                 # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
                 # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /
