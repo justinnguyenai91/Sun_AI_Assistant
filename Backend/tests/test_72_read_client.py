@@ -23,6 +23,7 @@ allowed read exactly one GET with the caller's own headers.
 Run: cd Backend && python tests/test_72_read_client.py
 """
 import base64
+from collections import Counter
 import asyncio
 import inspect
 import json
@@ -41,6 +42,7 @@ from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
 from app.mes_screens import catalog as cat  # noqa: E402
 from app.mes_screens import read_client as rc  # noqa: E402
+from app.mes_screens.role_screens import RoleScreens  # noqa: E402
 
 fails = 0
 total = 0
@@ -149,7 +151,7 @@ def blocked_reason(factory, screen_code, path, params, catalog):
     install(fake)
     try:
         run(rc.read_screen_api(factory, screen_code, path, params, HEADERS,
-                               catalog=catalog))
+                               catalog=catalog, role_screens=FULL_ROLE))
     except rc.ReadBlocked as exc:
         return exc.reason, len(fake.calls)
     finally:
@@ -158,6 +160,10 @@ def blocked_reason(factory, screen_code, path, params, catalog):
 
 
 SYNTH = make_catalog()
+
+FULL_ROLE = RoleScreens(role_code="R1", role_name="Role",
+                        screens={"SCR1": "Menu", "BI02050101": "Menu",
+                                 "NO_SUCH_SCREEN": "Menu"}, skipped=Counter())
 use_two_factory_env()
 
 sig_params = list(inspect.signature(rc.read_screen_api).parameters)
@@ -165,7 +171,7 @@ check("signature has no method parameter", "method" not in sig_params,
       "params=%r" % (sig_params,))
 check("signature matches the task contract",
       sig_params == ["factory", "screen_code", "path_template", "params",
-                     "headers", "catalog"], "params=%r" % (sig_params,))
+                     "headers", "catalog", "role_screens"], "params=%r" % (sig_params,))
 
 fake = FakeGateway()
 install(fake)
@@ -173,7 +179,7 @@ try:
     result = run(rc.read_screen_api(
         "FAC01", "SCR1", "/api/test/search",
         {"factoryCode": "FAC01", "from": "2026-01-01", "state": "A"},
-        HEADERS, catalog=SYNTH))
+        HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("allowed read calls the gateway exactly once", len(fake.calls) == 1,
@@ -197,7 +203,7 @@ fake = FakeGateway()
 install(fake)
 try:
     result = run(rc.read_screen_api("FAC01", "SCR1", "/api/test/search",
-                                    {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH))
+                                    {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("missing required_candidate still calls the gateway", len(fake.calls) == 1)
@@ -208,7 +214,7 @@ fake = FakeGateway()
 install(fake)
 try:
     result = run(rc.read_screen_api("FAC01", "SCR1", "/api/test/address/search",
-                                    {}, HEADERS, catalog=SYNTH))
+                                    {}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("segment 'address' (substring 'add') is not a write path",
@@ -237,7 +243,7 @@ fake = FakeGateway()
 install(fake)
 try:
     result = run(rc.read_screen_api("DJVN1", "SCR1", "/api/test/search",
-                                    {"factoryCode": "DJVN1"}, HEADERS, catalog=SYNTH))
+                                    {"factoryCode": "DJVN1"}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("second factory gets its own base URL",
@@ -256,7 +262,7 @@ for factory, want in (("FAC01", "http://tms.example.invalid/api/test/search"),
     install(fake)
     try:
         run(rc.read_screen_api(factory, "SCR1", "/api/test/search",
-                               {"factoryCode": factory}, HEADERS, catalog=SYNTH))
+                               {"factoryCode": factory}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
     finally:
         restore()
     check("base map keyed by routing key matches through api_code: %s" % factory,
@@ -267,7 +273,7 @@ fake = FakeGateway()
 install(fake)
 try:
     run(rc.read_screen_api("FAC01", "SCR1", "/api/test/search",
-                           {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH))
+                           {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("no per-factory base falls back to EXTERNAL_API_BASE_URL",
@@ -287,7 +293,7 @@ fake = FakeGateway()
 install(fake)
 try:
     run(rc.read_screen_api("FAC01", "SCR1", "/api/test/search",
-                           {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH))
+                           {"factoryCode": "FAC01"}, HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("screen path outside the prefix root is used as-is, prefix never added",
@@ -319,7 +325,7 @@ install(fake)
 try:
     result = run(rc.read_screen_api("FAC01", "SCR1", "/api/test/search",
                                     {"factoryCode": "F", "state": "A"},
-                                    HEADERS, catalog=SYNTH))
+                                    HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     restore()
 check("non-200 status is returned as the gateway reported it",
@@ -349,7 +355,7 @@ root.setLevel(logging.DEBUG)
 try:
     result = run(rc.read_screen_api("FAC01", "SCR1", "/api/test/search",
                                     {"factoryCode": "SECRET-PARAM-VALUE", "state": "A"},
-                                    HEADERS, catalog=SYNTH))
+                                    HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
 finally:
     root.removeHandler(handler)
     root.setLevel(old_level)
@@ -372,7 +378,7 @@ install(fake)
 try:
     result = run(rc.read_screen_api(
         "DJVN1", "BI02050101", "/api/rest/v1/factory-configuration/search",
-        {"factoryCode": "DJVN1"}, HEADERS, catalog=real))
+        {"factoryCode": "DJVN1"}, HEADERS, catalog=real, role_screens=FULL_ROLE))
 finally:
     restore()
 check("real callable API: exactly one GET to the full factory URL, base + catalog path",
