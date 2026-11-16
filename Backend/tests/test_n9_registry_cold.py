@@ -2,9 +2,16 @@
 """MUSE-N9-REG: domain_registry cold start and matching equivalence.
 
 (a) Cold start in a fresh subprocess -- get_registry() plus the first
-    nhieu_line.tim_cac_line call -- must take <= 0.8 s (median of 3 runs).
-    This is the cost that used to make every B65-5 probe subprocess pay
-    ~3.5 s of pure start-up.
+    nhieu_line.tim_cac_line call -- measured INTERLEAVED against the
+    prod reference tree in the same run (A,B,A,B,... >= 3 runs each side,
+    fresh subprocess each time, same python), median per side. PASS when
+    median_test <= 1.15 x median_ref. The ref tree comes from env
+    N9_REF_COMMIT, else the newest deploy-* tag (prod), taken with
+    git archive into a temp dir (no .env / groq_keys are read or copied).
+    When no ref tree can be obtained, the test prints
+    'N9 KHONG CO MOC PROD' and falls back to the absolute 0.8 s limit
+    (no automatic pass). This is the cost that used to make every B65-5
+    probe subprocess pay ~3.5 s of pure start-up.
 (b) Synonym matching must be IDENTICAL to the root implementation
     (sun/job 6ef9083c): every synonym in ontology.yaml is replayed in
     boundary contexts (Hangul/Latin/digit edges, excluded_before stems,
@@ -13,16 +20,21 @@
     recorded from the root code in fixtures/n9_registry_cold_fixture.json.
 (c) Mutation sensitivity: if _compile_synonyms is slowed down by
     recompiling every pattern in a loop, the (a) measurement must blow
-    past the 0.8 s limit -- i.e. the gate in (a) really catches a slow
-    registry build.
+    past the (a) threshold -- 1.15 x the prod ref median when a ref
+    tree is available, else 0.8 s -- i.e. the gate in (a) really catches
+    a slow registry build.
 
 Pure Python, offline. Code and comments in English.
 """
+import io
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.dirname(HERE)
@@ -32,6 +44,9 @@ from app.planner.domain_registry import get_registry  # noqa: E402
 from app.yaml_chat import nap_chat  # noqa: E402
 
 LIMIT_S = 0.8
+RATIO_LIMIT = 1.15
+REF_ENV = "N9_REF_COMMIT"
+REPO_ROOT = os.path.dirname(BACKEND)
 fails = 0
 total = 0
 
@@ -72,34 +87,112 @@ _dr._compile_synonyms = _slowed
 """
 
 
-def run_cold_once(extra=""):
-    program = _COLD_PROGRAM.format(backend=BACKEND)
+def run_cold_once(backend=BACKEND, extra=""):
+    program = _COLD_PROGRAM.format(backend=backend)
     if extra:
         lines = program.split("\n")
         # insert the patch right after the imports of domain_registry
         idx = lines.index("from app.planner.domain_registry import get_registry") + 1
         lines.insert(idx, extra)
         program = "\n".join(lines)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = backend + os.pathsep + env.get("PYTHONPATH", "")
     out = subprocess.run(
         [sys.executable, "-c", program],
-        cwd=BACKEND, capture_output=True, text=True, timeout=300,
+        cwd=backend, capture_output=True, text=True, timeout=300, env=env,
     )
     if out.returncode != 0:
         raise RuntimeError("cold-start subprocess failed: %s" % out.stderr[-500:])
     return float(out.stdout.strip().splitlines()[-1])
 
 
+def _latest_deploy_tag():
+    try:
+        out = subprocess.run(
+            ["git", "describe", "--tags", "--match", "deploy-*", "--abbrev=0"],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout.strip() or None
+
+
+def resolve_ref_tree():
+    """Return (commit, backend_dir, tmpdir) for the prod ref tree.
+
+    Ref commit: env N9_REF_COMMIT if set, else the newest deploy-* tag.
+    The tree comes from `git archive <commit> Backend` into a temp dir
+    (tracked files only -- no .env / groq_keys are read or copied).
+    Returns (None, None, None) when no ref tree can be obtained.
+    """
+    commit = os.environ.get(REF_ENV) or _latest_deploy_tag()
+    if not commit:
+        return None, None, None
+    try:
+        out = subprocess.run(
+            ["git", "archive", commit, "Backend"],
+            cwd=REPO_ROOT, capture_output=True, timeout=300,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None, None, None
+    if out.returncode != 0 or not out.stdout:
+        return None, None, None
+    tmpdir = tempfile.mkdtemp(prefix="n9_ref_")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(out.stdout), mode="r:") as tf:
+            tf.extractall(tmpdir)
+    except (tarfile.TarError, OSError, EOFError):
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return None, None, None
+    ref_backend = os.path.join(tmpdir, "Backend")
+    if not os.path.isfile(os.path.join(ref_backend, "app", "planner",
+                                       "domain_registry.py")):
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return None, None, None
+    return commit, ref_backend, tmpdir
+
+
 def part_a():
-    runs = [run_cold_once() for _ in range(3)]
-    med = statistics.median(runs)
-    print("cold runs (s):", [round(r, 3) for r in runs], "median", round(med, 3))
-    check("(a) cold start median <= 0.8 s", med <= LIMIT_S, med)
+    ref_commit, ref_backend, ref_tmp = resolve_ref_tree()
+    try:
+        if ref_backend is None:
+            print("N9 KHONG CO MOC PROD")
+            runs = [run_cold_once() for _ in range(3)]
+            med = statistics.median(runs)
+            print("cold runs (s):", [round(r, 3) for r in runs],
+                  "median", round(med, 3))
+            check("(a) cold start median <= 0.8 s (no prod ref)",
+                  med <= LIMIT_S, med)
+            return None
+        print("N9 ref commit (prod):", ref_commit)
+        test_runs, ref_runs = [], []
+        for _ in range(3):
+            test_runs.append(run_cold_once(BACKEND))
+            ref_runs.append(run_cold_once(ref_backend))
+        med_test = statistics.median(test_runs)
+        med_ref = statistics.median(ref_runs)
+        ratio = med_test / med_ref if med_ref else float("inf")
+        print("test runs (s):", [round(r, 3) for r in test_runs],
+              "median", round(med_test, 3))
+        print("ref runs (s):", [round(r, 3) for r in ref_runs],
+              "median", round(med_ref, 3))
+        print("ratio test/ref:", round(ratio, 3))
+        check("(a) cold start median <= 1.15 x prod ref median",
+              med_test <= RATIO_LIMIT * med_ref, ratio)
+        return med_ref
+    finally:
+        if ref_tmp:
+            shutil.rmtree(ref_tmp, ignore_errors=True)
 
 
-def part_c():
+def part_c(ref_med=None):
+    threshold = RATIO_LIMIT * ref_med if ref_med else LIMIT_S
     slowed = run_cold_once(extra=_SLOW_PATCH)
-    print("slowed-by-mutation cold run (s):", round(slowed, 3))
-    check("(c) recompile-in-a-loop mutation breaks the 0.8 s gate", slowed > LIMIT_S, slowed)
+    print("slowed-by-mutation cold run (s):", round(slowed, 3),
+          "threshold (s):", round(threshold, 3))
+    check("(c) recompile-in-a-loop mutation breaks the gate (slowed > %.3f s)" % threshold, slowed > threshold, slowed)
 
 
 # ---------------------------------------------------------------- (b) ----
@@ -227,9 +320,9 @@ def part_b():
           "%d mismatches" % mismatches)
 
 
-part_a()
+ref_med = part_a()
 part_b()
-part_c()
+part_c(ref_med)
 
 print(("DAT — %d loi / %d ca" if not fails else "HONG — %d loi / %d ca") % (fails, total))
 sys.exit(1 if fails else 0)
