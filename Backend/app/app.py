@@ -25,6 +25,7 @@ from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.ai import khung_tra_loi as ktl  # BAI 56: MOT noi dung cau cho nguoi dung (vi/en/ko)
 from app.planner import planner
 from app.planner import knowledge_gap
+from app.planner.time_expressions import safe_log_text
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
@@ -2054,7 +2055,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     _g3_bam = _hl_g3.sha256(",".join(sorted(_g3_ma or {})).encode("utf-8")).hexdigest()[:12] if _g3_ma else "-"
                     _g3_hoi = (_g3_ket_qua.get("hoi") or (None,))[0] if isinstance(_g3_ket_qua, dict) else None
                     logger.propagate = True
-                    logger.info("[G3] bong filters=%d hash=%s hoi=%s not_found=%d", len(_g3_ma or {}), _g3_bam, _g3_hoi,
+                    _g3_hoi_log = (_g3_hoi[0], safe_log_text(_g3_hoi[1]), len(_g3_hoi[2] or [])) if isinstance(_g3_hoi, tuple) and len(_g3_hoi) > 1 else safe_log_text(_g3_hoi)
+                    logger.info("[G3] bong filters=%d hash=%s hoi=%s not_found=%d", len(_g3_ma or {}), _g3_bam, _g3_hoi_log,
                                 len(_g3_ket_qua.get("not_found") or []) if isinstance(_g3_ket_qua, dict) else 0)
                     _nf_g3.DEM_G3["bong"] += 1
                     _g3_ket_qua = None
@@ -3417,7 +3419,7 @@ def _keep_user_time(original: str, rewritten: str, today=None) -> str:
     cleaned = _don_noi_le(_bo_cum_va_noi(str(rewritten), today, bo_now=False))
     if len(cleaned.split()) < 2:
         return rewritten
-    logger.info("[Rewriter] bo cum thoi gian tu bia: '%s' -> '%s'", rewritten, cleaned)
+    logger.info("[Rewriter] bo cum thoi gian tu bia: '%s' -> '%s'", safe_log_text(rewritten), safe_log_text(cleaned))
     return cleaned
 
 
@@ -3451,7 +3453,7 @@ def _keep_user_dates(original: str, rewritten: str, today=None) -> str:
     if len(low) == len(cleaned):
         vi_tri = max(low.rfind(d) for d in _DAU_NHA_MAY)
     fixed = (cleaned[:vi_tri] + " " + phrase + cleaned[vi_tri:]) if vi_tri > 0 else f"{cleaned} {phrase}"
-    logger.info("[Rewriter] giu moc ngay cua nguoi dung: '%s' -> '%s'", rewritten, fixed)
+    logger.info("[Rewriter] giu moc ngay cua nguoi dung: '%s' -> '%s'", safe_log_text(rewritten), safe_log_text(fixed))
     return fixed
 
 
@@ -3488,7 +3490,7 @@ def _keep_user_period(original: str, rewritten: str, today=None) -> str:
         return rewritten
     fixed = f"{cleaned} {phrase}"
     logger.warning("[Rewriter] doi ky '%s' thanh moc khac, da khoi phuc: '%s' -> '%s'",
-                   phrase, rewritten, fixed)
+                   safe_log_text(phrase), safe_log_text(rewritten), safe_log_text(fixed))
     return fixed
 
 
@@ -3607,10 +3609,10 @@ def _keep_user_central_time(original: str, rewritten: str, today=None) -> str:
             fixed = (base + " " + cum).strip()
         if not _khop_ky(fixed, o, today):
             logger.warning("[Rewriter] ky theo hom nay '%s' bi doi, sua khong duoc -> dung cau goc: '%s'",
-                           cum, rewritten)
+                           safe_log_text(cum), safe_log_text(rewritten))
             return original
         logger.warning("[Rewriter] ky theo hom nay '%s' bi doi, da tra nguyen van: '%s' -> '%s'",
-                       cum, rewritten, fixed)
+                       safe_log_text(cum), safe_log_text(rewritten), safe_log_text(fixed))
         return fixed
     except Exception as e:  # bo gac khong duoc lam hong ca buoc viet lai
         # chi ten loai loi: chuoi loi tho co the mang host/token (luat B54s)
@@ -4037,7 +4039,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception as _e_cho:
                     logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
                 if _ghep_cho:
-                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
+                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", safe_log_text(_ghep_cho))
                     user_input = _ghep_cho
         except _auth_plan.LOI_KHAI_BAO:
             raise
@@ -4080,7 +4082,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _msg_c = _them_khung_chua_toi(_msg_c, user_input, locale)  # B76: khung chua toi -> noi ro, van khong so
             if dau:
                 _msg_c = dau + "\n\n" + _msg_c
-            logger.info("[HoiLai] %s: %s", ly_do, str(user_input)[:160])
+            logger.info("[HoiLai] %s: %s", ly_do, safe_log_text(user_input))
             kiem_so.ghi_nguon(van_ban=_msg_c)
             await _persist_exchange(_msg_c)
             return JSONResponse(content={
@@ -4337,7 +4339,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _unknown_fac:
             _code = "unknown_factory"
             _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
-            logger.info("[NgoaiPhamVi] %s | %s", _code, str(user_input)[:200])
+            logger.info("[NgoaiPhamVi] %s | %s", _code, safe_log_text(user_input))
             await _persist_exchange(_msg)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -4387,7 +4389,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     if _rerun_target and _rerun_note_mod.plan_same_tool(tool_plan, saved_ctx or {}, _pending_for_rerun) and ((_ticket_refers and not _rerun_note_mod.plan_changes_parameter(tool_plan, saved_ctx or {})) or _rerun_note_mod.is_rerun(user_input)):
                         _rerun_question = _rerun_target
                         _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
-                        logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
+                        logger.info("[Rerun] rerunning: %s", safe_log_text(_rerun_question))
                         # MUSE-B108 v2: record the note on request state only; the single attachment point applies it.
                         try:
                             request.state.rerun_note = _rerun_note
@@ -4647,7 +4649,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     user_input, saved_ctx, locale,
                     allow_local=not _followup_without_llm(user_input),
                 )
-                logger.info(f"[Rewriter] meta={rewrite_meta} saved_ctx_keys={[k for k, v in saved_ctx.items() if v]}")
+                _rm = rewrite_meta if isinstance(rewrite_meta, dict) else {}
+                logger.info("[Rewriter] meta rewritten=%s is_followup=%s kind=%s saved_ctx_keys=%s", safe_log_text(_rm.get("rewritten")), _rm.get("is_followup"), _rm.get("kind"), [k for k, v in saved_ctx.items() if v])
                 # Only adopt the rewrite for actual follow-ups; a self-contained
                 # question keeps its original wording (rewrites can shift template matching).
                 if (
@@ -4665,7 +4668,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     effective_input = _keep_user_period(user_input, effective_input)
                     effective_input = _keep_user_dates(user_input, effective_input)
                     effective_input = _keep_user_central_time(user_input, effective_input)
-                    logger.info(f"[Rewriter] '{user_input}' -> '{effective_input}'")
+                    logger.info("[Rewriter] '%s' -> '%s'", safe_log_text(user_input), safe_log_text(effective_input))
         except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
         except Exception as e:
@@ -4702,7 +4705,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _dt.get("gop_y"):
             # H44=b (chu SP 14/10): log + request_log.answer_kind "gop_y" (qua intent.gop_y); KHONG ghi
             # message_feedback (vote bat buoc up/down, de ghi oan)
-            logger.info("[GopY] %s", str(user_input)[:200])
+            logger.info("[GopY] %s", safe_log_text(user_input))
 
         if _tuyen == "chat":
             # KHOAN-410A: how-to turn with no knowledge source -> fixed sentence, no LLM chat call
@@ -5513,7 +5516,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1B.3: with the selector on, the intent parser runs rules only (no second understanding call; the
         # switch lives in intent_pipeline, so the call keeps the parser's plain signature)
         intent = await intent_parser.parse(effective_input)
-        logger.info(f"[Intent] {intent}")
+        logger.info("[Intent] intent=%s source=%s query=%s", intent.get("intent") if isinstance(intent, dict) else None, intent.get("source") if isinstance(intent, dict) else None, safe_log_text(intent.get("raw_query") if isinstance(intent, dict) else ""))
 
         # Merge saved context with current request
         # original_input = loi NGUYEN VAN cua nguoi dung. Resolver dung no de
@@ -5617,7 +5620,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             planner_request["_khung_51"] = _r_mg["khung_51"]
         if _r_mg.get("hoi"):
             _nguon_mg, _cau_mg, _opts_mg = _r_mg["hoi"]
-            logger.info("[HoiLai] %s: %s", _nguon_mg, str(user_input)[:120])
+            logger.info("[HoiLai] %s: %s", _nguon_mg, safe_log_text(user_input))
             kiem_so.ghi_nguon(van_ban=_cau_mg)  # ma / ten may doc tu danh muc kho, khong qua LLM
             await _persist_exchange(_cau_mg)
             _tp_mg = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
@@ -5662,14 +5665,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _ten = _opts[0].get("ten_goi") or ""
                 ask_n = ktl.cau("ten_goi_mo_ho", locale, ten=_ten, n=len(_opts))
                 ask_n += _tgm.rut_gon_dong(["• **%s** (%s)" % (_tgm.nhan_lua_chon(o), _tgm.nhan_loai(o.get("loai"), locale)) for o in _opts], locale)
-                logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
+                logger.info("[HoiLai] ten goi mo ho '%s': %s", safe_log_text(_ten), [o.get("ma") for o in _opts])
             else:
                 # B65-7 L4 reviewer: "model front flange" — loai nguoi dung noi khong co ten nay; khong loc im lang
                 from app.planner.factory_registry import display_name as _ten_nm_sl
                 _sl = _tg["sai_loai"]
                 _opts = list(_sl.get("lua_chon") or [])
                 ask_n = _tgm.cau_hoi_sai_loai(_sl, _ten_nm_sl(str(_fc_tg)), locale)
-                logger.info("[HoiLai] ten goi sai loai '%s' (%s): %s", _sl.get("ten_goi"), _sl.get("loai"),
+                logger.info("[HoiLai] ten goi sai loai '%s' (%s): %s", safe_log_text(_sl.get("ten_goi")), _sl.get("loai"),
                             [o.get("ma") for o in _opts])
             kiem_so.ghi_nguon(van_ban=ask_n)  # B65-2: so lua chon + ma do ma dem / doc tu ban do ten goi
             await _persist_exchange(ask_n)
@@ -5718,7 +5721,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _tl = None if (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")) \
             else _cau_ky_tuong_lai(locale=locale, tool_plan=tool_plan, text=user_input)
         if _tl:
-            logger.info("[HoiLai] ky tuong lai: %s", str(user_input)[:120])
+            logger.info("[HoiLai] ky tuong lai: %s", safe_log_text(user_input))
             kiem_so.ghi_nguon(van_ban=_tl)  # cau co dinh, ngay do time_expressions tinh, khong qua LLM
             await _persist_exchange(_tl)
             return JSONResponse(content={
@@ -5735,7 +5738,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
         if _needs_period_question(tool_plan, saved_ctx or {}, time_result=time_result, text=user_input, rewritten=effective_input):
             ask_p = _hoi_ky(locale, time_result=time_result)
-            logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
+            logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", safe_log_text(user_input))
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -5761,7 +5764,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 ask_l = ktl.cau("hoi_sau_thieu_line", locale)
                 if _opts_l:
                     ask_l += "\n• " + "\n• ".join("**%s**" % x for x in _opts_l)
-                logger.info("[HoiLai] hoi sau thieu line: %s", str(user_input)[:120])
+                logger.info("[HoiLai] hoi sau thieu line: %s", safe_log_text(user_input))
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask_l)
                 return JSONResponse(content={
                     # surrogate le trong cau (vd "line FC\ud800") lam JSONResponse vo -> 500; thay bang "?"
@@ -5884,7 +5887,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         from app.planner.query_builder import QueryBuilder as _qb_bong
                         _runnable_bong = {str(t.get("entity")).strip() for t in _qb_bong()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
                         _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
-                        logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
+                        _mm_unsupported_log = [{"reason": u.get("reason"), "name": safe_log_text(u.get("name"))} if isinstance(u, dict) else safe_log_text(u) for u in (_plan_bong_result.get("unsupported") or [])]
+                        logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _mm_unsupported_log, _plan_bong_result.get("clarify"))
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
                     planner_response = await _execute_tra_kho_chon_lai(planner_request)
