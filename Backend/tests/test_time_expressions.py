@@ -219,8 +219,10 @@ CASES = [
     ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
     ("nam 2026 thang 9 ngay 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
     # Feb 29 does not exist in the stated year 2026: no single day may be
-    # invented in another year; the result is the stated year (the old read).
-    ("năm 2026 tháng 2 ngày 29", ("2026-01-01", "2026-12-31"), date(2028, 2, 29)),
+    # invented in another year, and no broader period either; a day that does
+    # not exist asks back, one rule for every impossible day (GS E333, E300;
+    # V5 item 2a, same as 31/9 in test_b64_5c_tester).
+    ("năm 2026 tháng 2 ngày 29", NONE, date(2028, 2, 29)),
     # The year-after form already read with the stated year; keep it pinned.
     ("tháng 9 ngày 5 năm 2026", ("2026-09-05", "2026-09-05"), date(2026, 3, 31)),
 ]
