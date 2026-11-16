@@ -133,7 +133,7 @@ tools:
   - name: lich_bao_tri
     entity: maintenance_schedule
     desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
-    contract: "It returns the maintenance plan list per machine: planned dates, and whether a job is done or overdue. Use it when the question asks to see the plan or schedule of a period or a machine, or which jobs are overdue. Do not use it for maintenance totals or the completion rate, because bao_tri reports those figures instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
+    contract: "It returns the maintenance plan list: the planned jobs, each with its machine, planned date, and whether it is done or overdue. Use it when the question asks to see the plan or schedule of a period or a machine, or which jobs are overdue. Do not use it for maintenance totals or the completion rate, because bao_tri reports those figures instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
     group_by: []
 
   - name: hang_dang_ve
