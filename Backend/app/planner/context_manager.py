@@ -333,6 +333,32 @@ def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _number_checked(response_json: Any) -> bool:
+    """True when the stored assistant answer went through the number gate.
+
+    The gate record lives at response_json["kiem_so"]["chan"] and is only
+    written when the gate actually ran (kiem_so.py adds "chan" only when the
+    gate result is not None); "hanh_dong" names what the gate did. Anything
+    unreadable or missing the gate action counts as unchecked: an unchecked
+    number must never reach the LLM through chat history.
+    """
+    try:
+        if isinstance(response_json, str):
+            import json as _json
+            response_json = _json.loads(response_json)
+        if not isinstance(response_json, dict):
+            return False
+        kiem_so = response_json.get("kiem_so")
+        if not isinstance(kiem_so, dict):
+            return False
+        chan = kiem_so.get("chan")
+        return isinstance(chan, dict) and "hanh_dong" in chan
+    except Exception:  # noqa: BLE001
+        # Unreadable gate record: fail closed, the message counts as unchecked.
+        return False
+
+
+
 class ContextManager:
     """Manages conversation context and session state."""
     
@@ -454,6 +480,8 @@ class ContextManager:
                               exclude_request_id: Optional[str] = None) -> list:
         """B88: `limit` tin gan nhat cua phien (cu -> moi) dang [{"role", "content"}], bo tin cua luot dang chay
         (exclude_request_id). DB tat / loi -> [] (chat van chay, chi thieu ngu canh).
+        E321-P1: assistant rows also carry number_checked (True when the stored answer went through the
+        number gate); user rows carry no mark.
 
         Chi lay hoi thoai CUA user_id (khop chinh xac nhu history.phien_hop_le, ke ca an danh = None): session_id
         khong UNIQUE, hai nguoi tao cung sid gan nhu cung luc khong duoc tron lich su (tester B88)."""
@@ -462,7 +490,7 @@ class ContextManager:
             async with get_db_session() as db:
                 if db is None:
                     return []
-                q = (select(Message.role, Message.content, Message.request_id)
+                q = (select(Message.role, Message.content, Message.request_id, Message.response_json)
                      .join(Conversation, Message.conversation_id == Conversation.id)
                      .where(Conversation.session_id == session_id, chu)
                      .order_by(Message.id.desc()).limit(int(limit) + 4))
@@ -472,8 +500,17 @@ class ContextManager:
         except Exception as e:
             logger.error("Error reading messages: %s", type(e).__name__)
             return []
-        out = [{"role": r[0], "content": r[1]} for r in rows
-               if not (exclude_request_id and r[2] == exclude_request_id)]
+        out = []
+        for r in rows:
+            if exclude_request_id and len(r) > 2 and r[2] == exclude_request_id:
+                continue
+            item = {"role": r[0], "content": r[1]}
+            if r[0] == "assistant":
+                # E321-P1: mark whether this answer went through the number gate.
+                # User rows need no mark. Short rows (older fakes) carry no
+                # response_json and count as unchecked.
+                item["number_checked"] = _number_checked(r[3] if len(r) > 3 else None)
+            out.append(item)
         return list(reversed(out[:int(limit)]))
 
     async def recent_turns(self, session_id: str, user_id: Optional[str] = None, limit: int = 3,
