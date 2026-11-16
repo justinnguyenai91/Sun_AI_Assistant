@@ -607,7 +607,34 @@ def _b58tg_doi_co_chu_dich(s, d, a, b):
     return False
 
 
+# GS E313: intended KOEN changes, exact strings only (any other diff stays red).
+# A - KOEN V3 step 3: a day-part phrase that is the whole time anchor reads as today.
+_KOEN_DAY_PART_TODAY = {
+    "this morning": "this morning", "this morning output": "this morning",
+    "this afternoon": "this afternoon", "this afternoon output": "this afternoon",
+    "this evening output": "this evening",
+}
+# B - KOEN V5 item 1: a day-part bound by an anchor word asks back instead of the whole day.
+_KOEN_ANCHORED_ASK_BACK = {
+    "설비 EOLE 1 오늘 아침부터 지금까지 시리얼 몇 개", "오늘 아침부터 지금까지 생산량", "오늘 아침부터 정지",
+}
+
+
+def _koen_doi_co_chu_dich(s, a, b):
+    if s in _KOEN_DAY_PART_TODAY:
+        return a is None and b is not None and b["key"] == "today" and b["text"] == _KOEN_DAY_PART_TODAY[s]
+    if s in _KOEN_ANCHORED_ASK_BACK:
+        return a is not None and a["key"] == "today" and a["text"] == "오늘" and b is None
+    # C - same day, the span now covers the whole phrase.
+    if s == "오늘 아침":
+        return (a is not None and b is not None and a["text"] == "오늘" and b["text"] == "오늘 아침"
+                and (a["from"], a["to"], a["key"]) == (b["from"], b["to"], b["key"]))
+    return False
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if _koen_doi_co_chu_dich(s, a, b):
+        return True
     if _b58tg_doi_co_chu_dich(s, d, a, b):
         return True
     if _b65_8bb_doi_co_chu_dich(s, d, a, b):
