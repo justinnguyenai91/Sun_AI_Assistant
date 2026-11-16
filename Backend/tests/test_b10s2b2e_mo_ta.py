@@ -31,6 +31,7 @@ TEN_ENTITY = [
     ("lich_bao_tri", "maintenance_schedule"), ("hang_dang_ve", "inbound_delivery"), ("hoi_sau", "root_cause"),
     ("truy_vet", "trace"), ("danh_muc", "catalogue"),  # KHOAN-NHOM-0811 danh_muc, GS E69
     ("dem_serial", "serial_count"), ("tra_kho", "warehouse_query"),
+    ("man_hinh", "mes_screen"),  # 411A MES screen tool, GS E395 (E300)
 ]
 CO_TAT = ["0", "", None, "false", "off", "no", " 0 ", "bat"]
 CO_BAT = ["1", "true", " TRUE ", "yes", "on"]
@@ -110,7 +111,7 @@ def case_b_c():
 
 def case_d(doc):
     thuc = [(t.get("name"), t.get("entity")) for t in doc.get("tools") or [] if isinstance(t, dict)]
-    check("(d) 20 ten/entity giu nguyen va dung thu tu", thuc == TEN_ENTITY)
+    check("(d) %d ten/entity giu nguyen va dung thu tu" % len(TEN_ENTITY), thuc == TEN_ENTITY)
     if thuc != TEN_ENTITY:
         print("     thuc te:", thuc)
 

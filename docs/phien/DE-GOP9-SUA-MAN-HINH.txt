@@ -1,0 +1,23 @@
+KHOAN-GOP9-SUA-MAN-HINH (M2) — hang A, sua cay gop dot 9 truoc DEPLOY SAN SANG (GS E395 muc 1a) — S2 17/11. Mot nhom (E84): ung vien man hinh (4.10b/411A/411B) vi pham BAI 54 + test 411B in "SAI " o dot bien.
+GOC: cay gop dot 9 + sua S2 58aa61e7 (doc 4.6, ghim lint 2979, b10s2b2e man_hinh — GS E395 b) + de nay, tren muse/M2-TICHHOP (S2 ghi commit luc giao). (Doc 4.6 va ghim lint/b10s2b2e S2 tu lam rieng — KHONG thuoc vong nay.)
+LOI (tang 1 dot 9, chay cap dot8/dot9 cung gio; dot 8 DAT ca 4 bo):
+- test_bai54_v5 R1: app.py:5280 tu ghep {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}; role_screens.py:228 _cache_key doc headers.get("Authorization").
+- test_bai54_v5 R4: role_screens.py:316 `except Exception` quanh luot MES -> RoleUnknown("request_error") nuot LOI_KHAI_BAO.
+- test_bai54_v5_tester Q2: role_screens.py:228 'Authorization'.
+- test_bai54_quet_dong: screen_service.py:48 `import inspect` (module phan chieu; dung o :109, :212 inspect.isawaitable); app.py:_analyze_impl@5280 loi goi ham doc chua duoc quet dong/thay qua /analyze.
+- test_73_screen_lookup / test_73b_screen_plan: ket qua cuoi DAT nhung phan dot bien in dong bat dau "SAI " -> run_all cham do gia.
+VIEC (sua dung THAT BAI 54, khong lach ratchet):
+1) app.py:5280: KHONG tu ghep Bearer. Header lay qua ham cong khai cua auth_plan nhu moi duong MES chung (auth_plan.authorization — xem mes_api_adapter.py:520-522, oee_service.py:426; token nguoi dung, khong token dich vu tren duong man hinh — ghi ly do neu khac). Loi goi ham doc o _analyze_impl phai duoc quet dong tiem (test_bai54_quet_dong muc (1)) — doc test de biet cach dang ky, khong mien ngam.
+2) role_screens._cache_key: khong lay tu Authorization tho; dung dinh danh da xac thuc qua auth_plan (vd auth_plan.khoa_token(auth_plan.token_nguoi_hoi()) nhu oee_service.py:442). Cache khong bao gio tron hai nguoi dung (test: hai token khac -> hai khoa; khong token -> khong dung chung voi nguoi co token).
+3) role_screens.py:316: except hep — auth_plan.LOI_KHAI_BAO noi len nguyen (bao loi khai bao), chi loi mang/HTTP that moi thanh RoleUnknown("request_error"). Grep cung file + screen_service cac `except Exception` khac quanh luot MES -> cung luat.
+4) screen_service.py: bo `import inspect` neu chi de do awaitable (thay bang cach khong phan chieu, ghi ly do); khong doi hanh vi sync/async.
+5) test_73 / test_73b / test_73c (S2 do lai 73c sau khi them doc 4.6: DAT 105/105 nhung 5 dong "SAI " o dot bien E180/P1/P2 — run_all.py:22 dem moi dong "SAI " la loi): phan dot bien in nhan khong bat dau "SAI " (vd "DOT BIEN do dung:"), ket qua that van tinh dung; khong doi ky vong nao.
+6) Test FILE MOI (ten tieng Anh, 0$, MES gia): header man hinh qua auth_plan; khoa cache theo token; LOI_KHAI_BAO noi len qua get_role_screens/answer_screen_question; loi mang -> RoleUnknown. Dot bien: khoi phuc ghep Bearer tay / except Exception -> test do (va bai54 do).
+NGHIEM THU CHU SP (E371/E300): grep test_32r*/CT-*/fixture_duyet + test_410b_role_screens, test_411c_screen_chat, test_73c, test_70 ve header/cache/RoleUnknown: ca cu nao doi ky vong -> DUNG, CAN-S2.
+GUARD (python cua Muse + stub; S2 chay lai .venv xen ke goc/patch): test_bai54_v5, test_bai54_v5_tester, test_bai54_quet_dong, test_bai54_v5b_tester, test_73_screen_lookup, test_73b_screen_plan, test_73c_screen_service, test_410b_role_screens, test_411c_screen_chat, test_70_screen_acceptance, test_screen_row_list, test moi.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO, khong MES that.
+FILE SO HUU: Backend/app/app.py (M2 GIU tu E395; CHI duong man hinh quanh :5270-5300), Backend/app/mes_screens/role_screens.py, Backend/app/mes_screens/screen_service.py, Backend/tests/test_73_screen_lookup.py, Backend/tests/test_73b_screen_plan.py, Backend/tests/test_73c_screen_service.py + test moi + 1 dong run_all.py. KHONG auth_plan.py (chi doc; can sua -> DUNG, CAN-S2), KHONG test_bai54_* (ratchet chu SP, khong doi), KHONG hieu_cau (M1), build_core (M3), dem_serial_service/kieu_thoi_gian (M4), test_b10s2b2e_mo_ta/test_pr_prompt_lint (S2).
+Code + chu thich + commit 100% tieng Anh (luat 10).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M2. AP_PATCH chi sau khi S2 cham DAT.
+XONG.txt: diff, bang 4 bo bai54 + 73/73b truoc/sau, test + dot bien, guard, chi phi.
+GS E396: DAT. Dung THAT BAI 54, khong lach ratchet; test cache hai token -> hai khoa BAT BUOC; doi nhan dot bien 73/73b/73c CHI doi chu in (khong doi dieu kien/ket qua) — ghi diff tung dong trong XONG.

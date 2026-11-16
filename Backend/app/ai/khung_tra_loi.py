@@ -21,7 +21,6 @@ import math
 import re
 import unicodedata
 from datetime import date
-from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -344,71 +343,20 @@ def la_cot_ty_le(c: Any) -> bool:
             or "Tact" in c)
 
 
-def _column_order(rows: List[dict]) -> List[Any]:
-    """Columns of a table in first-appearance order. Shared by
-    _quantity_columns and dong_bang_man_hinh so both collect the table
-    columns the same way instead of each looping over the rows."""
-    columns: List[Any] = []
-    for row in rows:
-        for column in row.keys():
-            if column not in columns:
-                columns.append(column)
-    return columns
-
-
-def _quantity_columns(rows: List[dict]) -> List[Any]:
-    """Quantity columns of a table, in first-appearance order: columns with
-    at least one real (non-bool) number, excluding version/ordercount and
-    ratio columns (never summed). Shared by _dong_bang (totals) and
-    dong_bang_man_hinh (per-row values) so both pick the same columns."""
-    return [c for c in _column_order(rows)
-            if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
-            and str(c).lower() not in ("version", "ordercount") and not la_cot_ty_le(c)]
-
-
-def _format_exact_number(value: Any, vi: bool) -> str:
-    """One row value printed exactly as stored: no rounding, only trailing
-    zeros after the decimal point are dropped. Thousand / decimal separators
-    follow _fmt (vi: 1.698.143,766; en/ko: 1,698,143.766). Unlike _fmt, which
-    rounds to 2 decimals, this keeps every digit of the value: floats go
-    through Decimal(str(value)) (the shortest repr that round-trips), and
-    ints are printed digit by digit so a large int loses no precision to
-    float(). Non-finite floats and other types fall back to str(value)."""
-    if isinstance(value, bool):
-        return str(value)
-    if isinstance(value, int):
-        plain = str(value)
-    elif isinstance(value, float):
-        if not math.isfinite(value):
-            return str(value)
-        plain = format(Decimal(str(value)), "f")
-    else:
-        return str(value)
-    sign = "-" if plain.startswith("-") else ""
-    plain = plain.lstrip("-")
-    if "." in plain:
-        int_part, frac_part = plain.split(".", 1)
-        frac_part = frac_part.rstrip("0")
-    else:
-        int_part, frac_part = plain, ""
-    groups: List[str] = []
-    while int_part:
-        groups.append(int_part[-3:])
-        int_part = int_part[:-3]
-    thousand_sep = "." if vi else ","
-    out = sign + thousand_sep.join(reversed(groups))
-    if frac_part:
-        out += ("," if vi else ".") + frac_part
-    return out
-
-
 def _dong_bang(rows: List[dict], lang: str) -> str:
     """'Đã lấy N dòng dữ liệu — tổng: <cot so luong> = X; ...' — tong 3 cot SO LUONG dau tien (cot ty le khong cong;
     ty le toan bang lay tu nhan dinh, dong_nhan_dinh)."""
     from app.ai import nhan_dinh as _nd
     from app.planner import chi_so as _chi_so
     from app.response_blocks import column_label
-    so = _quantity_columns(rows)
+    cols: List[Any] = []
+    for r in rows:
+        for c in r.keys():
+            if c not in cols:
+                cols.append(c)
+    so = [c for c in cols
+          if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+          and str(c).lower() not in ("version", "ordercount") and not la_cot_ty_le(c)]
     bits = []
     for c in so[:3]:
         # chi_so.so: int qua lon (10**400) / NaN / inf -> None (float() tran se nem OverflowError, vo ca cau)
@@ -449,58 +397,10 @@ def cau_toi_thieu(so_dong: Any, locale: Any) -> str:
 # path, parameter names + values, VN period). No numbers are computed
 # here: row totals come from _dong_bang, which reads the rows.
 
-# Cap on the per-row listing: a screen answer stays short and readable,
-# while the full table is still returned in planner_result data, so no
-# data is lost by listing only the first rows.
-MAX_LISTED_SCREEN_ROWS = 10
-
-
 def dong_bang_man_hinh(rows, locale):
-    """Table line for screen rows: row count + totals of quantity columns,
-    followed by one line per row (label + the same numeric columns).
-    Each per-row value is printed exactly as stored
-    (_format_exact_number: no rounding, only trailing zeros dropped), while
-    the totals line still comes from _dong_bang unchanged. Rows without a
-    text label or without a readable number are not listed; with no label
-    column or no numeric column the old sentence is kept."""
-    clean_rows = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
-    lang = _lang(locale)
-    base = _dong_bang(clean_rows, lang)
-    num_cols = _quantity_columns(clean_rows)[:3]
-    if not clean_rows or not num_cols:
-        return base
-    label_col = None
-    for column in _column_order(clean_rows):
-        if any(isinstance(r.get(column), str) and str(r.get(column)).strip() for r in clean_rows):
-            label_col = column
-            break
-    if label_col is None:
-        return base
-    from app.planner import chi_so as _chi_so
-    from app.response_blocks import column_label
-    lines = []
-    for row in clean_rows:
-        name = str(row.get(label_col)).strip() if isinstance(row.get(label_col), str) else ""
-        if not name:
-            continue
-        bits = []
-        for column in num_cols:
-            raw = row.get(column)
-            if not (isinstance(raw, (int, float)) and not isinstance(raw, bool)):
-                continue
-            value = _chi_so.so(raw)
-            if value is None or not math.isfinite(value):
-                continue
-            bits.append("%s = %s" % (column_label(str(column), lang),
-                                      _format_exact_number(raw, lang == "vi")))
-        if bits:
-            lines.append(cau("screen_row_line", locale, label=_sach_ten(name), values="; ".join(bits)))
-    if not lines:
-        return base
-    out = [base] + lines[:MAX_LISTED_SCREEN_ROWS]
-    if len(lines) > MAX_LISTED_SCREEN_ROWS:
-        out.append(cau("screen_rows_more", locale, n=len(lines) - MAX_LISTED_SCREEN_ROWS))
-    return "\n".join(out)
+    """Table line for screen rows: row count + totals of quantity columns."""
+    ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+    return _dong_bang(ds, _lang(locale))
 
 
 def cau_man_hinh_chan(reason, screen, locale, detail=""):
@@ -649,9 +549,6 @@ _CAU: Dict[str, tuple] = {
     "screen_source": _cau_chung("screen_source"),
     "screen_source_no_period": _cau_chung("screen_source_no_period"),
     "screen_why": _cau_chung("screen_why"),
-    # KHOAN-S70-LIET-KE-DONG: per-row listing of a screen table (text in ontology.yaml khung.cau_chung).
-    "screen_row_line": _cau_chung("screen_row_line"),
-    "screen_rows_more": _cau_chung("screen_rows_more"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)

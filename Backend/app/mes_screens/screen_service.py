@@ -111,58 +111,24 @@ async def _resolve_role(factory, user_email, headers, get_role):
     return result
 
 
-def _total_from_envelope(data):
-    """Total carried by a MES envelope, or None when it carries none.
-
-    Only reads the total keys ("total", then "totalElements") on the
-    outer envelope and on the inner "data" dict; row extraction stays
-    with _hang_tu_than, so this is not a second unwrap rule.
-    """
-    candidates = []
-    if isinstance(data, dict):
-        candidates.append(data)
-        inner = data.get("data")
-        if isinstance(inner, dict):
-            candidates.append(inner)
-    for envelope in candidates:
-        for key in ("total", "totalElements"):
-            value = envelope.get(key)
-            if isinstance(value, bool):
-                continue
-            if isinstance(value, int):
-                return value
-            if isinstance(value, float) and value.is_integer():
-                return int(value)
-            if isinstance(value, str) and value.strip().isdigit():
-                return int(value.strip())
-    return None
-
-
 def _rows_and_total(data, fallback_fields):
     """Split MES data into (rows, total, fields) without recomputing."""
-    # Rows come from the one shared envelope rule in
-    # mes_api_adapter._hang_tu_than (BAI 55), so the screen path reads
-    # the same {"data": [...]} / {"data": {"content": [...]}} envelopes
-    # as the domain path. The import is lazy: mes_api_adapter pulls in
-    # the planner/AI layers, which this module otherwise does not need.
-    from app.adapters.mes_api_adapter import _hang_tu_than
-    from app.adapters.mes_gateway import MesKhongDocDuoc
-
-    total = _total_from_envelope(data)
-    try:
-        rows = _hang_tu_than(data, "", "GET")
-    except MesKhongDocDuoc:
-        # Shape the shared rule cannot read: keep the old behaviour
-        # (one row, total from the envelope or the row count) instead
-        # of guessing or raising.
-        if isinstance(data, dict) and "rows" in data:
-            rows = data.get("rows") or []
-            if not isinstance(rows, list):
-                rows = [rows]
-        else:
-            rows = [data]
-    if total is None:
+    if isinstance(data, dict) and "rows" in data:
+        rows = data.get("rows") or []
+        if not isinstance(rows, list):
+            rows = [rows]
+        total = data.get("total")
+        if total is None:
+            total = len(rows)
+    elif isinstance(data, list):
+        rows = data
         total = len(rows)
+    elif data is None:
+        rows = []
+        total = 0
+    else:
+        rows = [data]
+        total = 1
     fields = []
     for row in rows:
         if isinstance(row, dict):
