@@ -1,0 +1,11 @@
+KHOAN-B65-KO-BUOI-HOILAI-V2 (M4) — tiep V1 (S2 cham SUA 17/11). Mot nhom: cau ko '<so>-<so> 오늘 오전/오후/저녁' NONE -> ASK.
+GOC: goc V1 41ce8b71 + patch V1 (0f6b825) + de nay, tren muse/M4-TICHHOP (S2 ghi commit luc giao).
+VIEC: lam dung 3 muc trong XONG-BO cua V1 (chep duoi). Khong doi code V1 tru khi muc 1/2 chi ra loi va sua nam trong time_expressions.hieu_thoi_gian khoi day-part; moi sua khac -> DUNG, CAN-S2.
+1) Phan tu moi key="time_window" loai="hoi_lai" co NHIEU noi doc khac ngoai 3 diem da kiem. Phai kiem truoc/sau tren 11 ca + doi chung (file:dong, test/probe): app.py:601 _bo_doc_co_khung_gio (any key=="time_window" -> True: cong khung gio dau_hieu_ca, nay doi False->True?); time_expressions.co_thoi_gian :2562 va bo_cum_thoi_gian :2566 (loai hoi_lai); thuc_the.py:1211; app.py:553/3269/3507/3560; cho_bo_sung.py:96; khung_vat_ngay.py:301; semantic_resolver.py:229/319; dau_hieu_ca.py:409; dem_serial_service.py:121; data_freshness.py:585; kiem_so.py:267/671 (doc CAU TRA LOI); chart_spec.py:78; ca_nhan.py:195; hieu_cau.py:552. Noi nao doi hanh vi ngoai y "hoi lai" -> ghi ro; neu sai -> DUNG, CAN-S2 (khong sua file ngoai so huu).
+2) Dieu kien GS E383 chua chung minh: "phieu LLM co gio thi phieu thang". Test/probe muc /analyze (fake LLM, 0$): cau '7-9 오늘 오후' + phieu LLM co khung gio 19:00-21:00 -> Sun dung phieu, KHONG hoi lai; phieu LLM khong gio -> hoi lai. Neu rule hoi lai chan truoc phieu -> DUNG, CAN-S2.
+3) Guard phai chay bang /home/sun_agent/sun/.venv/bin/python (luat), khong python3 he thong; chay ca cac bo vong 1 bo sot: test_safe_log_question, test_b58*, test_b65_8g (stub groq_keys ngoai cay nhu cac lan khac). Neu bo nao can kho MES 172.16.9.9 -> ghi BO QUA kem ly do.
+FILE SO HUU: CHI Backend/app/planner/time_expressions.py (khoi day-part) + test_b65_ko_buoi_hoi_lai.py + test moi. KHONG app.py (M1), kiem_so.py (M3), khung_tra_loi/ontology/screen_service (M2), ticket_adapter, kieu_thoi_gian.
+DIEU KIEN GS E383 (giu): chi duong rule co san; khong them cho doc cau tho sau LLM; phieu LLM co gio thi phieu thang. WIN '7-9 오늘 오후' = cau hoi chu SP, khong lam.
+CHI PHI (E372): 0$. Code + chu thich + commit 100% tieng Anh. Khong doi prompt.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M4.
+XONG.txt: bang muc 1 (noi doc, truoc/sau, file:dong), bang chung muc 2, guard .venv goc vs patch, chi phi.
