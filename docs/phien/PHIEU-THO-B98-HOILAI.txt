@@ -1,0 +1,113 @@
+GS E352 - phieu tho 2 ca DO hoi_lai B98-T1C (trich tu /tmp/gs_bien_the_ec5tyG/ids_s2-kenh.jsonl, 16/11 13:58 UTC). Truong: cau, kv, ra, plan, llm.
+
+=== v_b98_gio_vi2 ===
+cau: "Đếm số serial qua máy EOLE 1 8h-10h hôm nay"
+kv: {
+ "loai": "du_lieu",
+ "cong_cu": "dem_serial",
+ "nha_may": "TMS",
+ "from": "2026-11-16",
+ "to": "2026-11-16",
+ "group_by": null
+}
+ra: {
+ "loai": "hoi_lai",
+ "entity": "serial_count",
+ "ke_hoach": null,
+ "tool": "dem_serial",
+ "tw": null,
+ "missing": null
+}
+ly_do: [
+ "loai: ky vong ['du_lieu'], that hoi_lai"
+]
+ms: 7325
+plan: {
+ "kind": "data",
+ "tool": "dem_serial",
+ "entity": "serial_count",
+ "args": {
+  "factory": "TMS",
+  "equipment": "EOLE 1"
+ },
+ "time_result": {
+  "hoi_lai": "khong_ro",
+  "nguyen_van": "8h",
+  "phrase": "8h"
+ },
+ "khung": {
+  "kind": "data",
+  "chu_the": "san_xuat",
+  "tool": "dem_serial",
+  "args": {
+   "equipment": "EOLE 1"
+  },
+  "cum_ky_nguyen_van": "8h-10h hôm nay",
+  "chi_so": [
+   "so_serial"
+  ],
+  "doi_tuong": [
+   {
+    "nguyen_van": "EOLE 1",
+    "loai": "may"
+   }
+  ]
+ }
+}
+llm: "{\"loai_cau\":\"du_lieu\",\"cong_cu\":\"dem_serial\",\"chi_so\":[\"so_serial\"],\"y_dinh\":\"\",\"nha_may\":\"\",\"nha_may_nguyen_van\":\"\",\"thoi_gian\":{\"kieu\":\"trong_ngay\",\"nguyen_van\":\"8h-10h hôm nay\",\"don_vi\":\"\",\"vi_tri\":\"nay\",\"so_nguyen_van\":\"\",\"ngay_nguyen_van\":\"\",\"thang_nguyen_van\":\"\",\"nam_nguyen_van\":\"\",\"bat_dau\":\"gio\",\"ket_thuc\":\"gio\",\"gio_bat_dau_nguyen_van\":\"8h\",\"gio_ket_thuc_nguyen_van\":\"10h\",\"ca_nguyen_van\":\"\",\"tu_nguyen_van\":\"\",\"den_nguyen_van\":\"\"},\"doi_tuong\":[{\"loai\":\"may\",\"nguyen_van\":\"EOLE 1\"}],\"pham_vi\":[],\"chia_theo\":[],\"sap_xep\":{\"chieu\":\"\",\"so_luong_nguyen_van\":\"\"},\"phep_tinh\":{\"loai\":\"\",\"muc_tieu_nguyen_van\":\"\"},\"hien_thi\":{\"ten_ma\":\"\",\"bieu_do\":\"\",\"an_cot\":[]},\"tham_chieu\":\"khong\",\"thieu\":[],\"nguong\":{\"che_do\":\"\",\"nguyen_van\":[]},\"chua_hieu\":[]}"
+
+=== v_b98_gio_ko ===
+cau: "오늘 8시부터 10시까지 EOLE 1 기계를 지난 시리얼 개수를 세어 주세요"
+kv: {
+ "loai": "du_lieu",
+ "cong_cu": "dem_serial",
+ "nha_may": "TMS",
+ "from": "2026-11-16",
+ "to": "2026-11-16",
+ "group_by": null
+}
+ra: {
+ "loai": "hoi_lai",
+ "entity": "serial_count",
+ "ke_hoach": null,
+ "tool": "dem_serial",
+ "tw": null,
+ "missing": null
+}
+ly_do: [
+ "loai: ky vong ['du_lieu'], that hoi_lai"
+]
+ms: 6492
+plan: {
+ "kind": "data",
+ "tool": "dem_serial",
+ "entity": "serial_count",
+ "args": {
+  "factory": "TMS",
+  "equipment": "EOLE 1"
+ },
+ "time_result": {
+  "hoi_lai": "khong_ro",
+  "nguyen_van": "8시",
+  "phrase": "8시"
+ },
+ "khung": {
+  "kind": "data",
+  "chu_the": "san_xuat",
+  "tool": "dem_serial",
+  "args": {
+   "equipment": "EOLE 1"
+  },
+  "cum_ky_nguyen_van": "오늘 8시부터 10시까지",
+  "chi_so": [
+   "so_serial"
+  ],
+  "doi_tuong": [
+   {
+    "nguyen_van": "EOLE 1",
+    "loai": "may"
+   }
+  ]
+ }
+}
+llm: "{\"loai_cau\":\"du_lieu\",\"cong_cu\":\"dem_serial\",\"chi_so\":[\"so_serial\"],\"y_dinh\":\"\",\"nha_may\":\"\",\"nha_may_nguyen_van\":\"\",\"thoi_gian\":{\"kieu\":\"trong_ngay\",\"nguyen_van\":\"오늘 8시부터 10시까지\",\"don_vi\":\"\",\"vi_tri\":\"nay\",\"so_nguyen_van\":\"\",\"ngay_nguyen_van\":\"\",\"thang_nguyen_van\":\"\",\"nam_nguyen_van\":\"\",\"bat_dau\":\"gio\",\"ket_thuc\":\"gio\",\"gio_bat_dau_nguyen_van\":\"8시\",\"gio_ket_thuc_nguyen_van\":\"10시\",\"ca_nguyen_van\":\"\",\"tu_nguyen_van\":\"\",\"den_nguyen_van\":\"\"},\"doi_tuong\":[{\"loai\":\"may\",\"nguyen_van\":\"EOLE 1\"}],\"pham_vi\":[],\"chia_theo\":[],\"sap_xep\":{\"chieu\":\"\",\"so_luong_nguyen_van\":\"\"},\"phep_tinh\":{\"loai\":\"\",\"muc_tieu_nguyen_van\":\"\"},\"hien_thi\":{\"ten_ma\":\"\",\"bieu_do\":\"\",\"an_cot\":[]},\"tham_chieu\":\"khong\",\"thieu\":[],\"nguong\":{\"che_do\":\"\",\"nguyen_van\":[]},\"chua_hieu\":[]}"
