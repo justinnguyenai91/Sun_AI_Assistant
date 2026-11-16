@@ -360,26 +360,33 @@ def ask(client, text, rewritten):
         return r.status_code, {}
 
 
+def _busy(body):
+    return (body.get("intent") or {}).get("source") == "llm_busy" \
+        and str(body.get("chat_text") or "").startswith("Sun đang quá tải")
+
+
 def phan_d():
+    # GS E320 (b), source 1B.6 fdaecb82: /analyze runs the 1B selector first; when its LLM call fails (the fake
+    # chat_async here always raises) the request ends with the llm_busy reply. The rewriter / period-question path
+    # of B64-5 v3 is never reached on this path (that path is still covered by parts A/B/C).
     client = TestClient(appmod.app, raise_server_exceptions=False)
     for orig, rw in (("lỗi tuần 53 năm 2027", "lỗi 53 năm gần nhất"), ("lỗi tuần 3", "lỗi 3 tháng gần nhất"),
                      ("lỗi trước ngày 5/9", "lỗi 6 tháng gần nhất")):
         FC.store.clear()
         code, body = ask(client, orig, rw)
-        check("D1 %r -> rewriter duoc goi (dung duong viet lai)" % orig, RW["calls"] == [orig], RW["calls"])
-        check("D1 %r / %r -> hoi ky (%s)" % (orig, rw, code), code == 200 and body.get("needs_period") is True,
+        check("D1 %r -> rewriter not called (selector LLM failed first, 1B.6)" % orig, RW["calls"] == [], RW["calls"])
+        check("D1 %r -> 200 llm_busy, no period question (%s)" % (orig, code),
+              code == 200 and _busy(body) and not body.get("needs_period"),
               (code, body.get("needs_period"), str(body.get("chat_text"))[:80]))
         check("D1 %r -> 0 lan goi MES" % orig, MES == [], MES[:2])
-        # cau cho khong giu cum hoi_lai: luot sau tra "thang 8/2026" khong bi hoi ky lan nua
-        cho = FC.store.get(KEY)
-        check("D1 cau cho bo cum hoi_lai %r" % cho, isinstance(cho, str) and "hoi_lai" not in loai(cho) and "lỗi" in cho, cho)
-    # cau tiep noi khong hoi_lai -> ke thua / ky moi, van goi MES (khong hoi ky)
+        check("D1 %r -> no pending period question stored" % orig, FC.store.get(KEY) is None, FC.store.get(KEY))
     for orig, rw in (("còn tuần trước thì sao", "lỗi tuần trước"), ("thế còn TMS", "lỗi TMS tháng 9/2026")):
         FC.store.clear()
         code, body = ask(client, orig, rw)
-        check("D2 %r khong hoi ky (%s)" % (orig, code), code == 200 and not body.get("needs_period"),
+        check("D2 %r -> 200 llm_busy, no period question (%s)" % (orig, code),
+              code == 200 and _busy(body) and not body.get("needs_period"),
               (code, body.get("needs_period"), str(body.get("chat_text"))[:80]))
-        check("D2 %r goi MES >= 1 lan" % orig, len(MES) >= 1, len(MES))
+        check("D2 %r -> 0 MES calls (no guess on a failed understanding call)" % orig, MES == [], MES[:2])
 
 
 try:
