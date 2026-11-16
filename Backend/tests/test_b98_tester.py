@@ -756,8 +756,11 @@ def phan_t9():
             shutil.copytree(BACKEND, ban, ignore=bo_qua)
             os.makedirs(os.path.join(ban, "tests"))
             # B111-t1: ca hai file import helper _goi_analyze -> chep kem helper
+            # _ticket.py / _ticket_plan.py: test_dinh_tuyen_chung imports both (E158);
+            # without them the child copy dies on import and every mutation reads as a
+            # crash instead of a measured HONG.
             for f in ("test_dinh_tuyen_chung.py", "test_b98_tester.py", "_goi_analyze.py",
-                      "_fake_selector.py", "_mig_plan.py"):
+                      "_fake_selector.py", "_mig_plan.py", "_ticket.py", "_ticket_plan.py"):
                 shutil.copy2(os.path.join(HERE, f), os.path.join(ban, "tests", f))
             try:
                 for rel, doi in sua:

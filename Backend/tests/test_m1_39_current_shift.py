@@ -32,6 +32,7 @@ from app.ai import groq_keys, lich_ca, llm_router, synthesis  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from _goi_analyze import goi_analyze  # noqa: E402  (B111-t1: moi loi goi /analyze qua helper)
 import _fake_selector as fs  # noqa: E402
 import _ticket_plan as tp  # noqa: E402
 
@@ -149,7 +150,7 @@ def run_case(code, question, now, rows, loi_lich=False):
     SVC.loi_lich = loi_lich
     gio_vn.bay_gio = lambda *a, **k: now
     try:
-        r = CLIENT.post("/analyze", json={"input": question, "context": {
+        r = goi_analyze(CLIENT, "/analyze", json={"input": question, "context": {
             "mesToken": "token-test-m139", "locale": "vi", "factoryCode": "TMS",
             "session_id": "m139-" + code}}, headers={"Authorization": "Bearer " + KEY})
         try:
