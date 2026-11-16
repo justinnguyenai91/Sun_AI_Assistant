@@ -209,21 +209,17 @@ check("select wiring validate < align < rule", 0 <= _i_val < _i_align < _i_rule,
 # --- prompt: same 1b3 C2 shape, total size after the two desc changes ---
 try:
     from app.ai import groq_keys  # noqa: E402
-    from app.planner import time_understanding as _tu  # noqa: E402
     _CALLS = []
 
     async def _fake_chat(payload, timeout=None):
         _CALLS.append(payload)
         return {"choices": [{"message": {"content": json.dumps({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}, "khung": {"thoi_gian": {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc", "nguyen_van": "hom qua"}}})}, "finish_reason": "stop"}]}
 
-    async def _fake_time(text, locale="vi"):
-        return {"kieu": "khong_co"}
-
-    _orig_chat, _orig_keys, _orig_time = groq_keys.chat_async, groq_keys.has_keys, _tu.understand_time
-    groq_keys.chat_async, groq_keys.has_keys, _tu.understand_time = _fake_chat, lambda: True, _fake_time
+    _orig_chat, _orig_keys = groq_keys.chat_async, groq_keys.has_keys
+    groq_keys.chat_async, groq_keys.has_keys = _fake_chat, lambda: True
     _turns = [{"question": "san luong TMS hom qua", "answer": {"query_type": "report", "entity": "production", "execution_plan": {"entity": "production", "filters": {"factoryCode": "FAC01", "from": "2026-11-02", "to": "2026-11-02"}}, "result_rows": 4}}, {"question": "xin chao", "answer": {"query_type": None, "entity": None, "execution_plan": None, "result_rows": None}}, {"question": "theo tung line", "answer": {"query_type": "report", "entity": "production", "execution_plan": {"entity": "production", "group_by": ["line"], "filters": {"factoryCode": "FAC01", "from": "2026-11-02", "to": "2026-11-02"}}, "result_rows": 12}}, {"question": "con defect thi sao", "answer": {"query_type": "report", "entity": "defect", "execution_plan": {"turn_record": {"question_type": "data", "tool": "loi", "entity": "defect", "factory": "FAC01", "period": {"kind": "ky_lich", "from": "2026-11-02", "to": "2026-11-02"}, "rows": 7}}, "result_rows": 7}}]
     asyncio.run(ts.select("san luong hom qua", {"factory_code": "FAC01", "history": _turns}, "vi"))
-    groq_keys.chat_async, groq_keys.has_keys, _tu.understand_time = _orig_chat, _orig_keys, _orig_time
+    groq_keys.chat_async, groq_keys.has_keys = _orig_chat, _orig_keys
     _size = len(_CALLS[0]["messages"][0]["content"]) + len(_CALLS[0]["messages"][1]["content"]) if _CALLS else -1
     print("PROMPT chars=%d" % _size)
     # (b) KHOAN-DON-DO-V3, GS E60: bo ca ghim co prompt nay — bo do prompt LEGACY

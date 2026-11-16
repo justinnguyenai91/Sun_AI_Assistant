@@ -135,13 +135,13 @@ def phan_a():
     k = K.dong_khung("loss time (thời gian dừng máy)", "TMS", "2026-10-19", "2026-10-25", "vi", now=luc)
     check("A khung tuan nay (#7522): khong con 'kỳ 25/10' don le", "tuần này 19/10/2026 – 25/10/2026" in k, k)
     k = K.dong_khung("tồn kho", "TMS", None, None, "vi", now=luc)
-    check("A khung khong ky -> hien tai", k == "**Tồn kho** · TMS · hiện tại, tính đến 21:37", k)
+    check("A khung khong ky -> hien tai", k == "**Tồn kho** · TMS · hiện tại lúc 21:37 ngày 21/10", k)
     k = K.dong_khung("production", "TMS", "2026-10-21", "2026-10-21", "en", now=luc)
     check("A khung en", k == "**Production** · TMS · today 21/10/2026, as of 21:37 — period still open", k)
     k = K.dong_khung(None, "TMS", "2026-10-21", "2026-10-21", "ko", now=luc)
     check("A khung ko", k == "TMS · 오늘 21/10/2026, 21:37 기준 — 진행 중인 기간", k)
     k = K.dong_khung(None, None, "x", "y", "vi", now=luc)
-    check("A khung rac -> van co ky hien tai", k == "hiện tại, tính đến 21:37", k)
+    check("A khung rac -> van co ky hien tai", k == "hiện tại lúc 21:37 ngày 21/10", k)
 
 
 # ------------------------------------------------------------------ LLM gia cho synthesis
@@ -616,7 +616,7 @@ def phan_j(nhan=""):
                 ("dem serial", {"kind": "data", "tool": "dem_serial", "args": {"machine": "M1"}},
                  ("**Số serial** · ", "hôm nay %s" % d(T)), "Máy M1 có **12** serial."),
                 ("truy vet", {"kind": "data", "tool": "truy_vet", "args": {"ma": "ABC123"}},
-                 ("**Truy vết** · ", "hiện tại, tính đến"), "Mã ABC123 qua **2** công đoạn.")):
+                 ("**Truy vết** · ", "hiện tại lúc"), "Mã ABC123 qua **2** công đoạn.")):
             for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
                 FC.store.pop(k, None)
             NS["Groq"].plan = plan
