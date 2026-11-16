@@ -155,6 +155,76 @@ CASES = [
     ("quý này", ("2026-07-01", "2026-09-30"), date(2026, 7, 1)),
     ("năm nay", ("2026-01-01", "2026-12-31"), date(2026, 12, 31)),
     ("ngày 29/2", ("2024-02-29", "2024-02-29"), date(2024, 3, 1)),
+    # KHOAN-B58-THOIGIAN-V1: extra day forms added in the centre (B58 reads its date/month values here)
+    ("production on October 6", ("2025-10-06", "2025-10-06"), REF),
+    ("production on October 6th", ("2025-10-06", "2025-10-06"), REF),
+    ("production on 6 October", ("2025-10-06", "2025-10-06"), REF),
+    ("production on 6th October", ("2025-10-06", "2025-10-06"), REF),
+    ("production on Oct 6", ("2025-10-06", "2025-10-06"), REF),
+    ("production on Oct 6, 2026", ("2026-10-06", "2026-10-06"), REF),
+    ("production on 6 Oct 2026", ("2026-10-06", "2026-10-06"), REF),
+    ("sản lượng tháng 10 ngày 6", ("2025-10-06", "2025-10-06"), REF),
+    ("2026년 10월 6일 생산량", ("2026-10-06", "2026-10-06"), REF),
+    # Raw ISO timestamps are data/log values, not a spoken period: the centre
+    # must NOT read them (find() invariant, KHOAN-B58-THOIGIAN-V2). The B58
+    # guard still reads the date in a reply by splitting the "T" itself.
+    ("2026-10-06T14:30:00", NONE, REF),
+    ("2026-10-19T12:00:00Z", NONE, REF),
+    ("  2026-10-19T12:00:00Z  ", NONE, REF),
+    # YYYY/MM/DD removed from the centre in KHOAN-B58-THOIGIAN-V3: like a raw
+    # ISO timestamp it is a data/log value, not a spoken period. The B58 guard
+    # still reads it in a reply by rewriting the slashes itself, guard-side.
+    ("2026/10/06", NONE, REF),
+    # KHOAN-B58-THOIGIAN-V3: folded Vietnamese "may" = machine, NOT the month
+    # May. A bare "N may" / "may N" must never read as May N / N May; "may"
+    # names the month only with an explicit year.
+    ("5 may hom qua", ("2026-09-18", "2026-09-18"), REF),
+    ("may 3 hom qua", ("2026-09-18", "2026-09-18"), REF),
+    ("dem 3 may hom nay", ("2026-09-19", "2026-09-19"), REF),
+    ("dung 2 may 81", NONE, REF),
+    ("cho 1 may thi sao", NONE, REF),
+    ("production on May 6, 2026", ("2026-05-06", "2026-05-06"), REF),
+    ("production on 6 May 2026", ("2026-05-06", "2026-05-06"), REF),
+    ("output for 6/10", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
+    ("배치잡 6/10 적재", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
+    ("output for 3/4 of the lines", NONE, REF),
+    # KHOAN-B58-THOIGIAN-V4: a single-day pattern must not eat one end of a
+    # range. Abbreviated month names take the same range patterns as full
+    # names, including the shared-month forms (month written once).
+    ("Period Nov 1 \u2013 Nov 7, 2026: 5.", ("2026-11-01", "2026-11-07"), date(2026, 10, 11)),
+    ("Period: Oct 1 \u2013 Oct 7, 2026 \u2014 5 defects.", ("2026-10-01", "2026-10-07"), date(2026, 10, 11)),
+    ("Week Oct 19\u201325, 2026 (period still open)", ("2026-10-19", "2026-10-25"), date(2026, 10, 11)),
+    ("Week October 19\u201325, 2026", ("2026-10-19", "2026-10-25"), date(2026, 10, 11)),
+    ("production of line CA01 from 7 to 9 Oct", ("2026-10-07", "2026-10-09"), date(2026, 10, 11)),
+    ("production of line CA01 from 7 to 9 October", ("2026-10-07", "2026-10-09"), date(2026, 10, 11)),
+    # "since <day>" is not a single day (the full-name form reads as None too).
+    ("since Oct 15", NONE, date(2026, 10, 11)),
+    ("since Oct 5th", NONE, date(2026, 10, 11)),
+    ("since October 15", NONE, date(2026, 10, 11)),
+    # A decimal fraction is not a day: "14.5" must not read as day 14. The
+    # full-name form keeps only its month reading, like any bare month name.
+    ("Oct 14.5 hours", NONE, date(2026, 10, 11)),
+    ("October 14.5 hours", ("2026-10-01", "2026-10-31"), date(2026, 10, 11)),
+    # A JS Date.toString value is a data value, not a spoken period.
+    ("Mon Jun 30 2025 00:00:00 GMT+0700 (GMT+07:00)", NONE, date(2026, 10, 11)),
+    # Abbreviated month names still read as their exact single day.
+    ("Oct 14, 2026", ("2026-10-14", "2026-10-14"), date(2026, 10, 11)),
+    ("Sept. 9th", ("2026-09-09", "2026-09-09"), date(2026, 10, 11)),
+    ("on Dec 1 2026", ("2026-12-01", "2026-12-01"), date(2026, 10, 11)),
+    # KHOAN-B58-THOIGIAN-V5 (W): a stated year right before "thang M ngay D"
+    # supplies the day's year at EVERY run date; the nearest-past guess must
+    # not override the year the user stated.
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2026, 3, 31)),
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2026, 1, 1)),
+    ("năm 2026 tháng 9 ngày 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
+    ("nam 2026 thang 9 ngay 5", ("2026-09-05", "2026-09-05"), date(2028, 2, 29)),
+    # Feb 29 does not exist in the stated year 2026: no single day may be
+    # invented in another year, and no broader period either; a day that does
+    # not exist asks back, one rule for every impossible day (GS E333, E300;
+    # V5 item 2a, same as 31/9 in test_b64_5c_tester).
+    ("năm 2026 tháng 2 ngày 29", NONE, date(2028, 2, 29)),
+    # The year-after form already read with the stated year; keep it pinned.
+    ("tháng 9 ngày 5 năm 2026", ("2026-09-05", "2026-09-05"), date(2026, 3, 31)),
 ]
 
 

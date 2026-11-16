@@ -58,8 +58,11 @@ def _validate_frame_config() -> None:
 
     kiem_khung silently drops every chua_hieu item when ontology.khung.chua_hieu_loai is missing, so a
     missing key must be a loud error code here instead of a silent behaviour change at request time.
-    plan_metrics has the same hard requirement for khung.max_metrics_per_question, checked together."""
+    plan_metrics has the same hard requirement for khung.max_metrics_per_question, checked together.
+    The value is checked with the shared reader's own rule (planner.multi_metric.frame_metric_limit_problem,
+    used by frame_metric_limit), so this check and the planner can never disagree about the cap."""
     from app.planner.domain_registry import get_registry
+    from app.planner.multi_metric import frame_metric_limit_problem
 
     doc = getattr(get_registry(), "_doc", None) or {}
     khung = doc.get("khung")
@@ -73,11 +76,10 @@ def _validate_frame_config() -> None:
         raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.chua_hieu_loai")
     if not isinstance(kinds, list) or not kinds or any(not isinstance(k, str) or not k.strip() for k in kinds):
         raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.chua_hieu_loai:VALUE=%r" % (kinds,))
-    limit = khung.get("max_metrics_per_question")
     if "max_metrics_per_question" not in khung:
         raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.max_metrics_per_question")
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.max_metrics_per_question:VALUE=%r" % (limit,))
+    if frame_metric_limit_problem(doc) is not None:
+        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.max_metrics_per_question:VALUE=%r" % (khung.get("max_metrics_per_question"),))
 
 
 # Lifespan context manager for startup/shutdown
@@ -830,15 +832,12 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
             continue
         if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c) \
                 and not _plan_window_served(tool_plan):
-            # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
-            # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
-            try:
-                from app.planner import tool_selector as _ts_ds
-
-                if _ts_ds.dem_serial_plan(c, {}):
-                    continue
-            except Exception:  # noqa: BLE001 — luat hong = khong chac -> giu chan
-                pass
+            # RULEONLY-V2 (E320 (1)): exempt only when the TICKET says dem_serial serves it —
+            # the dem_serial service reads the time window itself, never a whole-day number. Another
+            # tool's ticket, or tool_plan=None (threshold/chart answered from the table on screen,
+            # not through the service), is still blocked.
+            if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
+                continue
             return "chua_co_cong_cu:khung_gio"
     return None
 
@@ -1728,9 +1727,12 @@ def _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out) -> bool:
         duoc = []
         for t in _tools_m():
             if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
-                lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
-                if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
-                    duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
+                entity = str(t.get("entity"))
+                lp = _EVENT_ENTITY_LABELS.get(entity) or _DATA_ENTITY_LABELS.get(entity)
+                if lp:
+                    name = _label_for_locale("metric", entity, lp[0], lp[1], locale)
+                    if name not in duoc:
+                        duoc.append(name)
         cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
         if duoc:
             cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
@@ -2326,7 +2328,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         elif tr.get("hoi") and not may:
             from app.planner.ten_goi_map import _TEN_KHOA
             o0 = tr["hoi"][0]
-            l0 = ktl.chon_cap(*_TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[:2], locale)
+            pair = _TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[:2]
+            l0 = _label_for_locale("kind", o0["khoa"], pair[0], pair[1], locale)
             cau = ktl.cau("ten_nhieu_loai", locale, ten=o0["ten_goi"], loai=l0, nm=nm)
             cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], locale)
             out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
@@ -2475,6 +2478,22 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     return {"tuyen": "data", "ly_do": "follow_up_cau_truc" if _struct else "mac_dinh"}
 
 
+def _label_for_locale(group, key, vi, en, locale):
+    """Label in the request locale from the shared ontology labels.
+
+    Korean comes from ontology.yaml ``labels.<group>.<key>.ko`` through the
+    shared ``unsupported_reason.label`` reader; Vietnamese and English come
+    from the caller's pair, unchanged. A missing Korean label falls back to
+    the old two-language choice; the test pins every key used at the six
+    call sites, so the fallback never triggers for a covered key.
+    """
+    if ktl.ngon_ngu(locale) != 2:
+        return ktl.chon_cap(vi, en, locale)
+    from app.planner import unsupported_reason as _reason
+    text = _reason.label(group, key, 2)
+    return text if text else ktl.chon_cap(vi, en, locale)
+
+
 # Doi tuong dang SU KIEN: khong co ban ghi nghia la "khong xay ra" — day la cau
 # tra loi that, thuong con la tin tot. Khac han "chua co du lieu".
 _EVENT_ENTITY_LABELS = {
@@ -2537,6 +2556,30 @@ _ENDPOINT_LABELS = {
     "/shipping/search-v2": ("kế hoạch giao hàng", "shipping plan"),
     "/bom/flatting-bom/search": ("định mức BOM", "BOM"),
     "/inbound-delivery/search": ("hàng đang về", "inbound delivery"),
+}
+
+# Endpoint path -> ontology labels.endpoint key (English keys only).
+_ENDPOINT_LABEL_KEYS = {
+    "/productionOrder/search": "production_order_search",
+    "/production-result/details/search": "production_result_search",
+    "/process-defect/search-v2": "process_defect_search",
+    "/production/search-v2": "production_line_downtime_search",
+    "/loss-time/machine/search-v2": "machine_downtime_search",
+    "/work-calendar/search": "work_calendar_search",
+    "/equipment-id/search-v2": "equipment_search",
+    "/gr/purchase/search": "purchase_goods_receipt_search",
+    "/gr/production/search": "production_goods_receipt_search",
+    "/gi/shipping/search": "goods_issue_search",
+    "/inspection/search": "inspection_search",
+    "/pm-result/search": "maintenance_search",
+    "/stock-closing-report/search": "warehouse_stock_search",
+    "/line-stock-report/search": "line_stock_search",
+    "/supplier-stock-report/search": "supplier_stock_search",
+    "/stock-movement/search-adjustment": "stock_detail_search",
+    "/demand/detail/search-v2": "demand_forecast_search",
+    "/shipping/search-v2": "shipping_plan_search",
+    "/bom/flatting-bom/search": "bom_search",
+    "/inbound-delivery/search": "inbound_delivery_search",
 }
 
 
@@ -2616,11 +2659,12 @@ def _hoi_ky(locale: str, time_result=None) -> str:
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
-    """Ten nghiep vu cua endpoint: nguoi dung khong can biet duong dan API. Bang nhan chi co vi/en -> ko dung nhan en."""
-    pair = _ENDPOINT_LABELS.get(str(endpoint or "").strip())
+    """Business name of an endpoint: the user never needs the API path. Korean comes from ontology labels.endpoint."""
+    path = str(endpoint or "").strip()
+    pair = _ENDPOINT_LABELS.get(path)
     if not pair:
         return str(endpoint or "")
-    return ktl.chon_cap(pair[0], pair[1], locale)
+    return _label_for_locale("endpoint", _ENDPOINT_LABEL_KEYS.get(path), pair[0], pair[1], locale)
 
 
 def _gio_hien_tai():
@@ -3092,7 +3136,7 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
     is_event = label_pair is not None
     if not label_pair:
         label_pair = _DATA_ENTITY_LABELS.get(entity)
-    label = ktl.chon_cap(*label_pair[:2], locale) if label_pair else ktl.cau("rong_nhan_mac_dinh", locale)
+    label = _label_for_locale("metric", entity, label_pair[0], label_pair[1], locale) if label_pair else ktl.cau("rong_nhan_mac_dinh", locale)
 
     where = ktl.cau("rong_noi", locale, ten=factory) if factory else ""
     when = ktl.cau("rong_luc", locale, ky=period) if period else ""
@@ -3162,7 +3206,7 @@ def _dong_bo_loc(plan: dict, locale) -> str:
     entity = str(plan.get("entity") or "")
     lp = _EVENT_ENTITY_LABELS.get(entity) or _DATA_ENTITY_LABELS.get(entity)
     if lp:
-        phan.append(ktl.cau("loc_chi_so", locale, v=ktl.chon_cap(lp[0], lp[1], locale)))
+        phan.append(ktl.cau("loc_chi_so", locale, v=_label_for_locale("metric", entity, lp[0], lp[1], locale)))
     if not phan:
         return ""
     return ktl.cau("loc_dong", locale, ds=" · ".join(phan))
@@ -3185,7 +3229,8 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
         fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
         ent = str(plan.get("entity") or "")
         lp = _EVENT_ENTITY_LABELS.get(ent) or _DATA_ENTITY_LABELS.get(ent) or _KHUNG_NHAN_RIENG.get(ent)
-        cs = ktl.chon_cap(lp[0], lp[1], locale) if lp else None
+        group = "special" if ent in _KHUNG_NHAN_RIENG else "metric"
+        cs = _label_for_locale(group, ent, lp[0], lp[1], locale) if lp else None
         if cs and cs.startswith("dữ liệu "):
             cs = cs[len("dữ liệu "):]
         if cs and cs.endswith(" data"):
@@ -4499,14 +4544,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _strength != "strong":
                 if _first_factory_code(user_input):
                     _strength = "strong"
-            if _strength != "strong":
-                # B10b-2c / E138-R5B: cau dem serial (luat tool_selector) la cau du lieu — khong thi roi vao
-                # chat LLM. Truy vet khong con nhan bang luat doc cau: phieu cua LLM chon cong cu (C5).
-                try:
-                    if tool_selector.ENABLED and tool_selector.dem_serial_plan(user_input, {}):
-                        _strength = "strong"
-                except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
-                    logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
+            # RULEONLY-V2: dead block removed — its condition never held because ENABLED is
+            # False in this branch (E320c: selector-off is not a product path); a serial-count
+            # question is recognised by the LLM tool ticket (C5), not by a sentence rule here.
             _is_data_req = bool(_strength)
             if not _is_data_req:
                 try:
@@ -5080,6 +5120,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except _dms.DmClarify as e:
                 _dm_txt, _dm_rows, _dm_int, _dm_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_dm_txt[:4000])
+            # KHOAN-CT1511-DJVN-V2: a factory the user named explicitly in a
+            # catalogue turn is the session factory for the rest of the VN day
+            # (Q5). A catalogue turn otherwise writes no context at all (GS
+            # E117: it must not touch the data topic), so a follow-up naming
+            # no factory fell back to the session factory. Only the factory
+            # is written here, never topic / scope / last_entity. The value
+            # saved is _fc_dm, the turn factory already validated above
+            # (a configured routing key, never a raw MES API code: an
+            # unmapped API code must not become session context). A failed
+            # save never breaks the answer (context is additive).
+            try:
+                from app.planner.context_manager import frame_names_factory as _frame_names_factory
+                if _frame_names_factory(tool_plan.get("khung") if isinstance(tool_plan, dict) else None):
+                    await context_manager.update_context(session_id, {"factory_code": _fc_dm})
+            except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                raise
+            except Exception as _catalogue_context_error:  # noqa: BLE001 - saving context is additive only
+                logger.warning("[Catalogue] failed to save explicit factory to context: %s", type(_catalogue_context_error).__name__)
             _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
                        "target": None, "entity": "catalogue", "filters": {"factoryCode": _fc_dm}}
             return JSONResponse(content={
@@ -5240,6 +5298,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # the turn payload (a second note_plan here would break
                 # the single-note scan of test_1b4 S3).
                 _ds_missing = [e.missing] if isinstance(e, _dss.HoiLai) and getattr(e, "missing", None) else None
+                # KHOAN-CHON-MAY-V1 (A): a nhieu_may ask-back notes its structured candidates
+                # into this turn's record, so the next turn's selector window lists them. The
+                # note is read by turn_record.build at the single exit save; other HoiLai
+                # reasons carry no candidates and note nothing.
+                if isinstance(e, _dss.HoiLai) and getattr(e, "ly_do", None) == "nhieu_may":
+                    _cands_ds = getattr(e, "candidates", None)
+                    if _cands_ds:
+                        from app.planner import turn_record as _tr_cands
+
+                        _tr_cands.note_candidates(_cands_ds)
                 # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
                 # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
                 # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /

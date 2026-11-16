@@ -353,6 +353,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
+from _khung_chung import old_to_new_unreceived_docs  # noqa: E402  GS E264: warehouse table gained the docs_not_received column
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
@@ -447,7 +448,10 @@ def _goc_sang_moi(g_raw, m_raw):
     """Body 02cfdfa da chuan, dich sang ban moi o hai doi CO CHU Y: khoa cot (BAI56 v5) va tong thieu -> None (MUSE-C34)."""
     m = chuan(m_raw)
     # G3-FIX N2 (5.1, intentional): old total 0.0 -> fixture sum (old_to_new_g3_total)
-    return old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL)
+    # GS E264 (intentional): the warehouse table gained the docs_not_received column
+    # (old_to_new_unreceived_docs derives each old value from the old row itself).
+    return old_to_new_unreceived_docs(
+        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m)
 
 
 def _dif(a, b, path=""):
@@ -764,6 +768,28 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             if kieu == "exc":
                 check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                       m["error"] != "mes_http_error")
+            if kieu == "ok" and dg == "nhap":
+                # GS E264 pin on the NEW body itself: the warehouse table must carry the
+                # docs_not_received column, and each value must equal the count the E264 rule
+                # derives from that same row (the document count, when the group's actual_qty
+                # is None or 0; the fixture rows carry no received quantity, so every group
+                # qualifies). Dropping or renumbering the column fails here, not only in the
+                # old-vs-new comparison above.
+                _nb = chuan(m["raw"])
+                _tabs = [b for b in (_nb.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "table"] if isinstance(_nb, dict) else []
+                _pin = bool(_tabs) and all(
+                    "docs_not_received" in [c.get("key") for c in (t.get("columns") or []) if isinstance(c, dict)]
+                    and all(isinstance(r, dict) and r.get("docs_not_received") == r.get("docs")
+                            for r in (t.get("rows") or []))
+                    for t in _tabs)
+                check("%s%s new warehouse table carries docs_not_received with the E264 value (GS E264)" % (nhan, ten), _pin)
+                # GS E264 pin, same style, one level up: the new decision must list the
+                # unreceived_docs metric in its provides (the wh.gr template provides it).
+                # Dropping it from the new provides fails here, not only in the old-vs-new
+                # comparison (where the translated old body would otherwise match again).
+                _prov = _nb.get("decision", {}).get("provides") if isinstance(_nb.get("decision"), dict) else None
+                check("%s%s new decision.provides carries unreceived_docs (GS E264)" % (nhan, ten),
+                      isinstance(_prov, list) and "unreceived_docs" in _prov, _prov)
     # log: dong B93 khong lo token / host / query
     for ln in log_moi.splitlines():
         if "MES tra loi HTTP" in ln:

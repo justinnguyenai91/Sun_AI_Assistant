@@ -307,17 +307,6 @@ check("D10 ca 3 ma MES xuat hien o ba ngon ngu",
 
 check("D8b chan so fr/ja = y het cau en", all(kq["chanso_" + l]["chat_text"] == kq["chanso_en"]["chat_text"] for l in ("fr", "ja")))
 
-# D12c (KHOAN-BAI56-NO-CU-V1, type C): the chanso sentence is no longer compared against base 552ba3f3
-# because its summary line gained the docs_not_received column (unreceived_docs law, test_unreceived_docs) —
-# D12 excludes chanso from the line comparison (see khac above). Here we only pin per the KiemSo law: every
-# number in the sentence must trace back to data — the total must count exactly 3 priced receipts (3 MES
-# priced rows, grDate 01-03/09/2026); do not copy the new string verbatim as the base; no fake number 987654
-# (already in D8); the khong_ai line is still there (already in D9).
-check("D12c chan so vi/en: tong dung chu so tu du lieu (docs = 3, docs_not_received = 3)",
-      all("docs = 3" in kq.get("chanso_" + loc, {}).get("chat_text", "")
-          and "docs_not_received = 3" in kq.get("chanso_" + loc, {}).get("chat_text", "")
-          for loc in ("vi", "en")))
-
 # --- ban goc 552ba3f3: vi/en y het, ko roi ve tieng Anh (DO tren ban cu)
 def giai_nen_goc():
     tmp = tempfile.mkdtemp(prefix="bai56_goc_")
@@ -340,7 +329,6 @@ try:
         # B111: ca _svc (khong token) doi co chu y -> mes_login_required, khong so voi ban goc
         khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_svc") and not n.endswith("_ko") and "_fr_" not in n
                 and "_ja_" not in n and not n.endswith(("_fr", "_ja")) and not n.endswith("_q401_user")
-                and not n.startswith("chanso")  # KHOAN-BAI56-NO-CU-V1 (type C): chanso is pinned separately in D12c
                 and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
         check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)
         # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence, error as GOC

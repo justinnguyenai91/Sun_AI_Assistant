@@ -17,8 +17,11 @@ not_recognized, name is the verbatim text). When clarify is set, runs
 and unsupported are empty.
 
 Clarify reasons, checked in this order: too_many_metrics when the
-number of distinct keys that have a tool exceeds
-ontology.khung.max_metrics_per_question; mixed_periods when any
+number of counted runs exceeds
+ontology.khung.max_metrics_per_question (GS E282 L1: a computed metric
+whose every base dependency runs in this plan on the same tool, with
+the same period and the same filters, is not counted; otherwise it
+counts like any other key); mixed_periods when any
 chua_hieu item has kind ky; no_period when neither the frame nor
 the prior frame carries a usable period. A period is usable when
 thoi_gian is a dict whose kieu is present and is not khong_co.
@@ -37,9 +40,9 @@ ask_separately, while the other runs still execute.
 E264 (#3258 type): a frame key of the chosen tool's own entity does not
 deactivate the rule above when every other-entity key is absorbed by the
 chosen tool (a computed metric one of whose dependencies the chosen tool
-lists, e.g. variance_qty via plan_qty); and when the chosen tool's
-own-entity key runs, an absorbed unlisted key is dropped instead of
-reported ask_separately.
+lists, e.g. variance_qty via plan_qty); and when a key runs on the chosen
+tool (GS E282 L2: a listed key counts, even with another ontology entity),
+an absorbed unlisted key is dropped instead of reported ask_separately.
 
 Chosen tool (1B.5): when the caller passes chosen_tool, the name of the
 tool the language model already chose for this turn, that tool declares
@@ -59,6 +62,12 @@ Configuration errors: a missing or non-dict khung, a missing or
 non-dict metrics section, or a missing or non-integer
 max_metrics_per_question raises ValueError naming the offending
 key. There is no silent default.
+
+The cap itself is read by the single shared reader
+frame_metric_limit: plan_metrics enforces the value it returns and
+the app startup check validates the same value through it, so the
+two can never drift apart, and no other constant stands in for the
+cap anywhere.
 """
 
 from typing import Any, Dict, List, Optional
@@ -149,16 +158,86 @@ def _absorbed(key: str, metrics: Dict[str, Any], chosen_metrics: set) -> bool:
     return any(d in chosen_metrics for d in formula_dependencies(definition))
 
 
+def _computed_exempt(key: str, metrics: Dict[str, Any], run_by_key: Dict[str, Any], mixed_periods: bool) -> bool:
+    """GS E282 L1: True when a computed metric does not count toward the limit.
+
+    Every base metric it needs (its formula dependencies, expanded through
+    computed intermediates) must run in this plan on the same tool, with
+    the same run args (same period and same filters: args carry thoi_gian
+    and any filter entries). A mixed-period frame fails the same-period
+    condition, and a plan with no usable period cannot show the base
+    metrics running in the same period, so both fail.
+    """
+    if mixed_periods:
+        return False
+    definition = metrics.get(key)
+    if not isinstance(definition, dict) or not _is_computed(definition):
+        return False
+    own = run_by_key.get(key)
+    if not isinstance(own, dict) or not own.get("args"):
+        return False
+    base_deps: List[str] = []
+    seen: set = set()
+    pending = list(formula_dependencies(definition))
+    while pending:
+        dep = pending.pop()
+        if dep in seen:
+            continue
+        seen.add(dep)
+        dep_def = metrics.get(dep)
+        if isinstance(dep_def, dict) and _is_computed(dep_def):
+            pending.extend(formula_dependencies(dep_def))
+        else:
+            base_deps.append(dep)
+    if not base_deps:
+        return False
+    for dep in base_deps:
+        dep_run = run_by_key.get(dep)
+        if not isinstance(dep_run, dict):
+            return False
+        if dep_run.get("tool") != own.get("tool"):
+            return False
+        if dep_run.get("args") != own.get("args"):
+            return False
+    return True
+
+
+def frame_metric_limit(ontology: Any) -> int:
+    """The per-question metric cap from ontology.khung.max_metrics_per_question.
+
+    The single reader of the cap: plan_metrics enforces the returned
+    value and the app startup check validates it, so both always see
+    the same number. Raises ValueError naming the offending key when
+    khung is missing or not a dict, or when the value is missing, a
+    bool, not an int, or not positive. There is no silent default."""
+    bad = frame_metric_limit_problem(ontology)
+    if bad is not None:
+        raise ValueError(bad)
+    return ontology["khung"]["max_metrics_per_question"]
+
+
+def frame_metric_limit_problem(ontology: Any) -> Optional[str]:
+    """The key frame_metric_limit would reject ("khung" or
+    "max_metrics_per_question"), or None when the cap is valid.
+
+    Lets the app startup check validate the cap with the same rule
+    without wrapping the reader in try/except (BAI 54 ratchet R4)."""
+    if not isinstance(ontology, dict):
+        return "khung"
+    khung = ontology.get("khung")
+    if not isinstance(khung, dict):
+        return "khung"
+    limit = khung.get("max_metrics_per_question")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        return "max_metrics_per_question"
+    return None
+
+
 def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:
     """Plan one tool run per distinct metric key that has a tool."""
     if not isinstance(ontology, dict):
         raise ValueError("metrics")
-    khung = ontology.get("khung")
-    if not isinstance(khung, dict):
-        raise ValueError("khung")
-    limit = khung.get("max_metrics_per_question")
-    if isinstance(limit, bool) or not isinstance(limit, int):
-        raise ValueError("max_metrics_per_question")
+    limit = frame_metric_limit(ontology)
     metrics = ontology.get("metrics")
     if not isinstance(metrics, dict):
         raise ValueError("metrics")
@@ -229,20 +308,28 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
             if shared:
                 chosen_name = None
                 chosen_metrics = set()
-    # GS E264 (#3258 type): when the chosen tool's own-entity metric runs on
-    # it, an unlisted key absorbed by the chosen tool (a computed metric one
+    # GS E282 L2 extends GS E264 (#3258 type): when a metric runs on the
+    # chosen tool, an unlisted key absorbed by the chosen tool (a computed metric one
     # of whose dependencies the chosen tool lists - variance_qty depends on
     # plan_qty, which nhap_kho lists) is a mistagged companion of the same
     # question, not a separate question: it is dropped, not ask_separately.
+    # GS E282 L2 (extends E264): a listed key counts as running on the
+    # chosen tool when it actually runs there in this plan: the chosen
+    # tool is active and runnable, so a listed key's planned tool is the
+    # chosen tool itself. Its ontology entity no longer has to equal the
+    # chosen tool's entity (e.g. plan_qty, entity production, listed by
+    # and running on nhap_kho).
     chosen_exclusive_runs = False
     if chosen_name is not None and chosen_entity:
-        for key in keys:
-            if key not in chosen_metrics:
-                continue
-            definition = metrics.get(key)
-            entity = definition.get("entity") if isinstance(definition, dict) else None
-            if isinstance(entity, str) and entity.strip() == chosen_entity:
-                chosen_exclusive_runs = True
+        chosen_runnable = True
+        if runnable_entities is not None:
+            runnable = {str(x).strip() for x in runnable_entities if isinstance(x, str) and str(x).strip()} if isinstance(runnable_entities, (list, tuple, set, frozenset)) else set()
+            chosen_runnable = chosen_entity in runnable
+        if chosen_runnable:
+            for key in keys:
+                if key in chosen_metrics:
+                    chosen_exclusive_runs = True
+                    break
     runs: List[Dict[str, Any]] = []
     unsupported: List[Dict[str, Any]] = []
     for key in keys:
@@ -270,17 +357,22 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
             runs.append({"metric": key, "tool": tool_name, "args": {}})
         else:
             unsupported.append({"name": key, "reason": "no_tool"})
-    if len(runs) > limit:
-        return {"runs": [], "unsupported": [], "clarify": "too_many_metrics"}
-    if mixed:
-        return {"runs": [], "unsupported": [], "clarify": "mixed_periods"}
     period = _usable_period(frame_dict)
     if period is None:
         period = _usable_period(prior_frame)
+    if period is not None:
+        for run in runs:
+            run["args"] = {"thoi_gian": dict(period)}
+    # GS E282 L1: counted runs exclude computed metrics exempt under
+    # _computed_exempt; the limit itself is unchanged.
+    run_by_key = {run.get("metric"): run for run in runs}
+    counted = sum(1 for run in runs if not _computed_exempt(run.get("metric"), metrics, run_by_key, mixed))
+    if counted > limit:
+        return {"runs": [], "unsupported": [], "clarify": "too_many_metrics"}
+    if mixed:
+        return {"runs": [], "unsupported": [], "clarify": "mixed_periods"}
     if period is None:
         return {"runs": [], "unsupported": [], "clarify": "no_period"}
-    for run in runs:
-        run["args"] = {"thoi_gian": dict(period)}
     for name in unknown:
         unsupported.append({"name": name, "reason": "not_recognized"})
     return {"runs": runs, "unsupported": unsupported, "clarify": None}

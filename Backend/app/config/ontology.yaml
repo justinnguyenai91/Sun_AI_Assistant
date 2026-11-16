@@ -1214,6 +1214,7 @@ chua_co_cong_cu:
     ten_ko: "시리얼 개수 세기 / 기계를 통과한 제품 수 세기"
     goi_y_vi: "sản lượng ghi nhận theo line hoặc theo ngày (vd \"sản lượng line CA01 hôm nay\"), hoặc lỗi / dừng máy của line đó"
     goi_y_en: "recorded output per line or per day (e.g. \"output of line CA01 today\"), or defects / downtime of that line"
+    goi_y_ko: "라인별 또는 일자별 기록 생산량 (예: \"오늘 CA01 라인 생산량\"), 또는 해당 라인의 불량 / 가동 중단"
     khop:
       - '\b(?:bao\s+nhieu|so\s+luong|dem|how\s+many|count|number\s+of)\b.{0,40}\bseri(?:al)?s?\b'
       - '\bseri(?:al)?s?\b.{0,40}\b(?:bao\s+nhieu|so\s+luong)\b'
@@ -1233,6 +1234,7 @@ chua_co_cong_cu:
     ten_ko: "하루 중 시간대별 필터 (이 시간부터 저 시간까지)"
     goi_y_vi: "số liệu theo ngày hoặc theo ca (vd \"sản lượng theo ca hôm nay\")"
     goi_y_en: "figures per day or per shift (e.g. \"output by shift today\")"
+    goi_y_ko: "일자별 또는 교대별 수치 (예: \"오늘 교대별 생산량\")"
     khop:
       - '\b\d{1,2}\s*(?:h|gio|:)\s*(?:\d{2})?\s*(?:sang|chieu|toi|am|pm)?\s*(?:-|–|—|den|toi|to|until|->)\s*(?:luc\s+)?\d{1,2}\s*(?:h|gio|:)(?:\s*\d{2})?\b'
       # B70a v3: mot dau co don vi, dau kia so tran sat ben ("7-9h", "7-9am", "7:30~9")
@@ -1252,6 +1254,7 @@ chua_co_cong_cu:
     ten_ko: "설비 운전 파라미터 (온도, 압력, 속도 등)"
     goi_y_vi: "thời gian dừng máy, OEE hoặc lịch bảo trì của máy / line đó"
     goi_y_en: "downtime, OEE or the maintenance schedule of that machine / line"
+    goi_y_ko: "해당 설비 / 라인의 가동 중단 시간, OEE 또는 정비 일정"
     khop:
       - '\bthong\s+so\s+(?:cua\s+)?(?:may|thiet\s+bi|van\s+hanh)\b'
       - '\b(?:nhiet\s+do|ap\s+suat|toc\s+do\s+quay|do\s+rung)\b.{0,30}\b(?:may|thiet\s+bi)\b'
@@ -1580,7 +1583,7 @@ khung:
   hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie, default]}
   chi_so_them: [so_serial, so_luot_quet]
   chua_hieu_loai: [ky, doi_tuong, pham_vi, khac, chi_so]
-  max_metrics_per_question: 3
+  max_metrics_per_question: 5
   # 3.2 G1: truc ngay theo loai so cho kieu_thoi_gian.doi_moc (H59/H67). truc: "06:00" = ngay SX
   # bat dau 06:00, "lich" = ngay lich. cat_ky_mo: ky dang mo cat tai hom nay, false = lay du ky.
   truc_ngay_loai_so:
@@ -1753,9 +1756,9 @@ khung:
     latest_day_with_data:
       nguyen_van_cho_phep: [nguyen_van]
       examples:
-        - {text: "kết quả kiểm tra PQC gần nhất của nhà máy TMS", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
-        - {text: "latest PQC inspection results at TMS", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
-        - {text: "TMS 공장 최근 PQC 검사 결과", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}}
+        - {text: "lỗi gần nhất của line ARMA nhà máy DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
+        - {text: "latest defects on line ARMA at DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
+        - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}, contrast: "ko"}
     khong_co: {nguyen_van_cho_phep: [nguyen_van]}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
@@ -1814,3 +1817,34 @@ labels:
     processType: {vi: "công đoạn", en: "process", ko: "공정"}
     equipment: {vi: "máy", en: "machine", ko: "설비"}
     prodStatus: {vi: "trạng thái lệnh", en: "order status", ko: "지시 상태"}
+  endpoint:
+    production_order_search: {vi: "sản lượng / lệnh sản xuất", en: "production orders", ko: "생산량 / 생산 지시"}
+    production_result_search: {vi: "kết quả sản xuất", en: "production results", ko: "생산 결과"}
+    process_defect_search: {vi: "lỗi chất lượng", en: "quality defects", ko: "품질 불량"}
+    production_line_downtime_search: {vi: "thời gian dừng theo line", en: "line downtime", ko: "라인 정지 시간"}
+    machine_downtime_search: {vi: "thời gian dừng theo máy", en: "machine downtime", ko: "설비 정지 시간"}
+    work_calendar_search: {vi: "lịch làm việc", en: "work calendar", ko: "근무 일정"}
+    equipment_search: {vi: "danh mục thiết bị", en: "equipment master", ko: "설비 목록"}
+    purchase_goods_receipt_search: {vi: "nhập kho mua hàng", en: "purchase goods receipt", ko: "구매 입고"}
+    production_goods_receipt_search: {vi: "nhập kho sản xuất", en: "production goods receipt", ko: "생산 입고"}
+    goods_issue_search: {vi: "xuất kho", en: "goods issue", ko: "출고"}
+    inspection_search: {vi: "kiểm tra chất lượng", en: "inspection", ko: "품질 검사"}
+    maintenance_search: {vi: "bảo trì", en: "maintenance", ko: "보전"}
+    warehouse_stock_search: {vi: "tồn kho", en: "warehouse stock", ko: "재고"}
+    line_stock_search: {vi: "tồn trên line", en: "line stock", ko: "라인 재고"}
+    supplier_stock_search: {vi: "tồn ở nhà cung cấp", en: "supplier stock", ko: "공급사 재고"}
+    stock_detail_search: {vi: "chi tiết tồn kho", en: "stock detail", ko: "재고 상세"}
+    demand_forecast_search: {vi: "nhu cầu dự báo", en: "demand forecast", ko: "수요 예측"}
+    shipping_plan_search: {vi: "kế hoạch giao hàng", en: "shipping plan", ko: "배송 계획"}
+    bom_search: {vi: "định mức BOM", en: "BOM", ko: "BOM"}
+    inbound_delivery_search: {vi: "hàng đang về", en: "inbound delivery", ko: "입고 예정"}
+  special:
+    serial_count: {vi: "số serial", en: "serial count", ko: "시리얼 수"}
+    trace: {vi: "truy vết", en: "trace", ko: "추적"}
+  kind:
+    lineCode: {vi: "line", en: "line", ko: "라인"}
+    equipmentCode: {vi: "máy", en: "machine", ko: "설비"}
+    modelCode: {vi: "model", en: "model", ko: "모델"}
+    materialCode: {vi: "vật tư", en: "material", ko: "자재"}
+    processCode: {vi: "công đoạn", en: "process", ko: "공정"}
+    partnerCode: {vi: "nhà cung cấp", en: "supplier", ko: "공급사"}

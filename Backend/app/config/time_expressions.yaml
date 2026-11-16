@@ -197,8 +197,13 @@ expressions:
         # "16:11 den 31/07/2026" khong phai ngay 11).
         - '(?<![\w/.,:])(?<![a-z0-9]@GACH@)(?:t[uừ]@KT@)?(?:ng[aà]y@KT@)?(?P<d1>3[01]|[12]\d|0?[1-9])(?:@GACH@|@KT1@(?:[dđ][eế]n|t[oớ]i)@KT1@)(?P<d2>3[01]|[12]\d|0?[1-9])/(?P<m2>1[0-2]|0?[1-9])/(?P<y2>\d{4})(?![\d/])(?!@GACH@?[a-z0-9])'
       en:
-        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
-        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        # KHOAN-B58-THOIGIAN-V4: shared-month ranges (the month is written once, for full and
+        # abbreviated names alike). The single month is captured as mn2; _compute range reuses
+        # it for the first day when no m1/mn1 group exists (same rule as the numeric compact form).
+        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b@KT@(?:-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT@(?:\bto\b|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
 
   # NAM dung TRUOC khoang thang (tester B64-5c): "nam 2025 thang 9 den thang 12" — muc month_span duoi chi
   # thay "thang 9 den thang 12" va bo mat nam 2025 (ra nam khac lang le). Dat TRUOC muc do. Nam do ap cho
@@ -538,11 +543,35 @@ expressions:
       ko: ['(?P<y1>\d{4})\s*년\s*(?:부터|@GACH@)\s*(?P<y2>\d{4})\s*년']
 
   # "ngay 15 thang 8 (nam 2025)": dat truoc muc thang, neu khong chi ra ca thang 8
+  # KHOAN-B58-THOIGIAN-V5: the year-less "thang M ngay D" pattern below carries
+  # fixed-width negative lookbehinds for a stated year right before it
+  # ("nam/cua/trong YYYY", spaces/comma/dash only). This entry is tried before the
+  # year-first day_text entry further down, so without the lookbehinds the year-less
+  # pattern took the day and guessed its year by the nearest-past rule, silently
+  # overriding the stated year. With them, the year-first entry supplies the year;
+  # when that entry declines (a day that does not exist in the stated year, or a
+  # conflicting "/YYYY" tail) the year-less pattern cannot steal the day either:
+  # the phrase falls to the ask-back entry (month_year_mo_ho) or, for Feb 29, to
+  # the stated year itself.
   - key: day_text
     rule: day
     patterns:
-      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
-      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b']
+      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?',
+           '(?<!n[aă]m\s\d{4}\s)(?<!n[aă]m\s\d{4},\s)(?<!n[aă]m\s\d{4}\s[-–]\s)(?<!c[uủ]a\s\d{4}\s)(?<!c[uủ]a\s\d{4},\s)(?<!c[uủ]a\s\d{4}\s[-–]\s)(?<!trong\s\d{4}\s)(?<!trong\s\d{4},\s)(?<!trong\s\d{4}\s[-–]\s)th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
+      # KHOAN-B58-THOIGIAN-V4 (all en day patterns below): a day right after "since" is not a
+      # single day (the full-name form already reads as None), and the day digits must not be
+      # the integer part of a decimal number ((?![.,]\d) right after the day group). Pattern 2
+      # also rejects the JS Date.toString shape (day + year + hh:mm:ss + GMT): a data value,
+      # not a spoken period (same rule as the ISO-T form in V2/V3).
+      en: ['(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4})(?!\s+\d{1,2}:\d{2}:\d{2}\s+GMT))?\b(?!\s+\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+GMT)',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+           # "may" is NOT in the two year-less patterns above: folded Vietnamese
+           # "may" = "may" (machine), so a bare "N may" / "may N" is a machine
+           # count, not May (KHOAN-B58-THOIGIAN-V3). "may" names the month only
+           # with an explicit year, like the original full-name pattern.
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>may)\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s*,?\s*(?P<year>\d{4})\b',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>may)\.?\s*,?\s*(?P<year>\d{4})\b']
 
   # ------------------------------------------------------ thang / quy / ngay
   # NAM dung TRUOC thang / quy (B64-5c): "nam 2026 thang 12", "cua 2025 quy 3", "in 2026 September".
@@ -560,6 +589,12 @@ expressions:
     rule: day
     patterns:
       vi: ['(?:\bn[aă]m|\bc[uủ]a|\btr[oò]ng)@KT@(?P<year>(?:19|20)\d{2})(?!\d)@KT@(?:[-–,]@KT@)?th[aá]ng@KT@(?P<month>1[0-2]|0?[1-9])(?!\d)@KT@(?:,@KT@)?ng[aà]y@KT@(?P<day>[12]\d|3[01]|0?[1-9])(?!\d)(?!@KT@(?:/|-|n[aă]m)@KT@\d)']
+  # KHOAN-KOEN-SERIAL-GIO-V5-V1 item 2a: the Feb 29 tail is NOT excluded
+  # any more (B58-V5 excluded it, so a stated non-leap year fell through
+  # to the stated year). A day that does not exist asks back, never a
+  # broader period: the reader falls through to this ask-back entry like
+  # Feb 30 / Sep 31. A real Feb 29 in a leap year still reads via the
+  # day_text entry above, which matches first and computes the day.
   - key: month_year_mo_ho
     rule: hoi_lai
     patterns:
@@ -588,7 +623,7 @@ expressions:
            # "T8/2026", "T08/2026" (B53b2); ranh gioi chu de ma line "LT8/2026" khong khop
            '(?<![a-z0-9])t(?P<month>1[0-2]|0?[1-9])\s*(?:[/-]\s*|(?<=\s)n[aă]m\s+)(?P<year>\d{4})\b']
       en: ['\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s*(?:,\s*)?(?P<year>\d{4})\b']
-      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월']
+      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월(?!\s*\d{1,2}\s*일)']
   - key: month_last_year
     rule: month
     params: {year_offset: -1}
@@ -627,6 +662,9 @@ expressions:
       vi: ['(?:ng[aà]y\s*)?(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\s*/\s*(?P<year>\d{4})\b(?!@GACH@[a-z0-9])']
       en: ['(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})\b(?!@GACH@[a-z0-9])',
            '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])']
+      # No YYYY/MM/DD pattern here (KHOAN-B58-THOIGIAN-V3): like a raw ISO
+      # timestamp it is a data/log value, not a spoken period, so find() must
+      # not read it. The B58 guard rewrites the slashes itself, guard-side.
       ko: ['(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일']
   # Thang KHONG TON TAI kem nam ("thang 13 nam 2026", "T0/2026", "2026-13") (B64-5 v5): neu khong
   # chan, muc nam ngay duoi lay "nam 2026" / "of 2026" va ra CA NAM — nguoi dung noi mot thang
@@ -804,8 +842,9 @@ expressions:
            # B65-8b S2: ngay tran DAU CAU ('15.10 ...') chi doc khi liền sau la het cau / dau cau / tu chi doi tuong MES /
            # ma co chu+so (CA01) — moi tu khac ('3.5 tan', '12.5 ngay', '7.5 kW') mo ho -> khong doc ngay (khong doan).
            '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|\d{1,2}[.:h]\d{2}\s*@GACH@\s*\d{1,2}[.:h]\d{2}(?![\w:.])|(?:line|ca|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
-      en: ['\bon\s+(?P<day>\d{1,2})/(?P<month>\d{1,2})\b']
-      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일']
+      en: ['\b(?:on|for|by|before|after|since|until|from)\s+(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\s+of\b)']
+      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일',
+           '(?<=[가-힣])\s*(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])']
   # "ngay 15-10": gach CHI sau chu "ngay" va chi khi ngay > thang (rule day, params gach: D <= M -> hoi lai, vi
   # "ngay 5-9" co the la ngay 5 den ngay 9; chu SP S2 chot hoi lai). Khong dinh "-so" ("ngay 15-10-2026") hay "/".
   - key: day_month_gach
@@ -875,8 +914,9 @@ expressions:
       # B65-8b: "sang nay / chieu nay / trua nay" = hom nay, ke ca khi go khong dau ("sang nay PR01 oee": cau khong co dau
       # nen muc "nay" tran ben duoi (can_dau) bo qua). KHONG "toi nay": go khong dau la "toi" = "toi" (toi muon xem...).
       vi: ['h[oô]m\s*nay', 'b[uữ]a\s*nay', '^\s*nay\b(?!@KT@mai\b)', '\b(?:s[aáâ]ng|chi[eề]u|tr[uư]a)\s*nay\b']
-      en: ['\btoday\b']
-      ko: ['오늘']
+      # KHOAN-KOEN-SERIAL-GIO-V3-V1 (E293 item 3): standalone 'this morning' / '오늘 오전' reads as today, like 'sáng nay'. Longer ko forms first so the span covers the whole phrase.
+      en: ['\btoday\b', '\bthis\s+(?:morning|afternoon|evening)\b']
+      ko: ['오늘\s*(?:오전|오후|아침|저녁)', '오늘']
   # B65-8 L2 (eval H1859): "san luong TMS nay the nao" — "nay" dung GIUA cau = hom nay. Chi khi cau CO DAU tieng
   # Viet (params can_dau): cau khong dau thi "nay" co the la "nay" chua go dau ("loi nay" = loi NAY), giu nhu cu.
   # time_expressions.py (_bo_nay_rieng) bo them cac cum "nay" khong phai hom nay, theo tu dung TRUOC (tu / den /

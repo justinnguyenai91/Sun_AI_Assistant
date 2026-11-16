@@ -421,7 +421,222 @@ def _b65_8bb_doi_co_chu_dich(s, d, a, b):
     return m is not None and int(b["from"][5:7]) == m
 
 
+def _b58tg_doi_co_chu_dich(s, d, a, b):
+    """KHOAN-B58-THOIGIAN-V3 (HEP: key moi + key cu + dang text, moi lop 1 ly do).
+    D1 moi=day_text cu=month (en): "14 October" — cu chi doc thang, mat ngay; dang ngay + ten thang day du, khong nam, cung thang voi cu.
+    D2 moi=day_text cu=month_year (en): "14 Oct 2026" — cu chi doc thang+nam, mat ngay; dang ngay + thang (day du/viet tat) + nam, cung thang/nam voi cu.
+    E  moi=day_full cu=month_year (ko): "2026nyeon 10wol 15il" — cu chi doc thang+nam, mat ngay; dang Han nam-thang-ngay day du, cung nam/thang voi cu.
+    F  moi=day_text cu=year (vi): "nam 2026 thang 9 ngay 5" — cu lay ca nam, im lang mat ngay; cau co nam+thang+ngay ro va ngay moi dung ngay do.
+    G  moi=day_month cu=None (en): "Copy until 13/10" — cu khong doc D/M sau gioi tu en; dang gioi tu + D/M dung trong text moi.
+    Lop H (YYYY/MM/DD) KHONG dang ky: mau da bo khoi trung tam (gia tri du lieu) nen moi == cu == None.
+    Lop A/B/C ("may" tran = may tieng Viet) KHONG dang ky: loi that, da sua tan goc o trung tam.
+    KHOAN-B58-THOIGIAN-V4 classes (narrow: new key + old key + text shape, one reason each):
+    R4 new=date_range, old=None/month/month_year/day_text (en): the text states a day range with
+       full or abbreviated month names (both ends named, or one shared month); the old reader
+       kept only one end or only the month, silently narrowing the period the user stated.
+    V4 new=day_text, old=None (en): the matched text is exactly an abbreviated month name
+       (jan..dec, sept, optional dot) plus a day (optional st/nd/rd/th) plus an optional year,
+       outside any range/since structure, and the new day is exactly that date; the old reader
+       did not read abbreviated month names at all, so the day was lost.
+    T4 new=month, old=day_text (en): the day digits in the text are the integer part of a
+       decimal number ("October 14.5 hours"), not a day; the old reader invented day 14, the
+       new one keeps only the month the text actually names.
+    S4 new=month, old=day_text (en): "since <day>" ("since 5 October") is not a single day;
+       the new reader drops the invented day and keeps only the month.
+    N4 new=None, old=day_text (en): the old single day sat inside a since phrase, a decimal
+       number, or a JS Date.toString value (hh:mm:ss + GMT offset); all three are removals
+       required by V4 groups S/T/U, so the new reader returns None.
+    KHOAN-B58-THOIGIAN-V5 classes (narrow: new key + old key + text shape, one reason each):
+    W5 new=day_text, old=year (vi): the string states a year ("nam/cua/trong YYYY", with or
+       without diacritics, only spaces/comma/dash between) right before "thang M ngay D";
+       the old reader kept only the year and silently lost the stated day, so the new one
+       returns exactly that day (from == to) in the stated year, and the date must exist.
+    J5 new=date_range, old=month (mixed): the string states an EN day range with an
+       explicit year BEFORE a separate VI "thang M" phrase; the old reader kept only that
+       later month, the new one returns the range stated first, with ends matching the
+       days/months/year written in the range text.
+    W5b new=None, old=year (vi): same year-first phrase as W5 but the day carries a
+       second, different year tail ("/YYYY", "-YYYY" or "nam YYYY"); two stated years
+       conflict, so the new reader asks back (the centre's month_year_mo_ho rule)
+       instead of silently keeping one day, while the old reader kept the first year."""
+    if b is None:
+        # W5b: old kept the first stated year; the phrase also states a conflicting
+        # second year right after the day, so the new reader asks back (None).
+        if isinstance(a, dict) and a.get("key") == "year":
+            m = re.search(r"(?:n[a\u0103]m|c[u\u1EE7]a|tr[o\u00F2]ng)\s*((?:19|20)\d{2})\s*(?:[-\u2013,]\s*)?th[a\u00E1]ng\s*(?:1[0-2]|0?[1-9])\s*(?:,\s*)?ng[a\u00E0]y\s*\d{1,2}\s*(?:/|-|n[a\u0103]m\s*)((?:19|20)\d{2})\b", s, re.I)
+            if m and m.group(2) != m.group(1) and a["from"] == "%s-01-01" % m.group(1):
+                return True
+        # N4: narrow removals only (see docstring): old key day_text, and its span in s is
+        # right after "since", or right before a decimal tail, or the string is a JS date value.
+        if not isinstance(a, dict) or a.get("key") != "day_text":
+            return False
+        at = a.get("text") or ""
+        idx = s.find(at) if at else -1
+        if idx < 0:
+            return False
+        if s[:idx].rstrip().lower().endswith("since"):
+            return True
+        tail = s[idx + len(at):idx + len(at) + 2]
+        if len(tail) == 2 and tail[0] in ".," and tail[1].isdigit():
+            return True
+        return bool(re.search(r"\d{1,2}:\d{2}:\d{2}\s+GMT[+-]\d{2}:?\d{2}", s))
+    bk = b.get("key")
+    ak = a.get("key") if isinstance(a, dict) else None
+    t = b.get("text") or ""
+    thang_en = {name: i + 1 for i, name in enumerate(_THANG_EN)}
+    thang_en.update({"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
+                     "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12})
+
+    def _thang_tu_ten(text):
+        m = re.search(r"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b", text, re.I)
+        return thang_en.get(m.group(1).lower()) if m else None
+
+    if bk == "day_text" and ak == "month":
+        if b["from"] != b["to"] or re.search(r"\d{4}", t):
+            return False
+        m = _thang_tu_ten(t)
+        return (m is not None and re.search(r"\d{1,2}", t) is not None
+                and int(b["from"][5:7]) == m and int(a["from"][5:7]) == m)
+    if bk == "day_text" and ak == "month_year":
+        if b["from"] != b["to"]:
+            return False
+        m = _thang_tu_ten(t)
+        y = re.search(r"(?:19|20)\d{2}", t)
+        return (m is not None and y is not None and int(b["from"][5:7]) == m
+                and int(a["from"][5:7]) == m and b["from"][:4] == y.group(0) == a["from"][:4])
+    if bk == "day_full" and ak == "month_year":
+        return bool(re.fullmatch(r"\s*(?:19|20)\d{2}\s*\uB144\s*(?:1[0-2]|0?[1-9])\s*\uC6D4\s*\d{1,2}\s*\uC77C\s*", t)) and b["from"][:7] == a["from"][:7]
+    if bk == "day_text" and ak == "year":
+        # W5 (V5, checked before the looser class F below): a stated year right before
+        # "thang M ngay D"; old is exactly that whole year, new is exactly that day.
+        m = re.search(r"(?:n[a\u0103]m|c[u\u1EE7]a|tr[o\u00F2]ng)\s*((?:19|20)\d{2})\s*(?:[-\u2013,]\s*)?th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\s*(?:,\s*)?ng[a\u00E0]y\s*(\d{1,2})\b", s, re.I)
+        if m:
+            yy, mm, dd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            try:
+                date(yy, mm, dd)
+            except ValueError:
+                return False
+            idx = s.find(t) if t else -1
+            return (a["from"] == "%04d-01-01" % yy and a["to"] == "%04d-12-31" % yy
+                    and b["from"] == b["to"] == "%04d-%02d-%02d" % (yy, mm, dd)
+                    and idx >= m.start() and idx + len(t) <= m.end())
+        m = re.search(r"n[a\u0103]m\s*((?:19|20)\d{2})\s*th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\s*ng[a\u00E0]y\s*(\d{1,2})\b", s, re.I)
+        return bool(m) and b["from"] == "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+    if bk == "day_month" and a is None:
+        return bool(re.fullmatch(r"\s*(?:on|for|by|before|after|since|until|from)\s+\d{1,2}/\d{1,2}\s*", t, re.I))
+    if bk == "date_range" and ak == "month":
+        # J5 (V5): the old month is a faithful read of a separate VI "thang M" phrase
+        # stated AFTER the new EN range in the same string; the range carries an
+        # explicit year and its ends match the days/months/year written in its text.
+        at = a.get("text") or ""
+        ib, ia = (s.find(t) if t else -1), (s.find(at) if at else -1)
+        if 0 <= ib < ia:
+            am = re.search(r"th[a\u00E1]ng\s*(1[0-2]|0?[1-9])\b", at, re.I)
+            months = [thang_en[x.lower()] for x in re.findall(
+                r"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b", t, re.I)]
+            years = re.findall(r"(?:19|20)\d{2}", t)
+            day_nums = [int(x) for x in re.findall(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?(?!\d)", t, re.I)]
+            if (am and int(am.group(1)) == int(a["from"][5:7]) and years
+                    and len(months) in (1, 2) and len(day_nums) >= 2):
+                y0 = int(years[-1])
+                y1 = y0 + 1 if months[-1] < months[0] else y0
+                if (b["from"] == "%04d-%02d-%02d" % (y0, months[0], day_nums[0])
+                        and b["to"] == "%04d-%02d-%02d" % (y1, months[-1], day_nums[-1])):
+                    return True
+    if bk == "date_range" and ak in (None, "month", "month_year", "day_text"):
+        # R4: both stated days and month(s) must be exactly the new range ends.
+        if not re.search(r"\u2013|\u2014|->|\u2192|\b(?:to|until|through|thru)\b|\d\s*-\s*\d", t):
+            return False
+        months = [thang_en[x.lower()] for x in re.findall(
+            r"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b", t, re.I)]
+        years = re.findall(r"(?:19|20)\d{2}", t)
+        # 1-2 digit numbers bounded by non-digits: a 4-digit year can never match
+        # (its inner digits are digit-bounded), so these are exactly the day numbers.
+        day_nums = [int(x) for x in re.findall(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?(?!\d)", t, re.I)]
+        if len(months) not in (1, 2) or len(day_nums) < 2:
+            return False
+        m1, m2 = months[0], months[-1]
+        d1, d2 = day_nums[0], day_nums[-1]
+        if not (int(b["from"][5:7]) == m1 and int(b["from"][8:10]) == d1
+                and int(b["to"][5:7]) == m2 and int(b["to"][8:10]) == d2):
+            return False
+        if years and not (b["from"][:4] == years[-1] and b["to"][:4] in (years[-1], str(int(years[-1]) + 1))):
+            return False
+        if ak == "day_text":
+            # the old single day is one stated end of the range (month/day; its year was
+            # guessed by the nearest-past rule, the range states the real one)
+            return a["from"] == a["to"] and (int(a["from"][5:7]), int(a["from"][8:10])) in ((m1, d1), (m2, d2))
+        if ak == "month":
+            return int(a["from"][5:7]) == m1
+        if ak == "month_year":
+            return int(a["from"][5:7]) == m1 and bool(years) and a["from"][:4] == years[-1]
+        return True
+    if bk == "day_text" and a is None:
+        # V4: the whole matched text is abbreviated-month + day [+ year], exact date.
+        if b["from"] != b["to"]:
+            return False
+        idx = s.lower().find(t.lower())
+        if idx > 0 and s[:idx].rstrip().lower().endswith("since"):
+            return False
+        mm = re.fullmatch(r"\s*(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*((?:19|20)\d{2}))?\s*", t, re.I)
+        if mm:
+            month, day, year = thang_en[mm.group(1).lower()], int(mm.group(2)), mm.group(3)
+        else:
+            mm = re.fullmatch(r"\s*(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*((?:19|20)\d{2}))?\s*", t, re.I)
+            if not mm:
+                return False
+            day, month, year = int(mm.group(1)), thang_en[mm.group(2).lower()], mm.group(3)
+        if int(b["from"][5:7]) != month or int(b["from"][8:10]) != day:
+            return False
+        return b["from"][:4] == year if year else b["from"][:4] in (str(d.year), str(d.year - 1))
+    if bk == "month" and ak == "day_text":
+        # S4: "since <old day span>" -> not a single day; new keeps the same month only.
+        at = a.get("text") or ""
+        idx = s.find(at) if at else -1
+        if idx > 0 and s[:idx].rstrip().lower().endswith("since") and a["from"][5:7] == b["from"][5:7]:
+            return True
+        # T4: month name + day digits immediately followed by [.,] and a digit (a decimal).
+        if a["from"] != a["to"] or a["from"][5:7] != b["from"][5:7]:
+            return False
+        names = r"(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)"
+        m = re.search(r"\b" + names + r"\.?\s+(\d{1,2})[.,]\d", s, re.I)
+        if m:
+            return thang_en[m.group(1).lower()] == int(b["from"][5:7]) and int(m.group(2)) == int(a["from"][8:10])
+        m = re.search(r"\b(\d{1,2})[.,]\d+\s+(?:of\s+)?" + names + r"\b", s, re.I)
+        return bool(m) and int(m.group(1)) == int(a["from"][8:10]) and thang_en[m.group(2).lower()] == int(b["from"][5:7])
+    return False
+
+
+# GS E313: intended KOEN changes, exact strings only (any other diff stays red).
+# A - KOEN V3 step 3: a day-part phrase that is the whole time anchor reads as today.
+_KOEN_DAY_PART_TODAY = {
+    "this morning": "this morning", "this morning output": "this morning",
+    "this afternoon": "this afternoon", "this afternoon output": "this afternoon",
+    "this evening output": "this evening",
+}
+# B - KOEN V5 item 1: a day-part bound by an anchor word asks back instead of the whole day.
+_KOEN_ANCHORED_ASK_BACK = {
+    "설비 EOLE 1 오늘 아침부터 지금까지 시리얼 몇 개", "오늘 아침부터 지금까지 생산량", "오늘 아침부터 정지",
+}
+
+
+def _koen_doi_co_chu_dich(s, a, b):
+    if s in _KOEN_DAY_PART_TODAY:
+        return a is None and b is not None and b["key"] == "today" and b["text"] == _KOEN_DAY_PART_TODAY[s]
+    if s in _KOEN_ANCHORED_ASK_BACK:
+        return a is not None and a["key"] == "today" and a["text"] == "오늘" and b is None
+    # C - same day, the span now covers the whole phrase.
+    if s == "오늘 아침":
+        return (a is not None and b is not None and a["text"] == "오늘" and b["text"] == "오늘 아침"
+                and (a["from"], a["to"], a["key"]) == (b["from"], b["to"], b["key"]))
+    return False
+
+
 def _b64_5_doi_co_chu_dich(s, d, a, b):
+    if _koen_doi_co_chu_dich(s, a, b):
+        return True
+    if _b58tg_doi_co_chu_dich(s, d, a, b):
+        return True
     if _b65_8bb_doi_co_chu_dich(s, d, a, b):
         return True
     if _b65_8_doi_co_chu_dich(s, a, b):

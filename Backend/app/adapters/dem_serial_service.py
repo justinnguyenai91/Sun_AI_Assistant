@@ -1080,7 +1080,17 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
         ds = kq["mo_ho"] or kq["nhieu"]
         if ds:
             ten = "\n".join(_choice_line(x) for x in ds[:10])
-            raise HoiLai("nhieu_may", ten=ten)
+            # KHOAN-CHON-MAY-V1 (A): the ask-back also carries the candidate
+            # machines as structured data (code, name, station when known),
+            # so the next turn's selector window can list them. The text
+            # above stays the user-facing list; this attribute is never a
+            # template parameter (it must not reach khung_tra_loi).
+            _err = HoiLai("nhieu_may", ten=ten)
+            _err.candidates = [{"ma": str(x.get("ma") or "").strip(),
+                                "ten": str(x.get("ten") or "").strip(),
+                                "tram": str(x.get("station") or "").strip()}
+                               for x in ds[:10] if isinstance(x, dict) and str(x.get("ma") or "").strip()]
+            raise _err
         if not kq.get("khong_thay"):
             if _phrases:
                 # GS E188 / V2 + E201: the user named an object phrase, but

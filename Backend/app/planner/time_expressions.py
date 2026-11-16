@@ -1230,6 +1230,45 @@ def la_moc_thoi_gian_tron(tu: str, today: Optional[date] = None) -> bool:
     return bool(r) and str(r.get("text") or "").strip() == t
 
 
+# KHOAN-KOEN-SERIAL-GIO-V4-V1 item 1: day-part phrases V3 added to the today
+# entry ('this morning/afternoon/evening', '오늘 오전/오후/아침/저녁'). Alone they
+# read as today; with an hour range they must not swallow the range into a
+# whole day (base behaviour: no period, ask back).
+_DAY_PART_TODAY = frozenset({"this morning", "this afternoon", "this evening",
+                             "오늘 오전", "오늘 오후", "오늘 아침", "오늘 저녁"})
+
+
+def _has_bare_time_window(t: str, cfg: dict) -> bool:
+    """True when a shared time_window pattern matches anywhere in the text.
+
+    The patterns alone do not decide the window (_khung_tu_khop still rejects
+    bare en hours without am/pm or minutes); this only reports that an hour
+    range shape is present, so a day-part today match must not swallow it."""
+    return any(pat.search(t) for _lang, pat in cfg.get("khung") or [])
+
+
+# KHOAN-KOEN-SERIAL-GIO-V5-V1 item 1: an anchor / bound word next to a V3
+# day-part phrase ('since/from/until/before/after this morning', ko
+# '오늘 오전부터/까지' and the like) means the phrase is only one bound of
+# the question's time anchor, not the whole anchor: 'since this morning'
+# runs from the morning until now, so reading it as the whole day would
+# silently include the night hours 00-06. Only a day-part that IS the
+# whole time anchor reads as today.
+_ANCHOR_BEFORE_DAY_PART = re.compile(
+    r"\b(?:since|from|until|till|before|after)\b(?:\s+[a-z]+)?\s*$", re.IGNORECASE)
+_ANCHOR_AFTER_DAY_PART = re.compile(
+    r"^\s*(?:until|till|before|after)\b|^\s*(?:부터|까지|전에|이후|후에|전\b|후\b)", re.IGNORECASE)
+
+
+def _has_day_part_anchor(t: str, m) -> bool:
+    """True when a V3 day-part match is bound by an anchor word: one right
+    before it (en 'since/from/... this morning', one filler word allowed,
+    e.g. 'since early this morning') or right after it (en 'this morning
+    until now', ko '오늘 아침부터/까지')."""
+    return bool(_ANCHOR_BEFORE_DAY_PART.search(t[:m.start()])
+                or _ANCHOR_AFTER_DAY_PART.match(t[m.end():]))
+
+
 def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
     t = str(text or "").strip()
     if not t:
@@ -1239,6 +1278,7 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
     guard = cfg.get("guard") or {}
     hs_cache: List[List[Dict[str, Any]]] = []
     bo_qua = False
+    blocked: List[tuple] = []  # spans of V3 day-part matches the V4/V5 guard skipped
     kk = _mau_khong_khop(t)
 
     def _hs() -> List[Dict[str, Any]]:
@@ -1281,6 +1321,8 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
             if not m:
                 kk.add(pat)
                 continue
+            if any(a < m.end() and m.start() < b for a, b in blocked):
+                continue                  # inside a day-part span the V4/V5 guard skipped
             if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                 return None                       # cau dang khoang ma khong doc duoc -> hoi lai
             r = _tinh(e, m, today)
@@ -1301,6 +1343,30 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
                 hs = _hs()
                 if any(x["loai"] == "hoi_lai" for x in hs):
                     return None
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                        and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
+                    # V4 item 1: 'between 7 and 9 this evening' — the day-part
+                    # phrase alone would read as the whole day and hide the
+                    # hour range the shared layer cannot combine yet. Skip this
+                    # match (base behaviour: no period, ask back) and keep
+                    # searching later entries. A window the shared layer already
+                    # combined returns through the khung path above.
+                    # V5 item 1: same skip when an anchor word bounds the
+                    # phrase ('since this morning', ko '오늘 아침부터'): the
+                    # phrase is only one bound of the anchor, not the whole
+                    # anchor, so the whole day would silently include the
+                    # night hours 00-06 before the morning. Block the span
+                    # too: the same entry's short ko pattern ('오늘') would
+                    # otherwise match inside it and return today anyway.
+                    # Unlike the V4 window case, an anchor-bound day-part
+                    # returns None outright: the anchor's other bound
+                    # ('now', ko '지금') matches a later 'now' entry for
+                    # the same whole day, so skipping alone would still
+                    # return a whole-day period for the same question.
+                    blocked.append(m.span())
+                    if _has_day_part_anchor(t, m):
+                        return None
+                    continue
                 if bo_qua and not any(x["loai"] == "moc" and x["span"][0] <= m.start() and m.end() <= x["span"][1]
                                       for x in hs):
                     break                         # "Q1" trong ma "Q1-Q2" da bi bo: khong phai moc, tim tiep
@@ -1544,6 +1610,14 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 khop = True
                 s, en = m.span()
                 if en <= s or any(phu[s:en]) or _bo_khop(e, t, m, co_dau):
+                    continue
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                        and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
+                    # V5 item 1 (GS E326): a day-part phrase bound by an anchor
+                    # word ("since this morning", "오늘 아침부터 ...") is not a
+                    # today marker; it must ask back. Mark the span so a shorter
+                    # pattern of the same entry cannot claim inside it, then skip.
+                    _danh_dau(phu, s, en)
                     continue
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                     r = _HOI_LAI

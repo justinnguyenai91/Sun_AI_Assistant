@@ -544,21 +544,16 @@ try:
     if kq_cu:
         check("B1 cung tap view", sorted(k for k in kq_cu if not k.startswith("_")) == VIEWS)
         co_cham = []
-        # B10 part B V2 (DEM5-V2) + fix KHOAN-BAI56-NO-CU-V2: two supply views gained columns after 3fa43aae
-        # (BAI 56 v5 key-naming law: warehouse stock / line stock / supplier stock are separate keys). The
-        # coverage view gained 3 columns line + NCC + warehouse (B2 coverage passes, unchanged). For
-        # supply.stock_line_ncc the KHOAN-TON-DA-NGUON-V1 fix removes those two gained columns again: the
-        # probe question states 2 nguon_ton values, so the scope now carries the set and the new view has
-        # only line_stock_qty + supplier_stock_qty — the same columns as the old view (3fa43aae, display-name
-        # keys map via NHAN labels to material_code, material_name, line_stock_qty, supplier_stock_qty,
-        # factoryCode), and the same 2 rows (M1, M3). So stock_line_ncc has NO new column any more and is
-        # compared strictly identical, like every other view; only coverage_giao keeps a new-column list.
-        # Map every old key onto ALL new keys (new columns included) so old 'Ton tren line' / 'Ton o NCC'
-        # resolve to the right new keys; any new key with no old counterpart must be in this new-column list.
-        # Values of the new columns are pinned separately in R/K and in test_dw_reader_pha2 (deliberate
-        # line+NCC change); the coverage warehouse-stock value uses the same data as the stock view stock_qty
-        # column, checked in that view's B3. All other views are still compared strictly identical.
-        _THEM_COT = {"supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty")}
+        # B10 phan B V2 (DEM5-V2): hai view supply duoc bo sung cot line + NCC sau 3fa43aae (luat dat ten khoa
+        # BAI 56 v5: tach ton kho / ton tren line / ton o NCC thanh khoa rieng); view stock them cot factory_stock_qty
+        # (ton tai nha may, chi co khi khong hoi rieng line/NCC), view coverage them cot stock_qty (ton kho). Ban cu
+        # khong co cac cot nay. Anh xa khoa cu tren TOAN BO khoa moi (ke ca cot moi) de nhan cu 'Tồn trên line' /
+        # 'Tồn ở NCC' ra dung khoa moi; khoa moi nao khong co khoa cu doi ung phai nam trong danh sach cot moi nay.
+        # Gia tri cac cot moi duoc kiem rieng o R/K va o test_dw_reader_pha2 (co y doi line+NCC); gia tri ton kho
+        # cua coverage cung du lieu voi cot stock_qty cua view stock, so o B3 cua view do. Cac view khac van so
+        # nghiem ngat y het.
+        _THEM_COT = {"supply.stock_line_ncc": ("line_stock_qty", "supplier_stock_qty", "factory_stock_qty"),
+                      "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty")}
         for v in VIEWS:
             if v not in kq_cu:
                 continue

@@ -94,6 +94,10 @@ UNIT = [
      ["tests/test_thoi_gian_chung.py"], ""),
     ("B64-0 tester: cuối năm/tháng 2 nhuận/tuần vắt năm tính tay, find cũ 7c7fb58 == mới, chia nhóm bắt nhầm, CHO_PHEP bắt regex giả, ReDoS",
      ["tests/test_thoi_gian_chung_tester.py"], ""),
+    ("KHOAN-KOEN-SERIAL-GIO-V4: ko/en dem_serial giu phieu LLM, buoi dung mot minh la hom nay, buoi kem gio khong nuot gio, span bia may/gio bi bo (GS E293/E296)",
+     ["tests/test_koen_serial_window.py"], ""),
+    ("KHOAN-KO-CHONCAP-V2: choice labels vi/en/ko at 6 sites from shared ontology labels, no parallel source",
+     ["tests/test_ko_choncap.py"], ""),
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
@@ -173,6 +177,7 @@ UNIT = [
     ("B66-noi tester S1T: dương tính giả, đầu-cuối biến thể, MES lỗi, tương tác ca B70a (53 ca)", ["tests/test_b66_noi_tester.py"], ""),
     ("B66-noi-b: dem_serial đọc khung giờ between…and / ngày d/m trần (hỏi lại, không đoán) + mẫu ko serial không máy (34 ca)", ["tests/test_b66_noi_b.py"], ""),
     ("B66-noi-b tester: cổng khung giờ nhận mọi khung của bộ đọc chung (giữa X và Y), đối chứng không chặn nhầm (60 ca)", ["tests/test_b66_noi_b_tester.py"], ""),
+    ("RULEONLY-V2 (B66): mien chan khung gio chi khi phieu noi cong cu phuc vu la dem_serial, khong theo luat doc cau (E320 (1))", ["tests/test_ruleonly_dem_serial.py"], ""),
     ("MUSE-C18 (B66): dem serial — ngoai khung khong tinh bo_dong, gio chat, nhan chuan, cuc tri nam", ["tests/test_b66_dem_muse.py"], ""),
     ("MUSE-C18 tester (B66): ca pha dem serial", ["tests/test_b66_dem_muse_tester.py"], ""),
     ("MUSE-C18 v2 tester S1: gio/khung/nhan dem serial (76 ca)", ["tests/test_c18v2_tester.py"], ""),
@@ -926,7 +931,7 @@ UNIT = [
     ("MUSE-N9-B93C - defect rate by process/line/model x vi/en/ko for a single month reaches the defect branch (no mes_chua_co_api); explicitly by month and process stays unsupported; by machine stays unsupported by equipment only; HTML-then-ok cache case stays defect", ["tests/test_n9_b93c.py"], ""),
     ("MUSE-N9-B93C round 3 - lock migration for test_b93b (dung_vi_ok_user, loi_vi_ok_user) and test_b102_tester (b_nhom_ok, g_rong): named old-to-new conversions with self-checks, live probe checks for the new group_by/ctx", ["tests/test_n9_b93c_v3.py"], ""),
     ("KHOAN-LOI-THANG class - explicit defect/loss-time dimension over one month survives semantic+decision stages x vi/en/ko; frame defect_count verdict not overridden by defect_percent default", ["tests/test_loi_thang_dims.py"], ""),
-    ("MUSE-N9-REG - domain_registry cold start <= 0.8 s (median of 3 subprocess runs: get_registry + first tim_cac_line); synonym matching identical to root fixture over every ontology synonym (vi/en/ko, boundary/excluded_before/subject_gate contexts); recompile-in-a-loop mutation breaks the gate", ["tests/test_n9_registry_cold.py"], ""),
+    ("MUSE-N9-REG - domain_registry cold start median <= 1.15 x prod ref median (interleaved A/B, 3 runs each side, get_registry + first tim_cac_line; no ref: <= 0.8 s); synonym matching identical to root fixture over every ontology synonym (vi/en/ko, boundary/excluded_before/subject_gate contexts); recompile-in-a-loop mutation breaks the gate", ["tests/test_n9_registry_cold.py"], ""),
 
     # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
     ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
@@ -1323,6 +1328,11 @@ UNIT = [
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
      ["tests/test_76_serial_defect.py"], ""),
+    ("KHOAN-TRACE-LOT-SQL-V1 - sql_serials_in_lot loc lo truoc roi moi sap xep/LIMIT (CTE MATERIALIZED, EXISTS defect di du index (factory, label_id)): cu = moi tren fixture postgres that, EXPLAIN khong Index Scan (node_type, code), buffer moi < cu; count/seqs khong doi",
+     ["tests/test_trace_lot_sql_plan.py"], ""),
+    ("KHOAN-KG-TRUYVET-XUOI-V1 - sql_nhan_sp_cua_po / sql_nhan_vt_cua_po dung som theo PO (LATERAL tung PO, ORDER BY p.po, Incremental Sort): cu = moi tren fixture dict (nhieu PO, 1 cap nhieu canh, PO khong nhan, LIMIT cat giua PO, ma trung, 2 nha may), ghim hinh dang SQL, 3 dot bien",
+     ["tests/test_kg_trace_forward_sql.py"], ""),
+
     ("KHOAN-76 V4 (7.6) - same-lot answer in chat: ticket cung_lo -> _validate -> truy_vet_service same_lot (counts True / None / False, k/N cut, notes, factory), 5 mutants",
      ["tests/test_76_same_lot_chat.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
@@ -1777,6 +1787,8 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
     ("KHOAN-MM-TOOL-V1: plan_metrics honours the LLM-chosen tool (1B.5, #3258)", ["tests/test_mm_chosen_tool.py"], ""),
+    ("KHOAN-MM-VARIANCE-V1: 13 real variance_qty frames pinned to current law (E279c)", ["tests/test_mm_variance.py"], ""),
+    ("KHOAN-MM-TRAN5-V3: data ticket with empty tool, frame metrics spanning tools -> data plan (E298; RED on root until apply round)", ["tests/test_mm_tool_from_frame.py"], ""),
     ("MUSE-1B-G4: metric-to-tool alignment (tools.yaml metrics, frame align, multi-metric ask_separately, giai_may hoi_may)", ["tests/test_g4_metric_tool_align.py"], ""),
     ("PR-TOOLS: tool contracts in tools.yaml (returns, use when, do not use when naming a close tool, parameters), "
      "tool_contract_block, no L0 4-gram leak, prompt _build_messages byte-identical",

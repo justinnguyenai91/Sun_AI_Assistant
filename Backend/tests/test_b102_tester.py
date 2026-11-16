@@ -435,6 +435,30 @@ def _strip_rerun_note(text, loc):
     return text
 
 
+def defect_rate_calls_ok(new_calls, old_calls):
+    """MES calls of a defect_percent chain, old vs new. defect_percent is a computed join: the
+    defect count comes from /process-defect/search-v2 and the production output forming its
+    denominator comes from /productionOrder/search (decision_engine: defect_percent needs the
+    production denominator; mes_api_adapter B09d1 note). The old tree ran the ungrouped rate
+    question on the defect endpoint alone; the new tree joins the denominator in, so the old
+    call set is a subset of the new one. Rule: every old call must still be present (nothing
+    dropped), and the ONLY extra call allowed is the denominator call mirroring the defect
+    call's factory and dates. Any other extra, or a missing old call, fails."""
+    from collections import Counter
+
+    def _key(c):
+        return tuple(c) if isinstance(c, (list, tuple)) else (c,)
+    new_c, old_c = Counter(map(_key, new_calls or [])), Counter(map(_key, old_calls or []))
+    if old_c - new_c:
+        return False
+    for call in (new_c - old_c).elements():
+        if len(call) != 4 or call[1] != "/productionOrder/search":
+            return False
+        if (call[0], "/process-defect/search-v2", call[2], call[3]) not in new_c:
+            return False
+    return True
+
+
 def _ctx_sans_metrics(ctx):
     """last_metrics is no longer written (the one-brain plan has no execution_plan['metrics'], and nothing reads the field
     any more: the selector reads the turn record instead); every other context key is compared as before.
@@ -783,12 +807,21 @@ try:
                         if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(vb, list):
                             # B10 phan B V2 (DEM5-V2): dinh tuyen defect moi: cau defect goi /process-defect/search-v2
                             # thay /productionOrder/search cua ban cu (mot cuoc goi duy nhat cho cau nay).
-                            vb = [[x.replace("/productionOrder/search", "/process-defect/search-v2")
+                            # The replacement applies only when the old chain had no process-defect call at all
+                            # (the productionOrder call WAS its defect source); an old chain that already called
+                            # process-defect keeps its calls as they are, and the comparison below applies the
+                            # defect_rate_calls_ok rule (old subset of new + the denominator call only).
+                            if not any(isinstance(g, (list, tuple)) and len(g) > 1 and g[1] == "/process-defect/search-v2" for g in vb):
+                                vb = [[x.replace("/productionOrder/search", "/process-defect/search-v2")
                                    if isinstance(x, str) else x for x in g] for g in vb]
                         if k == "ctx":
                             va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
-                        check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and (
-                            va == vb or (k == "chat_text" and b112_en_fix(ten, va, vb))),
+                        _eq = va == vb or (k == "chat_text" and b112_en_fix(ten, va, vb))
+                        if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(va, list) and isinstance(vb, list):
+                            # defect_percent chains: old calls must be a subset of the new calls, and the only
+                            # allowed extra is the productionOrder denominator call (see defect_rate_calls_ok).
+                            _eq = defect_rate_calls_ok(va, vb)
+                        check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and _eq,
                               "(moi %r / cu %r)" % (str(va)[:900], str(vb)[:900]))
                 check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),
                       isinstance(a.get("chua_co_so"), dict) == (not a.get("bang") or (ten == "g_rong" and i >= 1)))

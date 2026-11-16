@@ -112,16 +112,6 @@ SUPPLY_PLAN = {
     "demand": ("demand", "nhu cầu thành phẩm tháng 9/2026"),
 }
 
-# PR-SCOPE (KHOAN-BAI56-NO-CU-V1): scope comes from the frame only, never from raw. The 'giao cho khach'
-# question matches exactly one pham_vi.nguon_nhu_cau value, giao_hang (API code 'shipping',
-# ontology.yaml:1570-1577), so the planner passes this scope — without it coverage answers the approved
-# demand question instead of the shipping question. The 'tren line va NCC' question states 2 nguon_ton
-# values, so (KHOAN-TON-DA-NGUON-V1) the scope carries the SET of both API codes: nguon_ton is declared
-# multi-value (ontology.yaml multi_value), and the view then shows only the line + supplier columns of the
-# 2 rows that have a non-zero asked source (M1, M3) — no warehouse column, no factory total column.
-SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"},
-                  "stock_line_ncc": {"nguon_ton": ["line-stock-report", "supplier-stock-report"]}}
-
 
 def du_lieu_oee():
     cal, pl, loss, scans, po, de = {}, {}, [], [], [], []
@@ -260,10 +250,9 @@ def main():
 
         svc._fetch = _f
         data_notes.begin()
-        chay("supply." + ten, lambda svc=svc, view=view, raw_q=raw_q, ten=ten: asyncio.run(svc.execute(
+        chay("supply." + ten, lambda svc=svc, view=view, raw_q=raw_q: asyncio.run(svc.execute(
             {"filters": {"factoryCode": "TMS", "from": KY[0], "to": KY[1]}, "fixed_params": {"view": view},
-             "raw_query": raw_q, **({"_scope": SUPPLY_SCOPE[ten]} if ten in SUPPLY_SCOPE else {})})),
-            "material_coverage" if view != "stock" else "stock")
+             "raw_query": raw_q})), "material_coverage" if view != "stock" else "stock")
 
     # Duong kho (goi thang ham dung bang — khong ket noi kho)
     from app.dw.check_api import STOCK_PERIOD_COLS

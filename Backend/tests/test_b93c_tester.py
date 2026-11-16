@@ -98,7 +98,7 @@ def probe(backend, chon, che_do):
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
         "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b93ct", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b93ct:x@127.0.0.1:1/khong_co",
     })
     sys.path.insert(0, backend)
@@ -242,6 +242,37 @@ def probe(backend, chon, che_do):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    # E320 (c): TOOL_SCHEMA_ENABLED=false is not a product path (the one-brain law; prod runs the
+    # schema on). Like the sibling probe tests/_b93c_hanh_vi.py, inject a faithful ticket per
+    # question (tool plan + a named-period frame) so the turn passes the current period gate
+    # (app.py _needs_period_question, E138-R5C/E158) and reaches the MES data / broken-body path
+    # this suite actually checks. Plan shapes mirror the sibling B93 probes: production / OEE /
+    # downtime by equipment / defect rate by line with defect_percent / warehouse in-out with
+    # plan_qty; the purchase scope of the receipt questions is named in the vi/en questions only.
+    import _fake_selector as _fs
+    import _mig_plan as _mp
+    from app.planner import tool_selector as _ts
+    _T9 = {"vi": _fs.named("tháng 9/2026", month="tháng 9", year="2026"),
+           "en": _mp.named("September 2026"), "ko": _mp.named("2026년 9월")}
+    _PLANS = {}
+    for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, ["oee"]),
+                                   ("dung", "dung_may", "equipment", None),
+                                   ("loi", "loi", "line", ["defect_percent"]),
+                                   ("nhap", "nhap_kho", None, ["plan_qty"]),
+                                   ("xuat", "xuat_kho", None, ["plan_qty"])):
+        for _loc in LOC:
+            _kw = {}
+            if _gb:
+                _kw["gb"] = _gb
+            if _cs:
+                _kw["cs"] = _cs
+            if _loai == "nhap" and _loc == "vi":
+                _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}
+            if _loai == "nhap" and _loc == "en":
+                _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "purchase"}}
+            _PLANS[CAU[_loai][_loc]] = _mp.plan(_tool, "TMS", _T9[_loc], nm="TMS", **_kw)
+    _fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    _ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
@@ -405,6 +436,15 @@ def kiem_log(ten, log, la_ok=False):
     check("%s: log khong dict tham so (gia tri)" % ten, not p, [d[:220] for d in p][:3])
 
 
+def _ok_info(moi, cu):
+    """Failure-message payload for the ok-case comparison. The ok_sl_vi / ok_sl_en pair is a
+    3-tuple (http, error, chat_text) with no count (DEM5-B10B-V2); every other pair is a 4-tuple.
+    Index 3 is read only when it exists, so building the message can never crash the run."""
+    def _text(t):
+        return (t[3] or "")[:120] if len(t) > 3 else None
+    return (moi[:3], _text(moi), cu[:3], _text(cu))
+
+
 def kiem(kq, goc_kq=None, ds=None):
     for ten, cua, loc, kich_ban, cd in danh_sach_ca():
         if ds is not None and ten not in ds:
@@ -459,10 +499,10 @@ def kiem(kq, goc_kq=None, ds=None):
                         cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[3])
                     check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
                           cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
-                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                          _ok_info(moi, cu))
                 else:
                     check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
-                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                          _ok_info(moi, cu))
                     check("%s: dong khung y het ban %s" % (ten, GOC),
                           drop_new_info_lines(v["chat_text"]) == drop_new_info_lines(g.get("chat_text")),
                           (v["chat_text"][:120], (g.get("chat_text") or "")[:120]))
@@ -514,6 +554,22 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--probe":
 
 if __name__ == "__main__":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    # ---------------------------------------------------------------- 0. self-check: the ok_sl_vi branch
+    # builds its tuples without a count (3 items); re-running that exact branch on synthetic
+    # 3-tuple input must not raise (it crashed the whole run with IndexError before this fix).
+    _syn = {"http": 200, "error": None, "chat_text": "synthetic ok body", "count": 3,
+            "raw": "", "goi": ["/x"], "luu": [], "log": ""}
+    _f0, _t0 = fails, total
+    IM[0] = True
+    try:
+        kiem({"ok_sl_vi": [dict(_syn)]}, {"ok_sl_vi": [dict(_syn)]}, {"ok_sl_vi"})
+        _self_ok = fails == _f0
+    except Exception:  # noqa: BLE001
+        _self_ok = False
+    finally:
+        IM[0] = False
+        fails, total = _f0, _t0
+    check("self-check: ok branch re-run with 3-tuple input does not crash", _self_ok)
     # ---------------------------------------------------------------- 1. ban goc 16eff9e (chi ca ok_*)
     OK = [c[0] for c in danh_sach_ca() if c[0].startswith("ok_")]
     tmp = tempfile.mkdtemp(prefix="sun_b93ct_goc_")
