@@ -1,8 +1,16 @@
 """1B-G1: ask-back replies built from data, never a fixed menu.
 
 compose(locale, khung, history) answers a clarify turn:
-- the previous turn, same day, asked back -> remind its question and
+- the previous turn, same day, asked back, and this turn only answers
+  it while still missing the asked slot -> remind its question and
   what it still needs;
+- the previous turn asked back but this turn's frame brings its own
+  topic (metrics / objects that do not supply the asked slot), or it
+  now supplies the asked slot itself -> ask about THIS turn from its
+  own frame, never remind the old question (KHOAN-L5-HOI-LAI-NUOT);
+  a frame with no content signal either way is uncertain, so it keeps
+  the remind: repeating the question the user just saw loses less
+  than inventing a new-topic ask-back for a bare slot answer;
 - the previous turn, same day, failed (rows=0 or an error source) ->
   say that question could not be answered, and why;
 - otherwise -> state the not-understood phrase (verbatim) from the
@@ -174,6 +182,81 @@ def _unresolved_phrases(frame, missing, explicit):
 
 
 
+# KHOAN-L5-HOI-LAI-NUOT-CAU-MOI-V1: is this turn a continuation of the
+# pending ask-back, or a question of its own? Only structured frame
+# signals decide (never the raw user text): the frame's metrics
+# (chi_so), its objects (doi_tuong kinds) and its named period phrase
+# (cum_ky_nguyen_van). The factory phrase alone is session context,
+# not a topic signal. A signal counts as supplying an asked slot when
+# its kind can fill that slot; any other metric / object signal is a
+# topic of this turn, not an answer to the pending ask-back.
+_SUPPLY_KINDS = {
+    "may": ("may", "tram"),
+    "tram": ("tram", "may"),
+    "line": ("line",),
+    "ma": ("ma", "nhan", "lo", "serial"),
+    "factory": ("factory",),
+}
+
+
+def _frame_signals(frame: Dict[str, Any]):
+    metrics = set()
+    raw_metrics = frame.get("chi_so") if isinstance(frame, dict) else None
+    if isinstance(raw_metrics, list):
+        metrics = {str(x).strip().lower() for x in raw_metrics if isinstance(x, str) and x.strip()}
+    kinds = set()
+    items = frame.get("doi_tuong") if isinstance(frame, dict) else None
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict):
+                kind = str(item.get("loai") or "").strip().lower()
+                if kind:
+                    kinds.add(kind)
+    return metrics, kinds
+
+
+def _supplies(slot: str, frame: Dict[str, Any], metrics: set, kinds: set) -> bool:
+    if slot in ("period", "ky", "khung_gio"):
+        return isinstance(frame.get("cum_ky_nguyen_van"), str) and bool(frame.get("cum_ky_nguyen_van").strip())
+    if slot in ("topic", "loai_so_lieu"):
+        return bool(metrics or kinds)
+    return any(kind in kinds for kind in _SUPPLY_KINDS.get(slot, ()))
+
+
+def _asks_about_current_turn(frame: Dict[str, Any], rec: Dict[str, Any]) -> bool:
+    """True when this turn must be asked about itself, not reminded of
+    the previous question: its frame supplies a slot the previous turn
+    asked for, or it carries a metric / object topic of its own that
+    does not fill any asked slot (a new question). No content signal
+    at all -> False (uncertain: keep the previous remind behaviour)."""
+    if not isinstance(frame, dict) or not frame:
+        return False
+    metrics, kinds = _frame_signals(frame)
+    asked = [str(m).strip().lower() for m in (rec.get("asked_back_missing") or []) if str(m).strip()]
+    if any(_supplies(slot, frame, metrics, kinds) for slot in asked):
+        return True
+    return bool(metrics or kinds)
+
+
+def _current_turn_text(locale: Any, frame: Dict[str, Any], history: Any, lang: int) -> str:
+    """The ask-back about this turn itself, from its own frame."""
+    parts: List[str] = []
+    phrase = _phrase(frame)
+    if phrase:
+        parts.append(ktl.cau("ask_back_chua_hieu", locale, cum=phrase).strip())
+    factory = _factory(frame)
+    if factory:
+        parts.append(ktl.cau("ask_back_nha_may", locale, nha_may=factory).strip())
+    tools = _same_day_tools(history, lang)
+    if tools:
+        parts.append(ktl.cau("ask_back_goi_y", locale, cong_cu=", ".join(tools)))
+    elif not parts:
+        parts.append(ktl.cau("ask_back_mo", locale))
+    else:
+        parts.append(ktl.cau("ask_back_mo", locale))
+    return " ".join(parts)
+
+
 def _candidates_text(phrase: Any, candidates: Any, locale: Any) -> Optional[str]:
     """1B-G1 (S2): "<phrase> could mean A or B" for an ambiguous phrase; no phrase or < 2 tools -> None."""
     if not isinstance(phrase, str) or not phrase.strip() or not isinstance(candidates, list):
@@ -204,6 +287,16 @@ def compose(locale: Any, khung: Any, history: Any, missing_phrases: Any = None, 
         rec, question = prev["record"], prev["question"]
         if question and _same_day(rec):
             if str(rec.get("question_type") or "").strip().lower() == "ask_back":
+                if _asks_about_current_turn(frame, rec):
+                    phrases = _unresolved_phrases(frame, rec.get("asked_back_missing"), missing_phrases)
+                    current = _current_turn_text(locale, frame, history, lang)
+                    if phrases:
+                        not_found = " ".join(
+                            ktl.cau("ask_back_khong_tim_thay", locale, cum=phrases[str(m).strip()])
+                            for m in (rec.get("asked_back_missing") or [])
+                            if str(m).strip() in phrases)
+                        return (not_found + " " + current) if not_found else current
+                    return current
                 remind = ktl.cau("ask_back_nhac", locale, cau=question,
                                thieu=_missing_text(rec.get("asked_back_missing"), locale))
                 phrases = _unresolved_phrases(frame, rec.get("asked_back_missing"), missing_phrases)
@@ -219,18 +312,4 @@ def compose(locale: Any, khung: Any, history: Any, missing_phrases: Any = None, 
             if reason is not None:
                 return ktl.cau("ask_back_loi", locale, cau=question,
                                ly_do=ktl.cau(_REASON_KEY[reason], locale))
-    parts: List[str] = []
-    phrase = _phrase(frame)
-    if phrase:
-        parts.append(ktl.cau("ask_back_chua_hieu", locale, cum=phrase).strip())
-    factory = _factory(frame)
-    if factory:
-        parts.append(ktl.cau("ask_back_nha_may", locale, nha_may=factory).strip())
-    tools = _same_day_tools(history, lang)
-    if tools:
-        parts.append(ktl.cau("ask_back_goi_y", locale, cong_cu=", ".join(tools)))
-    elif not parts:
-        parts.append(ktl.cau("ask_back_mo", locale))
-    else:
-        parts.append(ktl.cau("ask_back_mo", locale))
-    return " ".join(parts)
+    return _current_turn_text(locale, frame, history, lang)

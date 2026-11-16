@@ -1,0 +1,15 @@
+KHOAN-L5-APP-TRUYEN-MISSING-V1 (M1) — noi tiep L5 (KHOAN-L5-HOI-LAI-NUOT-CAU-MOI-V1, M3, DAT 17/11, dot 10) — S2 17/11. Mot nhom (E84): nhanh clarify cua app.py khong truyen phan thieu cua luot nay vao ask_back_reply.compose.
+GOC: cay E321-P1 V1-V3 + LOG-CAU-THO-APP-V1 (cung file app.py, xep sau) + L5 V1 (ask_back_reply.py) + de nay, tren muse/M1-TICHHOP (S2 ghi commit luc giao).
+LOI (M3 ghi o XONG L5 muc 2; S2 doc tren refs/s2/ap-e321p1): app.py:4459-4461 goi _abr_cl.compose(locale, khung_luot(), _hist_cl, candidates=..., phrase=...) — KHONG truyen missing_phrases (tham so co san, ask_back_reply.py:276; dung o _unresolved_phrases). Nen khi nguoi dung dap cau hoi lai bang mot cau MOI cung thieu, Sun hoi lai theo khung luot nay nhung khong neu dung phan thieu cua chinh luot nay. tool_selector tra {"kind": "clarify", "missing": [...]} (tool_selector.py:1096, 1389, 1393, 1420, 1504).
+VIEC:
+1) Khoanh (0$): missing_phrases trong compose/_unresolved_phrases mong dang gi (ma slot hay {ma: cum chu})? tool_plan["missing"] dang gi o tung nguon (:1096 loai_so_lieu, :1389 topic, :1420 LLM...)? Can doi dang khong, o dau. file:dong. Neu phai sua ask_back_reply.py hoac tool_selector.py moi dung duoc -> DUNG, CAN-S2 (file khong so huu).
+2) Sua: CHI nhanh clarify app.py :4459-4461 truyen missing_phrases tu tool_plan (dung dang compose mong). tool_plan khong phai dict / khong co missing -> None nhu cu (giu nguyen tung ky tu duong cu).
+3) Test FILE MOI (ten tieng Anh, 0$): goi /analyze voi fake tool_selector tra clarify co missing, lich su co luot ask_back cung ngay -> cau hoi lai neu dung phan thieu cua luot nay; khong missing -> cau giong het truoc sua. Dot bien: bo truyen missing_phrases -> test do.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet + test_1b*, test_l5_ask_back_new_question, test_b108* ve cau hoi lai; ca cu nao doi chuoi -> DUNG, CAN-S2 (E300).
+GUARD .venv goc vs patch (xen ke, ghi gio): test moi, test_l5_ask_back_new_question, test_1b_ask_back_unclear, test_1b*, test_g1*, test_b108*, test_b42b*, test_b106, test_b106_tester2, test_log_question_app, test_e321_p1_dau_kiem_so, test_32r_v4, test_pr_prompt_build.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO. Khong doc chat that (E312).
+FILE SO HUU: CHI Backend/app/app.py (nhanh clarify :4440-4470) + test moi. KHONG ask_back_reply.py, tool_selector.py, khung_tra_loi.py, kiem_so.py (M3), screen_service.py (M2), time_expressions.py (M4).
+Code + chu thich + commit 100% tieng Anh (luat 10). Khong doi prompt.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M1.
+XONG.txt: khoanh muc 1, diff, test + dot bien, guard goc vs patch, chi phi.
+GS E386: DAT — khoanh dang missing truoc; khong co missing thi giu nguyen tung ky tu.
