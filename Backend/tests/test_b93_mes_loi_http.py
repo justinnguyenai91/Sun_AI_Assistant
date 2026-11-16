@@ -233,9 +233,11 @@ import _b93_mes_loi_http_hanh_vi as P  # noqa: E402  (chi doc danh sach ca; env 
 CA = P.tat_ca_ca()
 check("probe tra du %d ca (duoc %d)" % (len(CA), len(kq)), len(kq) == len(CA))
 
+# GS E319 (KO-CHONCAP-V2): ko labels come from ontology labels.endpoint (purchase_goods_receipt_search /
+# goods_issue_search); the old ko values pinned the English fallback that round fixed.
 NHAN = {("nhap", "vi"): "nhập kho mua hàng", ("nhap", "en"): "purchase goods receipt",
-        ("nhap", "ko"): "purchase goods receipt",
-        ("xuat", "vi"): "xuất kho", ("xuat", "en"): "goods issue", ("xuat", "ko"): "goods issue"}
+        ("nhap", "ko"): "구매 입고",
+        ("xuat", "vi"): "xuất kho", ("xuat", "en"): "goods issue", ("xuat", "ko"): "출고"}
 DAU = {"vi": "MES chưa trả được dữ liệu", "en": "The MES did not return", "ko": "잠시 후 다시 시도해 주세요"}
 PATH = {"nhap": "/gr/", "xuat": "/gi/shipping/search"}
 
