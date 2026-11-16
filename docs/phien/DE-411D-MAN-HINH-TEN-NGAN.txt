@@ -1,0 +1,14 @@
+KHOAN-411D-MAN-HINH-TEN-NGAN-V1 (M2) — nhom "hoi man hinh MES trong chat" (4.11), noi tiep 411C (DAT 16/11, AP 4bee0478) — S2 16/11. Mot nhom (E84): de test_70 do duoc that 32 ca.
+GOC: cay 411C da ap (refs/s2/ap-411c 4bee0478) tren muse/M2-TICHHOP.
+LOI 1 (san pham, CAN-S2 muc 7 cua 411C): screen_lookup.find_screens (Backend/app/mes_screens/screen_lookup.py:44) chi khop ma, NHAN MENU DAY DU (menu_en trong screen_api_catalog.csv la duong dan 'PRODUCTION > ... > Production Order') hoac token ma. Nguoi dung noi ten ngan 'Production Order' -> unknown_screen. S2 chon (a).
+LOI 2 (harness, CAN-S2 muc 1+2): test_70 crash o check_e180 (_e180_calls goi read_screen_api thieu role_screens); ask_sun khong gui userId, _fake_mes khong tra cay role cho /user/email/ -> moi ca so/why roi role_unknown.
+VIEC:
+1) find_screens: them nhanh khop DOAN CUOI cua menu_en (sau dau '>' cuoi, chuan hoa nhu _norm_text, khop TRON doan, khong khop mot phan, khong fuzzy). Cac nhanh cu giu nguyen thu tu va ket qua. Nhieu man hinh cung ten ngan trong pham vi (factory/allowed_codes) -> tra het, de screen_plan hoi lai (hanh vi ambiguous co san) — KHONG chon dai.
+   Lop dau vao phai phu: ten ngan dung hoa/thuong/khoang trang thua; ten ngan trung 2 man hinh cung nha may; ten ngan trung o nha may khac nhung factory da cho; ten ngan la mot phan cua doan cuoi (vd 'Order') -> KHONG khop; span la doan giua duong dan (vd 'Planning Management') -> KHONG khop; menu_en khong co '>' (catalog tong hop cu) -> nhu cu.
+2) test_73: CHI THEM ca moi cho cac lop tren. Khong sua/xoa ca cu (E300). Ca cu nao mau thuan voi (1) -> dung, ghi CAN-S2, khong tu sua.
+3) test_70 harness (chi harness, khong doi ky vong ca nao): _e180_calls truyen RoleScreens day du (nhu test_72 FULL_ROLE); ask_sun gui userId email test; _fake_mes tra cay role day du quyen cho /user/email/ (cac URL khac nhu cu).
+4) Do test_70 tren goc va sau sua: bang 32 ca truoc/sau (DAT/DO + ly do). s70_06/08 (materialCode) va s70_28/29 (WHY) duoc phep DO voi ly do da biet; ca khac DO thi giai thich file:dong.
+FILE SO HUU: Backend/app/mes_screens/screen_lookup.py (chi find_screens + helper rieng), Backend/tests/test_73_screen_lookup.py (chi them ca), Backend/tests/test_70_screen_acceptance.py (chi _e180_calls, ask_sun, _fake_mes). KHONG app.py, screen_service, khung_tra_loi, ontology, tool_selector, _validate. Khong chong M1 (KHUNG-GIO-CAP), M3/M4 (chi doc).
+GUARD bat buoc tren goc va sau sua (cung lenh): test_73/73b/73c, test_410b, test_411a, test_411c, test_72_flag/72_read_client/72c, test_70, test_pr_prompt_build, test_b54_finalize. Van tay prompt khong doi.
+Khong goi LLM, khong DO (0$). Code + chu thich tieng Anh (luat 10). Khong doc chat that (E312).
+XONG.txt: diff tom tat, bang lop dau vao -> ca test_73 moi, bang test_70 32 ca truoc/sau, guard goc/sau.

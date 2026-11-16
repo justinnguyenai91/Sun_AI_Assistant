@@ -70,6 +70,26 @@ def _catalog_or_default(catalog):
     return _default_catalog
 
 
+def screen_display_name(catalog, factory, code):
+    """Short menu name of one screen in the catalog, or None when unknown.
+
+    The catalog stores the full menu path; the last segment is the
+    screen's own name (what the user writes). Layer C uses it to name
+    the screen in fixed sentences and in the source note; the code
+    itself is always shown next to the name.
+    """
+    if not code:
+        return None
+    cat = _catalog_or_default(catalog)
+    found = cat.get(str(factory or "").strip(), str(code).strip())
+    if found is None:
+        return None
+    name = str(getattr(found, "menu_en", "") or "").strip()
+    if not name:
+        return None
+    return name.split(">")[-1].strip() or None
+
+
 def _blocked(reason, screen=None, factory="", detail="", unapplied=None):
     out = {"kind": "blocked", "reason": reason, "screen": screen,
            "factory": factory, "mes_calls": 0,

@@ -183,6 +183,27 @@ def _install_fakes():
     fs.install(_reply_for)
 
 
+def _screen_span(case):
+    """Verbatim screen span for the man_hinh plan (KHOAN-411C): the menu
+    name as written in the question, or the screen code when the question
+    names the code. _validate keeps only a verbatim span of the question."""
+    question = str(case.get("question") or "")
+    code = str(case.get("screen_code") or "")
+    if code and code in question:
+        return code
+    name = None
+    try:
+        from app.mes_screens.catalog import load_catalog
+        found = load_catalog().get(case.get("factory"), code)
+        if found is not None:
+            name = str(found.menu_en).split(">")[-1].strip()
+    except Exception:  # noqa: BLE001 - catalog unreadable: fall back to the code
+        name = None
+    if name and name in question:
+        return name
+    return code
+
+
 def _plan_for(case):
     """Fixed selector plan for one case (GS E348a): the fake selector only
     states what the question asks for; the flow must do the rest."""
@@ -192,7 +213,7 @@ def _plan_for(case):
                        period=fs.calendar("hôm qua", "ngay", "truoc"))
     if kind == "why":
         return fs.about_result()
-    args = {"factory": case["factory"], "screen_code": case["screen_code"]}
+    args = {"factory": case["factory"], "screen": _screen_span(case)}
     for key in ("from", "to", "month", "materialCode"):
         value = (case.get("params_from_question") or {}).get(key)
         if value == "pick_from_response":
