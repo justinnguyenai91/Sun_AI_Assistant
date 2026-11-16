@@ -62,6 +62,12 @@ Configuration errors: a missing or non-dict khung, a missing or
 non-dict metrics section, or a missing or non-integer
 max_metrics_per_question raises ValueError naming the offending
 key. There is no silent default.
+
+The cap itself is read by the single shared reader
+frame_metric_limit: plan_metrics enforces the value it returns and
+the app startup check validates the same value through it, so the
+two can never drift apart, and no other constant stands in for the
+cap anywhere.
 """
 
 from typing import Any, Dict, List, Optional
@@ -196,16 +202,30 @@ def _computed_exempt(key: str, metrics: Dict[str, Any], run_by_key: Dict[str, An
     return True
 
 
-def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:
-    """Plan one tool run per distinct metric key that has a tool."""
+def frame_metric_limit(ontology: Any) -> int:
+    """The per-question metric cap from ontology.khung.max_metrics_per_question.
+
+    The single reader of the cap: plan_metrics enforces the returned
+    value and the app startup check validates it, so both always see
+    the same number. Raises ValueError naming the offending key when
+    khung is missing or not a dict, or when the value is missing, a
+    bool, not an int, or not positive. There is no silent default."""
     if not isinstance(ontology, dict):
-        raise ValueError("metrics")
+        raise ValueError("khung")
     khung = ontology.get("khung")
     if not isinstance(khung, dict):
         raise ValueError("khung")
     limit = khung.get("max_metrics_per_question")
-    if isinstance(limit, bool) or not isinstance(limit, int):
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
         raise ValueError("max_metrics_per_question")
+    return limit
+
+
+def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None, chosen_tool: Any = None) -> Dict[str, Any]:
+    """Plan one tool run per distinct metric key that has a tool."""
+    if not isinstance(ontology, dict):
+        raise ValueError("metrics")
+    limit = frame_metric_limit(ontology)
     metrics = ontology.get("metrics")
     if not isinstance(metrics, dict):
         raise ValueError("metrics")
