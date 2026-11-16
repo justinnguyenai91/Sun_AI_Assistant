@@ -343,20 +343,28 @@ def la_cot_ty_le(c: Any) -> bool:
             or "Tact" in c)
 
 
+def _cot_so_bang(rows: List[dict]) -> List[Any]:
+    """Quantity columns of a table, in first-appearance order: columns with
+    at least one real (non-bool) number, excluding version/ordercount and
+    ratio columns (never summed). Shared by _dong_bang (totals) and
+    dong_bang_man_hinh (per-row values) so both pick the same columns."""
+    cols: List[Any] = []
+    for r in rows:
+        for c in r.keys():
+            if c not in cols:
+                cols.append(c)
+    return [c for c in cols
+            if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+            and str(c).lower() not in ("version", "ordercount") and not la_cot_ty_le(c)]
+
+
 def _dong_bang(rows: List[dict], lang: str) -> str:
     """'Đã lấy N dòng dữ liệu — tổng: <cot so luong> = X; ...' — tong 3 cot SO LUONG dau tien (cot ty le khong cong;
     ty le toan bang lay tu nhan dinh, dong_nhan_dinh)."""
     from app.ai import nhan_dinh as _nd
     from app.planner import chi_so as _chi_so
     from app.response_blocks import column_label
-    cols: List[Any] = []
-    for r in rows:
-        for c in r.keys():
-            if c not in cols:
-                cols.append(c)
-    so = [c for c in cols
-          if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
-          and str(c).lower() not in ("version", "ordercount") and not la_cot_ty_le(c)]
+    so = _cot_so_bang(rows)
     bits = []
     for c in so[:3]:
         # chi_so.so: int qua lon (10**400) / NaN / inf -> None (float() tran se nem OverflowError, vo ca cau)
@@ -397,10 +405,60 @@ def cau_toi_thieu(so_dong: Any, locale: Any) -> str:
 # path, parameter names + values, VN period). No numbers are computed
 # here: row totals come from _dong_bang, which reads the rows.
 
+# Cap on the per-row listing: a screen answer stays short and readable,
+# while the full table is still returned in planner_result data, so no
+# data is lost by listing only the first rows.
+MAX_LISTED_SCREEN_ROWS = 10
+
+
 def dong_bang_man_hinh(rows, locale):
-    """Table line for screen rows: row count + totals of quantity columns."""
+    """Table line for screen rows: row count + totals of quantity columns,
+    followed by one line per row (label + the same numeric columns).
+    Rows without a text label or without a readable number are not listed;
+    with no label column or no numeric column the old sentence is kept."""
     ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
-    return _dong_bang(ds, _lang(locale))
+    lang = _lang(locale)
+    base = _dong_bang(ds, lang)
+    so = _cot_so_bang(ds)[:3]
+    if not ds or not so:
+        return base
+    cols: List[Any] = []
+    for r in ds:
+        for c in r.keys():
+            if c not in cols:
+                cols.append(c)
+    nhan = None
+    for c in cols:
+        if any(isinstance(r.get(c), str) and str(r.get(c)).strip() for r in ds):
+            nhan = c
+            break
+    if nhan is None:
+        return base
+    from app.ai import nhan_dinh as _nd
+    from app.planner import chi_so as _chi_so
+    from app.response_blocks import column_label
+    dong = []
+    for r in ds:
+        ten = str(r.get(nhan)).strip() if isinstance(r.get(nhan), str) else ""
+        if not ten:
+            continue
+        bits = []
+        for c in so:
+            v = r.get(c)
+            if not (isinstance(v, (int, float)) and not isinstance(v, bool)):
+                continue
+            so_val = _chi_so.so(v)
+            if so_val is None or not math.isfinite(so_val):
+                continue
+            bits.append("%s = %s" % (column_label(str(c), lang), _nd._fmt(so_val, lang == "vi")))
+        if bits:
+            dong.append(cau("screen_row_line", locale, label=_sach_ten(ten), values="; ".join(bits)))
+    if not dong:
+        return base
+    ra = [base] + dong[:MAX_LISTED_SCREEN_ROWS]
+    if len(dong) > MAX_LISTED_SCREEN_ROWS:
+        ra.append(cau("screen_rows_more", locale, n=len(dong) - MAX_LISTED_SCREEN_ROWS))
+    return "\n".join(ra)
 
 
 def cau_man_hinh_chan(reason, screen, locale, detail=""):
@@ -549,6 +607,9 @@ _CAU: Dict[str, tuple] = {
     "screen_source": _cau_chung("screen_source"),
     "screen_source_no_period": _cau_chung("screen_source_no_period"),
     "screen_why": _cau_chung("screen_why"),
+    # KHOAN-S70-LIET-KE-DONG: per-row listing of a screen table (text in ontology.yaml khung.cau_chung).
+    "screen_row_line": _cau_chung("screen_row_line"),
+    "screen_rows_more": _cau_chung("screen_rows_more"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)

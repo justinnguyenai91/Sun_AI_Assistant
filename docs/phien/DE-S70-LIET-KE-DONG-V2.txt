@@ -1,0 +1,14 @@
+KHOAN-S70-LIET-KE-DONG-V2 (M2) — vong sua tiep (GS E387 da duyet nhom; mien E345) — S2 17/11. Mot nhom (E84): liet ke tung dong cau man hinh.
+GOC: goc V1 + patch V1 (433aa2f) da ap + de nay, tren muse/M2-TICHHOP (S2 ghi commit luc giao).
+S2 CHAM V1: SUA — 3 diem:
+1) VI PHAM DIEU KIEN GS E387 "khong lam tron": gia tri tung dong dinh dang bang nhan_dinh._fmt -> so le duoc lam tron 2 chu so ("{:,.2f}") — vd ton 1698143.766 thanh 1.698.143,77. Sua: gia tri tung dong in DUNG gia tri trong rows (khong lam tron, chi bo so 0 thua cuoi; dau nghin/thap phan theo locale nhu _fmt). Dung lai neu repo co ham dinh dang khong lam tron; neu khong, mot helper nho tieng Anh trong khung_tra_loi.py. KHONG doi _fmt va KHONG doi dong tong cua _dong_bang (giu tung ky tu). Chung minh chan_so / kiem_so.ghi_nguon nhan dung so in ra (test: 1698143.766, 0.125, 1e-3, 12, -5.5, so nguyen lon).
+2) LUAT 10 (code 100% tieng Anh): ten bien moi tieng Viet trong dong_bang_man_hinh — nhan, dong, ten, so, so_val, ra (va moi ten moi khac). Doi sang tieng Anh (label_col, lines, name, num_cols, value, out...). Ten cu co san (_dong_bang, cau, _sach_ten, _cot_so_bang da them) — _cot_so_bang la ten MOI: doi sang tieng Anh (vd _quantity_columns), cap nhat noi goi.
+3) Vong lap gom cot bi chep hai lan (trong _cot_so_bang va dong_bang_man_hinh): tach mot helper gom thu tu cot dung chung, khong chep.
+GIU NGUYEN: tran 10 + cau 'con N dong' (ontology khung.cau_chung), _dong_bang/cau_du_phong tung ky tu, khong app.py, khong doi test_70.
+test_70 s70_05/06 con do vi so la 59 (tong cot — GS E386 bat giu) va 11 (ngay '17/11' khong nam, app.py): S2 da gui GS, KHONG thuoc vong nay — khong sua.
+TEST: cap nhat test_screen_row_list.py (file moi cua V1) them ca so le khong lam tron + dot bien (doi lai _fmt -> do). Chay lai 41+ ca, test_70 truoc/sau (KHONG DOI), guard nhu V1.
+CHI PHI (E372): 0$.
+FILE SO HUU: Backend/app/ai/khung_tra_loi.py (chi dong_bang_man_hinh + helper moi), Backend/tests/test_screen_row_list.py. ontology.yaml chi neu can (khong can).
+GUARD: python cua Muse + stub groq_keys ngoai cay; S2 chay lai .venv.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M2. AP_PATCH chi sau khi S2 cham DAT.
+XONG.txt: diff, vi du truoc/sau voi so le, test + dot bien, test_70 truoc/sau, guard, chi phi.

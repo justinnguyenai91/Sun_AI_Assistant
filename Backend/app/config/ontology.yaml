@@ -1472,6 +1472,9 @@ khung:
     screen_source: {vi: "Nguồn: màn hình %(name)s (%(code)s), đường dẫn %(path)s, tham số đã gửi: %(params)s, kỳ %(period)s (giờ Việt Nam).", en: "Source: %(name)s screen (%(code)s), path %(path)s, parameters sent: %(params)s, period %(period)s (Vietnam time).", ko: "출처: %(name)s 화면(%(code)s), 경로 %(path)s, 전송한 매개변수: %(params)s, 기간 %(period)s(베트남 시간)."}
     screen_source_no_period: {vi: "Nguồn: màn hình %(name)s (%(code)s), đường dẫn %(path)s, tham số đã gửi: %(params)s.", en: "Source: %(name)s screen (%(code)s), path %(path)s, parameters sent: %(params)s.", ko: "출처: %(name)s 화면(%(code)s), 경로 %(path)s, 전송한 매개변수: %(params)s."}
     screen_why: {vi: "Các số trên lấy từ các trường %(fields)s của màn hình %(screen)s với tham số %(params)s.", en: "The figures above come from the %(fields)s fields of the %(screen)s screen with parameters %(params)s.", ko: "위 수치는 %(screen)s 화면의 %(fields)s 필드에서 가져온 것으로, 매개변수는 %(params)s입니다."}
+    # KHOAN-S70-LIET-KE-DONG: one line per screen-table row (label + its numeric columns), and the overflow note.
+    screen_row_line: {vi: "%(label)s: %(values)s", en: "%(label)s: %(values)s", ko: "%(label)s: %(values)s"}
+    screen_rows_more: {vi: "Còn %(n)d dòng chưa liệt kê.", en: "%(n)d more rows not listed.", ko: "나열하지 않은 행이 %(n)d개 더 있습니다."}
     # KHOAN-410A (4.10a): how-to question with no knowledge source yet -> one fixed sentence, never an LLM guess.
     chua_co_tri_thuc: {vi: "Nội dung này đang được cập nhật, Sun sẽ trả lời bạn sau.", en: "This content is being updated. Sun will answer you later.", ko: "이 내용은 현재 업데이트 중입니다. Sun이 나중에 답변해 드리겠습니다."}
     # KHOAN-GAN-NHAT (GS E249): the nearest day WITH DATA (searched back at most 90 days),
