@@ -468,6 +468,7 @@ UNIT = [
     ("Khóa nạp mes_raw", ["tests/test_load_raw_lock.py"], "docker"),
     # <1 s: DON1610 — DW_KEEP=2, kiem cho trong truoc pg_restore (disk_usage gia), chon container sun_test_* bo lai, quet docker rm -v
     ("Giữ 2 bản raw, chỗ trống trước nạp, dọn container tạm (DON1610)", ["tests/test_don1610.py"], ""),
+    ("Keep one raw copy after a passing night (GS E397/E400)", ["tests/test_keep_newest_only.py"], ""),
     # ~3 phut: container tam, pg_dump -Fc trong container, nap/pha/nap lai nhieu lan
     ("Dữ liệu máy t_equipment_raw_data → sun_core eq (B30c)", ["tests/test_load_eq.py"], "docker"),
     # Tester B30c: thu pha (file cat, interface_date rac, "1,5", thang 0 dong, swap bi chan / SIGKILL, hai lan nap)

@@ -549,6 +549,30 @@ def rotate(keep: int) -> list:
     return dropped
 
 
+def keep_newest_only(dest: str) -> int:
+    """Keep one raw copy per source (owner 17/11, GS E397): drop the older copies under the load lock.
+
+    Loading still keeps DW_KEEP copies, so the previous night's copy survives until job_dem has seen
+    the new copy pass every step; job_dem calls this only then. Same pick_drop rule as rotate():
+    names that do not parse as raw copies are never touched."""
+    os.makedirs(dest, exist_ok=True)
+    token = acquire_lock(dest)
+    if not token:
+        log.error("KET QUA: CO LOI — another load holds the lock, nothing dropped")
+        return 1
+    _HELD.update(dest=dest, token=token)
+    try:
+        dropped = rotate(1)
+    except LoadError as e:
+        log.error("KET QUA: CO LOI — %s", e)
+        return 1
+    finally:
+        _HELD.update(dest=None, token=None)
+        release_lock(dest, token)
+    log.info("KET QUA: DU, DROP %s", ", ".join(dropped) or "-")
+    return 0
+
+
 def restore_orphans() -> list:
     """Tra `<db>_old` ve `<db>` khi lan truoc chet giua 2 lan RENAME (ban chinh khong con)."""
     back = []
@@ -916,6 +940,9 @@ def main(argv=None) -> int:
     mode.add_argument("--check", action="store_true", help="chi kiem DB moi nhat, khong nap")
     mode.add_argument("--force", action="store_true",
                       help="nap lai ca khi da nap tu dung file; mat mes_core -> chay build_core ngay sau")
+    mode.add_argument("--keep-newest-only", action="store_true",
+                      help="drop every raw copy older than the newest one per source (job_dem runs this only "
+                           "after a fully passing night)")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -931,6 +958,8 @@ def main(argv=None) -> int:
             ok = False
         log.info("KIEM: %s", "DAT" if ok else "SAI")
         return 0 if ok else 1
+    if a.keep_newest_only:
+        return keep_newest_only(dest)
     res = run(dest, sources, force=a.force)
     # Loi tung nguon vao dong KET QUA: job_dem chep dong nay vao bao-cao.md (vd "thieu cho trong: con X GB, can Y GB")
     errs = "; ".join("%s: %s" % kv for kv in sorted((res.get("errors") or {}).items()))
