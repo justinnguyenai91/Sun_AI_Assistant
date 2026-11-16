@@ -114,6 +114,28 @@ for q, s, loc in GIU[:3]:
     check("khong cau hoi thi thay %r" % s, fr.guard_chat_reply(s, loc) == fr._FIXED[loc])
 
 
+# Forms added in the shared time centre (KHOAN-B58-THOIGIAN-V1): EN
+# abbreviations / reversed order, VI reversed order, YYYY/MM/DD, KO with a
+# year, and an accented Vietnamese reply (the guard folds both the question
+# and the reply before reading values through the same centre function).
+GIU2 = [
+    (QEN, "Batch job support for Oct 6 is not available yet.", "en"),
+    (QEN, "Batch job support for 6 Oct is not available yet.", "en"),
+    (QEN, "Batch job support for October 6th is not available yet.", "en"),
+    (Q, "Minh chua ho tro xem batchjob hom qua khong nap kho ngay 2026/10/06.", "vi"),
+    (Q, "Minh chua ho tro xem batchjob thang 10 ngay 6.", "vi"),
+    (Q, "Mình chưa hỗ trợ xem batchjob hôm qua không nạp kho ngày 6 tháng 10.", "vi"),
+    (QKO, "2026\ub144 10\uc6d4 6\uc77c \ubc30\uce58\uc7a1 \uc801\uc7ac\ub294 \uc544\uc9c1 \uc9c0\uc6d0\ud558\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4.", "ko"),
+]
+for q, s, loc in GIU2:
+    check("giu2 %r / %r" % (q, s), giu(q, s, loc), fr.guard_chat_reply(s, loc, q))
+THAY2 = [
+    (QEN, "Batch job support for Oct 7 is not available yet.", "en"),
+    (Q, "Minh chua ho tro xem batchjob ngay 2026/10/07.", "vi"),
+]
+for q, s, loc in THAY2:
+    check("thay2 %r / %r" % (q, s), thay(q, s, loc), fr.guard_chat_reply(s, loc, q))
+
 # ------------------------------------------------------------------ dot bien
 def mutant_detected(name, apply, undo, probe):
     apply()

@@ -361,10 +361,10 @@ _OUT_WORDNUM = re.compile(
 
 # Nam dinh chu ("june2024", "FY2024", "2024Q3"): _CODE_TOKEN coi la ma va xoa ca nam -> bat rieng tren cau goc.
 # Chi nhan tien to la ten thang / fy / cy / q / h, va khong dinh "-": ma may "TMS-2024-01", "LOT2024" van giu.
-_MONTH_EN = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
+_EN_MONTH_NAMES = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
              r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec")
 _OUT_YEAR_GLUED = re.compile(
-    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _MONTH_EN + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
+    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _EN_MONTH_NAMES + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
     r"|\b(?:fy|cy)\s*'?\d{2}\b")
 
 # Moc thoi gian TUONG DOI chi la loi khi gan voi do moi / pham vi du lieu ("cap nhat den hom qua", "data up to
@@ -414,7 +414,7 @@ _FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\
 _FUTURE_AUX = re.compile(r"\bse\b|\bsap\b|du\s+kien|\bwill\b|'ll\b|\bgoing\s+to\b|\bshall\b|\bexpected\b|"
                          r"\bscheduled\b|예정|겠|될\s*것|할\s*것")
 _REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
-             r"\b(?:" + _MONTH_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
+             r"\b(?:" + _EN_MONTH_NAMES + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
 # Chu the do moi: thieu no thi cau co "hom nay"/"today" la chao hoi, khong phai noi ve du lieu.
 _FRESH_SUBJ = re.compile(
     r"du\s+lieu|so\s+lieu|\bdl\b|kien\s+thuc|thong\s+tin|cap\s+nhat|dong\s+bo|\bdata\b|\bdataset|\bdatabase|"
@@ -508,13 +508,9 @@ _MONTH_EN = {name: i + 1 for i, name in enumerate(
      "august", "september", "october", "november", "december"))}
 _MONTH_EN_ABBR = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
                   "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12}
-_MONTH_WORD = "|".join(sorted(set(_MONTH_EN) | set(_MONTH_EN_ABBR), key=len, reverse=True))
 _DATE_ISO = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
 _DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*/\s*((?:19|20)\d{2})(?!\d)")
 _DATE_DM = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?!\d)")
-_DATE_EN = re.compile(r"\b(" + _MONTH_WORD + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*((?:19|20)\d{2}))?")
-_DATE_EN_REV = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MONTH_WORD + r")(?:\s*,?\s*((?:19|20)\d{2}))?")
-_DATE_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c")
 # Word-form dates and bare periods above are read through the shared time
 # centre (time_expressions.hieu_thoi_gian) in _values_from_time_expressions
 # below; only the digit-only forms keep a local pattern here.
@@ -686,14 +682,6 @@ def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
         _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
     for m in _DATE_DM.finditer(text):
         _add((_num(m.group(1)), _num(m.group(2)), None), m.start(), m.end())
-    for m in _DATE_EN.finditer(text):
-        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
-        _add((_num(m.group(2)), month, _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_EN_REV.finditer(text):
-        month = _MONTH_EN.get(m.group(2), _MONTH_EN_ABBR.get(m.group(2)))
-        _add((_num(m.group(1)), month, _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_KO.finditer(text):
-        _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
     _values_from_time_expressions(text, _add)
     return out
 
