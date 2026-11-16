@@ -53,6 +53,7 @@ API_KEY = NS["API_KEY"]
 from fastapi.responses import JSONResponse  # noqa: E402
 
 import _mig_plan as mp  # noqa: E402
+import _ticket as tk  # noqa: E402  (T1c: prod-shaped ticket carrying an hour frame)
 from app.adapters import data_notes  # noqa: E402
 from app.adapters import dem_serial_service as DSS  # noqa: E402
 from app.adapters import oee_service as osv  # noqa: E402
@@ -550,6 +551,24 @@ SCAN[:] = [_quet("08:05", "S1"), _quet("08:40", "S2"), _quet("09:10", "S3"), _qu
            _quet("09:55", "S4"), _quet("10:30", "S5")]
 
 
+def _phieu_ds(loc):
+    # T1c ticket (prod shape, E158): the time frame carries the 08:00-10:00 window
+    # the question states. The legacy plan used before carried no frame at all, so
+    # reconcile could only supply the day and the service counted day-so-far.
+    if loc == "vi":
+        tf = tk.time_frame(kieu="trong_ngay", nguyen_van="từ 8 giờ đến 10 giờ hôm nay",
+                           vi_tri="nay", bat_dau="gio", gio_bat_dau_nguyen_van="8 giờ",
+                           ket_thuc="gio", gio_ket_thuc_nguyen_van="10 giờ")
+        may = "máy EOLE 1"
+    else:
+        tf = tk.time_frame(kieu="trong_ngay", nguyen_van="from 8:00 to 10:00 today",
+                           vi_tri="nay", bat_dau="gio", gio_bat_dau_nguyen_van="8:00",
+                           ket_thuc="gio", gio_ket_thuc_nguyen_van="10:00")
+        may = "machine EOLE 1"
+    return tk.ticket("dem_serial", metrics=["so_serial"],
+                     objects=[{"loai": "may", "nguyen_van": may}], factory="TMS", tf=tf)
+
+
 def phan_t1c(client, nhan=""):
     global fails
     truoc = fails
@@ -573,8 +592,7 @@ def phan_t1c(client, nhan=""):
         # --- dem serial (dich vu THAT sau B99, MES gia). ko: cau tieng Han khong vao dem_serial (cong
         # 'chua_co_cong_cu' tang dinh tuyen, co tu truoc B98) -> ngoai pham vi, chi kiem vi / en.
         for loc in ("vi", "en"):
-            code, b, raw = hoi(client, CAU_DS[loc], loc, {"kind": "data", "tool": "dem_serial",
-                                                          "entity": "serial_count", "args": {}})
+            code, b, raw = hoi(client, CAU_DS[loc], loc, _phieu_ds(loc))
             txt = str(b.get("chat_text") or "")
             ten = "T1c%s serial %s" % (nhan, loc)
             check(ten + " 200 + nguon dem_serial", code == 200 and (b.get("intent") or {}).get("source") == "dem_serial",
