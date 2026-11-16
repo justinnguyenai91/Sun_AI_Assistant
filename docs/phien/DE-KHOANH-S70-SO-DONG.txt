@@ -1,0 +1,10 @@
+KHOAN-KHOANH-S70-SO-DONG-V1 (M2) — khoanh vung 0$, chi doc — S2 17/11. Mot nhom (E84): Sun bao so dong bang lech voi du lieu doc doc lap tren man hinh Stock Report.
+GOC: refs/s2/ap-411d-v3 (test_70 V3) tren muse/M2-TICHHOP (S2 ghi commit luc giao).
+HIEN TUONG (test_70 V3, M2 17/11): s70_05 (vi, TMS, "Màn hình Stock Report của TMS hiện có những vật tư nào, tồn bao nhiêu?") va s70_06 (en, DJVN): duong doc doc lap tra 3 dong (stock 42, 17, 0; tong 3) nhung cau Sun co "Đã lấy 1 dòng dữ liệu" (khung_tra_loi.py:368 m["bang"] % len(rows)) -> foreign number 1, khong co 42/17/0.
+VIEC (chi doc + chay test co san/probe tam trong thu muc tam, KHONG sua file nao, khong commit):
+1) Lan duong cua Sun cho s70_05: fake MES tra gi cho Sun (cung FAKE_ROWS?), plan/tool Sun chon, rows sau moi buoc (adapter man hinh -> screen_service -> lap payload -> khung_tra_loi) — o buoc nao 3 dong thanh 1 (gop/tong hop, chon dong dau, loc theo vat tu, phan trang...)? file:dong.
+2) Phan xu voi NGUOI DUNG: hoi cau s70_05 tren MES that, cau tra loi dung la gi (liet ke vat tu + ton)? Sun hien tra "1 dong" la SAI so (luat 5) hay do fake test khac MES that (loi harness)? Chung cu file:dong.
+3) Ket luan (A) loi harness/test hay (B) loi san pham, kem de xuat huong sua (file nao, khong sua).
+FILE SO HUU: khong (chi doc). 0$, khong LLM, khong DO. Khong doc chat that (E312). Khong goi MES that.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet ve Stock Report / so dong bang; neu co rang buoc -> ghi vao XONG.
+XONG.txt: bang buoc (rows truoc/sau, file:dong), phan xu nguoi dung, ket luan A/B, de xuat.
