@@ -1570,7 +1570,7 @@ khung:
                               tang_ca: D001008, ca_ngay: null, ca_dem: null}}
     dang_chay:     {cong_cu: [lich_san_xuat], gia_tri: {da_bat_dau: actualStartTime},
                     phrases: {da_bat_dau: [đang chạy, dang chay, running, in process, in-process, "진행 중", "진행중"]}}
-    nguon_ton:     {cong_cu: [ton_kho], gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
+    nguon_ton:     {cong_cu: [ton_kho], multi_value: true, gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
                                                   nxt: stock-closing-report},
                     phrases: {tren_line: [trên line, tren line, tồn line, ton line, line stock, "라인 재고"],
                               ncc: [nhà cung cấp, nha cung cap, ncc, supplier, "협력사 재고", "공급사 재고"],
@@ -1755,7 +1755,7 @@ khung:
       examples:
         - {text: "lỗi gần nhất của line ARMA nhà máy DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
         - {text: "latest defects on line ARMA at DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
-        - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}}
+        - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}, contrast: "ko"}
     khong_co: {nguyen_van_cho_phep: [nguyen_van]}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
@@ -1814,3 +1814,34 @@ labels:
     processType: {vi: "công đoạn", en: "process", ko: "공정"}
     equipment: {vi: "máy", en: "machine", ko: "설비"}
     prodStatus: {vi: "trạng thái lệnh", en: "order status", ko: "지시 상태"}
+  endpoint:
+    production_order_search: {vi: "sản lượng / lệnh sản xuất", en: "production orders", ko: "생산량 / 생산 지시"}
+    production_result_search: {vi: "kết quả sản xuất", en: "production results", ko: "생산 결과"}
+    process_defect_search: {vi: "lỗi chất lượng", en: "quality defects", ko: "품질 불량"}
+    production_line_downtime_search: {vi: "thời gian dừng theo line", en: "line downtime", ko: "라인 정지 시간"}
+    machine_downtime_search: {vi: "thời gian dừng theo máy", en: "machine downtime", ko: "설비 정지 시간"}
+    work_calendar_search: {vi: "lịch làm việc", en: "work calendar", ko: "근무 일정"}
+    equipment_search: {vi: "danh mục thiết bị", en: "equipment master", ko: "설비 목록"}
+    purchase_goods_receipt_search: {vi: "nhập kho mua hàng", en: "purchase goods receipt", ko: "구매 입고"}
+    production_goods_receipt_search: {vi: "nhập kho sản xuất", en: "production goods receipt", ko: "생산 입고"}
+    goods_issue_search: {vi: "xuất kho", en: "goods issue", ko: "출고"}
+    inspection_search: {vi: "kiểm tra chất lượng", en: "inspection", ko: "품질 검사"}
+    maintenance_search: {vi: "bảo trì", en: "maintenance", ko: "보전"}
+    warehouse_stock_search: {vi: "tồn kho", en: "warehouse stock", ko: "재고"}
+    line_stock_search: {vi: "tồn trên line", en: "line stock", ko: "라인 재고"}
+    supplier_stock_search: {vi: "tồn ở nhà cung cấp", en: "supplier stock", ko: "공급사 재고"}
+    stock_detail_search: {vi: "chi tiết tồn kho", en: "stock detail", ko: "재고 상세"}
+    demand_forecast_search: {vi: "nhu cầu dự báo", en: "demand forecast", ko: "수요 예측"}
+    shipping_plan_search: {vi: "kế hoạch giao hàng", en: "shipping plan", ko: "배송 계획"}
+    bom_search: {vi: "định mức BOM", en: "BOM", ko: "BOM"}
+    inbound_delivery_search: {vi: "hàng đang về", en: "inbound delivery", ko: "입고 예정"}
+  special:
+    serial_count: {vi: "số serial", en: "serial count", ko: "시리얼 수"}
+    trace: {vi: "truy vết", en: "trace", ko: "추적"}
+  kind:
+    lineCode: {vi: "line", en: "line", ko: "라인"}
+    equipmentCode: {vi: "máy", en: "machine", ko: "설비"}
+    modelCode: {vi: "model", en: "model", ko: "모델"}
+    materialCode: {vi: "vật tư", en: "material", ko: "자재"}
+    processCode: {vi: "công đoạn", en: "process", ko: "공정"}
+    partnerCode: {vi: "nhà cung cấp", en: "supplier", ko: "공급사"}

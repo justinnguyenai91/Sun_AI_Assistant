@@ -1416,7 +1416,7 @@ class Planner:
                 if fc:
                     plan["params"]["factoryCode"] = str(fc).upper()
             self._merge_ten_goi(plan, request)
-            logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], plan["params"])
+            logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], sorted(plan["params"]))
             return plan
         result = self.semantic_resolver.resolve(request)
         self._merge_ten_goi(result, request)
