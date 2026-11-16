@@ -2244,7 +2244,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
-        if period.get("key") == "time_window" and str(plan.get("tool") or "") in ("dem_serial", "san_luong"):
+        if period.get("key") == "time_window" and str(plan.get("tool") or "") == "dem_serial":
             # KHOAN-KHUNG-GIO-SERIAL-V1 (proposal A, one source): find() read the
             # explicit hours (gio_tu / gio_den) from the same phrase as the dates
             # above, but only the dates were copied, so an hour-window question
