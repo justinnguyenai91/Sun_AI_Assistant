@@ -143,8 +143,10 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved for
 # the narrow R3.8 sentence (E104); the section measures 2407 chars. This
 # round changes the budget number only — no sentence is edited.
-check("parameters budget is 2420 (GS E106, supersedes 2270)",
-      stats["parameters"]["budget_chars"] == 2420, str(stats["parameters"]))
+# GS E343 (E300): 2420 -> 2544, delta +124, R3.5 multi-value sentence +
+# ontology-sourced gia_tri enum; the section measures 2544 chars.
+check("parameters budget is 2544 (GS E343 (E300), supersedes 2420)",
+      stats["parameters"]["budget_chars"] == 2544, str(stats["parameters"]))
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.

@@ -5,8 +5,9 @@ tool, metrics, verbatim spans); code builds per-tool arguments from the
 ticket plus tools.yaml. Every enum is generated from the live
 configuration (tools.yaml through tool_selector, ontology.yaml through
 domain_registry, sentence_kind, factory_registry, phep_tinh) - no
-catalogue value is typed here, except the three free-string values of
-the ticket-only scope keys (see _collect_enums). Every field is required and has exactly
+catalogue value is typed here; the ticket-only scope keys declare
+their values in ontology khung.phieu.pham_vi_them_gia_tri (see
+_collect_enums). Every field is required and has exactly
 one type; empty means "" or [], never null. No anyOf/oneOf/allOf/$ref.
 """
 import json
@@ -93,20 +94,23 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
     # Union of every ontology scope value code, in ontology order: the
     # ticket's pham_vi items share one gia_tri field, so one enum must
     # cover every key's catalogue. Ticket-only scope keys (khung.phieu
-    # .pham_vi_them: huong_truy_vet, cung_lo) have no ontology value
-    # table; their values are free strings attested by the trace tests
-    # (huong_truy_vet: xuoi/nguoc, cung_lo: co). They join the enum so
-    # spec-mode structured output still accepts a trace ticket; every
-    # catalogue code above still comes from the ontology, none is typed.
+    # .pham_vi_them: huong_truy_vet, cung_lo) declare their values in
+    # khung.phieu.pham_vi_them_gia_tri, in the same order as the V3
+    # hand-written tail, so the enum keeps the same values and order.
+    # They join the enum so spec-mode structured output still accepts
+    # a trace ticket; every value above comes from the ontology, none
+    # is typed in code.
     pham_vi_cfg = khung.get("pham_vi") if isinstance(khung.get("pham_vi"), dict) else {}
     pham_vi_gia_tri: List[str] = [""]
     for entry in pham_vi_cfg.values():
         for code in _keys(entry.get("gia_tri") if isinstance(entry, dict) else None):
             if code not in pham_vi_gia_tri:
                 pham_vi_gia_tri.append(code)
-    for free in ("xuoi", "nguoc", "co"):
-        if free not in pham_vi_gia_tri:
-            pham_vi_gia_tri.append(free)
+    them_gia_tri = phieu.get("pham_vi_them_gia_tri") if isinstance(phieu.get("pham_vi_them_gia_tri"), dict) else {}
+    for values in them_gia_tri.values():
+        for value in _str_list(values):
+            if value not in pham_vi_gia_tri:
+                pham_vi_gia_tri.append(value)
     return {
         "loai_cau": list(SENTENCE_KINDS),
         "cong_cu": _dedupe([""] + [str(t["name"]) for t in entries] + _str_list(phieu.get("cong_cu_them"))),

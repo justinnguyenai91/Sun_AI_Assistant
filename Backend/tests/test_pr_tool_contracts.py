@@ -313,9 +313,13 @@ check("sentence_kind budget is 3245 (GS E239 for R2.10, supersedes GS E126 3176)
 # the narrow R3.8 sentence (E104); the section measures 2407 chars, so the
 # old budget left both prompt tests red on number alone. V4 changes the
 # budget number only — no sentence, schema or code is edited.
+# GS E343 (E300): 2420 -> 2544, delta +124, R3.5 multi-value sentence +
+# ontology-sourced gia_tri enum; the section measures 2544 chars.
+# NOTE: third copy of the same parameters pin (de-bai names two); it must
+# follow the same approved number or this suite goes newly red.
 _par_v4 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "parameters"][0]
-check("V4 parameters budget is 2420 (GS E106, supersedes 2270)",
-      _par_v4.get("budget_chars") == 2420, str(_par_v4.get("budget_chars")))
+check("V4 parameters budget is 2544 (GS E343 (E300), supersedes 2420)",
+      _par_v4.get("budget_chars") == 2544, str(_par_v4.get("budget_chars")))
 # V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
 # the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
 # what it is is a data question about that object, not an H41 challenge. The

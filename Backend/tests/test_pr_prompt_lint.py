@@ -259,9 +259,11 @@ def main():
           spec_doc.get("core_status") == "real" and not warnings, "; ".join(warnings))
     # KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved
     # for the narrow R3.8 sentence (E104); number only, no sentence changed.
+    # GS E343 (E300): 2420 -> 2544, delta +124, R3.5 multi-value sentence +
+    # ontology-sourced gia_tri enum; the section measures 2544 chars.
     _par_lint = [s for s in spec_doc["sections"] if s.get("name") == "parameters"][0]
-    check("parameters budget is 2420 (GS E106, supersedes 2270)",
-          _par_lint.get("budget_chars") == 2420, str(_par_lint.get("budget_chars")))
+    check("parameters budget is 2544 (GS E343 (E300), supersedes 2420)",
+          _par_lint.get("budget_chars") == 2544, str(_par_lint.get("budget_chars")))
     # Self-tests: each planted violation must be caught (hand-written data).
     fake_q = ["san luong thang nay cua line mot la bao nhieu"]
     e1, _ = lint_prompt(prompt + "\nSan luong thang nay cua line mot la bao nhieu?", spec_doc, fake_q, allowlist)

@@ -11,8 +11,10 @@ mapping (frame_scope_params) to the plan scope.
 
 (b) ticket_schema.build_ticket_schema: pham_vi.gia_tri is a string enum,
 the union of every ontology scope value code (ontology order, "" first),
-plus the free-string values of the ticket-only scope keys (xuoi/nguoc
-for huong_truy_vet, co for cung_lo). One type per field, no anyOf.
+plus the ticket-only scope key values declared in ontology
+khung.phieu.pham_vi_them_gia_tri (xuoi/nguoc for huong_truy_vet, co
+for cung_lo). One type per field, no anyOf. V4: no value is typed in
+code any more; the enum is generated from the ontology alone.
 
 (c) prompt_spec.yaml R3.5 now tells the model to add one pham_vi item
 per stated value (same khoa), each with its own nguyen_van; the word
@@ -176,9 +178,10 @@ for _entry in PHAM_VI.values():
     for _code in ((_entry or {}).get("gia_tri") or {}):
         if str(_code) not in _expected:
             _expected.append(str(_code))
-for _free in ("xuoi", "nguoc", "co"):
-    if _free not in _expected:
-        _expected.append(_free)
+for _values in ((KHUNG.get("phieu") or {}).get("pham_vi_them_gia_tri") or {}).values():
+    for _free in (_values or []):
+        if str(_free) not in _expected:
+            _expected.append(str(_free))
 check("b: gia_tri is a string enum, one type, no anyOf",
       _GIA_TRI.get("type") == "string" and "anyOf" not in _GIA_TRI and "oneOf" not in _GIA_TRI,
       json.dumps(_GIA_TRI, ensure_ascii=False))
@@ -191,6 +194,23 @@ check("b: the union covers every ontology scope key's values",
       json.dumps(_GIA_TRI.get("enum"), ensure_ascii=False))
 check("b: the ticket-only free values stay accepted (trace tickets)",
       all(_v in (_GIA_TRI.get("enum") or []) for _v in ("xuoi", "nguoc", "co")))
+check("b: enum tail is the V3 tail, same values and order (V3 == V4)",
+      (_GIA_TRI.get("enum") or [])[-3:] == ["xuoi", "nguoc", "co"],
+      json.dumps(_GIA_TRI.get("enum"), ensure_ascii=False))
+# The ticket-only values follow the fake ontology too: drop one, it
+# goes; add one, it appears. No value is typed in code any more.
+_mut_them_drop = copy.deepcopy(ONTOLOGY_DOC)
+_mut_them_drop["khung"]["phieu"]["pham_vi_them_gia_tri"]["huong_truy_vet"] = ["xuoi"]
+_drop_them_enum = build_ticket_schema(TOOLS_DOC, _mut_them_drop)["properties"]["pham_vi"]["items"]["properties"]["gia_tri"].get("enum") or []
+check("b: dropping 'nguoc' from the fake ontology drops it from the enum",
+      "nguoc" not in _drop_them_enum and "xuoi" in _drop_them_enum,
+      json.dumps(_drop_them_enum, ensure_ascii=False))
+_mut_them_add = copy.deepcopy(ONTOLOGY_DOC)
+_mut_them_add["khung"]["phieu"]["pham_vi_them_gia_tri"]["huong_truy_vet"] = ["xuoi", "nguoc", "moi_huong_xyz"]
+_add_them_enum = build_ticket_schema(TOOLS_DOC, _mut_them_add)["properties"]["pham_vi"]["items"]["properties"]["gia_tri"].get("enum") or []
+check("b: adding a value to the fake ontology adds it to the enum",
+      "moi_huong_xyz" in _add_them_enum,
+      json.dumps(_add_them_enum, ensure_ascii=False))
 check("b: the whole ticket schema still has no or-branch",
       ticket_stats(REAL)["or_count"] == 0)
 
