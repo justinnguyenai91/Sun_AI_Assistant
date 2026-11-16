@@ -73,8 +73,22 @@ def an_tra_kho(bat: bool = True) -> contextvars.Token:
 def bo_an_tra_kho(token: contextvars.Token) -> None:
     _an_tra_kho.reset(token)
 
+def _flag_on(flag: Any) -> bool:
+    """One env flag read with the TRA_KHO_CHAT rule: on only for 1/true/yes/on
+    (any case, spaces ignored), read on every call, never latched at import."""
+    return str(os.getenv(str(flag)) or "").strip().lower() in ("1", "true", "yes", "on")
+
+def _tool_listed(t: dict) -> bool:
+    """KHOAN-411A (A): a tool carrying requires_flag: <ENV> is listed only while
+    that env flag is on; a tool without the key is always listed. This is the one
+    shared filter: tools() applies it, and every prompt / schema / registry view
+    reads through tools(), so a flag-off tool is invisible everywhere at once."""
+    flag = str(t.get("requires_flag") or "").strip()
+    return not flag or _flag_on(flag)
+
 def tools() -> List[dict]:
     out = [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
+    out = [t for t in out if _tool_listed(t)]
     if not tra_kho_chat_bat() or _an_tra_kho.get():
         # Loc o day (mot cho) -> prompt, tool_by_name, supported_entities deu khong thay tra_kho khi tat
         out = [t for t in out if str(t["name"]).strip().lower() != TRA_KHO_TOOL]
@@ -1665,6 +1679,21 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         if _lv in ("line", "tram", "may"): out["args"]["list"] = _lv
         _pv = str(args.get("parent") or "").strip()
         if _pv: out["args"]["parent"] = _pv[:200]
+    # KHOAN-411A (D): the screen tool's only own argument is screen, the span of the
+    # question that names the screen (menu name or code), copied verbatim. It is
+    # checked with the same verbatim rule as the *_nguyen_van fields
+    # (hieu_cau._la_chuoi_con: substring on a word boundary, accents optional);
+    # an empty or non-verbatim value drops the tool, as an invalid verbatim
+    # field drops the field. The kept value is the span as written in the question.
+    if t.get("name") == "man_hinh":
+        from .hieu_cau import _bo_dau as _hc_bo_dau, _chuan as _hc_chuan, _dat_cau_hoa as _hc_case, _la_chuoi_con as _hc_span
+        _hc_case(question)
+        _q = _hc_chuan(str(question or ""))
+        _screen = _hc_span(args.get("screen"), _q, _hc_bo_dau(_q))
+        if not _screen:
+            logger.info("[Schema] man_hinh screen is not a verbatim span of the question -> drop tool")
+            return None
+        out["args"]["screen"] = _screen
     if spec:
         out["phep_tinh"] = spec
     return out

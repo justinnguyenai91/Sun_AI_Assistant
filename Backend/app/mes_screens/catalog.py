@@ -15,6 +15,16 @@ done offline (work 7.1, S2) and delivered through an overrides file
 (Backend/app/config/screen_api_paths.yaml); this module only provides the slot
 and validates overrides strictly when loading.
 
+The optional "hang" column (work 4.11, GS E229 condition 2) records the
+approved constant value of a parameter for one API row, as
+"name=value;name=value". A value is accepted only when it passes the same
+allow-list as the warehouse hang column (GS E236): "true"/"false", an
+unsigned integer of 1-3 digits, or a name-like word (letters with hyphens
+between words, no digits) sent by at least 10 different users of the row.
+Anything else raises ValueError naming the line. A CSV without the column
+(the old catalog) loads with every constant empty; the column never
+changes which parameters exist, only which fixed values the plan may fill.
+
 This slice only loads and flags. It never calls an API; hard blocking of
 non-callable APIs belongs to the caller slice (7.2).
 
@@ -23,6 +33,7 @@ Run `python -m app.mes_screens.catalog --summary` for per-factory counts.
 import argparse
 import csv
 import os
+import re
 from typing import NamedTuple
 
 import yaml
@@ -51,6 +62,19 @@ COLUMNS = [
     "nha_may", "ma_man_hinh", "ten_menu_en", "trong_menu", "method",
     "api", "tham_so", "so_luot", "so_nguoi", "ngoai_tu_dien",
 ]
+
+# Optional 11th column (see the module docstring). It is not in COLUMNS
+# because old CSVs without it must keep loading.
+HANG_COLUMN = "hang"
+
+# Hang allow-list (GS E236, same rule as app/dw/danh_muc_man_hinh.py):
+# a name-like constant word is accepted only when at least this many
+# different users sent it (the row's so_nguoi count).
+CONSTANT_MIN_DISTINCT_USERS = 10
+CONSTANT_NUMBER_DIGITS_MAX = 3
+
+_CONSTANT_NAME_WORD = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)*\Z")
+_CONSTANT_NUMBER = re.compile(r"[0-9]{1,3}\Z")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CSV_PATH = os.path.join(_HERE, "screen_api_catalog.csv")
@@ -111,13 +135,19 @@ class Api:
     already blocks the call). This slice only flags; 7.2 enforces.
     """
 
-    def __init__(self, method, path_template, calls, users, params):
+    def __init__(self, method, path_template, calls, users, params,
+                 constant=None):
         self.method = method
         self.path_template = path_template
         self.masked_segments = path_template.count(MASKED_SEGMENT)
         self.calls = calls
         self.users = users
         self.params = params
+        # Approved constant values for this API, from the "hang" column:
+        # {parameter name: fixed value}. Empty when the CSV has no hang
+        # column. Only names that are parameters of this API are kept;
+        # anything else in the cell is rejected while loading.
+        self.constant = dict(constant or {})
 
     @property
     def blocked_reason(self):
@@ -252,6 +282,49 @@ def _parse_params(text, line_no, api_calls):
     return params
 
 
+def _constant_value_ok(value, users):
+    """True when one hang value passes the GS E236 allow-list."""
+    if value in ("true", "false"):
+        return True
+    if _CONSTANT_NUMBER.fullmatch(value):
+        return True
+    if users >= CONSTANT_MIN_DISTINCT_USERS and _CONSTANT_NAME_WORD.fullmatch(value):
+        return True
+    return False
+
+
+def _parse_constant(text, line_no, users, param_names):
+    """Parse a hang cell: items `name=value` joined by ';'.
+
+    An empty cell means no constant. A name that is not a parameter of
+    this API, a repeated name, or a value outside the allow-list raises
+    ValueError naming the line; bad rows are never skipped silently.
+    """
+    constant = {}
+    for item in (text or "").split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        name, sep, value = item.partition("=")
+        name = name.strip()
+        value = value.strip()
+        if not sep or not name or not value:
+            raise ValueError(
+                "line=%d;bad_hang_item;%r;expected_name=value"
+                % (line_no, item))
+        if name in constant:
+            raise ValueError(
+                "line=%d;duplicate_hang_param;%r" % (line_no, name))
+        if name not in param_names:
+            raise ValueError(
+                "line=%d;hang_param_not_in_api;%r" % (line_no, name))
+        if not _constant_value_ok(value, users):
+            raise ValueError(
+                "line=%d;bad_hang_value;%r=%r" % (line_no, name, value))
+        constant[name] = value
+    return constant
+
+
 def _read_csv(csv_path):
     catalog = Catalog()
     with open(csv_path, "r", encoding="utf-8-sig", newline="") as fh:
@@ -266,6 +339,7 @@ def _read_csv(csv_path):
             raise ValueError(
                 "line=1;missing_columns;%s" % ",".join(missing))
         index = {name: header.index(name) for name in COLUMNS}
+        hang_index = header.index(HANG_COLUMN) if HANG_COLUMN in header else None
         for row in reader:
             line_no = reader.line_num
             if not row or all(not cell.strip() for cell in row):
@@ -280,7 +354,11 @@ def _read_csv(csv_path):
             calls = _parse_int(cell["so_luot"], line_no, "so_luot")
             users = _parse_int(cell["so_nguoi"], line_no, "so_nguoi")
             params = _parse_params(cell["tham_so"], line_no, calls)
-            api = Api(cell["method"].strip(), cell["api"].strip(), calls, users, params)
+            hang_text = row[hang_index] if hang_index is not None else ""
+            constant = _parse_constant(
+                hang_text, line_no, users, {p.name for p in params})
+            api = Api(cell["method"].strip(), cell["api"].strip(), calls,
+                      users, params, constant)
             key = (factory, screen_code)
             screen = catalog.screens.get(key)
             if screen is None:
