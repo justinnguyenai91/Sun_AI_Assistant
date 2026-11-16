@@ -1,0 +1,9 @@
+KHOAN-KHUNG-GIO-CAP-V7 (M1) — GS E371 chon (C) — S2 17/11. Chi test.
+GOC: 2de679b8 (V3 da ap) + de. San pham V3 DAT; KHONG sua kieu_thoi_gian.py dong 1160 (GS E371: ca 7 giu chua_vao_ca — cung hinh dang cau chu SP 32R item 4 'Từ 6h sáng tới giờ' luc 00:09, test_32r_v4.py:364-378).
+VIEC (chi Backend/tests/test_b98_hour_range_spans.py):
+1) Ghim dong ho cho MOI duong test di qua (rule path _rule_tool_params tool_selector.py:2244 + _doi_trong_ngay) bang co che ghim co san trong repo (V5 dung gio_vn.bay_gio — ghi file:dong mau). Khong sua code san pham.
+2) Them ca 00:30 VN: ca 1-6 (8h-10h / 8:00-10:00 / 8 giờ-10 giờ / 8h30-10h, vi/en/ko) ky vong hoi_lai tuong_lai; ca 7 'từ 8h đến bây giờ hôm nay' ky vong hoi_lai chua_vao_ca.
+3) Chung minh DAT o 3 moc dong ho (00:30, 09:00, 23:30) — ca ky vong o 15:00 hien co giu nguyen; dot bien V3 (i) chi cuu gio bat dau, (ii) bo kiem chuoi-con van DO dung so ca.
+FILE SO HUU: chi Backend/tests/test_b98_hour_range_spans.py. Khong code san pham, khong test khac (khong test_31a, test_32r_v4). Khong chong M2/M3/M4 (M4 chi 4 dong test_b98_synthesis/tester).
+GUARD goc/sau (ghi gio chay): test_b98_hour_range_spans, test_b98_t1c_hour_window, test_31a_hour_ahead, test_32r_v4, test_pr_prompt_build. 0$, khong LLM, khong DO. Code + chu thich tieng Anh.
+XONG.txt: diff, cach ghim (file:dong), bang 3 moc gio x ca, dot bien, guard.
