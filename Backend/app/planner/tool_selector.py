@@ -2328,7 +2328,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         period = _cut_open_period(period, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
-                        period["text"], period["from"], period["to"])
+                        time_expressions.safe_log_text(period["text"]), period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
         if period.get("key") == "latest_day_with_data":
             # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
@@ -3639,7 +3639,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _note_display_mode(_frame)
     plan = _plan_with_frame(plan, _frame)
 
-    logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
+    logger.info("[Schema] %s -> %s %s", time_expressions.safe_log_text(user_input), plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")
     try:
         from ..cache.redis_cache import cache as rc2
@@ -3898,7 +3898,7 @@ def _ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
     if fac and is_factory_code(fac):
         args["factory"] = fac
     out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
-    logger.info("[Schema] cau chi doi chieu '%s' (LLM xep %s) -> %s theo %s", t[:60], plan.get("kind"),
+    logger.info("[Schema] cau chi doi chieu '%s' (LLM xep %s) -> %s theo %s", time_expressions.safe_log_text(t), plan.get("kind"),
                 tool["name"], dim)
     # Ky: reconcile giu ky ngu canh khi cau khong neu ky (thieu ca hai -> app.py hoi lai nhu moi cau du lieu)
     return reconcile_with_text(out, t, ctx)
