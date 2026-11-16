@@ -1,0 +1,15 @@
+KHOAN-LOG-CAU-THO-KIEMSO-V3 (M3) — tiep V2 (GS E389 chon (a)) — S2 17/11. Mot nhom: log [KiemSo] dang moi (chi safe form) khong ghep duoc voi ca eval khi cham lai.
+GOC: goc V2 (V1 goc + patch V1) + patch V2 (30e2880) + de nay, tren muse/M3-TICHHOP (S2 ghi commit luc giao).
+LOI (M3 V2): tests/eval/kiem_so_chay_lai.py chi doc eval_*.json + log co san; ban ghi eval chi co id ca + question, khong request_id -> log moi ghep 0. Duong co san: middlewares.py:15 nhan header x-request-id tu client (hoac tu sinh), :69 tra lai trong response header; run_eval.py:560 goi /analyze bang httpx.
+VIEC:
+1) run_eval.py: luu request_id moi ca vao ban ghi ket qua eval (khoa moi "request_id", lay tu header x-request-id cua response; khong co header -> None). CHI them truong do: KHONG doi cach cham, diem, ten/thu tu truong khac, dinh dang file ket qua hay bao cao in ra (GS E389). Khong gui them request, khong doi so lan goi.
+2) kiem_so_chay_lai.py: ghep log dang moi bang request_id (ca eval co request_id -> tim dong [KiemSo] cung request_id); log cu giu khoa cu (cau_hoi tho cat 80). Tuong thich nguoc: file eval cu khong co request_id van doc duoc, ca do bao ro 'khong ghep duoc (file eval khong co request_id)' trong ket qua, KHONG crash, khong ghep doan bang khoa khac.
+3) Test FILE MOI (ten tieng Anh, 0$, khong goi mang that: fake httpx/transport): (a) run_eval luu request_id tu header, khong header -> None, cac truong/diem khac giong het truoc sua (so sanh ban ghi truoc/sau tren cung du lieu fake); (b) chay_lai: log moi + eval co request_id ghep dung so_cau/so_la tung ca, request_id khac khong ghep nham; eval cu khong request_id -> bao 'khong ghep duoc', khong crash; log cu van ghep nhu cu. Dot bien: bo luu request_id -> (a) do; bo ghep request_id -> (b) do.
+NGHIEM THU CHU SP (E371): grep test cu dung run_eval (test_b104*, test_hoa_e470fff*, test_run_eval* ...) va dinh dang file eval (snapshots, kiem_so_tong_hop): ca cu nao khoa nguyen ban ghi / tap khoa -> DUNG, CAN-S2 (E300).
+GUARD .venv goc vs patch (xen ke, ghi gio): test moi, test_kiem_so_chay_lai_ghep, test_kiem_so_chung, test_safe_log_question, test cu dung run_eval tu muc E371, test_b65_2_luot2, test_pr_prompt_build.
+CHI PHI (E372): 0$ — khong chay eval that, 0 LLM, khong DO. Khong doc chat that (E312).
+FILE SO HUU: Backend/tests/eval/run_eval.py (CHI luu request_id), Backend/tests/eval/kiem_so_chay_lai.py, test moi (+ test_kiem_so_chay_lai_ghep.py neu can cap nhat muc B cho log moi co request_id). KHONG app.py (M1), khung_tra_loi/ontology/screen_service (M2), time_expressions (M4), middlewares.py, kiem_so.py (da xong V1).
+Code + chu thich + commit 100% tieng Anh. Khong doi prompt.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M3.
+XONG.txt: diff, test + dot bien, bang truoc/sau ban ghi run_eval (chi them request_id), guard goc vs patch, chi phi.
+GS E389: chon (a). Dieu kien: tuong thich nguoc; KHONG doi cach cham/diem/dinh dang khac cua run_eval; test file moi + dot bien; S2 da kiem khong lan / ung vien dot 10 nao sua run_eval.py.
