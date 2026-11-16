@@ -389,6 +389,70 @@ def cau_toi_thieu(so_dong: Any, locale: Any) -> str:
     return (m["toi_thieu"] % so_dong) if so_dong else m["khong_dong"]
 
 
+# ---------------------------------------------------------------- KHOAN-411C (7.3): MES screen answers (layer C)
+# The app.py screen branch calls these builders with the structured
+# result of screen_service.answer_screen_question. Every user-facing
+# sentence comes from _CAU (ontology.yaml khung.cau_chung); the builders
+# only pick the sentence and fill it with data values (screen name/code,
+# path, parameter names + values, VN period). No numbers are computed
+# here: row totals come from _dong_bang, which reads the rows.
+
+def dong_bang_man_hinh(rows, locale):
+    """Table line for screen rows: row count + totals of quantity columns."""
+    ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+    return _dong_bang(ds, _lang(locale))
+
+
+def cau_man_hinh_chan(reason, screen, locale, detail=""):
+    """Fixed blocked sentence for a screen read; reason is the service reason."""
+    name = str(screen or "").strip()
+    det = str(detail or "").strip()
+    if reason == "no_permission":
+        return cau("screen_no_permission", locale, screen=name)
+    if reason == "role_unknown":
+        return cau("screen_role_unknown", locale)
+    if reason == "data_api_masked":
+        return cau("screen_blocked_masked", locale, screen=name)
+    if reason == "period_not_supported":
+        return cau("screen_blocked_period", locale, screen=name, detail=det)
+    if reason == "filter_not_supported":
+        return cau("screen_blocked_filter", locale, screen=name, detail=det)
+    return cau("screen_blocked_other", locale, screen=name, detail=det or str(reason or ""))
+
+
+def cau_man_hinh_hoi(reason, screen, locale, candidates=(), example="", missing=()):
+    """Ask-back sentence for a screen read. candidates are 'Name (CODE)'
+    suggestions; example is a suggested date/month from the clock."""
+    name = str(screen or "").strip()
+    sugg = ", ".join(str(c).strip() for c in (candidates or []) if str(c).strip())
+    if reason == "unknown_screen":
+        return cau("screen_unknown", locale, screen=name, screens=sugg)
+    if reason == "ambiguous_screen":
+        return cau("screen_ambiguous", locale, screen=name, screens=sugg)
+    if reason == "missing_params":
+        miss = [str(m).strip() for m in (missing or [])]
+        if miss == ["month"]:
+            return cau("screen_missing_month", locale, screen=name, example=example)
+        return cau("screen_missing_period", locale, screen=name, example=example)
+    return cau("screen_pick_api", locale, screen=name)
+
+
+def khoi_nguon_man_hinh(name, code, path, params, period, locale):
+    """B54 source note for a screen read: screen code + name, path template
+    without host, names + values of the parameters actually sent, VN period."""
+    if period:
+        return cau("screen_source", locale, name=name, code=code, path=path,
+                   params=params, period=period)
+    return cau("screen_source_no_period", locale, name=name, code=code,
+               path=path, params=params)
+
+
+def cau_man_hinh_ly_do(fields, screen, params, locale):
+    """Field/param-level why: which data fields the numbers come from, and
+    with which parameters. fields/params are already formatted strings."""
+    return cau("screen_why", locale, fields=fields, screen=screen, params=params)
+
+
 # ---------------------------------------------------------------- BAI 56: MOT noi dung cau cho nguoi dung, du vi/en/ko
 # BAI 49 moi gom cau tra loi KHONG qua LLM ve hai noi; con lai app.py / chan_so / response_blocks / nguong_gia_dinh
 # van tu chon cau theo `is_vi` (ko lui im lang ve tieng Anh) va cau loi MES viet tay trung CAU_THEO_MA. Tu nay:
@@ -470,6 +534,21 @@ _CAU: Dict[str, tuple] = {
     "token_het_han": _cau_chung("token_het_han"),
     # 7.2 slice C: per-question MES call limit reached -> screen read stopped (text in ontology.yaml)
     "screen_call_limit": _cau_chung("screen_call_limit"),
+    # KHOAN-411C (7.3): MES screen answers (layer C) — text in ontology.yaml khung.cau_chung (BAI 59 ratchet).
+    "screen_no_permission": _cau_chung("screen_no_permission"),
+    "screen_role_unknown": _cau_chung("screen_role_unknown"),
+    "screen_unknown": _cau_chung("screen_unknown"),
+    "screen_ambiguous": _cau_chung("screen_ambiguous"),
+    "screen_missing_period": _cau_chung("screen_missing_period"),
+    "screen_missing_month": _cau_chung("screen_missing_month"),
+    "screen_pick_api": _cau_chung("screen_pick_api"),
+    "screen_blocked_masked": _cau_chung("screen_blocked_masked"),
+    "screen_blocked_period": _cau_chung("screen_blocked_period"),
+    "screen_blocked_filter": _cau_chung("screen_blocked_filter"),
+    "screen_blocked_other": _cau_chung("screen_blocked_other"),
+    "screen_source": _cau_chung("screen_source"),
+    "screen_source_no_period": _cau_chung("screen_source_no_period"),
+    "screen_why": _cau_chung("screen_why"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)

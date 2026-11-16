@@ -73,8 +73,22 @@ def an_tra_kho(bat: bool = True) -> contextvars.Token:
 def bo_an_tra_kho(token: contextvars.Token) -> None:
     _an_tra_kho.reset(token)
 
+def _flag_on(flag: Any) -> bool:
+    """One env flag read with the TRA_KHO_CHAT rule: on only for 1/true/yes/on
+    (any case, spaces ignored), read on every call, never latched at import."""
+    return str(os.getenv(str(flag)) or "").strip().lower() in ("1", "true", "yes", "on")
+
+def _tool_listed(t: dict) -> bool:
+    """KHOAN-411A (A): a tool carrying requires_flag: <ENV> is listed only while
+    that env flag is on; a tool without the key is always listed. This is the one
+    shared filter: tools() applies it, and every prompt / schema / registry view
+    reads through tools(), so a flag-off tool is invisible everywhere at once."""
+    flag = str(t.get("requires_flag") or "").strip()
+    return not flag or _flag_on(flag)
+
 def tools() -> List[dict]:
     out = [t for t in (_doc().get("tools") or []) if isinstance(t, dict) and t.get("name")]
+    out = [t for t in out if _tool_listed(t)]
     if not tra_kho_chat_bat() or _an_tra_kho.get():
         # Loc o day (mot cho) -> prompt, tool_by_name, supported_entities deu khong thay tra_kho khi tat
         out = [t for t in out if str(t["name"]).strip().lower() != TRA_KHO_TOOL]
@@ -1665,6 +1679,21 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         if _lv in ("line", "tram", "may"): out["args"]["list"] = _lv
         _pv = str(args.get("parent") or "").strip()
         if _pv: out["args"]["parent"] = _pv[:200]
+    # KHOAN-411A (D): the screen tool's only own argument is screen, the span of the
+    # question that names the screen (menu name or code), copied verbatim. It is
+    # checked with the same verbatim rule as the *_nguyen_van fields
+    # (hieu_cau._la_chuoi_con: substring on a word boundary, accents optional);
+    # an empty or non-verbatim value drops the tool, as an invalid verbatim
+    # field drops the field. The kept value is the span as written in the question.
+    if t.get("name") == "man_hinh":
+        from .hieu_cau import _bo_dau as _hc_bo_dau, _chuan as _hc_chuan, _dat_cau_hoa as _hc_case, _la_chuoi_con as _hc_span
+        _hc_case(question)
+        _q = _hc_chuan(str(question or ""))
+        _screen = _hc_span(args.get("screen"), _q, _hc_bo_dau(_q))
+        if not _screen:
+            logger.info("[Schema] man_hinh screen is not a verbatim span of the question -> drop tool")
+            return None
+        out["args"]["screen"] = _screen
     if spec:
         out["phep_tinh"] = spec
     return out
@@ -2328,7 +2357,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         period = _cut_open_period(period, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
-                        period["text"], period["from"], period["to"])
+                        time_expressions.safe_log_text(period["text"]), period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
         if period.get("key") == "latest_day_with_data":
             # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
@@ -3171,7 +3200,19 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     history (turn_record.record_of, its doi_tuong and its period frame).
     Those sources are structured data the system already settled, not new
     meaning read from the raw text. A span in none of these sources is
-    still fabricated and is dropped. Machine spans come from
+    still fabricated and is dropped.
+    KHOAN-KHUNG-GIO-CAP-V3 (A): an hour mark (gio_bat_dau/ket_thuc_
+    nguyen_van) also counts as stated when it occurs as a substring of the
+    frame's own thoi_gian nguyen_van and that nguyen_van itself occurs as
+    a contiguous token run in the question (_contains_tokens). The question
+    often glues both marks into one token ("8h-10h", "8\uc2dc\ubd80\ud130"),
+    so the marks are substrings of the stated frame text, not new claims.
+    The gate is the frame text itself: a mark outside it ("9h" inside
+    "8h-10h ...") is still fabricated. The substring must start at the
+    text start or after a non-alphanumeric character, so "8h" is not
+    rescued by "18h". The raw question is never re-read for this: only
+    the ticket frame's own text and the question tokens are compared.
+    Machine spans come from
     _named_items(frame, "may"); time spans from the frame's thoi_gian
     nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A fabricated machine
     drops args equipment, adds missing "may" and removes the span from the
@@ -3266,8 +3307,49 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
                                           and str(it.get("nguyen_van") or "").strip() in bad_machines)]
         changed = True
     tg = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
-    time_spans = [tg.get(k) for k in ("nguyen_van", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van")]
-    bad_times = [s for s in time_spans if isinstance(s, str) and s.strip() and not _stated(s)]
+
+    def _hour_span_in_stated_frame_text(span):
+        """True when an hour mark is a substring of the frame's own time
+        text and that text itself occurs in the question.
+
+        Both checks use the normalized token forms (_toks): the frame text
+        must occur as one contiguous token run in the question tokens, and
+        the mark must occur inside the joined normalized frame text. The
+        mark's first character must start the text or follow a character
+        that is not a letter or digit, so a shorter mark is never rescued
+        by a longer hour it sits inside ("8h" inside "18h"). A trailing
+        particle ("8\uc2dc" inside "8\uc2dc\ubd80\ud130") needs no boundary:
+        the particle is part of the same glued token."""
+        frame_text = tg.get("nguyen_van")
+        if not isinstance(frame_text, str) or not frame_text.strip():
+            return False
+        frame_toks = _toks(frame_text)
+        if not frame_toks or not _contains_tokens(q_tokens, frame_toks):
+            return False
+        span_text = " ".join(_toks(span))
+        frame_joined = " ".join(frame_toks)
+        if not span_text:
+            return False
+        start = 0
+        while True:
+            at = frame_joined.find(span_text, start)
+            if at < 0:
+                return False
+            if at == 0 or not frame_joined[at - 1].isalnum():
+                return True
+            start = at + 1
+
+    bad_times = []
+    for _key, _span in (("nguyen_van", tg.get("nguyen_van")),
+                        ("gio_bat_dau_nguyen_van", tg.get("gio_bat_dau_nguyen_van")),
+                        ("gio_ket_thuc_nguyen_van", tg.get("gio_ket_thuc_nguyen_van"))):
+        if not isinstance(_span, str) or not _span.strip():
+            continue
+        if _stated(_span):
+            continue
+        if _key != "nguyen_van" and _hour_span_in_stated_frame_text(_span):
+            continue
+        bad_times.append(_span)
     if bad_times:
         args.pop("from", None)
         args.pop("to", None)
@@ -3639,7 +3721,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _note_display_mode(_frame)
     plan = _plan_with_frame(plan, _frame)
 
-    logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
+    logger.info("[Schema] %s -> %s %s", time_expressions.safe_log_text(user_input), plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")
     try:
         from ..cache.redis_cache import cache as rc2
@@ -3898,7 +3980,7 @@ def _ep_doi_chieu(plan: Optional[dict], text: str, ctx: Optional[dict]) -> Optio
     if fac and is_factory_code(fac):
         args["factory"] = fac
     out = {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
-    logger.info("[Schema] cau chi doi chieu '%s' (LLM xep %s) -> %s theo %s", t[:60], plan.get("kind"),
+    logger.info("[Schema] cau chi doi chieu '%s' (LLM xep %s) -> %s theo %s", time_expressions.safe_log_text(t), plan.get("kind"),
                 tool["name"], dim)
     # Ky: reconcile giu ky ngu canh khi cau khong neu ky (thieu ca hai -> app.py hoi lai nhu moi cau du lieu)
     return reconcile_with_text(out, t, ctx)
