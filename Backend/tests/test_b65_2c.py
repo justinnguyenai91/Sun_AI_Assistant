@@ -584,6 +584,10 @@ def phan_c():
                 code, b, chan, moi, goi = hoi(q, sid, p, tra_loi=VIET_LAI_SACH)
                 check("C co %r luot 2 %r: 200 + co goi LLM (%d)" % (co, q, len(goi)), code == 200 and goi)
                 bi = [g[0] for g in goi if SAI_RE.search(json.dumps(g[1], ensure_ascii=False))]
+                # Known red, low-priority L (GS E321): with KIEM_SO_CHAN off, turn 1 stores the unchecked number and
+                # the B88 chat history (app.py _chat_lich_su) sends it to route_llm on turn 2 'bạn là ai vậy'. The
+                # user-facing reply stays clean and prod runs KIEM_SO_CHAN=1; the residual risk is old unchecked
+                # history rows. Expected red until the history-read fix lands; do not relax this check.
                 check("C co %r luot 2 %r: khong messages nao gui LLM chua so sai (%s)" % (co, q, bi), not bi)
         finally:
             _dat_co(None)
