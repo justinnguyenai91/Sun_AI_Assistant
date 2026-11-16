@@ -1325,6 +1325,9 @@ UNIT = [
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
      ["tests/test_76_serial_defect.py"], ""),
+    ("KHOAN-KG-TRUYVET-XUOI-V1 - sql_nhan_sp_cua_po / sql_nhan_vt_cua_po dung som theo PO (LATERAL tung PO, ORDER BY p.po, Incremental Sort): cu = moi tren fixture dict (nhieu PO, 1 cap nhieu canh, PO khong nhan, LIMIT cat giua PO, ma trung, 2 nha may), ghim hinh dang SQL, 3 dot bien",
+     ["tests/test_kg_trace_forward_sql.py"], ""),
+
     ("KHOAN-76 V4 (7.6) - same-lot answer in chat: ticket cung_lo -> _validate -> truy_vet_service same_lot (counts True / None / False, k/N cut, notes, factory), 5 mutants",
      ["tests/test_76_same_lot_chat.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
