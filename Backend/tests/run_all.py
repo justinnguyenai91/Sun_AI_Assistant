@@ -1104,6 +1104,7 @@ UNIT = [
     ("PR-SCHEMA — one loai_cau field replaces kind + khung.loai_cau / chu_the, mapping table, plan equivalence, Claude json_schema + one retry without schema, never Groq, mutations", ["tests/test_pr_schema.py"], ""),
     ("M3-TICHHOP — unified ticket adapter to the legacy select shape, kiem_khung reads tickets, spec-mode ticket schema + generated format description, tools.yaml contract lint", ["tests/test_ticket_adapter.py"], ""),
     ("PR-BUILD — spec-driven prompt build: section order, generated sections, budgets, PROMPT_BUILD branch, legacy byte hash", ["tests/test_pr_prompt_build.py"], ""),
+    ("CT1411-CUNGKY — R3.8 back-reference period rule + khong_co examples in the real built prompt, hand ticket inherits the L1 period", ["tests/test_ct1411_cungky_prompt.py"], ""),
     ("B12 — ontology priority terms reach the selection prompt, generated per tool from priority_synonyms + tools.yaml", ["tests/test_b12_priority_terms.py"], ""),
     ("B12-VET-V3 — capability follow-up on a data topic stays a data question (R4.3 in history_askback, no budget raised)", ["tests/test_b12_vet_v3.py"], ""),
     ("B12-VET-V4 — latest data topic kept separately in context_manager (GS E117): non-data turns never overwrite it, topic switch carries no old object filters, new VN day drops it", ["tests/test_b12_vet_v4.py"], ""),

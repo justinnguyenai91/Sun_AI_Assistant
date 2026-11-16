@@ -1671,6 +1671,7 @@ khung:
         - {text: "sản lượng hôm kia của nhà máy", frame: {kieu: ky_lich, nguyen_van: "hôm kia", don_vi: ngay, vi_tri: truoc_nua}}
         - {text: "output the week before last at the factory", frame: {kieu: ky_lich, nguyen_van: "the week before last", don_vi: tuan, vi_tri: truoc_nua}}
         - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
+        - {text: "sản lượng theo ca cùng kỳ năm trước", frame: {kieu: ky_lich, nguyen_van: "cùng kỳ năm trước", don_vi: nam, vi_tri: truoc}, contrast: "vi"}
     ngay_ten:
       nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
       examples:
@@ -1759,7 +1760,12 @@ khung:
         - {text: "lỗi gần nhất của line ARMA nhà máy DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
         - {text: "latest defects on line ARMA at DJVN", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
         - {text: "DJVN 공장 ARMA 라인 최근 불량", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}, contrast: "ko"}
-    khong_co: {nguyen_van_cho_phep: [nguyen_van]}
+    khong_co:
+      nguyen_van_cho_phep: [nguyen_van]
+      examples:
+        - {text: "sản lượng theo ca cùng kỳ", frame: {kieu: khong_co, nguyen_van: "cùng kỳ"}}
+        - {text: "output by shift for the same period", frame: {kieu: khong_co, nguyen_van: "the same period"}, contrast: "en"}
+        - {text: "교대별 생산량 같은 기간", frame: {kieu: khong_co, nguyen_van: "같은 기간"}, contrast: "ko"}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
   # mot loai_so moi co mat; entity khong co trong bang -> khong doan, duong bat roi ve duong cu + ghi dem.
