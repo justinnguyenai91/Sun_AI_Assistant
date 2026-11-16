@@ -42,6 +42,7 @@ Run from Backend: python tests/test_70_screen_acceptance.py [--live]
 """
 import argparse
 import asyncio
+from collections import Counter
 import io
 import json
 import os
@@ -93,11 +94,43 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import claude_client, groq_keys, llm_router, synthesis  # noqa: E402
 from app.mes_screens import read_client  # noqa: E402
 from app.mes_screens.catalog import load_catalog  # noqa: E402
+from app.mes_screens.role_screens import RoleScreens  # noqa: E402
 
 # NOTE: no sys.stdout re-wrap here: the harness above already wraps stdout,
 # and wrapping it a second time closes the underlying buffer.
 FIXTURE = os.path.join(HERE, "fixtures", "acceptance_70", "cases.yaml")
 MAX_CALLS = read_client.MAX_CALLS_PER_TURN  # read, never hard-coded (E180)
+EMAIL = "tester@example.com"  # asking user (test_411c convention); MES sends userId = email
+
+
+def _no_permission_screens():
+    """Screen codes of the fixture's no_permission cases.
+
+    Read from the fixture at run time, never hard-coded: the fake role
+    tree and FULL_ROLE grant every catalog screen except these, so the
+    Sun side refuses those cases with the fixed sentence and 0 screen
+    calls, while the independent path is blocked by design on the same
+    screens (see _run_case).
+    """
+    try:
+        cases = yaml.safe_load(open(FIXTURE, encoding="utf-8"))["cases"]
+    except Exception:  # noqa: BLE001 - fixture unreadable: no exclusion
+        return set()
+    return {str(c.get("screen_code") or "")
+            for c in cases
+            if (c.get("expect") or {}).get("kind") == "no_permission"
+            and c.get("screen_code")}
+
+
+NO_PERMISSION_SCREENS = _no_permission_screens()
+# Every catalog screen except the fixture's no_permission screens.
+# The value mirrors parse_role_tree, which stores the node name (the
+# screen code itself) as the display path for a top-level node.
+FULL_ROLE = RoleScreens(role_code="R1", role_name="Role",
+                        screens={code: code for code in sorted(
+                            {c for (_f, c) in load_catalog().screens}
+                            - NO_PERMISSION_SCREENS)},
+                        skipped=Counter())
 MES_CALLS = [0]  # mes_gateway.request calls (fake or live) in this process
 SCREEN_CALLS = [0]  # read_screen_api calls (the screen path, not planner MES calls)
 CLAUDE_CALLS = [0]  # claude_client.chat/chat_sync calls; must stay 0
@@ -142,6 +175,17 @@ FAKE_ROWS = {
 
 async def _fake_mes(method, url, **kw):
     MES_CALLS[0] += 1
+    if "/user/email/" in str(url):
+        # Role tree with full permission: every catalog screen readable,
+        # except the screens of the fixture's no_permission cases (read
+        # from the fixture at run time, never hard-coded).
+        nodes = [{"name": code, "kind": "SCREEN", "permissions": ["READ"],
+                  "description": "/pages/" + code, "subFeatures": []}
+                 for code in sorted({c for (_f, c) in load_catalog().screens}
+                                    - NO_PERMISSION_SCREENS)]
+        body = {"data": {"profile": {"code": "R1", "name": "Role",
+                                      "featureGroupPermission": nodes}}}
+        return mes_gateway.CachedResponse(200, json.dumps(body))
     rows = FAKE_ROWS.get(CURRENT["case_id"] or "",
                          [{"code": "GEN-A", "qty": 13}])
     return mes_gateway.CachedResponse(200, json.dumps({"data": rows, "total": len(rows)}))
@@ -425,7 +469,7 @@ async def _read_once(case, params):
         headers = {"Authorization": "Bearer " + LIVE_TOKEN}
     return await read_client.read_screen_api(
         case["factory"], case["screen_code"], case["screen_api"],
-        params, headers=headers)
+        params, headers=headers, role_screens=FULL_ROLE)
 
 
 def independent_answer(case):
@@ -474,7 +518,8 @@ def ask_sun(client, case, index):
                     json={"input": case["question"],
                           "context": {"locale": case["locale"],
                                       "session_id": "s70-%s-%d" % (case["id"], index),
-                                      "factoryCode": routing}},
+                                      "factoryCode": routing,
+                                      "userId": EMAIL}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
@@ -558,20 +603,20 @@ async def _e180_calls():
     for _ in range(MAX_CALLS):
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
         ok1 += 1
     over1 = False
     try:
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
     except read_client.ReadBlocked as exc:
         over1 = exc.reason == "turn_call_limit"
     over2 = False
     try:  # turn 2 WITHOUT a reset: the budget must still be spent
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
     except read_client.ReadBlocked as exc:
         over2 = exc.reason == "turn_call_limit"
     read_client.reset_turn_calls()
@@ -579,7 +624,7 @@ async def _e180_calls():
     for _ in range(MAX_CALLS):
         await read_client.read_screen_api(
             case["factory"], case["screen_code"], case["screen_api"],
-            params, headers={})
+            params, headers={}, role_screens=FULL_ROLE)
         ok2 += 1
     return ok1, over1, over2, ok2
 
@@ -649,6 +694,20 @@ def _run_case(client, case, index):
         try:
             _rows, expected, picked = independent_answer(case)
         except Exception as exc:  # noqa: BLE001 - independent path must work
+            if (isinstance(exc, read_client.ReadBlocked)
+                    and exc.reason == "no_role_permission"
+                    and case.get("screen_code") in NO_PERMISSION_SCREENS):
+                # Designed block, not a harness failure: rule (2) grants
+                # FULL_ROLE every catalog screen except the fixture's
+                # no_permission screens, so the independent path cannot
+                # read this case's screen. A DO on the independent side;
+                # it must not count as an integrity failure.
+                return {"id": case["id"], "verdict": "DO",
+                        "reason": ("independent answer blocked by design: "
+                                   "no_role_permission for screen %s, which "
+                                   "the fixture's no_permission cases exclude "
+                                   "from the role" % case.get("screen_code")),
+                        "sun": ""}
             check("independent answer works: %s" % case["id"], False, "%s: %s" % (type(exc).__name__, exc))
             return {"id": case["id"], "verdict": "DO",
                     "reason": "independent answer failed: %s: %s" % (type(exc).__name__, exc), "sun": ""}

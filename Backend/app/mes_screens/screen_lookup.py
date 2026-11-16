@@ -14,6 +14,10 @@ Matching is straightforward, with no I/O, no fuzzy match and no guessing:
   (compared case-insensitively, codes are ASCII alphanumerics), or
 - the span with collapsed whitespace equals a screen's full English menu
   label (compared case-insensitively), or
+- the span with collapsed whitespace equals the last segment of a
+  screen's full English menu label (the part after the last '>',
+  compared case-insensitively). Only a whole segment matches: a part
+  of it, or a middle segment of the path, matches nothing.
 - a screen code appears as a whole token inside the span (tokens are
   split on non-alphanumerics). This last rule exists so a span that
   carries extra words around the copied code still resolves to that one
@@ -41,6 +45,11 @@ def _tokens(text):
     return [t.upper() for t in _TOKEN_SPLIT.split(str(text or "")) if t]
 
 
+def _last_menu_segment(menu_en):
+    """Last '>' segment of a menu path, normalised; '' when empty."""
+    return _norm_text(str(menu_en or "").split(">")[-1])
+
+
 def find_screens(screen, catalog, factory=None, allowed_codes=None):
     """Return [(factory, Screen)] matching the verbatim span `screen`.
 
@@ -65,9 +74,13 @@ def find_screens(screen, catalog, factory=None, allowed_codes=None):
             continue
         if allowed is not None and code.upper() not in allowed:
             continue
+        menu_label = _norm_text(scr.menu_en)
+        last_label = _last_menu_segment(scr.menu_en)
         if code.upper() == span_code:
             found[(fac, code)] = scr
-        elif _norm_text(scr.menu_en) and _norm_text(scr.menu_en) == span_label:
+        elif menu_label and menu_label == span_label:
+            found[(fac, code)] = scr
+        elif last_label and last_label == span_label:
             found[(fac, code)] = scr
         elif code.upper() in span_tokens:
             found[(fac, code)] = scr
