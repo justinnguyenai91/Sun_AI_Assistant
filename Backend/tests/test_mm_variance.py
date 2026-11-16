@@ -88,13 +88,16 @@ if plan_metrics is not None:
     check("G1 san_luong 1 metric [variance_qty] runs", simple(["variance_qty"], "san_luong") == {"runs": [("variance_qty", "san_luong")], "unsupported": [], "clarify": None})
     check("G2 san_luong 3 metrics run", simple(["plan_qty", "actual_production_qty", "variance_qty"], "san_luong") == {"runs": [("plan_qty", "san_luong"), ("actual_production_qty", "san_luong"), ("variance_qty", "san_luong")], "unsupported": [], "clarify": None})
     check("G3 multi-object production + defect keeps entity routing", simple(["actual_production_qty", "defect_count"], "san_luong") == {"runs": [("actual_production_qty", "san_luong"), ("defect_count", "loi")], "unsupported": [], "clarify": None})
-    # Variant cases (hand-written frames, GS E282 step 4).
+    # Variant cases (hand-written frames, GS E282 step 4). They pin the L1/L2 guards against a
+    # limit of 3, so they run on a copy with that limit, independent of the production cap (E290).
+    ONTOLOGY_CAP3 = copy.deepcopy(ONTOLOGY)
+    ONTOLOGY_CAP3.setdefault("khung", {})["max_metrics_per_question"] = 3
     def variant(metrics, chosen, unclear=(), runnable=None):
         f = {"chi_so": list(metrics), "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang 11", "don_vi": "thang", "vi_tri": "nay"}}
         if unclear:
             f["chua_hieu"] = [{"nguyen_van": t, "loai": l} for t, l in unclear]
         kw = {"runnable_entities": set(runnable if runnable is not None else RUNNABLE), "chosen_tool": chosen}
-        return summarise(plan_metrics(f, ONTOLOGY, TOOLS, **kw))
+        return summarise(plan_metrics(f, ONTOLOGY_CAP3, TOOLS, **kw))
     check("V1a variant: 4 keys but mixed periods (base at another period) -> still too_many", variant(["plan_qty", "actual_production_qty", "variance_qty", "plan_attainment_percent"], "san_luong", unclear=[("last week", "ky")]) == {"runs": [], "unsupported": [], "clarify": "too_many_metrics"})
     check("V1b variant: helper: base runs with different filter args -> not exempt", _computed_exempt("variance_qty", ONTOLOGY["metrics"], {"variance_qty": {"metric": "variance_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}, "line": "L1"}}, "plan_qty": {"metric": "plan_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}}}, "actual_production_qty": {"metric": "actual_production_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}}}}, False) is False)
     check("V1b2 variant: helper: same tool and same args -> exempt", _computed_exempt("variance_qty", ONTOLOGY["metrics"], {"variance_qty": {"metric": "variance_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}}}, "plan_qty": {"metric": "plan_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}}}, "actual_production_qty": {"metric": "actual_production_qty", "tool": "san_luong", "args": {"thoi_gian": {"kieu": "ky_lich"}}}}, False) is True)
