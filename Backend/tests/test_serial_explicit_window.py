@@ -14,6 +14,10 @@ below, never copied from product tables:
   - The count window is [from, to): a scan exactly at the start hour counts,
     a scan exactly at the end hour does not (the service's standing boundary
     rule, also pinned by test_b66_dem_serial).
+  - Scope (V2): the carry is dem_serial only. The same explicit-window
+    question reconciled for san_luong keeps its root args exactly (dates
+    only, no time_window key); the standing production behaviour for clock
+    windows stays pinned by test_b76_tester, outside this file.
   - A question with no hours keeps the E159-B1 day-so-far frame
     (first shift start -> now); this file pins that the fallback still fires
     there and stays off for explicit windows.
@@ -195,9 +199,15 @@ def main():
         for loc, q in Q_MORNING.items():
             check_window("morning " + loc, reconcile(q)["args"], TODAY, "07:00", "09:00")
 
-        # ---- Scope: only the tools that read a time_window gain the key
-        args_prod = reconcile(Q_TODAY["en"], tool="san_luong")["args"]
-        check("scope san_luong window carried", isinstance(args_prod.get("time_window"), dict), args_prod)
+        # ---- Scope (V2): the carry is dem_serial only. For the same
+        # explicit-window question, san_luong args stay exactly as on the
+        # pre-V1 root: the resolved dates plus reconcile's standing default
+        # dimension for production (group_by line) and NO time_window key.
+        for loc in ("vi", "en"):
+            args_prod = reconcile(Q_TODAY[loc], tool="san_luong")["args"]
+            check("scope san_luong " + loc + " no window key", "time_window" not in args_prod, args_prod)
+            check("scope san_luong " + loc + " args equal root",
+                  args_prod == {"from": "2026-10-21", "to": "2026-10-21", "group_by": ["line"]}, args_prod)
         args_stock = reconcile(Q_TODAY["en"], tool="ton_kho")["args"]
         check("scope ton_kho args byte-identical", args_stock == {"from": "2026-10-21", "to": "2026-10-21"}, args_stock)
 
