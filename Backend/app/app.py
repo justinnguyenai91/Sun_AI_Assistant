@@ -3899,7 +3899,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.usage import meter as _meter_ls
                 _rid_ls = (_meter_ls.current_request() or {}).get("request_id")
                 _rows_ls = await context_manager.recent_messages(
-                    session_id, user_id, limit=2 * CHAT_LICH_SU_LUOT + 1, exclude_request_id=_rid_ls)
+                    session_id, user_id, limit=2 * CHAT_LICH_SU_LUOT + 1, exclude_request_id=_rid_ls,
+                    with_number_check=True)
                 lich_su = _chat_lich_su(_rows_ls, (text, _cau_goc_luot))
             except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise

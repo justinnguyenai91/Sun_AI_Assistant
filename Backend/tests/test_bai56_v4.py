@@ -76,7 +76,7 @@ class Ctx:
     async def extract_and_save_context(self, *a, **kw):
         return None
 
-    async def recent_messages(self, session_id, user_id=None, limit=12, exclude_request_id=None):
+    async def recent_messages(self, session_id, user_id=None, limit=12, exclude_request_id=None, with_number_check=False):
         return []
 
 

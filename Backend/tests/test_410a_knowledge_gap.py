@@ -128,7 +128,7 @@ class Ctx:
                                         "execution_plan": None, "result_rows": None}
         return turns[-int(limit):] if int(limit) > 0 else []
 
-    async def recent_messages(self, session_id, user_id=None, limit=5, exclude_request_id=None):
+    async def recent_messages(self, session_id, user_id=None, limit=5, exclude_request_id=None, with_number_check=False):
         return []
 
     async def get_context(self, session_id):

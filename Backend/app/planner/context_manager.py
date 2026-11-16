@@ -477,11 +477,13 @@ class ContextManager:
             logger.error("Error saving message: %s", type(e).__name__)
     
     async def recent_messages(self, session_id: str, user_id: Optional[str] = None, limit: int = 12,
-                              exclude_request_id: Optional[str] = None) -> list:
+                              exclude_request_id: Optional[str] = None,
+                              with_number_check: bool = False) -> list:
         """B88: `limit` tin gan nhat cua phien (cu -> moi) dang [{"role", "content"}], bo tin cua luot dang chay
         (exclude_request_id). DB tat / loi -> [] (chat van chay, chi thieu ngu canh).
-        E321-P1: assistant rows also carry number_checked (True when the stored answer went through the
-        number gate); user rows carry no mark.
+        E321-P1 V2: with_number_check=False (default) returns exactly [{"role", "content"}] as
+        before and does not select response_json. With True, assistant rows also carry number_checked
+        (True when the stored answer went through the number gate); user rows carry no mark.
 
         Chi lay hoi thoai CUA user_id (khop chinh xac nhu history.phien_hop_le, ke ca an danh = None): session_id
         khong UNIQUE, hai nguoi tao cung sid gan nhu cung luc khong duoc tron lich su (tester B88)."""
@@ -490,7 +492,10 @@ class ContextManager:
             async with get_db_session() as db:
                 if db is None:
                     return []
-                q = (select(Message.role, Message.content, Message.request_id, Message.response_json)
+                _cols = [Message.role, Message.content, Message.request_id]
+                if with_number_check:
+                    _cols.append(Message.response_json)
+                q = (select(*_cols)
                      .join(Conversation, Message.conversation_id == Conversation.id)
                      .where(Conversation.session_id == session_id, chu)
                      .order_by(Message.id.desc()).limit(int(limit) + 4))
@@ -505,7 +510,7 @@ class ContextManager:
             if exclude_request_id and len(r) > 2 and r[2] == exclude_request_id:
                 continue
             item = {"role": r[0], "content": r[1]}
-            if r[0] == "assistant":
+            if with_number_check and r[0] == "assistant":
                 # E321-P1: mark whether this answer went through the number gate.
                 # User rows need no mark. Short rows (older fakes) carry no
                 # response_json and count as unchecked.

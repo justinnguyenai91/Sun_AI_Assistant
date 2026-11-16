@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """E321-P1 — chat history must not carry an assistant number the number gate never checked.
 
-recent_messages marks each assistant row number_checked (True only when the stored
-response_json has kiem_so.chan with hanh_dong); _chat_lich_su drops assistant rows
+With with_number_check=True, recent_messages marks each assistant row number_checked
+(True only when the stored response_json has kiem_so.chan with hanh_dong); with the
+default False it returns exactly {"role", "content"} as before. _chat_lich_su drops assistant rows
 marked False and keeps user rows (numbers in a user question are the user's own
 words). Fake DB session / rows, no real DB, no LLM, no network.
 Run (cut package): python3 /tmp/run_stub_groq.py tests/test_e321_p1_dau_kiem_so.py
@@ -88,7 +89,10 @@ try:
         ("assistant", "Broken record: 9 999 products.", "r3", BROKEN),
         ("assistant", "Chan without action: 9 999 products.", "r4", NO_ACTION),
     ]
-    got = recent(ROWS_IN)
+    got = recent(ROWS_IN, with_number_check=True)
+    got_def = recent(ROWS_IN)
+    check("a0 default returns exactly role/content, no mark", all(set(m) == {"role", "content"} for m in got_def) and all("number_checked" not in m for m in got_def), got_def)
+    check("a0 default keeps same contents/order as True", [m["content"] for m in got_def] == [m["content"] for m in got], got_def)
     check("a user row carries no mark", all("number_checked" not in m for m in got if m["role"] == "user"), got)
     marks = {m["content"]: m.get("number_checked") for m in got if m["role"] == "assistant"}
     check("a checked assistant is True", marks.get("Checked: 1234 products.") is True, marks)
@@ -108,9 +112,9 @@ try:
     DB_OFF[0] = True
     check("d DB off -> []", recent(ROWS_IN) == [])
     DB_OFF[0] = False
-    check("e exclude_request_id drops that turn", all(m["content"] != "Checked: 1234 products." for m in recent(ROWS_IN, exclude_request_id="r2")))
+    check("e exclude_request_id drops that turn", all(m["content"] != "Checked: 1234 products." for m in recent(ROWS_IN, exclude_request_id="r2", with_number_check=True)))
     check("f plain assistant row kept", L([{"role": "assistant", "content": "Plain: 9 999."}]) == [{"role": "assistant", "content": "Plain: 9 999."}])
-    got_short = recent([("assistant", "Short: 9 999.", "r9")])
+    got_short = recent([("assistant", "Short: 9 999.", "r9")], with_number_check=True)
     check("g short row is unchecked", got_short and got_short[0].get("number_checked") is False, got_short)
     check("g short row dropped from messages", L(got_short) == [])
     check("h JSON string form reads", cm_mod._number_checked(json.dumps(CHECKED)) is True)

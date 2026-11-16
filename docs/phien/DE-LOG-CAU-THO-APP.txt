@@ -1,0 +1,15 @@
+KHOAN-LOG-CAU-THO-APP-V1 (M1) — hang A (E373, E381; LOG-CAU-THO vong 2 phan app.py) — S2 17/11. Mot nhom (E84): log container cua app.py in cau nguoi dung nguyen van.
+GOC: cay gop dot 9 6df1e167 + E321-P1 V1+V2+V3 (refs/s2/ap-e321p1 22ced312, cung file app.py nen xep sau) + de nay, tren muse/M1-TICHHOP (S2 ghi commit luc giao).
+LOI: vong 1 (LOG-CAU-THO-V1, da trong dot 9) da sua 8 cho ngoai app.py bang safe_log_text (planner/time_expressions.py, "len=N sha256=<8>") va liet ke 9 cho trong app.py (so dong tren 2842faa7: 4073, 4330, 4380, 4658 [Rewriter] f-string, 4695, 5473, 5574, 5591, 5617). S2 grep tren goc (so dong da doi) thay vi du: [ChoBoSung] :4040 (_ghep_cho[:160]), [Rerun] :4390 (_rerun_question[:160]), [HoiLai] :5738 (user_input[:120]), [Rewriter] :3609 (cau goc), :386/:393 (nha may cua cau goc — xem co in cau khong).
+VIEC:
+1) Lap lai danh sach day du tren goc: moi logger.* / print trong app.py co the in cau nguoi dung, cau viet lai cua Rewriter, cau ghep, cau rerun (nguyen van hoac cat [:N]). Bang: dong, tag, bien, co chu nguoi dung khong.
+2) Sua tung cho co chu nguoi dung: thay bang safe_log_text(...) (IMPORT tu time_expressions — KHONG sua time_expressions.py, KHONG viet ham thu hai). Giu tag + thong tin khong phai cau (loai, ma loi, do dai). Khong doi luong xu ly, khong doi gia tri luu DB/response.
+3) Test FILE MOI (ten tieng Anh, 0$; KHONG sua test_safe_log_question.py — M3 co the dung file do): caplog cac duong tieu bieu (vi/en/ko, cau co so + ten rieng) khong con chu goc, co "len=" + hash; quet tinh AST app.py: khong logger.* nao nhan bien cau nguoi dung tho (danh sach bien tu muc 1). Dot bien: khoi phuc 1 cho log tho -> test do.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet + test cu ve cac tag tren ([Rewriter]/[Rerun]/[HoiLai]/[ChoBoSung]) co assert noi dung log khong; co -> DUNG, CAN-S2 (E300).
+GUARD .venv goc vs patch (xen ke, ghi gio): test moi, test_safe_log_question, test_e321_p1_dau_kiem_so, test_b86_b88*, test_b65_2c*, test_b108_rerun_unit, test_rerun*, test_1b_ask_back_unclear, test_bai59_chap_nhan, test_32r_v4, test_pr_prompt_build, test_b93_tester, test_e138c0_loi_line.
+CHI PHI (E372): 0$ — test local, 0 LLM, khong DO. Khong doc chat that / log prod (E312).
+FILE SO HUU: CHI Backend/app/app.py (chi cac dong log) + test moi. KHONG time_expressions.py (M4), KHONG kiem_so.py / test_safe_log_question.py (M3), KHONG screen_service.py (M2), KHONG context_manager.py.
+Code + chu thich + thong diep commit 100% tieng Anh (luat 10). Khong doi prompt.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, BAT BUOC duoi .txt, dong LUONG: M1.
+XONG.txt: bang muc 1, diff, test + dot bien, guard goc vs patch, chi phi.
+GS E384: DAT, giao M1. Dieu kien: chi import safe_log_text, khong doi luong xu ly, test file moi; tag nao bi test cu assert noi dung -> DUNG E300.
