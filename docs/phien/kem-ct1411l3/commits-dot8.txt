@@ -1,0 +1,25 @@
+2842faa7 test_n9_b93c: ko defect frame expects Korean title (GS E357, E300)
+8cd0e801 KHOAN-TON-SCHEMA-AP-V4-V1: ontology-sourced ticket-only scope values, parameters budget 2420 -> 2544
+c539a4dd KHOAN-TON-SCHEMA-AP-V3-V1: multi-value scope per-item ticket, enum gia_tri, drop AP V1 anyOf
+c8b9ff43 KHOAN-TON-SCHEMA-AP-V1: multi-value scope key accepts array in selection schema + R3.5 rule
+d71cb678 KHOAN-CHON-MAY-V1: carry structured machine candidates through a nhieu_may ask-back
+50c84c31 Remove second-brain multi-value scope expansion (GS E286)
+2264d7b7 KHOAN-TON-DA-NGUON-V2: multi-value stock source scope (WIP salvaged by S2; ontology change, pending GS)
+2a754520 S2 base: previous base + graded patch (wt_ton1)
+dec7ce17 KHOAN-TRACE-LOT-SQL-V3 (M2 2f3c7c5)
+69f71ee0 KHOAN-TRACE-LOT-SQL-V2 (M2 1e44681)
+64d4e63a KHOAN-TRACE-LOT-SQL-V1 (M2 454d314): filter the lot before ordering in sql_serials_in_lot
+a6934b61 KHOAN-KO-GANNHAT-AP-V1: contrast ko cho vi du latest_day ko
+b8d00db4 test_b66_noi U5: no-ticket serial question is blocked by the window gate (GS E326 E300, E322)
+5d8c07b5 AP RULEONLY-DEMSERIAL-V2 (M1 91861d7): window block exempts only a dem_serial ticket (GS E320/E322)
+3da1a90c test_b93_mes_loi_http: ko endpoint labels from ontology labels (GS E319, KO-CHONCAP-V2)
+501fd94d AP KO-CHONCAP-V2 (M2)
+9f7df499 truy_vet: English docstrings for the KG-TRUYVET-XUOI-V1 changes (code rule 10, no code change)
+a6ad2a55 AP KG-TRUYVET-XUOI-V1 (M1 9ca9de1)
+c9d31ea2 KHOAN-DOSAN-SOLIEU-V1 (M3 53addad, tests only): b98 T9 copy list adds _ticket/_ticket_plan; b53b5 tester1 ticket carries a frame; m1_39 posts through goi_analyze
+f594b748 KHOAN-DOSAN-HR-E2E-V1 (M3 9b49995): E168 result line in run_all contract; B102c1v8 E2E fake ticket matches a real production ticket
+99bc2c45 AP LOG-PARAMS-V1 (M3 410074e): schema plan log prints key names only (GS E324/E325)
+017ccc63 AP B93CT-HARNESS-V1 (M3 fb82dd9): b93c_tester crash message + ticket-injected probe
+eec9a6f2 test_b65_2c: mark the part C turn-2 red as known low-priority L (GS E321)
+43164b3a test_b64_5_v3 part D: llm_busy expectations on a failed selector call (GS E320 b, source 1B.6 fdaecb82)
+fe05ff09 AP DOSAN-GATE7-V1 (M3): test_b65_2c harness fake DB + old-copy turn_record

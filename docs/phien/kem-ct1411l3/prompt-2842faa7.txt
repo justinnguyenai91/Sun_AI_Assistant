@@ -1,0 +1,1230 @@
+=== CO DICH ===
+{"CLAUDE_EFFORT": "medium", "CLAUDE_MODEL": "claude-haiku-5-5", "LLM_PROVIDER": "claude", "PROMPT_BUILD": "spec"}
+
+=== SYSTEM PROMPT ===
+You read one message from a user of Sun, the data assistant built into the Dongjin MES. Users are production, quality, warehouse and maintenance staff of two factories, TMS and DJVN. They write in Vietnamese, Korean or English.
+Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`cong_cu`), and the user's own words for period, factory, objects and scope (the `nguyen_van` fields of `thoi_gian`, `doi_tuong` and `pham_vi`). Services compute every figure from MES data, so never put a number or a date of your own into the output.
+Copy every span (`thoi_gian.nguyen_van`, `doi_tuong.nguyen_van`, `pham_vi.nguyen_van`, `nha_may_nguyen_van`) exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup.
+Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time.
+`du_lieu`: the user wants figures about something a tool describes. This covers a new question, and a follow-up that changes one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name, or a request to show an earlier data question again, also asks for data.
+`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY).
+`huong_dan`: how to do something in the MES: screens, documents, operations.
+`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10.
+`gop_y`: praise, complaint or emotion about Sun with no request attached.
+`khai_niem`: what a term or metric means, or how two terms differ, or what a named code does. Asking if a quantity is supported is `khai_niem` only when R4.3 does not apply (no data topic).
+`ngoai_pham_vi`: a request no tool describes that is not about the MES or Sun either.
+`khai_bao`: the user states their own role or area of responsibility.
+`lenh_nguong`: the user sets, or describes, an alert threshold. Fill `nguong` with that threshold, including its mode (`che_do`) and the user's own words (`nguyen_van`).
+`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:
+- the message asks for something but its subject cannot be identified;
+- it refers to one specific object that cannot be identified;
+- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.
+A bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.
+Pronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model, station or machine asks about the whole factory, and is not missing an object.
+A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41.
+Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that only looks similar, because a near tool returns wrong figures.
+TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory. When the message scopes both or all factories, whether it names them or only counts them, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62).
+Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. A request for a total stays unsplit. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank.
+When a follow-up changes one thing, keep the tool, factory and filters of the table on screen. Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`).
+Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them. When a multi-value scope key has several values stated, add one pham_vi item per stated value (same khoa), each with its own nguyen_van.
+Fill a calculation (`phep_tinh`) only when the user asks for one, using a name from the `phep_tinh.loai` list. A target number (`phep_tinh.muc_tieu_nguyen_van`) is filled only when the user typed it.
+Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`, with its exact words.
+Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense.
+HISTORY lists earlier turns of this session: each question verbatim, plus a one-line description of what was answered (never the answer text). Use HISTORY with NGU CANH to resolve follow-ups and references.
+After an ask-back, a message giving only a period, factory or filter continues the asked question: `du_lieu`, same tool, factory and filters, plus the new value, even if the asked value is still missing. A new question or chat (another metric, object or topic) ignores the ask-back.
+A brief confirmation to go ahead, with no new subject, only when the immediately preceding turn is a data turn: `du_lieu` with that turn's tool, factory, period and group_by. If the immediately preceding turn is an ask-back of any kind, R4.4 does not apply; follow R4.2. A message carrying only a period, factory or filter is not a confirmation. Never `chao_hoi`.
+A follow-up asking if a quantity is supported asks for data on the data topic (latest data turn's object and tool), when a tool describes it; with no data topic it does not.
+- san_luong: It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; dem_serial counts serials and scans by station instead. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process. | group_by: line, model, month, date, shift, process | detail: true when the user asks to list single orders (list, details, raw data)
+- lich_san_xuat: It returns the production schedule as a list of orders with line, start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for quantities already produced, or for how a plan stands, or when a follow-up only switches the factory or the period of an output question, because san_luong reports planned against actual output instead. | group_by: none
+- loi: It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift. | group_by: symptom, line, model, month, date, shift
+- oee: It returns the overall equipment effectiveness value with its three parts, availability, performance and quality, averaged over the period. Use it when the question asks for the effectiveness value of a line or how its three parts compare. Do not use it for the minutes lost to stoppages, because dung_may reports loss time and stop counts instead. The group_by splits the value by line, shift, month or date. | group_by: line, shift, month, date
+- dung_may: It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process. | group_by: equipment, line, shift, month, process
+- nhap_kho: It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock. The group_by splits the quantities by material, partner, partner_type, month, date or status. | group_by: material, partner, partner_type, month, date, status
+- xuat_kho: It returns planned goods issue quantities for customers, suppliers and internal use, summed over the period. Use it when the question asks what left the stock, for whom, or against which plan. Do not use it for goods received into stock, because nhap_kho reports receipts with their plan instead. The group_by splits the quantities by material, partner, partner_type, month, date or status. | group_by: material, partner, partner_type, month, date, status
+- ton_kho: It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, not receipts over a period. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead. | group_by: none
+- can_doi_vat_tu: It returns the required quantity, the available quantity and the shortage quantity per material, so the answer shows which materials fall short. Use it when the question asks whether the stock plus incoming goods covers the demand, or which material runs short. Do not use it for the stock level alone, because ton_kho reports the stock quantity per material instead. | group_by: none
+- nhu_cau: It returns the planned demand quantity per finished product with its expected delivery plan. Use it when the question asks how much of a finished product is needed, or when it is due to ship. Do not use it for the stock that covers that demand, because can_doi_vat_tu compares stock with demand instead. | group_by: none
+- kiem_tra: It returns the number of inspected lots with the passed and failed quantities for incoming, in-process and outgoing checks, summed over the period. Use it when the question asks how many lots were checked, how many passed, or how many failed. Do not use it for the inspection report files, because bien_ban_kiem_tra lists the reports with their files instead. The group_by splits the counts by qc_type, material, month or date. | group_by: qc_type, material, month, date
+- bien_ban_kiem_tra: It returns the list of inspection reports with their report file for download. Use it when the question asks for the inspection report documents themselves, rather than their totals. Do not use it for inspection totals, because kiem_tra reports the inspected, passed and failed quantities instead. | group_by: none
+- bao_tri: It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how many jobs were planned or finished, or how the completion rate stands. Do not use it for the plan list of a period or a machine, because lich_bao_tri lists each planned job with its date and done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, they are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with none named, the counts cover the whole factory. | group_by: equipment, month
+- lich_bao_tri: It returns the maintenance plan list: the planned jobs, each with its machine, planned date, and whether it is done or overdue. Use it when the question asks to see the plan or schedule of a period or a machine, or which jobs are overdue. Do not use it for maintenance totals or the completion rate, because bao_tri reports those figures instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory. | group_by: none
+- hang_dang_ve: It returns incoming deliveries with the delivery quantity, the expected arrival time, and whether each one is late or already arrived in the period. Use it when the question asks which purchase orders are still on the way, or when they arrive. Do not use it for goods already received into stock, because nhap_kho reports receipts with their plan instead. | group_by: none
+- hoi_sau: It returns a ranked list of suspects for the defects or the stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence. | group_by: none | chi_so: loi | dung - cause of product defects or of machine stops
+- truy_vet: It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping. | group_by: none
+- danh_muc: It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong. | group_by: line, work_station, equipment
+- dem_serial: It returns the count of serials and scans recorded in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period, or for output at one station or by station. Do not use loi, oee or dung_may for scan counts, and not for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count. | group_by: none
+Priority terms: the ontology's priority phrases for each tool, one form per phrase. A question containing one asks for that tool, even when the phrase joins several operations in one report name and even when it names a period; a priority term is never an unknown span.
+- oee: op, oa, oq, availability, performance, thời gian vận hành, operating time, thời gian làm việc, hiệu suất vận hành, hiệu suất, efficiency, 설비종합효율
+- nhap_kho: 입고, 입고 현황, 입고량, 입고 내역, 자재 입고, 입하, 입하 현황, 입하량
+- xuat_kho: 출고, 출고 현황, 출고량, 출고 내역, 출하, 출하 현황, 출하량, 납품, 납품 현황, 배송, 배송 현황
+- can_doi_vat_tu: đủ hàng, đủ vật tư, đủ nguyên vật liệu, thiếu hàng, thiếu vật tư, thiếu nguyên vật liệu, cân đối vật tư, cân đối tồn, material coverage, shortage, đủ để sản xuất, đủ để giao, có đủ hay không, có đủ không, đủ hay không, còn đủ, đủ dùng, 수급, 자재 수급, 자재 수급 현황
+- ton_kho: tồn kho, tồn trên line, tồn line, tồn ở nhà cung cấp, tồn ncc, hàng tồn, nxt, nhập xuất kho, xuất nhập kho, nhập xuất tồn, xuất nhập tồn, biến động tồn, biến động của tồn, 재고, 재고 현황, 재고 수량, 재고량, 창고 재고
+- lich_san_xuat: lịch sản xuất, tiến độ lệnh sản xuất, tiến độ các lệnh, po đang chạy, lệnh đang chạy, lịch chạy line, lịch chạy máy, gantt, production schedule, lệnh sản xuất đang chạy, lệnh nào đang chạy, lệnh nào trễ
+- hang_dang_ve: hàng đang về, hàng sắp về, lịch hàng về, hàng về khi nào, hàng đang trên đường, inbound delivery, lô hàng về, eta hàng, hàng nhập khẩu về, hàng quá eta
+- lich_bao_tri: lịch bảo trì, lịch bảo dưỡng, bảo trì sắp tới, bảo trì quá hạn, máy nào chưa bảo trì, maintenance schedule, pm sắp tới
+- bien_ban_kiem_tra: biên bản kiểm tra, biên bản iqc, biên bản oqc, biên bản pqc, phiếu kiểm tra, báo cáo kiểm tra, file kiểm tra, file đính kèm, inspection report, tải biên bản, pdf kiểm tra
+thoi_gian examples:
+sản lượng tuần trước của nhà máy -> {"kieu": "ky_lich", "nguyen_van": "tuần trước", "don_vi": "tuan", "vi_tri": "truoc"}
+sản lượng ngày 3 tháng 4 của nhà máy -> {"kieu": "ngay_ten", "nguyen_van": "ngày 3 tháng 4", "ngay_nguyen_van": "ngày 3", "thang_nguyen_van": "tháng 4"}
+sản lượng từ đầu ca tới nay -> {"kieu": "trong_ngay", "nguyen_van": "từ đầu ca tới nay", "bat_dau": "current_shift", "ket_thuc": "bay_gio", "vi_tri": "nay"}
+sản lượng ca đêm qua ra sao -> {"kieu": "ca", "nguyen_van": "ca đêm qua", "ca_nguyen_van": "ca đêm", "vi_tri": "truoc"}
+số liệu 3 ngày vừa qua -> {"kieu": "gan_day", "nguyen_van": "3 ngày vừa qua", "don_vi": "ngay", "so_nguyen_van": "3 ngày"}
+sản lượng từ tháng trước tới nay -> {"kieu": "tu_moc_den_nay", "nguyen_van": "từ tháng trước tới nay", "don_vi": "thang", "vi_tri": "truoc"}
+sản lượng từ tuần trước đến tuần này -> {"kieu": "khoang", "nguyen_van": "từ tuần trước đến tuần này", "tu_nguyen_van": "tuần trước", "den_nguyen_van": "tuần này"}
+lỗi gần nhất của line ARMA nhà máy DJVN -> {"kieu": "latest_day_with_data", "nguyen_van": "gần nhất"}
+Contrast examples:
+sản lượng tháng 9 của nhà máy -> {"kieu": "ngay_ten", "nguyen_van": "tháng 9", "thang_nguyen_van": "tháng 9"}
+sản lượng 9 tháng qua của nhà máy -> {"kieu": "gan_day", "nguyen_van": "9 tháng qua", "don_vi": "thang", "so_nguyen_van": "9 tháng"}
+9월 생산 실적 -> {"kieu": "ngay_ten", "nguyen_van": "9월", "thang_nguyen_van": "9월"}
+최근 9개월 생산 실적 -> {"kieu": "gan_day", "nguyen_van": "최근 9개월", "don_vi": "thang", "so_nguyen_van": "9개월"}
+DJVN 공장 ARMA 라인 최근 불량 -> {"kieu": "latest_day_with_data", "nguyen_van": "최근"}
+
+=== CAU HINH DAU RA (payload) ===
+{
+ "reasoning_effort": "low",
+ "response_format": {
+  "json_schema": {
+   "name": "tool_select",
+   "schema": {
+    "additionalProperties": false,
+    "properties": {
+     "chi_so": {
+      "description": "Metrics the question asks for.",
+      "items": {
+       "enum": [
+        "plan_qty",
+        "unreceived_docs",
+        "actual_production_qty",
+        "defect_count",
+        "good_qty",
+        "yield_rate",
+        "variance_qty",
+        "plan_attainment_percent",
+        "defect_percent",
+        "defect_ppm",
+        "productivity_per_hour",
+        "availability_rate",
+        "performance_rate",
+        "quality_rate",
+        "oee",
+        "loss_minutes",
+        "downtime_hours",
+        "total_loss_qty",
+        "scrap_qty",
+        "avg_cycle_time",
+        "takt_time",
+        "so_serial",
+        "so_luot_quet"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "chia_theo": {
+      "description": "Split dimensions, only when asked.",
+      "items": {
+       "enum": [
+        "line",
+        "model",
+        "month",
+        "date",
+        "shift",
+        "process",
+        "symptom",
+        "equipment",
+        "material",
+        "partner",
+        "partner_type",
+        "status",
+        "qc_type",
+        "work_station",
+        "year",
+        "quarter",
+        "week",
+        "prodStatus",
+        "processType"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "chua_hieu": {
+      "description": "Unmapped spans, with exact words.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "loai": {
+         "description": "Kind of the unmapped span.",
+         "enum": [
+          "ky",
+          "doi_tuong",
+          "pham_vi",
+          "khac",
+          "chi_so"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Unmapped span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "nguyen_van",
+        "loai"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "cong_cu": {
+      "description": "Tool for the object asked about.",
+      "enum": [
+       "",
+       "san_luong",
+       "lich_san_xuat",
+       "loi",
+       "oee",
+       "dung_may",
+       "nhap_kho",
+       "xuat_kho",
+       "ton_kho",
+       "can_doi_vat_tu",
+       "nhu_cau",
+       "kiem_tra",
+       "bien_ban_kiem_tra",
+       "bao_tri",
+       "lich_bao_tri",
+       "hang_dang_ve",
+       "hoi_sau",
+       "truy_vet",
+       "danh_muc",
+       "dem_serial",
+       "so_man_hinh"
+      ],
+      "type": "string"
+     },
+     "doi_tuong": {
+      "description": "Objects the question asks about.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "loai": {
+         "description": "Kind of the object.",
+         "enum": [
+          "may",
+          "tram",
+          "cong_doan",
+          "line",
+          "model",
+          "ncc",
+          "vat_tu",
+          "nhan",
+          "lo",
+          "serial",
+          "cua_toi",
+          "ca",
+          "kho",
+          "bin",
+          "khu",
+          "nhom_may",
+          "loai_may",
+          "xuong",
+          "to",
+          "nhom",
+          "bo_phan",
+          "man_hinh"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Object span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "loai",
+        "nguyen_van"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "hien_thi": {
+      "additionalProperties": false,
+      "description": "Display settings, only when asked for.",
+      "properties": {
+       "an_cot": {
+        "description": "Columns to hide, only when asked.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "bieu_do": {
+        "description": "Chart type, when asked for a chart. Use default if no type is named; code picks it.",
+        "enum": [
+         "",
+         "bar",
+         "line",
+         "pie",
+         "default"
+        ],
+        "type": "string"
+       },
+       "ten_ma": {
+        "description": "Whether to show names or codes.",
+        "enum": [
+         "",
+         "ten",
+         "ma",
+         "ca_hai"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "ten_ma",
+       "bieu_do",
+       "an_cot"
+      ],
+      "type": "object"
+     },
+     "loai_cau": {
+      "description": "Kind of this turn.",
+      "enum": [
+       "du_lieu",
+       "ve_ket_qua",
+       "huong_dan",
+       "chao_hoi",
+       "gop_y",
+       "khai_niem",
+       "hoi_lai",
+       "khai_bao",
+       "lenh_nguong",
+       "ngoai_pham_vi"
+      ],
+      "type": "string"
+     },
+     "nguong": {
+      "additionalProperties": false,
+      "description": "Alert threshold the user sets.",
+      "properties": {
+       "che_do": {
+        "description": "Threshold mode.",
+        "enum": [
+         "",
+         "ke_lai",
+         "ra_lenh"
+        ],
+        "type": "string"
+       },
+       "nguyen_van": {
+        "description": "Threshold spans, as typed.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "che_do",
+       "nguyen_van"
+      ],
+      "type": "object"
+     },
+     "nha_may": {
+      "description": "Factory scope: one or all joined by '+'",
+      "enum": [
+       "",
+       "TMS",
+       "DJVN",
+       "TMS+DJVN"
+      ],
+      "type": "string"
+     },
+     "nha_may_nguyen_van": {
+      "description": "Factory span, exactly as typed.",
+      "type": "string"
+     },
+     "pham_vi": {
+      "description": "Scope values stated in the message.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "gia_tri": {
+         "description": "Scope value.",
+         "enum": [
+          "",
+          "mua",
+          "san_xuat",
+          "nha_cung_cap",
+          "khach_hang",
+          "noi_bo",
+          "iqc",
+          "pqc",
+          "oqc",
+          "ca_1",
+          "ca_2",
+          "ca_3",
+          "ca_1_12h",
+          "ca_2_12h",
+          "tang_ca",
+          "ca_ngay",
+          "ca_dem",
+          "da_bat_dau",
+          "tren_line",
+          "ncc",
+          "nxt",
+          "giao_hang",
+          "xuoi",
+          "nguoc",
+          "co"
+         ],
+         "type": "string"
+        },
+        "khoa": {
+         "description": "Scope key.",
+         "enum": [
+          "loai_nhap",
+          "loai_doi_tac",
+          "loai_kiem_tra",
+          "ca",
+          "dang_chay",
+          "nguon_ton",
+          "nguon_nhu_cau",
+          "huong_truy_vet",
+          "cung_lo"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Scope span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "khoa",
+        "gia_tri",
+        "nguyen_van"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "phep_tinh": {
+      "additionalProperties": false,
+      "description": "Calculation, only when asked for.",
+      "properties": {
+       "loai": {
+        "description": "Calculation kind.",
+        "enum": [
+         "",
+         "tong",
+         "trung_binh",
+         "ty_trong",
+         "tren_1000",
+         "ppm",
+         "chenh_lech",
+         "chenh_ky",
+         "dem",
+         "con_thieu_ke_hoach",
+         "can_moi_ngay",
+         "du_bao_cuoi_ca"
+        ],
+        "type": "string"
+       },
+       "muc_tieu_nguyen_van": {
+        "description": "Target number span, as typed.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "loai",
+       "muc_tieu_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "sap_xep": {
+      "additionalProperties": false,
+      "description": "Sort order, only when asked.",
+      "properties": {
+       "chieu": {
+        "description": "Sort direction.",
+        "enum": [
+         "",
+         "tang",
+         "giam"
+        ],
+        "type": "string"
+       },
+       "so_luong_nguyen_van": {
+        "description": "Top-N count span, as typed.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "chieu",
+       "so_luong_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "tham_chieu": {
+      "description": "Earlier turn this message continues.",
+      "enum": [
+       "khong",
+       "cau_truoc",
+       "ket_qua_tren_man"
+      ],
+      "type": "string"
+     },
+     "thieu": {
+      "description": "What the message leaves unidentified.",
+      "items": {
+       "enum": [
+        "chu_de",
+        "doi_tuong",
+        "nha_may"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "thoi_gian": {
+      "additionalProperties": false,
+      "description": "Period of the question.",
+      "properties": {
+       "bat_dau": {
+        "description": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift.",
+        "enum": [
+         "",
+         "dau_ca",
+         "current_shift",
+         "dau_ngay_lam_viec",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "ca_nguyen_van": {
+        "description": "Shift span, as typed.",
+        "type": "string"
+       },
+       "den_nguyen_van": {
+        "description": "Range end span, as typed.",
+        "type": "string"
+       },
+       "don_vi": {
+        "description": "Unit of a counted span.",
+        "enum": [
+         "",
+         "ngay",
+         "tuan",
+         "thang",
+         "quy",
+         "nam",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "gio_bat_dau_nguyen_van": {
+        "description": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word.",
+        "type": "string"
+       },
+       "gio_ket_thuc_nguyen_van": {
+        "description": "End-hour span, as typed, with its day-part word, as for the start hour.",
+        "type": "string"
+       },
+       "ket_thuc": {
+        "description": "End of an intraday period.",
+        "enum": [
+         "",
+         "bay_gio",
+         "het_ca",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "kieu": {
+        "description": "Time kind from the time grammar; present tense and a missing period follow R3.8.",
+        "enum": [
+         "ky_lich",
+         "ngay_ten",
+         "trong_ngay",
+         "ca",
+         "gan_day",
+         "tu_moc_den_nay",
+         "khoang",
+         "latest_day_with_data",
+         "khong_co",
+         "khong_ro"
+        ],
+        "type": "string"
+       },
+       "nam_nguyen_van": {
+        "description": "Year span, as typed.",
+        "type": "string"
+       },
+       "ngay_nguyen_van": {
+        "description": "Day span, as typed.",
+        "type": "string"
+       },
+       "nguyen_van": {
+        "description": "Period phrase, exactly as typed.",
+        "type": "string"
+       },
+       "so_nguyen_van": {
+        "description": "Count number, as typed.",
+        "type": "string"
+       },
+       "thang_nguyen_van": {
+        "description": "Month span, as typed.",
+        "type": "string"
+       },
+       "tu_nguyen_van": {
+        "description": "Range start span, as typed.",
+        "type": "string"
+       },
+       "vi_tri": {
+        "description": "Period position relative to now.",
+        "enum": [
+         "",
+         "nay",
+         "truoc",
+         "truoc_nua"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "kieu",
+       "nguyen_van",
+       "don_vi",
+       "vi_tri",
+       "so_nguyen_van",
+       "ngay_nguyen_van",
+       "thang_nguyen_van",
+       "nam_nguyen_van",
+       "bat_dau",
+       "ket_thuc",
+       "gio_bat_dau_nguyen_van",
+       "gio_ket_thuc_nguyen_van",
+       "ca_nguyen_van",
+       "tu_nguyen_van",
+       "den_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "y_dinh": {
+      "description": "Intended use of the figures.",
+      "enum": [
+       "",
+       "theo_doi",
+       "so_sanh",
+       "tim_nguyen_nhan",
+       "bao_cao",
+       "kiem_tra_ke_hoach",
+       "khac"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "loai_cau",
+     "cong_cu",
+     "chi_so",
+     "y_dinh",
+     "nha_may",
+     "nha_may_nguyen_van",
+     "thoi_gian",
+     "doi_tuong",
+     "pham_vi",
+     "chia_theo",
+     "sap_xep",
+     "phep_tinh",
+     "hien_thi",
+     "tham_chieu",
+     "thieu",
+     "nguong",
+     "chua_hieu"
+    ],
+    "type": "object"
+   }
+  },
+  "type": "json_schema"
+ }
+}
+
+=== YEU CAU KENH CLAUDE (tru messages/system) ===
+{
+ "model": "claude-haiku-5-5",
+ "output_config": {
+  "effort": "medium",
+  "format": {
+   "schema": {
+    "additionalProperties": false,
+    "properties": {
+     "chi_so": {
+      "description": "Metrics the question asks for.",
+      "items": {
+       "enum": [
+        "plan_qty",
+        "unreceived_docs",
+        "actual_production_qty",
+        "defect_count",
+        "good_qty",
+        "yield_rate",
+        "variance_qty",
+        "plan_attainment_percent",
+        "defect_percent",
+        "defect_ppm",
+        "productivity_per_hour",
+        "availability_rate",
+        "performance_rate",
+        "quality_rate",
+        "oee",
+        "loss_minutes",
+        "downtime_hours",
+        "total_loss_qty",
+        "scrap_qty",
+        "avg_cycle_time",
+        "takt_time",
+        "so_serial",
+        "so_luot_quet"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "chia_theo": {
+      "description": "Split dimensions, only when asked.",
+      "items": {
+       "enum": [
+        "line",
+        "model",
+        "month",
+        "date",
+        "shift",
+        "process",
+        "symptom",
+        "equipment",
+        "material",
+        "partner",
+        "partner_type",
+        "status",
+        "qc_type",
+        "work_station",
+        "year",
+        "quarter",
+        "week",
+        "prodStatus",
+        "processType"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "chua_hieu": {
+      "description": "Unmapped spans, with exact words.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "loai": {
+         "description": "Kind of the unmapped span.",
+         "enum": [
+          "ky",
+          "doi_tuong",
+          "pham_vi",
+          "khac",
+          "chi_so"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Unmapped span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "nguyen_van",
+        "loai"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "cong_cu": {
+      "description": "Tool for the object asked about.",
+      "enum": [
+       "",
+       "san_luong",
+       "lich_san_xuat",
+       "loi",
+       "oee",
+       "dung_may",
+       "nhap_kho",
+       "xuat_kho",
+       "ton_kho",
+       "can_doi_vat_tu",
+       "nhu_cau",
+       "kiem_tra",
+       "bien_ban_kiem_tra",
+       "bao_tri",
+       "lich_bao_tri",
+       "hang_dang_ve",
+       "hoi_sau",
+       "truy_vet",
+       "danh_muc",
+       "dem_serial",
+       "so_man_hinh"
+      ],
+      "type": "string"
+     },
+     "doi_tuong": {
+      "description": "Objects the question asks about.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "loai": {
+         "description": "Kind of the object.",
+         "enum": [
+          "may",
+          "tram",
+          "cong_doan",
+          "line",
+          "model",
+          "ncc",
+          "vat_tu",
+          "nhan",
+          "lo",
+          "serial",
+          "cua_toi",
+          "ca",
+          "kho",
+          "bin",
+          "khu",
+          "nhom_may",
+          "loai_may",
+          "xuong",
+          "to",
+          "nhom",
+          "bo_phan",
+          "man_hinh"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Object span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "loai",
+        "nguyen_van"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "hien_thi": {
+      "additionalProperties": false,
+      "description": "Display settings, only when asked for.",
+      "properties": {
+       "an_cot": {
+        "description": "Columns to hide, only when asked.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "bieu_do": {
+        "description": "Chart type, when asked for a chart. Use default if no type is named; code picks it.",
+        "enum": [
+         "",
+         "bar",
+         "line",
+         "pie",
+         "default"
+        ],
+        "type": "string"
+       },
+       "ten_ma": {
+        "description": "Whether to show names or codes.",
+        "enum": [
+         "",
+         "ten",
+         "ma",
+         "ca_hai"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "ten_ma",
+       "bieu_do",
+       "an_cot"
+      ],
+      "type": "object"
+     },
+     "loai_cau": {
+      "description": "Kind of this turn.",
+      "enum": [
+       "du_lieu",
+       "ve_ket_qua",
+       "huong_dan",
+       "chao_hoi",
+       "gop_y",
+       "khai_niem",
+       "hoi_lai",
+       "khai_bao",
+       "lenh_nguong",
+       "ngoai_pham_vi"
+      ],
+      "type": "string"
+     },
+     "nguong": {
+      "additionalProperties": false,
+      "description": "Alert threshold the user sets.",
+      "properties": {
+       "che_do": {
+        "description": "Threshold mode.",
+        "enum": [
+         "",
+         "ke_lai",
+         "ra_lenh"
+        ],
+        "type": "string"
+       },
+       "nguyen_van": {
+        "description": "Threshold spans, as typed.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "che_do",
+       "nguyen_van"
+      ],
+      "type": "object"
+     },
+     "nha_may": {
+      "description": "Factory scope: one or all joined by '+'",
+      "enum": [
+       "",
+       "TMS",
+       "DJVN",
+       "TMS+DJVN"
+      ],
+      "type": "string"
+     },
+     "nha_may_nguyen_van": {
+      "description": "Factory span, exactly as typed.",
+      "type": "string"
+     },
+     "pham_vi": {
+      "description": "Scope values stated in the message.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "gia_tri": {
+         "description": "Scope value.",
+         "enum": [
+          "",
+          "mua",
+          "san_xuat",
+          "nha_cung_cap",
+          "khach_hang",
+          "noi_bo",
+          "iqc",
+          "pqc",
+          "oqc",
+          "ca_1",
+          "ca_2",
+          "ca_3",
+          "ca_1_12h",
+          "ca_2_12h",
+          "tang_ca",
+          "ca_ngay",
+          "ca_dem",
+          "da_bat_dau",
+          "tren_line",
+          "ncc",
+          "nxt",
+          "giao_hang",
+          "xuoi",
+          "nguoc",
+          "co"
+         ],
+         "type": "string"
+        },
+        "khoa": {
+         "description": "Scope key.",
+         "enum": [
+          "loai_nhap",
+          "loai_doi_tac",
+          "loai_kiem_tra",
+          "ca",
+          "dang_chay",
+          "nguon_ton",
+          "nguon_nhu_cau",
+          "huong_truy_vet",
+          "cung_lo"
+         ],
+         "type": "string"
+        },
+        "nguyen_van": {
+         "description": "Scope span, exactly as typed.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "khoa",
+        "gia_tri",
+        "nguyen_van"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "phep_tinh": {
+      "additionalProperties": false,
+      "description": "Calculation, only when asked for.",
+      "properties": {
+       "loai": {
+        "description": "Calculation kind.",
+        "enum": [
+         "",
+         "tong",
+         "trung_binh",
+         "ty_trong",
+         "tren_1000",
+         "ppm",
+         "chenh_lech",
+         "chenh_ky",
+         "dem",
+         "con_thieu_ke_hoach",
+         "can_moi_ngay",
+         "du_bao_cuoi_ca"
+        ],
+        "type": "string"
+       },
+       "muc_tieu_nguyen_van": {
+        "description": "Target number span, as typed.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "loai",
+       "muc_tieu_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "sap_xep": {
+      "additionalProperties": false,
+      "description": "Sort order, only when asked.",
+      "properties": {
+       "chieu": {
+        "description": "Sort direction.",
+        "enum": [
+         "",
+         "tang",
+         "giam"
+        ],
+        "type": "string"
+       },
+       "so_luong_nguyen_van": {
+        "description": "Top-N count span, as typed.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "chieu",
+       "so_luong_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "tham_chieu": {
+      "description": "Earlier turn this message continues.",
+      "enum": [
+       "khong",
+       "cau_truoc",
+       "ket_qua_tren_man"
+      ],
+      "type": "string"
+     },
+     "thieu": {
+      "description": "What the message leaves unidentified.",
+      "items": {
+       "enum": [
+        "chu_de",
+        "doi_tuong",
+        "nha_may"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "thoi_gian": {
+      "additionalProperties": false,
+      "description": "Period of the question.",
+      "properties": {
+       "bat_dau": {
+        "description": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift.",
+        "enum": [
+         "",
+         "dau_ca",
+         "current_shift",
+         "dau_ngay_lam_viec",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "ca_nguyen_van": {
+        "description": "Shift span, as typed.",
+        "type": "string"
+       },
+       "den_nguyen_van": {
+        "description": "Range end span, as typed.",
+        "type": "string"
+       },
+       "don_vi": {
+        "description": "Unit of a counted span.",
+        "enum": [
+         "",
+         "ngay",
+         "tuan",
+         "thang",
+         "quy",
+         "nam",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "gio_bat_dau_nguyen_van": {
+        "description": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word.",
+        "type": "string"
+       },
+       "gio_ket_thuc_nguyen_van": {
+        "description": "End-hour span, as typed, with its day-part word, as for the start hour.",
+        "type": "string"
+       },
+       "ket_thuc": {
+        "description": "End of an intraday period.",
+        "enum": [
+         "",
+         "bay_gio",
+         "het_ca",
+         "gio"
+        ],
+        "type": "string"
+       },
+       "kieu": {
+        "description": "Time kind from the time grammar; present tense and a missing period follow R3.8.",
+        "enum": [
+         "ky_lich",
+         "ngay_ten",
+         "trong_ngay",
+         "ca",
+         "gan_day",
+         "tu_moc_den_nay",
+         "khoang",
+         "latest_day_with_data",
+         "khong_co",
+         "khong_ro"
+        ],
+        "type": "string"
+       },
+       "nam_nguyen_van": {
+        "description": "Year span, as typed.",
+        "type": "string"
+       },
+       "ngay_nguyen_van": {
+        "description": "Day span, as typed.",
+        "type": "string"
+       },
+       "nguyen_van": {
+        "description": "Period phrase, exactly as typed.",
+        "type": "string"
+       },
+       "so_nguyen_van": {
+        "description": "Count number, as typed.",
+        "type": "string"
+       },
+       "thang_nguyen_van": {
+        "description": "Month span, as typed.",
+        "type": "string"
+       },
+       "tu_nguyen_van": {
+        "description": "Range start span, as typed.",
+        "type": "string"
+       },
+       "vi_tri": {
+        "description": "Period position relative to now.",
+        "enum": [
+         "",
+         "nay",
+         "truoc",
+         "truoc_nua"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "kieu",
+       "nguyen_van",
+       "don_vi",
+       "vi_tri",
+       "so_nguyen_van",
+       "ngay_nguyen_van",
+       "thang_nguyen_van",
+       "nam_nguyen_van",
+       "bat_dau",
+       "ket_thuc",
+       "gio_bat_dau_nguyen_van",
+       "gio_ket_thuc_nguyen_van",
+       "ca_nguyen_van",
+       "tu_nguyen_van",
+       "den_nguyen_van"
+      ],
+      "type": "object"
+     },
+     "y_dinh": {
+      "description": "Intended use of the figures.",
+      "enum": [
+       "",
+       "theo_doi",
+       "so_sanh",
+       "tim_nguyen_nhan",
+       "bao_cao",
+       "kiem_tra_ke_hoach",
+       "khac"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "loai_cau",
+     "cong_cu",
+     "chi_so",
+     "y_dinh",
+     "nha_may",
+     "nha_may_nguyen_van",
+     "thoi_gian",
+     "doi_tuong",
+     "pham_vi",
+     "chia_theo",
+     "sap_xep",
+     "phep_tinh",
+     "hien_thi",
+     "tham_chieu",
+     "thieu",
+     "nguong",
+     "chua_hieu"
+    ],
+    "type": "object"
+   },
+   "type": "json_schema"
+  }
+ }
+}
