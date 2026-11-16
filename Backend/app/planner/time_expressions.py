@@ -1230,6 +1230,23 @@ def la_moc_thoi_gian_tron(tu: str, today: Optional[date] = None) -> bool:
     return bool(r) and str(r.get("text") or "").strip() == t
 
 
+# KHOAN-KOEN-SERIAL-GIO-V4-V1 item 1: day-part phrases V3 added to the today
+# entry ('this morning/afternoon/evening', '오늘 오전/오후/아침/저녁'). Alone they
+# read as today; with an hour range they must not swallow the range into a
+# whole day (base behaviour: no period, ask back).
+_DAY_PART_TODAY = frozenset({"this morning", "this afternoon", "this evening",
+                             "오늘 오전", "오늘 오후", "오늘 아침", "오늘 저녁"})
+
+
+def _has_bare_time_window(t: str, cfg: dict) -> bool:
+    """True when a shared time_window pattern matches anywhere in the text.
+
+    The patterns alone do not decide the window (_khung_tu_khop still rejects
+    bare en hours without am/pm or minutes); this only reports that an hour
+    range shape is present, so a day-part today match must not swallow it."""
+    return any(pat.search(t) for _lang, pat in cfg.get("khung") or [])
+
+
 def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
     t = str(text or "").strip()
     if not t:
@@ -1301,6 +1318,15 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
                 hs = _hs()
                 if any(x["loai"] == "hoi_lai" for x in hs):
                     return None
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                        and _has_bare_time_window(t, cfg):
+                    # V4 item 1: 'between 7 and 9 this evening' — the day-part
+                    # phrase alone would read as the whole day and hide the
+                    # hour range the shared layer cannot combine yet. Skip this
+                    # match (base behaviour: no period, ask back) and keep
+                    # searching later entries. A window the shared layer already
+                    # combined returns through the khung path above.
+                    continue
                 if bo_qua and not any(x["loai"] == "moc" and x["span"][0] <= m.start() and m.end() <= x["span"][1]
                                       for x in hs):
                     break                         # "Q1" trong ma "Q1-Q2" da bi bo: khong phai moc, tim tiep

@@ -3008,6 +3008,79 @@ def _serial_named_again(plan, question, ctx):
             return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": args}
     return plan
 
+def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx: dict) -> dict:
+    """E296: drop ticket spans the question never stated (dem_serial only).
+
+    The ticket (plan + its frame) may name a machine or a time the user never
+    asked about; answering from it would return a number for the wrong machine
+    or the wrong hours. Only the ticket's own spans are checked, never the
+    question re-read for meaning: a span counts as stated only when its
+    normalized tokens (ten_goi_map.chuan, accent-stripped) appear as one
+    contiguous run in the normalized question tokens (_contains_tokens).
+    Machine spans come from _named_items(frame, "may"); time spans from the
+    frame's thoi_gian nguyen_van and gio_bat_dau/ket_thuc_nguyen_van. A
+    fabricated machine drops args equipment, adds missing "may" and removes
+    the span from the frame carried on the result; a fabricated time drops
+    from/to/time_window and marks time_result hoi_lai so the turn asks back
+    instead of answering. A ticket with no object and no period keeps its
+    missing list as it is. The frame is read from the plan first, then the
+    current turn (khung_luot), then ctx: plan carries the validated ticket.
+    """
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    if frame is None:
+        try:
+            frame = khung_luot()
+        except Exception:  # noqa: BLE001 - no turn frame -> nothing to check
+            frame = None
+    if not isinstance(frame, dict) and isinstance(ctx, dict) and isinstance(ctx.get("khung"), dict):
+        frame = ctx["khung"]
+    if not isinstance(frame, dict):
+        return result
+    from .ten_goi_map import chuan as _chuan
+    q_tokens = tuple(_chuan(str(user_input or "")).split())
+
+    def _stated(span):
+        toks = tuple(_chuan(str(span or "")).split())
+        return bool(toks) and _contains_tokens(q_tokens, toks)
+
+    out = dict(result)
+    args = dict(out.get("args") or {})
+    missing = [str(m) for m in (out.get("missing") or [])]
+    new_frame = dict(frame)
+    changed = False
+    bad_machines = [p for p in _named_items(frame, "may") if not _stated(p)]
+    if bad_machines:
+        args.pop("equipment", None)
+        if "may" not in missing:
+            missing.append("may")
+        for key in ("doi_tuong", "chua_hieu"):
+            items = new_frame.get(key)
+            if isinstance(items, list):
+                new_frame[key] = [it for it in items
+                                  if not (isinstance(it, dict)
+                                          and str(it.get("nguyen_van") or "").strip() in bad_machines)]
+        changed = True
+    tg = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
+    time_spans = [tg.get(k) for k in ("nguyen_van", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van")]
+    bad_times = [s for s in time_spans if isinstance(s, str) and s.strip() and not _stated(s)]
+    if bad_times:
+        args.pop("from", None)
+        args.pop("to", None)
+        args.pop("time_window", None)
+        out["time_result"] = {"hoi_lai": "khong_ro", "nguyen_van": bad_times[0], "phrase": bad_times[0]}
+        new_frame.pop("thoi_gian", None)
+        changed = True
+    if not changed:
+        return result
+    out["args"] = args
+    if missing:
+        out["missing"] = missing
+    elif "missing" in out:
+        del out["missing"]
+    out["khung"] = new_frame
+    return out
+
+
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of dem_serial (scan count included) and hoi_sau, read by their rule
     parsers AFTER the LLM picked the tool; truy_vet reads only its ticket args (E138-R5B).
@@ -3046,10 +3119,15 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
             # comes from reconcile_with_text below. The ticket's
             # missing list (e.g. may) is kept, so an unresolvable
             # machine still asks back instead of returning a number.
-            return reconcile_with_text(dict(plan, args=dict(plan.get("args") or {})), user_input, ctx)
+            # E296: a machine or time the ticket states but the question
+            # never did is dropped by _drop_fabricated_ticket_spans.
+            return _drop_fabricated_ticket_spans(
+                reconcile_with_text(dict(plan, args=dict(plan.get("args") or {})), user_input, ctx),
+                plan, user_input, ctx)
         if str(_rp.get("tool") or "") == "dem_serial":
             _out = dict(_rp, args=dict(plan.get("args") or {}))
-            return reconcile_with_text(_out, user_input, ctx)
+            return _drop_fabricated_ticket_spans(reconcile_with_text(_out, user_input, ctx),
+                                                  plan, user_input, ctx)
         return _rp
     if tool == "hoi_sau":
         return hoi_sau_plan(user_input, ctx) or _llm_hoi_sau_plan(plan, user_input, ctx)

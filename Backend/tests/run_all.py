@@ -94,6 +94,8 @@ UNIT = [
      ["tests/test_thoi_gian_chung.py"], ""),
     ("B64-0 tester: cuối năm/tháng 2 nhuận/tuần vắt năm tính tay, find cũ 7c7fb58 == mới, chia nhóm bắt nhầm, CHO_PHEP bắt regex giả, ReDoS",
      ["tests/test_thoi_gian_chung_tester.py"], ""),
+    ("KHOAN-KOEN-SERIAL-GIO-V4: ko/en dem_serial giu phieu LLM, buoi dung mot minh la hom nay, buoi kem gio khong nuot gio, span bia may/gio bi bo (GS E293/E296)",
+     ["tests/test_koen_serial_window.py"], ""),
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
