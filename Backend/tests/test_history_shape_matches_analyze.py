@@ -7,7 +7,7 @@ Real POST /analyze + real record_exchange + real get_conversation, through the i
 harness of test_b106_tester2 (0 real Groq, 0 real MES, 0 real DB).
 
   R. Round trip x vi / en / ko x (factory ask-back, period ask-back, data with factory, chat, UI command):
-     history response keys == /analyze keys; every value equal; no internal key (kiem_so, turn_record, marker).
+     history response keys AND message-level keys == /analyze keys (GS E437); every value equal; no internal key (kiem_so, turn_record, marker).
   L. Legacy messages (response_json None / blocks only / blocks + kiem_so + turn_record): keys == LEGACY_FRAME
      keys, chat_text = text the blocks show, user_input = question before it, session_id / locale from the conversation,
      blocks non-empty, no internal key.
@@ -24,6 +24,8 @@ import test_b106_tester2 as T  # noqa: E402  (sets env + fakes, does not run its
 
 H = T.H
 INTERNAL = ("kiem_so", "turn_record", "_full_payload")
+# /history message metadata around the /analyze keys (GS E437)
+MESSAGE_META = ("id", "role", "created_at", "feedback", "response")
 FAILS = []
 TOTAL = [0]
 
@@ -54,6 +56,12 @@ def round_trip(tag, question, loc, extra=None):
     check(tag + ": every value equal to /analyze", not diff, {k: (body[k], resp[k]) for k in diff})
     check(tag + ": no internal key", not any(k in resp for k in INTERNAL), sorted(resp))
     check(tag + ": DB still holds the internal record", bool(stored) and isinstance(stored[0].response_json, dict))
+    # GS E437: the MES FE reads the message itself like an /analyze payload
+    msg = {k: v for k, v in items[0].items() if k not in MESSAGE_META}
+    check(tag + ": message-level keys == /analyze keys", set(msg) == set(body),
+          {"only_analyze": sorted(set(body) - set(msg)), "only_message": sorted(set(msg) - set(body))})
+    mdiff = [k for k in body if k in msg and msg[k] != body[k]]
+    check(tag + ": message-level values (blocks included) equal /analyze", not mdiff, mdiff)
 
 
 def legacy(tag, content, response_json, loc):
@@ -64,6 +72,9 @@ def legacy(tag, content, response_json, loc):
     if not items:
         return
     resp = items[0].get("response") or {}
+    msg = {k: v for k, v in items[0].items() if k not in MESSAGE_META}
+    check(tag + ": message-level keys == LEGACY_FRAME keys, values == response", set(msg) == set(H.LEGACY_FRAME)
+          and all(msg[k] == resp.get(k) for k in msg), sorted(msg))
     check(tag + ": keys == LEGACY_FRAME keys (the /analyze data-answer keys)", set(resp) == set(H.LEGACY_FRAME),
           sorted(resp))
     check(tag + ": chat_text = text of the display blocks", resp.get("chat_text") == content, resp.get("chat_text"))

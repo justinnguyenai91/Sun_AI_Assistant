@@ -495,7 +495,14 @@ async def get_conversation(
         else:
             # FE to sang nut da bam khi mo lai lich su
             item["feedback"] = votes.get(m.request_id) if m.request_id else None
-            item["response"] = _analyze_shape(m, conv, question)
+            shape = _analyze_shape(m, conv, question)
+            # GS E437: the MES FE reads a reopened message like a live /analyze payload, i.e. the /analyze keys at
+            # the message level; "response" keeps the same keys for readers of the earlier shape. Message metadata
+            # (id / role / created_at / feedback) is not an /analyze key; request_id is the same value in both.
+            for k, v in shape.items():
+                if k not in ("id", "role", "created_at", "feedback", "response"):
+                    item[k] = v
+            item["response"] = shape
         out.append(item)
     return {"session_id": conv.session_id, "factory_code": conv.factory_code,
             "created_at": _iso(conv.created_at), "updated_at": _iso(conv.updated_at), "messages": out}
