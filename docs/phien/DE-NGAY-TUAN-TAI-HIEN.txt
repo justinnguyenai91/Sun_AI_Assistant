@@ -1,0 +1,14 @@
+KHOAN-NGAY-TUAN-TAI-HIEN (M4) — vong CHI TEST, GS E472 (#4 uu tien, loi that hang A). Mot nhom (E84). 0$ (khong DO, khong LLM/MES that). KHONG SUA FILE SAN PHAM.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP song + de nay).
+LOI (vong khoanh cua ban, XONG GIU-KY-REWRITER-KHOANH-V1-L2 Bang 5 + Q3 (iii).5): "thu 7 tuan truoc" -> phieu ky_lich {don_vi: tuan, vi_tri: truoc, nguyen_van: 'thu 7 tuan truoc'} -> doi_moc: _la_khoang_dem (kieu_thoi_gian.py:942) doc so 7 -> gan_day 7 tuan (2026-08-25..2026-10-13 voi D=2026-10-13) thay vi 1 ngay 2026-10-10.
+GS DA CHOT (E472): #4 them truong ngay_tuan tren ky_lich (enum thu2..chu_nhat, chi voi don_vi tuan + vi_tri truoc/nay) + chan _la_khoang_dem khi frame co ngay_tuan. #5 vi_tri sau/sau_nua. #2 'N ngay qua/last N days' = N ngay TINH CA hom nay (today-(n-1)..today). Vong SUA (sua kieu_thoi_gian/ontology) giao SAU khi M2 TON ap — vong nay CHI viet test san.
+VIEC: tao Backend/tests/test_ngay_tuan.py (file MOI, 0 LLM/MES/DB that, ngay chuan co dinh, ky vong viet tay doc lap, khong goi find):
+ A) Tai hien loi tren goc: phieu ky_lich hien nay cho 'thu 7 tuan truoc' / 'last Saturday' / ko tuong duong (\u escape) -> doi_moc; ca ghi ro dang HONG tren goc (vd ra 7 tuan) — day la ca DO cho vong SUA lam xanh.
+ B) Ca dich (dang phieu sau vong SUA, ngay_tuan): {tuan, truoc, ngay_tuan: thu7} -> 1 ngay dung; thu2/chu_nhat bien tuan; {tuan, nay, ngay_tuan: thu6} ngay chua toi trong tuan -> ghi ky vong theo luat ky mo hien co (neu chua co luat -> ghi CAN-S2, KHONG tu chon); 'thu 7' khong kem tuan -> giu hanh vi hien co.
+ C) Chan nham: cau co so dem that ('7 tuan truoc', 'last 7 weeks', '3 ngay qua') van ra khoang dem (khong bi chan oan) — '3 ngay qua' theo GS #2 = today-2..today.
+ D) Ca B chua chay duoc tren goc (truong chua co): danh dau ro (bo qua co ly do / ky vong HONG), KHONG skip am tham; in tong so ca A/B/C va so HONG tren goc.
+ Them 1 dong vao run_all.py CHI KHI test khong lam run_all do them (neu se do vi ca A/B -> KHONG them, ghi CAN-S2 de vong SUA them).
+FILE SO HUU: Backend/tests/test_ngay_tuan.py (moi), (tuy chon) Backend/tests/run_all.py +1 dong. CAM moi file khac.
+XONG.txt: danh sach ca + ket qua tren goc (DAT/HONG tung nhom); file:dong duong doi_moc moi ca A di qua; ca nao can quyet them (CAN-S2).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
