@@ -1,0 +1,14 @@
+KHOAN-GUARD-DO-SAN-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489: KHOANH giao khong cho soat). NGOAI cum thoi gian (E479: M3 vua 2 vong thoi gian). Mot nhom (E84). KHONG SUA FILE SAN PHAM, KHONG sua test, khong DO/LLM/MES that. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao>.
+BOI CANH: S2 chay guard goc vs patch 17/11 (goc M1 f886425f, .venv day du): cac bo sau DO SAN tren goc (goc = patch), lam guard mat tac dung vi moi lan cham phai so tay:
+ test_dinh_tuyen_chung HONG 21/1117; test_b65_4c HONG 13/136; test_b65_4d HONG 8/219; test_b66_tester CO LOI 4/1082; test_b66_dem_serial CO LOI 2; test_b66v2_dinh_tuyen_tester 11 SAI/456; test_reconcile CO LOI 3; test_ticket_adapter HONG 1/74; test_hieu_cau_chung TypeError NoneType; test_hieu_cau_thoi_gian HONG 9/23 (Muse do).
+VIEC: voi TUNG bo tren goc nay: chay (python cua ws; ghi lenh + dong tong), liet ke tung ca do (ten ca / dong), va xep loai:
+ (A) TEST CU — ky vong da bi mot luat GS/chu SP moi thay the (ghi ma luat + commit/file:dong cua luat, vd E472, E473, E484, E136...); de xuat cap nhat ky vong (truoc -> sau) — S2 se quyet.
+ (B) LOI SAN PHAM THAT — hanh vi sai theo luat dang hieu luc (ghi luat + file:dong nghi gay).
+ (C) MOI TRUONG — thieu goi/khoa/file (ghi chinh xac import/duong dan); voi 113 .venv S2 chay lai.
+ (D) KHONG CHAC — ghi ly do, KHONG doan.
+ Them: commit nao lam do (git log -S / bisect bang doc, KHONG chay lai toan bo nhieu lan — moi bo toi da 3 lan chay).
+XONG.txt: bang (bo | ca | loai A/B/C/D | luat/nguyen nhan | file:dong | de xuat); tong ket so ca moi loai; thu tu sua de xuat (moi nhom 1 vong, FILE SO HUU ca file, ghi chong lan voi M2 app.py/columns.py/tools.yaml/dem_serial_service.py, M4 cum thoi gian/semantic_resolver.py); CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. Khong in khoa/env.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
