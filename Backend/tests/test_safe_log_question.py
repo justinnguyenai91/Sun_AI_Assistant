@@ -83,8 +83,7 @@ def _leaks(question, logged, allowed=frozenset()):
     Safe-form tokens are stripped first (their hash hex could in theory
     share a 4-gram with the question by chance). `allowed` holds 4-grams
     that come from fixed template words / registry values, not user
-    content (used only for _ep_doi_chieu, whose log line legitimately
-    contains the fixed phrase "theo line": template word + dimension).
+    content (formerly used only for the removed _ep_doi_chieu log line).
     """
     clean = SAFE_RE.sub("", logged)
     return any(g in clean and g not in allowed for g in _grams(question))
@@ -149,20 +148,8 @@ check("select log carries the safe form of the period text",
 check("select logs leak no 4-gram of the question",
       not _leaks(_Q, _logged(cap)), _logged(cap))
 
-# ---------------------------------------------------------------- _ep_doi_chieu: 3901
-_Q2 = "theo line thi sao"
-cap = _capture()
-try:
-    out = ts._ep_doi_chieu({"kind": "about_result"}, _Q2,
-                           {"last_entity": "production", "last_group_by": []})
-finally:
-    _release(cap)
-check("ep_doi_chieu reroutes to a data plan by line",
-      isinstance(out, dict) and out.get("kind") == "data", out)
-check("ep_doi_chieu log carries the safe form of the question",
-      te.safe_log_text(_Q2) in _logged(cap), _logged(cap))
-check("ep_doi_chieu log leaks no user-only 4-gram of the question",
-      not _leaks(_Q2, _logged(cap), allowed=_grams("theo line")), _logged(cap))
+# HAM-CHET V1 (GS E516): _ep_doi_chieu removed, no production caller
+# Its log-line checks called it directly and were removed with it.
 
 # ---------------------------------------------------------------- log_if_unmatched: 1407
 _Q3 = "Nguyen Van An hoi may TMS-999-0001 luc 25 gio ngay 32 thang 13"
@@ -238,8 +225,8 @@ import ast  # noqa: E402
 
 # A bare `t` is left out on purpose: it is a common loop variable for
 # non-user values (tunnel names in mes_tunnel.py, metric aliases in
-# chi_so.py). The one `t` that did hold a user question (_ep_doi_chieu)
-# is covered by the caplog case above, which goes red if the raw log returns.
+# chi_so.py). The one `t` that did hold a user question (_ep_doi_chieu, removed
+# in HAM-CHET V1 GS E516) was covered by a caplog case removed with it.
 _RAW_NAMES = {"user_input", "text", "phrase"}
 _LOGGER_LEVELS = {"info", "debug", "warning", "error", "exception", "critical"}
 
