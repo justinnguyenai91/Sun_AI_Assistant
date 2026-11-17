@@ -112,7 +112,7 @@ TOP_FIELDS = ["loai_cau", "cong_cu", "chi_so", "y_dinh", "nha_may", "nha_may_ngu
 check("S2 top-level fields are exactly the 17 ticket fields", list(PROPS) == TOP_FIELDS)
 check("S3 top level is a closed object requiring all fields", REAL.get("type") == "object" and REAL.get("additionalProperties") is False and list(REAL.get("required") or []) == TOP_FIELDS)
 
-TIME_FIELDS = ["kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "diem_ky", "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van", "ca_nguyen_van", "tu_nguyen_van", "den_nguyen_van"]
+TIME_FIELDS = ["kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "chot", "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van", "ca_nguyen_van", "tu_nguyen_van", "den_nguyen_van"]
 check("S4 thoi_gian is a flat object of 16 string fields", list((PROPS["thoi_gian"].get("properties") or {})) == TIME_FIELDS and all((PROPS["thoi_gian"]["properties"][f].get("type") == "string") for f in TIME_FIELDS))
 check("S5 doi_tuong items require loai + nguyen_van", list((PROPS["doi_tuong"]["items"].get("properties") or {})) == ["loai", "nguyen_van"] and PROPS["doi_tuong"]["items"].get("required") == ["loai", "nguyen_van"])
 check("S6 pham_vi items require khoa + gia_tri + nguyen_van, both strings", list((PROPS["pham_vi"]["items"].get("properties") or {})) == ["khoa", "gia_tri", "nguyen_van"] and PROPS["pham_vi"]["items"].get("required") == ["khoa", "gia_tri", "nguyen_van"] and PROPS["pham_vi"]["items"]["properties"]["gia_tri"].get("type") == "string" and PROPS["pham_vi"]["items"]["properties"]["nguyen_van"].get("type") == "string")
@@ -180,15 +180,15 @@ check("C13 time descriptor fields are enums from ontology thoi_gian_kieu",
       and _TP["vi_tri"]["enum"] == [""] + list(dict.fromkeys(list((_TG.get("ky_lich") or {}).get("vi_tri") or []) + list(((_TG.get("trong_ngay") or {}).get("ngay") or {}).get("vi_tri") or []) + list(((_TG.get("ca") or {}).get("ngay") or {}).get("vi_tri") or [])))
       and _TP["bat_dau"]["enum"] == [""] + list((_TG.get("trong_ngay") or {}).get("bat_dau") or [])
       and _TP["ket_thuc"]["enum"] == [""] + list((_TG.get("trong_ngay") or {}).get("ket_thuc") or [])
-      and _TP["diem_ky"]["enum"] == [""] + list((_TG.get("ngay_ten") or {}).get("diem_ky") or []))
+      and _TP["chot"]["enum"] == [""] + list((_TG.get("ngay_ten") or {}).get("chot") or []))
 _onto_mut = copy.deepcopy(ONTOLOGY_DOC)
 _onto_mut["khung"]["thoi_gian_kieu"]["trong_ngay"]["bat_dau"] = ["ma_moi_xyz"]
 check("C14 descriptor enum follows an ontology change",
       build_ticket_schema(TOOLS_DOC, _onto_mut)["properties"]["thoi_gian"]["properties"]["bat_dau"]["enum"] == ["", "ma_moi_xyz"])
 _onto_mut_dk = copy.deepcopy(ONTOLOGY_DOC)
-_onto_mut_dk["khung"]["thoi_gian_kieu"]["ngay_ten"]["diem_ky"] = ["ma_moi_xyz"]
-check("C15 diem_ky descriptor enum follows an ontology change",
-      build_ticket_schema(TOOLS_DOC, _onto_mut_dk)["properties"]["thoi_gian"]["properties"]["diem_ky"]["enum"] == ["", "ma_moi_xyz"])
+_onto_mut_dk["khung"]["thoi_gian_kieu"]["ngay_ten"]["chot"] = ["ma_moi_xyz"]
+check("C15 chot descriptor enum follows an ontology change",
+      build_ticket_schema(TOOLS_DOC, _onto_mut_dk)["properties"]["thoi_gian"]["properties"]["chot"]["enum"] == ["", "ma_moi_xyz"])
 
 # ---------------------------------------------------------------- M: mutations
 _mut_any = copy.deepcopy(REAL)
