@@ -94,7 +94,7 @@ def _analyze_shape(m: Any, conv: Any, question: str) -> Dict[str, Any]:
 
     Stored with the full payload (FULL_PAYLOAD_KEY) -> those keys, internal ones (kiem_so, turn_record) dropped.
     Stored before (blocks / usage only, or nothing) -> LEGACY_FRAME with what the message still holds: chat_text
-    from the message text, user_input from the question before it, session / locale from the conversation; the
+    = the text its display blocks show, user_input from the question before it, session / locale from the conversation; the
     rest stays empty. blocks always go through _blocks_hien_thi (same display rule as when answering)."""
     resp = m.response_json if isinstance(m.response_json, dict) else None
     if resp and resp.get(FULL_PAYLOAD_KEY):
@@ -102,9 +102,14 @@ def _analyze_shape(m: Any, conv: Any, question: str) -> Dict[str, Any]:
     else:
         out = json.loads(json.dumps(LEGACY_FRAME))
         out.update({k: v for k, v in (resp or {}).items() if k in LEGACY_FRAME and v is not None})
-        out.update({"chat_text": m.content or "", "user_input": question or "", "session_id": conv.session_id,
-                    "locale": conv.locale or "", "request_id": m.request_id})
+        out.update({"user_input": question or "", "session_id": conv.session_id, "locale": conv.locale or "",
+                    "request_id": m.request_id})
     out["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)
+    if not (resp and resp.get(FULL_PAYLOAD_KEY)):
+        # chat_text = the text the blocks show, not the raw message text: an old ui_command message stored an
+        # internal label as its text (B106 P3), the blocks already describe the command in the user's language.
+        out["chat_text"] = "\n\n".join(b.get("content") or "" for b in out["blocks"]
+                                       if isinstance(b, dict) and b.get("type") == "text" and b.get("content"))
     return out
 
 

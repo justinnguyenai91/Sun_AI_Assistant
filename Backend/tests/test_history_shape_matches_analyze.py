@@ -9,7 +9,7 @@ harness of test_b106_tester2 (0 real Groq, 0 real MES, 0 real DB).
   R. Round trip x vi / en / ko x (factory ask-back, period ask-back, data with factory, chat, UI command):
      history response keys == /analyze keys; every value equal; no internal key (kiem_so, turn_record, marker).
   L. Legacy messages (response_json None / blocks only / blocks + kiem_so + turn_record): keys == LEGACY_FRAME
-     keys, chat_text = message text, user_input = question before it, session_id / locale from the conversation,
+     keys, chat_text = text the blocks show, user_input = question before it, session_id / locale from the conversation,
      blocks non-empty, no internal key.
   S. Storage: record_exchange still stores turn_record / kiem_so for the selector window and review (1B.4, B65-2).
 Run: python tests/test_history_shape_matches_analyze.py (from Backend).
@@ -66,7 +66,7 @@ def legacy(tag, content, response_json, loc):
     resp = items[0].get("response") or {}
     check(tag + ": keys == LEGACY_FRAME keys (the /analyze data-answer keys)", set(resp) == set(H.LEGACY_FRAME),
           sorted(resp))
-    check(tag + ": chat_text = message text", resp.get("chat_text") == content, resp.get("chat_text"))
+    check(tag + ": chat_text = text of the display blocks", resp.get("chat_text") == content, resp.get("chat_text"))
     check(tag + ": user_input = question before it", resp.get("user_input") == "câu cũ", resp.get("user_input"))
     check(tag + ": session_id / locale from conversation",
           resp.get("session_id") == sid and resp.get("locale") == loc, (resp.get("session_id"), resp.get("locale")))
@@ -97,6 +97,15 @@ def run_suite():
         legacy("L blocks + internal [%s]" % loc, text,
                {"response_version": 2, "blocks": blocks, "usage": None, "kiem_so": {"lech": []},
                 "turn_record": {"kind": "data"}}, loc)
+        # an old ui_command message stored an internal label as its text: chat_text must not carry it (B106 P3)
+        label = "[Lệnh giao diện: hide_column Tên line]"
+        sid = T.tin_cu(label, {"response_version": 2, "blocks": [
+            {"type": "ui_command", "command": {"type": "hide_column", "column": "Tên line"}}]}, loc)
+        items = assistant_items(T.lich_su(sid)[1])
+        resp = (items[0].get("response") if items else None) or {}
+        check("L ui_command label [%s]: chat_text = command description, no internal label" % loc,
+              resp.get("chat_text") == T.RB._MO_TA_UI["hide_column"][loc] % "Tên line"
+              and "[Lệnh" not in T.json.dumps(resp, ensure_ascii=False), resp.get("chat_text"))
     src = open(os.path.join(HERE, "..", "app", "history.py"), encoding="utf-8").read()
     check("S record_exchange still stores turn_record", 'stored["turn_record"] = turn_record' in src)
     check("S record_exchange still stores kiem_so", "stored[KHOA_KIEM_SO] = kiem_so" in src)
@@ -108,7 +117,7 @@ def main():
         run_suite()
     finally:
         T.go_gia()
-    print("%s - %d fail / %d checks" % ("DAT" if not FAILS else "HONG", len(FAILS), TOTAL[0]))
+    print("%s \u2014 %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), TOTAL[0]))
     return 1 if FAILS else 0
 
 

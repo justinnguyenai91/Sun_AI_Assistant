@@ -676,6 +676,10 @@ def _chuan_hoa(tins):
             rj.pop("request_id", None)
             rj.pop("usage", None)
             rj.pop("turn_record", None)  # 1B.4 (DOSAN-GATE7): khoa ghi luot, ban 9acd455 khong co — xem ghi chu o _OLD_SRC
+            # GS E435 (E300): record_exchange now also stores the other /analyze top-level keys for /history; this
+            # suite isolates the KIEM_SO_CHAN flag, so compare only the keys 9acd455 stored.
+            rj = {k: rj.get(k) for k in ("response_version", "blocks")} | (
+                {"kiem_so": rj["kiem_so"]} if "kiem_so" in rj else {})
             if isinstance(rj.get("kiem_so"), dict):
                 rj["kiem_so"].pop("request_id", None)
         out.append(json.dumps({"role": m.role, "content": m.content, "rj": rj}, ensure_ascii=False,
