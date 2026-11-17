@@ -97,7 +97,8 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "ngay_tuong_doi": doc.get("ngay_tuong_doi") or {}, "buoi_khac": doc.get("buoi_khac") or [],
            "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or [],
            "dau_khoang_gio": doc.get("dau_khoang_gio") or [],
-           "buoi_khong_doc": doc.get("buoi_khong_doc") or []}
+           "buoi_khong_doc": doc.get("buoi_khong_doc") or [],
+           "buoi_trua_12": doc.get("buoi_trua_12") or []}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -115,8 +116,60 @@ def _ints(s: Any) -> List[int]:
     return [int(x) for x in re.findall(r"\d+", s)]
 
 
+def _bot_tu_noi_khoang(s: Any) -> str:
+    """Strip range-connector words at the start/end of an hour span (SUA 2
+    A): a span copied with its range marker reads as the bare hour. Words
+    come from the single config source L1 already used
+    (thoi_gian_ghep.yaml dau_khoang_gio + dau_moc_keo_dai); no list is
+    written here. A Latin-letter word is stripped only at a word boundary
+    (a space or a digit next to it), so 'today' never loses its 'to'; a
+    non-Latin particle may sit attached to the hour unit. Returns the
+    stripped, lower-cased string ('' when the input is not a string)."""
+    if not isinstance(s, str):
+        return ""
+    cfg = _cau_hinh_gio()
+    tu_noi = sorted(
+        (str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()),
+        key=len, reverse=True)
+    t = s.strip().lower()
+    if not tu_noi or not t:
+        return t
+    while True:
+        truoc = t
+        for v in tu_noi:
+            if t.startswith(v):
+                rest = t[len(v):]
+                if rest and (rest[0].isspace() or rest[0].isdigit() or not v.isascii()):
+                    t = rest.strip()
+                    break
+        for v in tu_noi:
+            if len(t) > len(v) and t.endswith(v):
+                pre = t[: -len(v)]
+                if pre and (pre[-1].isspace() or pre[-1].isdigit() or not v.isascii()):
+                    t = pre.strip()
+                    break
+        if t == truoc:
+            return t
+
+
 def _parse_gio(s: Any) -> Optional[str]:
-    """Chuoi gio chep ("6 gio", "18h30", "6:30", "8 AM", "9pm", gio + phut theo don vi
+    """Hour span -> "HH:MM"; a span copied with a range-connector word at
+    either end reads as the bare hour (see _bot_tu_noi_khoang). The
+    as-typed string is always tried first, so a day-part word that shares
+    a spelling with a connector ('8 gio toi' = evening) keeps its
+    day-part reading and is never stripped as a connector."""
+    got = _parse_gio_chuan(s)
+    if got is not None:
+        return got
+    stripped = _bot_tu_noi_khoang(s)
+    if stripped and stripped != (s.strip().lower() if isinstance(s, str) else ""):
+        return _parse_gio_chuan(stripped)
+    return None
+
+
+def _parse_gio_chuan(s: Any) -> Optional[str]:
+    """Inner hour parser (no connector stripping; _parse_gio wraps it).
+    Chuoi gio chep ("6 gio", "18h30", "6:30", "8 AM", "9pm", gio + phut theo don vi
     trong config) -> "HH:MM"; khong doc duoc / don vi la -> None. Chi dung chu so + don vi."""
     if not isinstance(s, str):
         return None
@@ -124,6 +177,21 @@ def _parse_gio(s: Any) -> Optional[str]:
     t = s.strip().lower()
     if not t:
         return None
+    # GS E447 L2: a noon word (config buoi_trua_12) reads as 12:00 only next
+    # to hour 12; next to any other hour the span is unreadable (None below).
+    # The word may sit before the hour (jeong-o 12si) or after it (12 gio trua).
+    noon = False
+    for v in sorted((str(x).strip().lower() for x in (cfg.get("buoi_trua_12") or []) if str(x).strip()), key=len, reverse=True):
+        if t.startswith(v) and len(t) > len(v) and t[len(v):].strip()[:1].isdigit():
+            noon, t = True, t[len(v):].strip()
+            break
+        tt = t.rstrip()
+        if tt.endswith(v) and len(tt) > len(v):
+            # Word boundary: 'noon' must not match the tail of 'afternoon'.
+            pre = tt[: -len(v)]
+            if not pre or not re.search(r"\w", pre[-1]):
+                noon, t = True, pre.strip()
+                break
     ap = None
     # Dau buoi co VI TRI trong cau hinh: got dau dung TRUOC so truoc, roi moi got
     # hau to dung SAU so; ca hai chi dat bien ap, duong chuyen am/pm o duoi dung chung.
@@ -181,6 +249,10 @@ def _parse_gio(s: Any) -> Optional[str]:
             gio = 0
     elif gio > 23:
         return None
+    if noon:
+        if gio != 12:
+            return None
+        return "%02d:%02d" % (12, phut)
     con = re.sub(r"[0-9:.\s]", "", t)
     don_vi_gio = cfg.get("gio") or {}
     for don_vi in sorted(
@@ -667,6 +739,19 @@ def _ke_buoi_khong_doc(t: str, start: int, end: int) -> bool:
     return False
 
 
+def _ke_buoi_trua(t: str, start: int, end: int) -> bool:
+    """True when a noon word (config buoi_trua_12, GS E447 L2) sits right
+    after end or right before start. _parse_gio reads it only at hour 12,
+    so next to any other hour the hour must not be read without it."""
+    words = _cau_hinh_gio().get("buoi_trua_12") or []
+    for _w, s, e in _cac_khop(t, words):
+        if s >= end and not t[end:s].strip():
+            return True
+        if e <= start and not t[e:start].strip():
+            return True
+    return False
+
+
 def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
     """_gio_tai, but an hour next to an unreadable day-part word returns
     _BUOI_KHONG_DOC instead of None, so callers can tell 'ask back' apart
@@ -720,6 +805,8 @@ def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
     gio = _parse_gio(raw.strip())
     if gio is None:
         return None
+    if _ke_buoi_trua(t, pos, end) and int(gio[:2]) != 12:
+        return _BUOI_KHONG_DOC
     return gio, end, marked
 
 

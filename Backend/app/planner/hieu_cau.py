@@ -174,6 +174,121 @@ def _joined_phrase_span(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Option
     return None
 
 
+def _gap_noi_khoang(gap: str, so_kia: List[str], don_vi: List[str], tu_noi: List[str]) -> Tuple[bool, bool, bool]:
+    """(ok, has_connector, has_other_hour) for the text between two anchored
+    words of an hour span (GS E447 L1): only a range connector, the other
+    hour's digits/unit, a dash/tilde, or punctuation may sit there. A gap
+    holding any other word or digit refuses the window, as
+    _joined_phrase_span refuses a digit-carrying gap for other spans."""
+    rest = gap
+    co_noi = False
+    co_so = False
+    while True:
+        rest = rest.lstrip(" \t")
+        if not rest:
+            return True, co_noi, co_so
+        if rest[0] in "-\u2013\u2014~":
+            co_noi = True
+            rest = rest[1:]
+            continue
+        if rest[0] in ".,;:":
+            rest = rest[1:]
+            continue
+        got = False
+        for v in sorted(tu_noi, key=len, reverse=True):
+            if v and rest.startswith(v):
+                co_noi = True
+                rest = rest[len(v):]
+                got = True
+                break
+        if got:
+            continue
+        for d in sorted(so_kia, key=len, reverse=True):
+            if d and rest.startswith(d) and (len(rest) == len(d) or not rest[len(d)].isdigit()):
+                co_so = True
+                rest = rest[len(d):]
+                got = True
+                break
+        if got:
+            continue
+        for u in sorted(don_vi, key=len, reverse=True):
+            if u and rest.startswith(u):
+                rest = rest[len(u):]
+                got = True
+                break
+        if got:
+            continue
+        return False, False, False
+
+
+def _khop_tu_gio(w: str, cau: str) -> List["re.Match"]:
+    """Occurrences of one word of an hour span in the question: a bare digit
+    word matches a digit token, any other word anchors as _neo does."""
+    if w.isdigit():
+        return list(re.finditer(r"(?<!\d)" + re.escape(w) + r"(?!\d)", cau))
+    return _cac_khop_ranh_tu(w, cau)
+
+
+def _neo_gio_noi_khoang(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: Any) -> Optional[str]:
+    """Anchor an hour span through a range connector (GS E447 L1).
+
+    The span's words must occur in the question in order; the text between
+    two consecutive words may hold only a range connector (the single config
+    source: thoi_gian_ghep.yaml dau_khoang_gio + dau_moc_keo_dai, read through
+    the shared hour-config loader — no connector list is written here), the
+    other hour's digits/unit, a dash/tilde, or punctuation; across all gaps
+    at least one connector and the other hour's digits must occur. A gap
+    holding any other word refuses the window. Returns the model's own span
+    when it anchors this way, else None. The day-part is never copied from
+    the other end here (E442): only the anchor is joined, each span still
+    reads its own day-part word."""
+    if not isinstance(gia_tri, str) or not isinstance(gia_kia, str):
+        return None
+    g = _chuan(gia_tri)
+    words = g.split()
+    if len(words) < 2 or len(g) > _CUM_TOI_DA:
+        return None
+    so_kia = re.findall(r"\d+", _chuan(gia_kia))
+    if not so_kia:
+        return None
+    try:
+        from . import kieu_thoi_gian as _kt
+        cfg = _kt._cau_hinh_gio()
+    except Exception:
+        return None
+    tu_noi = [str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()]
+    don_vi = [str(x).strip().lower() for k in ("gio", "phut") for x in ((cfg.get("gio") or {}).get(k) or []) if str(x).strip()]
+    if not tu_noi:
+        return None
+    for cau, ws in ((cau_chuan, words), (cau_bo_dau, [_bo_dau(w) for w in words])):
+        if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+            break
+        hits = [_khop_tu_gio(w, cau) for w in ws]
+        if not all(hits):
+            continue
+        for m0 in hits[0]:
+            spans, pos = [(m0.start(), m0.end())], m0.end()
+            co_noi = False
+            co_so = False
+            ok = True
+            for ms in hits[1:]:
+                nxt = next((m for m in ms if m.start() >= pos), None)
+                if nxt is None:
+                    ok = False
+                    break
+                gap_ok, gap_noi, gap_so = _gap_noi_khoang(cau[pos:nxt.start()], so_kia, don_vi, tu_noi)
+                if not gap_ok:
+                    ok = False
+                    break
+                co_noi = co_noi or gap_noi
+                co_so = co_so or gap_so
+                spans.append((nxt.start(), nxt.end()))
+                pos = nxt.end()
+            if ok and co_noi and co_so:
+                return gia_tri.strip() or None
+    return None
+
+
 def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
     if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
         return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
@@ -1366,8 +1481,28 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
             if doan is None and khoa == 'nguyen_van':
                 # Only the frame's whole period phrase may be joined across a
-                # separating word; hour / day / count spans stay one substring.
+                # separating word; day / count spans stay one substring.
                 doan = _joined_phrase_span(gia, cau_chuan, cau_bo_dau)
+            if doan is None and khoa in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
+                # GS E447 L1: an hour span may anchor through a range
+                # connector plus the other hour (the day-part word at the end
+                # of the range covers both ends); the span itself still reads
+                # its own day-part word, never the other end's (E442).
+                kia = 'gio_ket_thuc_nguyen_van' if khoa == 'gio_bat_dau_nguyen_van' else 'gio_bat_dau_nguyen_van'
+                doan = _neo_gio_noi_khoang(gia, cau_chuan, cau_bo_dau, tg.get(kia))
+                if doan is None and isinstance(gia, str):
+                    # SUA 2 A: the span itself may carry its range marker;
+                    # strip it (same config source as _parse_gio) and
+                    # anchor the bare hour instead.
+                    try:
+                        from . import kieu_thoi_gian as _kt_a
+                        _got = _kt_a._bot_tu_noi_khoang(gia)
+                    except Exception:
+                        _got = ""
+                    if _got and _got != _chuan(gia):
+                        doan = _la_chuoi_con(_got, cau_chuan, cau_bo_dau)
+                        if doan is None:
+                            doan = _neo_gio_noi_khoang(_got, cau_chuan, cau_bo_dau, tg.get(kia))
             if doan is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -2079,6 +2214,37 @@ def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
     return True
 
 
+def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any) -> Optional[Dict[str, Any]]:
+    """Ask-back verdict kept for a rejected time frame (SUA 3 C).
+
+    A stated period whose phrase the sentence actually contains, but
+    whose frame the engine could not validate (an hour span that anchors
+    nowhere, e.g. en3 '2 in the afternoon' joined by 'and', which is not
+    a range connector), must ask back instead of vanishing: dropping it
+    lets reconcile_with_text read 'today' from the text and answer the
+    whole day. Only a known kind (never khong_co, which means no period)
+    with an anchored phrase is kept, as {"kieu": "khong_ro"} carrying that
+    phrase; a frame the model itself marked khong_ro is kept bare when it
+    carries no anchored phrase. Any other rejected frame (a fabricated
+    phrase, an unknown kind) still drops, so the deterministic text
+    period can answer for it."""
+    if not isinstance(frame, dict) or not isinstance(bang, dict):
+        return None
+    kieu = frame.get("kieu")
+    if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
+        return None
+    nv = frame.get("nguyen_van")
+    if isinstance(nv, str) and nv.strip():
+        doan = _la_chuoi_con(nv, cau_chuan, cau_bo_dau)
+        if doan is None:
+            doan = _joined_phrase_span(nv, cau_chuan, cau_bo_dau)
+        if doan is not None:
+            return {"kieu": "khong_ro", "nguyen_van": doan}
+    if kieu == "khong_ro":
+        return {"kieu": "khong_ro"}
+    return None
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -2187,6 +2353,13 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                                trang_thai=not cs and not k.get("tham_chieu_cau_truoc"))
         if tg is not None:
             out["thoi_gian"] = tg
+        else:
+            # SUA 3 (C): a rejected frame must not vanish silently (see
+            # _khong_ro_giu_lai): keep its ask-back verdict so the
+            # whole-day text period cannot replace the stated hours.
+            _giu = _khong_ro_giu_lai(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"))
+            if _giu is not None:
+                out["thoi_gian"] = _giu
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT
