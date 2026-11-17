@@ -1,0 +1,24 @@
+KHOAN-KO-BUOI-PHIEU-SUA (M4, vong SUA 1) — GS E447 (huong + so huu + luat Q16 bo sung + tran tung khoi). GOC: muse/M4-TICHHOP 6a19efa3 + file de nay.
+Dau vao: XONG.txt vong THIETKE (/srv/muse/outbox/KHOAN-KO-BUOI-PHIEU-THIETKE-V1/XONG.txt) + probe cua ban (outbox patch 0001, chua gop: ap vao ws de do truoc/sau, KHONG nop lai).
+
+LUAT DA CHOT (GS E447 — Q16 bo sung, cho chu SP xac nhan; lam theo):
+ L1 Buoi dung cuoi cum khoang ap cho CA khoang: "từ 6 đến 8 giờ tối"=18-20, "오후 1시~3시"=13-15, "6 to 8 pm"=18-20.
+    Cach: LLM ghi buoi o CA HAI truong (gio_bat_dau_nguyen_van "6 giờ tối", gio_ket_thuc_nguyen_van "8 giờ tối"); neo cho phep NOI span gio qua DUNG tu noi khoang (đến/tới/~/-/to/until/부터..까지 — lay tu config thoi_gian_ghep.yaml/ontology neu da co, KHONG danh sach moi trong code) va so gio dau kia nam giua. Van CHI kiem span + tu noi (E312), KHONG doc ca cau, KHONG code tu lan buoi (E442): truong khong mang buoi thi giu hanh vi hien tai (kiem lech buoi -> khong_ro).
+ L2 "12 giờ trưa" = 12:00 (chi gio 12 + trưa/noon/정오; trưa voi gio khac giu khong doc -> hoi lai).
+ L3 저녁 / evening = chieu-toi: +12 neu gio < 12 (config dau_buoi_truoc_gio / hau_buoi, khong code danh sach).
+ L4 Qua dem "22-02": 22:00 ngay do -> 02:00 ngay sau CHI KHI cong cu nhan khoang qua ngay (doc khai bao tools.yaml / adapter MES: tham so gio_tu/gio_den + from/to co cho to = ngay sau khong; ghi file:dong). Khong nhan -> giu khung_dao = hoi lai. Khong chac -> hoi lai + CAN-S2.
+
+VIEC
+1) ontology.yaml CHI 2 cho: (a) khung.phieu.mo_ta "thoi_gian.gio_bat_dau_nguyen_van"/"gio_ket_thuc_nguyen_van" (~dong 1396-1397): them y "khi buoi chi ghi 1 lan cuoi cum khoang, chep buoi vao CA HAI dau"; (b) +3 vi du contrast trong_ngay vi/en/ko buoi o ca hai dau (~dong 1692-1709). Vi du PHAI dang L1 (buoi chi o cuoi cum) cho it nhat 2/3. KHONG trung cau probe/fixture/bien the: grep text tung vi du trong Backend/tests (test_32r*, CT-*, fixture_duyet, hoi_quy_chat_that.yaml, probe_ko_*) va /srv/muse/cau_noi/bien_the/ — ghi lenh grep + 0 dong vao XONG.
+2) thoi_gian_ghep.yaml: L2/L3 (va hau to buoi tieng Han sau gio neu can, theo THIETKE (c)). GIU buoi_khong_doc cho đêm/밤/khuya.
+3) hieu_cau.py: neo noi span gio qua tu noi khoang (L1) — sua o _kiem_thoi_gian / ham neo hien co, MOT nguon tu noi; giu luat "tu chen chua chu so cam cua so" cho moi truong hop khac.
+4) kieu_thoi_gian.py chi neu L4 can (va cong cu nhan khoang qua ngay); khong thi khong cham.
+5) TRAN PROMPT (GS E447 [c]): tran theo TUNG KHOI da ghim trong test (C2 legacy <= 12400, spec contract <= 11400, parameters 2979, cac khoi khac theo test_pr_prompt_build/test_pr_prompt_lint). Do TRUOC/SAU tung khoi bang ham do co san (test dang dung), ghi bang: khoi | truoc | sau | delta | tran. Khoi nao vuot -> viet gon chinh phan them truoc; het cach -> CAN-S2 kem so (KHONG tu nang tran, KHONG sua so tran trong test). Mo_ta di qua json_schema (ticket_schema._apply_descriptions) — do ca do dai schema truoc/sau.
+6) TEST MOI Backend/tests/test_ko_buoi_phieu_sua.py (dang ky run_all): 11 cau probe x dang (C) va dang L1 (buoi ca hai dau, bat dau neo qua noi) -> ky vong theo L1-L4; dang (A)/(B) giu ket qua cu (khong doc sai im lang); canary sang 07-09 vi/en/ko; "8 giờ sáng tới giờ" va cac vi du trong_ngay cu khong doi; tu noi chen ma KHONG phai tu noi khoang (vd "6 ca 8 giờ tối") -> van khong neo. Dot bien (ghi so SAI, khoi phuc byte-identical): (m1) bo tu noi khoang khoi nguon -> L1 SAI; (m2) bo L2 -> vi5 SAI; (m3) bo 저녁 -> ko1 SAI; (m4) cho noi span qua moi tu (khong chi tu noi khoang) -> ca "khong neo" SAI.
+7) GUARD (goc vs patch, cung lenh): test_ko_khoang_gio_kiem_phieu, test_thoi_gian_chung*, b93/b93b, e138c0, B64-1/B64-4, B65-4b, test_51_frame_scope, test_pr_prompt_build, test_pr_prompt_lint, test_select_schema*, multi_metric acceptance/ratchet, kho_ab neu chay duoc. Tap do patch = tap do goc.
+8) UOC DO cho S2: so bien the (de xuat 14 = 11 cau + 3 canary, nhung S2 se viet cau bien the MOI khong trung vi du), LAP 1 truoc; uoc $ theo gia DO gan nhat, tran de xuat.
+
+FILE SO HUU: Backend/app/config/ontology.yaml (CHI khung.phieu.mo_ta gio_* + examples trong_ngay), Backend/app/config/thoi_gian_ghep.yaml, Backend/app/planner/hieu_cau.py (phan neo/kiem thoi_gian), Backend/app/planner/kieu_thoi_gian.py (chi L4), Backend/tests/test_ko_buoi_phieu_sua.py, Backend/tests/run_all.py (+1 dong). KHONG: prompt_build.py, tool_selector.py, time_expressions.py, ticket_adapter.py, test cu, so tran trong test.
+XONG.txt: diff --stat; bang 11 cau x dang truoc/sau; bang tran tung khoi; grep vi du; test + dot bien; guard goc/patch; L4 ket luan + file:dong; uoc DO; CAN-S2.
+Code + comment tieng Anh; khong chu Hangul that trong .py (\u escape). 0$.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
