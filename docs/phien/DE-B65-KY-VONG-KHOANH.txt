@@ -1,0 +1,9 @@
+KHOAN-B65-KY-VONG-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: KHOANH GUARD-DO-SAN (M3, /srv/muse/outbox/KHOAN-GUARD-DO-SAN-KHOANH-V1/XONG.txt): test_b65_4c 13/136 (C1+C1b x5, C4, C6b = A theo G2: about_result -> chat o select; C2 DTH2.3 = D), test_b65_4d 8/219 (C1,D1,D3,D4,E4 = A; phan_g sap vi ts.tra_loi_chua_co_cong_cu da xoa — cong song app._ly_do_chan_ca B70a; 3 ca sau diem sap chua liet ke). GS E500 lam mau: ca A sua bang PATCH RIENG E300 kem ma luat. Vong nay chuan bi bang de GS duyet MOT LAN.
+VIEC: moi ca: ten + test:dong; ky vong cu; ky vong moi (hanh vi dau ra); ma luat (GS-QUYET-0411.md:122,139 G1/G2 ...); bang chung probe 0 LLM (stub groq). Phan_g: chay qua diem sap trong probe (tro ham sang cong song tam thoi trong /tmp) de liet ke 3 ca con lai + phan loai. C2 DTH2.3: tim luat uu tien rule statistic (b65-4) vs about_result; khong co -> D.
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang (ca | dong | cu | moi | luat | bang chung | A/B/D), CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
