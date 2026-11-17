@@ -1,0 +1,16 @@
+KHOAN-TON-CUOI-THANG-SUA (M2) — vong SUA, hang A (Q18, GS E439 M1 (b)). Mot nhom (E84).
+GOC: muse/M2-TICHHOP + de nay.
+LUAT (kho-du-lieu-MES Q18): "cuoi thang N" / "end of <Month>" / "N월 말" + TON = ton chot NGAY CUOI THANG N; N = thang hien tai -> ton hien tai "tinh den HH:MM"; N tuong lai -> noi chua co du lieu.
+SU KIEN (vong khoanh M1, S2 chay lai khop): time_expressions.find() = None cho "Ton kho cuoi thang 10 TMS", "Stock at the end of October at TMS", "10월 말 TMS 재고" -> multi_metric hoi lai ky du cau CO ky. "thang 10" / "October 2026" / "10월" doc duoc (01-31/10). supply_service.execute lay month = from[:7].
+VIEC:
+1) Bo doc thoi gian (time_expressions.yaml + time_expressions.py): dang "cuoi thang N" / "end of <Month>" / "N월 말" (vi/en/ko, co/khong nam) = NGAY CUOI cua thang N, nam theo luat H60 hien co (thang khong ghi nam -> ky gan nhat theo luat dang dung cho "thang N"; DOC luat do, khong viet luat nam moi). La LUAT CHUNG theo cau truc thoi gian (dung nguon tu thang/ thang ten da co), KHONG regex theo cau cu the (E312).
+2) Thang hien tai: ngay cuoi > hom nay -> cat tai hom nay (ky dang mo, dong khung "tinh den HH:MM" san co). Thang tuong lai: di duong tuong_lai / chua_toi SAN CO (noi chua co du lieu) — khong viet chu moi neu da co cau.
+3) Kiem tac dong sang cong cu khac: "san luong cuoi thang 10" se doc thanh ngay 31/10 — liet ke trong XONG cac cong cu nhan dang nay va hanh vi moi; neu thay ngu nghia khac la (vd ky lich) ghi CAN-S2, khong tu quyet.
+TEST: Backend/tests/test_cuoi_thang_n.py (moi, dang ky run_all): find() cho vi/en/ko x (thang qua, thang hien tai, thang tuong lai, co nam / khong nam), + duong /analyze stub 0$ cho TON (month gui MES = thang N; thang hien tai co "tinh den"; tuong lai khong goi MES). Doi chung: "thang 10" van 01-31/10; "cuoi tuan", "cuoi nam", "dau thang" khong doi hanh vi; so "cuoi" trong ten khong bi bat. Dot bien: (a) tra ca thang thay vi ngay cuoi -> DO; (b) bo cat hom nay -> thang hien tai DO; (c) ko bo '말' -> DO.
+GUARD (goc vs patch, .venv): test_thoi_gian_chung, test_thoi_gian_chung_tester, test_cau_kieu_thoi_gian_hop_le, test_kiem_khung_thoi_gian_chap_nhan, test_b64_1*, test_b64_4*, test_b65_4b*, test_b93*, test_e138c0*, test_32r_a_v2, test_32r_b_v3, test_koen_serial_window (do san 13 — dong SAI phai giong het). Bang g/a tung bo.
+FILE SO HUU: Backend/app/config/time_expressions.yaml, Backend/app/planner/time_expressions.py, Backend/tests/test_cuoi_thang_n.py, Backend/tests/run_all.py (1 dong). Giao nhau: M1 multi_metric/ontology/app.py:533, M3 node_resolver, M4 hieu_cau -> 0 file chung.
+KHONG: sua prompt / ontology / hieu_cau / multi_metric / supply_service; goi LLM/MES/DB that; them thu vien; Hangul literal trong .py (\u escape — BAI 59; yaml duoc viet chu Han).
+CHI PHI: 0$.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: diff tom tat, bang find() truoc/sau, tac dong cong cu khac, test moi goc DO -> patch XANH, dot bien, bang guard, CAN-S2.
