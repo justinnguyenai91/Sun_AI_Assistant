@@ -1,0 +1,8 @@
+KHOAN-G2-M2-DO-KHOANH (M2) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 M1..M4 + cat prompt E514 + de nay).
+BOI CANH: test_g2_kind_by_context tren cay gop HONG 8/171: E_serial_metrics_aggregate_is_data, E_followup_serial_is_data, F_data_no_tool_unique_metric_is_data, H_no_tool_breakdown_anchor_is_data, H_no_tool_no_checked_frame_is_data, H2_chat_label_with_metric_and_breakdown_is_data, H2_howto_label_with_metric_and_breakdown_is_data, H2_chat_label_frame_breakdown_is_data. Cung 8 ca do tren muse/M2-TICHHOP (M1/M3/M4 khong do) -> nguon o thay doi cua M2 (nghi: scan_count / viet lai dem_serial / tu loai nguon chung / _rule_tool_params / bo tra_loi_chua_co_cong_cu).
+CAU HOI: 1) Moi ca: phieu gia, ky vong, thuc te, duong ma (file:dong) dan toi clarify/chat. 2) Commit M2 nao gay (git log/bisect tren cac commit M2 tu merge-base 96fb71a955da; chi doc, worktree tam). 3) Phan loai (A) ky vong cu sai theo luat moi (ghi ma luat GS) / (B) san pham hong -> huong sua theo phieu, khong doc cau (E509), FILE SO HUU du kien / (D) CAN-S2. 4) Test du kien vong sua.
+FILE SO HUU: khong. XONG.txt <= 4500 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.
