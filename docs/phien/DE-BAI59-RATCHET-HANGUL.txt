@@ -1,0 +1,21 @@
+KHOAN-BAI59-RATCHET-HANGUL (M2) — vong sua nho, 0$. S2 17/11 theo GS E412 (uu tien 3, vi uu tien 1-2 da xong). Mot nhom (E84): test_bai59_chap_nhan.py do 1/238 o ca cay gop dot 9 58aa61e7 lan AP 703e1463, cung mot dong: "ratchet khong them hang Hangul ngoai nguon chung".
+GOC: cay dot 9 703e1463 + de nay, tren muse/M2-TICHHOP (S2 ghi commit luc giao).
+SU KIEN (S2 do .venv 17/11): dong do liet ke cac chuoi Hangul moi so voi BASELINE_RATCHET (test_bai59_chap_nhan.py ~:1150-1200, BASELINE_BO_SUNG_1BG1 / BASELINE_BO_SUNG_DOT5):
+- ai/khung_tra_loi.py: 7 chuoi (ke hoach chua nhap kho, "so lieu la tong quet cuoi", "theo lenh san xuat", hai ten nguon, cau giai thich lech nguon, "hien tai, %s %s kem moc").
+- planner/time_expressions.py: it nhat 1 regex (부터/까지/전에/이후...) va cac chuoi sau no (doc het trong log).
+VIEC:
+1) Doc toan bo dong SAI (chay test tren goc), lap bang: file / chuoi / commit dua vao (git log -S) / vong-GS duyet vong do / loai: (i) chu hien cho nguoi dung dung o nguon chung khung_tra_loi.py (ngoai le da ghi), (ii) tu vung doc cau ko trong bo doc thoi gian chung (time_expressions — nguon chung doc gio), (iii) ro ri ngoai nguon chung (phai chuyen ve nguon chung).
+2) Loai (i)(ii): de xuat bo sung baseline thanh mot khoi moi BASELINE_BO_SUNG_DOT9 (cung kieu khoi DOT5, chu thich tieng Anh ghi vong + GS duyet), KHONG doi khoi cu.
+3) Loai (iii) (neu co): KHONG sua code san pham vong nay — ghi file:dong + de xuat noi chuyen ve; S2 mo vong rieng.
+4) Cau truc ratchet giu nguyen (chi them, khong noi long dieu kien so sanh, khong bo dem).
+E300: viec 2) LA doi ky vong test cu (them baseline) -> nam trong patch RIENG trong outbox (khong vao AP chinh); patch chinh co the rong. GS duyet bang (1) truoc, S2 moi ap.
+NGHIEM THU (E371): grep test_32r*/CT-*/fixture_duyet cac chuoi tren — ghi co ca nao rang buoc chu ko do khong.
+DO: 0$. Khong goi LLM / DO / MES.
+GUARD (python Muse + stub; S2 chay lai .venv): test_bai59_chap_nhan (sau patch E300: 0 do), test_bai59* khac neu co, test_pr_prompt_build (van tay KHONG doi).
+KHONG: sua bat ky file nao trong Backend/app; cham app.py, role_screens, screen_service (dot 9), tool_selector.py + 4 test M3, cho_bo_sung.py + app.py (M4 vong B), hieu_cau.py (M1).
+CHI PHI (E372): 0$.
+FILE SO HUU: Backend/tests/test_bai59_chap_nhan.py (chi trong patch E300 rieng). Giao M1 (chi doc, khong file) = 0; M3 (tool_selector.py, test_ko_unsupported_reply, test_muse_q1, _bai56_tang_thap, test_one_brain_dem_serial) = 0; M4 (cho_bo_sung.py, app.py khoi :4025-4054 + 1 cho goi, test_one_brain_ask_back_reply, 1 dong run_all) = 0. M3/M4 chi CHAY bai59 lam guard (doc). Ung vien dot 9/10: khong ung vien nao sua test_bai59_chap_nhan.py (S2 kiem bang git diff --name-only luc giao).
+Code + chu thich + commit 100% tieng Anh (luat 10); chuoi Hangul trong baseline viet bang \u escape (BAI 59).
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M2. AP_PATCH chi sau khi GS duyet bang E300.
+XONG.txt: bang (1), patch E300 rieng (ten file), danh sach loai (iii) neu co, grep E371, guard, chi phi.
+GS E413: DUYET (hang B). Chi dua vao BASELINE_BO_SUNG_DOT9 hang co nguon goc ro (vong + ly do, git log -S); chuoi Hangul cung moi trong code san pham ngoai nguon chung = loai (iii), KHONG baseline — chi ghi file:dong + de xuat noi chuyen ve.

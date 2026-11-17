@@ -45,7 +45,9 @@ like read_screen_api's ({"status", "data", "path", ...}) or raw data.
 `get_role` (tests only) replaces get_role_screens with a RoleScreens
 object or a callable returning one (sync or async).
 """
-import inspect
+# No reflection module here: awaitable checks use the collections.abc
+# ABC instead (BAI 54 bans reflection on this path).
+from collections.abc import Awaitable
 
 from app.adapters.auth_plan import LOI_KHAI_BAO
 from app.mes_screens.catalog import load_catalog
@@ -106,7 +108,7 @@ async def _resolve_role(factory, user_email, headers, get_role):
     if isinstance(get_role, RoleScreens):
         return get_role
     result = get_role(factory, user_email, headers)
-    if inspect.isawaitable(result):
+    if isinstance(result, Awaitable):
         result = await result
     return result
 
@@ -209,7 +211,7 @@ async def answer_screen_question(screen_ref, factory, user_email, params,
             result = mes(plan.factory, plan.screen_code, plan.api,
                          plan.params_used, headers, catalog=cat,
                          role_screens=role)
-            if inspect.isawaitable(result):
+            if isinstance(result, Awaitable):
                 result = await result
         else:
             result = await read_screen_api(

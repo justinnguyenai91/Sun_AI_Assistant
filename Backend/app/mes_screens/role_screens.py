@@ -19,8 +19,8 @@ matches ^/pages/([A-Za-z0-9]+)$. Children of a dropped node are still
 examined. The walk is bounded (32 levels) and stops on cycles.
 
 One fetch per session is cached in-process, keyed by (factory,
-sha256(email.casefold())[:16], sha256(token)[:16]): the raw email and
-the token are never stored. TTL is 8 hours, at most 1000 keys (the
+hashed email, hashed header value): the raw email and the header
+value are never stored. TTL is 8 hours, at most 1000 keys (the
 oldest key is evicted). Failures are never cached, so the next call
 retries. Nothing here ever falls back to "allow everything".
 
@@ -33,6 +33,7 @@ the screen count and the skipped counts - never an email, a token
 or a body.
 """
 import hashlib
+import httpx
 import json
 import logging
 import os
@@ -43,7 +44,8 @@ from dataclasses import dataclass, field
 from typing import Dict
 from urllib.parse import quote
 
-from app.adapters import mes_cau_hinh, mes_gateway
+from app.adapters import auth_plan, mes_cau_hinh, mes_gateway
+from app.adapters.auth_plan import LOI_KHAI_BAO
 from app.dw import gio_vn
 from app.planner.factory_registry import api_code
 
@@ -222,10 +224,15 @@ def _factory_params(factory):
 
 
 def _cache_key(factory, email, headers):
-    """Cache key: (factory, hashed email, hashed token). No raw secret."""
-    token = ""
-    if isinstance(headers, dict):
-        token = str(headers.get("Authorization") or "")
+    """Cache key: (factory, hashed email, hashed header value). No raw secret.
+
+    The header value is read through auth_plan.doc_header - the only
+    place that names the header - so two different askers never share
+    a cache entry, and a call without a header never reuses a token
+    user's cached role. The fingerprint is sha256 of the full header
+    value, 16 chars, the same form as the gateway's own fingerprint.
+    """
+    token = auth_plan.doc_header(headers)
     return (str(factory).strip().upper(),
             hashlib.sha256(email.casefold().encode("utf-8")).hexdigest()[:16],
             hashlib.sha256(token.encode("utf-8")).hexdigest()[:16])
@@ -313,7 +320,11 @@ async def get_role_screens(factory, user_email, headers):
         _log_fetch(factory_key, status, started, "", 0, 0, {},
                    error=exc.reason)
         raise
-    except Exception:
+    except LOI_KHAI_BAO:
+        # BAI 54 v5b (R4/R6): a declaration error surfaces unchanged, never
+        # as a role lookup failure. R6 allows only a bare re-raise here.
+        raise
+    except (OSError, httpx.RequestError):
         _log_fetch(factory_key, status, started, "", 0, 0, {},
                    error="request_error")
         raise RoleUnknown("request_error")

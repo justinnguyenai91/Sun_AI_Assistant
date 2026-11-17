@@ -1714,6 +1714,7 @@ UNIT = [
     ("KHOAN-411B: screen lookup from the verbatim ticket span - exact code / menu label / whole code token, role filter, 15 ca", ["tests/test_73_screen_lookup.py"], ""),
     ("KHOAN-411B: screen plan - data-API rule (shared lookup / masked-period / screen-total calls), hang constants, 30 ca", ["tests/test_73b_screen_plan.py"], ""),
     ("KHOAN-411B: screen service - 29-row acceptance table of doc 4.6 (SO 17 / HOI 12 on the fixture) + old-catalog table + P1/P2 + LOI 3a, 75 ca", ["tests/test_73c_screen_service.py"], ""),
+    ("KHOAN-GOP9: screen auth path - header via auth_plan, cache by token, LOI_KHAI_BAO out, 14 ca", ["tests/test_screen_auth_header.py"], ""),
     ("MUSE E138-R2: mot nguon nha may = LLM args.factory (nhanh x tinh huong, B7, planner, multi-factory), 89 ca", ["tests/test_e138r2_nha_may.py"], ""),
     ("E150 end-to-end /analyze: new session, UI DJVN, question names TMS (planner / danh_muc / dem_serial x intents x vi/en/ko), 168 cases", ["tests/test_e150_analyze_e2e.py"], ""),
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),

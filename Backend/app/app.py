@@ -3996,6 +3996,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B111: khai "khong token" -> None o day (cau chao / tro chuyen van tra loi); quyen MES quyet o auth_plan khi co
         # buoc MES / doc du lieu MES (CanDangNhapMes -> cua ra tra cau "can dang nhap MES").
         _mes_user_token = _auth_plan.token_neu_co()
+        # BAI 54 v4: the screen header is built here, once per turn, from
+        # the same declared asker as _mes_user_token above. The man_hinh
+        # branch below runs only for screen questions, so a header built
+        # there is never read on a shared /analyze turn and would stay
+        # outside the dynamic sweep (test_bai54_quet_dong item (1));
+        # built here it is read on every turn, like every other
+        # declaration read. The service token is None because the screen
+        # path is per-user: the role lookup is by the asking user's
+        # email/token, and a service token would defeat the per-user
+        # role gate. With no user token the header stays None and the
+        # screen path fails closed at the gateway declaration check
+        # (CanDangNhapMes), as a header built in the branch would.
+        _mh_headers = None
+        if _mes_user_token:
+            _mh_headers = {"Authorization": _auth_plan.authorization(None)}
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -5277,7 +5292,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.planner.factory_registry import api_code as _mh_api_code
                 _mh_factory = _mh_api_code(_fc_mh)
                 try:
-                    _mh_headers = {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}
+                    # _mh_headers was built once per turn in the
+                    # _analyze_impl preamble, from the same declared
+                    # asker: no second declaration read here.
                     _mh_kq = await _mh_ss.answer_screen_question(
                         _mh_span, _mh_factory, _mh_email, _mh_provided, _mh_headers)
                 except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors surface, never swallowed
