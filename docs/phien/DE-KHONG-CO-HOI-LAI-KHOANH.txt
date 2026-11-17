@@ -1,0 +1,13 @@
+KHOAN-KHONG-CO-HOI-LAI-KHOANH (M4) — KHOANH 0$, CHI DOC (GS E489: KHOANH giao khong cho soat). Hang doi cum thoi gian (GS E483): 'khong_co' chua co trong ontology khung.thoi_gian_hoi_lai. Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file (M3 dang giu kieu_thoi_gian.py; M2 giu app.py/columns.py/tools.yaml/dem_serial_service.py).
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP fb32382e (B5 + NGAY-TUAN da ap) + de nay).
+BOI CANH: B5 (semantic_resolver.py ~:795) tra time_result hoi_lai ly do "khong_co" khi luot can ky ma khong co ky tu nguon nao; ontology.yaml thoi_gian_hoi_lai (~:1628) khong co khoa khong_co -> code roi ve hoi_ky_khong_ro. hoi_ky_khong_ro hien kem cum tu nguoi dung — voi khong_co thi KHONG co cum tu nao.
+CAU HOI:
+1) Duong render: time_result {hoi_lai: khong_co} -> app._hoi_ky / _needs_period_question / khung_tra_loi (:897 va van ban hoi_ky_*): file:dong. Probe 0 LLM: cau nguoi dung thay vi/en/ko cho khong_co hien nay (co cum rong / dau ngoac rong / chu 'None' khong?). So sanh voi cau hoi ky chung E158 (khong phieu).
+2) Nguon nao tra 'khong_co' lam ly do hoi_lai (grep ca tool_selector/_validate, semantic_resolver, hieu_cau, app) — liet ke file:dong va loai cau di vao (S2 tu dem luot that sau; Muse khong doc du lieu that, KHONG noi DB).
+3) Phuong an: (a) them khong_co: <khoa hoi_ky san co phu hop, vd cau hoi ky chung> vao bang ontology (1 dong, khong code); (b) khoa hoi_ky moi + van ban vi/en/ko trong nguon chung; (c) giu fallback. Ghi anh huong prompt: thoi_gian_hoi_lai co render vao prompt khong (prompt_build/spec) -> neu co, can DUYET PROMPT (do bang ham ghim).
+4) FILE SO HUU vong SUA (ca file, GS E475) + thu tu chong lan: ontology.yaml (cum thoi gian — sau M3 NAM-TUONG-DOI-SUA neu M3 can ontology; M3 hien KHONG duoc sua ontology), khung_tra_loi.py, test moi.
+5) Test du kien (ten ca + cau ky vong 3 ngon ngu) + dot bien.
+BANG CHUNG: probe tam trong ws (khong sua SP), ghi lenh + ket qua.
+XONG.txt: muc 1-5, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

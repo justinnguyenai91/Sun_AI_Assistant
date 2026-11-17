@@ -479,7 +479,8 @@ check("F_full_question_unnamed_machine_asks_machine", _p.get("kind") == "data"
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": _HIST_SER},
                   dict(_FR_F, tham_chieu_cau_truoc=False), "số serial mà") or {}
-check("F_fragment_not_followup_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# GS E484(b): tool with requires_one + generic/missing object asks that key, never bare topic (was M3G-VONG-4).
+check("F_fragment_not_followup_asks_required_key", _p == {"kind": "clarify", "missing": ["may"]}, str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": []}, _FR_F, "số serial mà") or {}
 check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))

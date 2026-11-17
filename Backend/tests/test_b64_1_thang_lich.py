@@ -43,6 +43,7 @@ from app import app as appmod  # noqa: E402
 from app.adapters import mes_api_adapter as ad  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402  # E300: dat khung_luot cho 2 ca resolver
 from app.planner.query_builder import QueryBuilder  # noqa: E402
 from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
@@ -179,11 +180,17 @@ def phan_3_resolver():
         # "line 2 thang 13": thang khong ton tai, khong duoc thanh 2 thang gan nhat
         t13 = tr("lỗi line 2 tháng 13")
         check("(3) 'line 2 tháng 13' khong ra value", not (isinstance(t13, dict) and "value" in t13), t13)
-        # cau hop le van ra ky qua resolver
+        # cau hop le van ra ky qua resolver (E300/B5: resolver doc ky tu khung
+        # luot, khong doc cau tho; truyen khung tuong ung vao tung ca).
+        ts._khung_luot.set({"thoi_gian": {"kieu": "khoang",
+            "tu": {"kieu": "ngay_ten", "ngay_nguyen_van": "14", "thang_nguyen_van": "4", "nam_nguyen_van": "2026"},
+            "den": {"kieu": "ngay_ten", "ngay_nguyen_van": "13", "thang_nguyen_van": "10", "nam_nguyen_van": "2026"}}})
         check("(3) resolver '6 tháng gần nhất'", tr("lỗi 6 tháng gần nhất") == {"from": "2026-04-14", "to": "2026-10-13"},
               tr("lỗi 6 tháng gần nhất"))
+        ts._khung_luot.set({"thoi_gian": {"kieu": "ngay_ten", "thang_nguyen_van": "9", "nam_nguyen_van": "2026"}})
         check("(3) resolver 'line 2 tháng 9'", tr("lỗi line 2 tháng 9") == {"from": "2026-09-01", "to": "2026-09-30"},
               tr("lỗi line 2 tháng 9"))
+        ts._khung_luot.set(None)
         # resolver khong con sinh {value, unit} cho bat ky cach noi "<so> <don vi>"
         for q in ("lỗi 3 tuần gần nhất", "lỗi 5 ngày gần nhất", "6 months recent", "2 years latest", "lỗi line 2"):
             t = tr(q)

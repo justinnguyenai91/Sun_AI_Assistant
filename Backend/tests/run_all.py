@@ -141,6 +141,9 @@ UNIT = [
     ("B64-1: 'N tháng/năm gần nhất' theo tháng lịch (cuối tháng, 29/02) ở resolver/query_builder/2 đường adapter, "
      "'N tháng/năm' trơn → hỏi lại kể cả có kỳ cũ, 'line 2 tháng 9' / '2 năm 2025' không đọc nhầm, hết 30/365 ngày",
      ["tests/test_b64_1_thang_lich.py"], ""),
+    ("BO-FIND-SEMANTIC B5: resolver đọc kỳ từ khung_luot qua doi_moc (B1 Aug, B2 Aug + 'hôm nay' viết lại, B3 Sep), "
+     "không khung/khung khong_co/khong_ro → hỏi lại, passthrough/kế thừa giữ nguyên, find bị cấm, group_by theo chieu của phiếu",
+     ["tests/test_bo_find_semantic.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
@@ -1786,12 +1789,14 @@ UNIT = [
     # Gop 27/10 (ung-vien-2810b): 3.2 (kieu thoi gian G1v2/G2v2 + nguoi cham) va BAI 57 (mot nguon nha may song). Moi bo < 5 s,
     # khong Groq/MES/DB. 28/10: them test_hieu_cau_thoi_gian + test_rv_32_G3/G4 (goi MUSE-32-G4).
     ("MUSE 3.2 kiểu thời gian: doi_moc tầng 2, 42 kiểm", ["tests/test_kieu_thoi_gian.py"], ""),
+    ("KHOAN-GAN-DAY-PHU-LUC: gan_day calendar +1 day, bare unit -> previous full period, 43 checks", ["tests/test_gan_day_lich.py"], ""),
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
     ("TON cuối tháng N: ngay_ten chot=cuoi -> ngày cuối tháng cho kho (ngày chuẩn 17/11/2026)", ["tests/test_cuoi_thang_n.py"], ""),
     ("MUSE 3.2 kiểm khung thời gian: đột biến trên 120 câu YAML", ["tests/test_kiem_khung_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2-R chấp nhận (ATDD): understand_time, cổng, time_window, sản lượng trong ngày, 3 câu thật", ["tests/test_32r_acceptance.py"], ""),
     ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""), 
+    ("KHOAN-KHONG-CO-HOI-LAI-SUA-V1: không nêu kỳ -> menu kỳ chung, lý do tầng 2 giữ câu riêng", ["tests/test_khong_co_hoi_lai.py"], ""), 
     ("MUSE 3.2-R vòng 3: nối tầng 1 -> tầng 4 cho dau_ca -> het_ca", ["tests/test_32r_a_v3.py"], ""),
     ("MUSE 3.2-R v2: ca qua đêm het_ca, pi_window Hàn trần, lỗi lạ ra câu báo lỗi", ["tests/test_32r_b_v2.py"], ""), 
     ("MUSE 3.2-R v3: dau_ca -> het_ca past-day full shift, no calendar -> ca_chua_co_lich, calendar failure -> MES error", ["tests/test_32r_b_v3.py"], ""), 

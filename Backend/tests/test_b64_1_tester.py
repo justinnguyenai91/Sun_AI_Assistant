@@ -27,6 +27,7 @@ from app import app as appmod  # noqa: E402
 from app.adapters import mes_api_adapter as ad  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402  # E301: dat khung_luot cho ca resolver phan_1
 from app.planner.query_builder import QueryBuilder  # noqa: E402
 from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
@@ -142,7 +143,18 @@ def phan_1():
                 tag = "%s | %s" % (today, q)
                 f = te.find(q, today)
                 check("find " + tag, f and (f["from"], f["to"]) == want, f)
+                # E301/B5: resolver reads its period from the frame now;
+                # pass the expected range as a khoang frame (INPUT only).
+                _ff, _ft = want
+                _fy, _fm, _fd = (int(x) for x in _ff.split("-"))
+                _ty, _tm, _td = (int(x) for x in _ft.split("-"))
+                ts._khung_luot.set({"thoi_gian": {"kieu": "khoang",
+                    "tu": {"kieu": "ngay_ten", "ngay_nguyen_van": str(_fd),
+                           "thang_nguyen_van": str(_fm), "nam_nguyen_van": str(_fy)},
+                    "den": {"kieu": "ngay_ten", "ngay_nguyen_van": str(_td),
+                            "thang_nguyen_van": str(_tm), "nam_nguyen_van": str(_ty)}}})
                 r = tr_res("lỗi " + q)
+                ts._khung_luot.set(None)
                 check("resolver " + tag, isinstance(r, dict) and (r.get("from"), r.get("to")) == want, r)
                 check("qb " + tag, qq(tr) == want, qq(tr))
                 check("adapter template " + tag, adapter_template(tr) == want, adapter_template(tr))

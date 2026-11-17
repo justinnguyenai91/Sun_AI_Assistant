@@ -244,7 +244,7 @@ VIET_TAY = [
                                                         "ngay": {"vi_tri": "truoc"}}, {"lich": "LICH_8H"},
      {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}),
     # ---- gan_day: tru lui theo lich
-    ("gan_day 1 tuan", "gan_day", gan("1 tuần gần đây", "tuan", "1 tuần"), {}, {"from": "2026-10-14", "to": "2026-10-21"}),
+    ("gan_day 1 tuan", "gan_day", gan("1 tuần gần đây", "tuan", "1 tuần"), {}, {"from": "2026-10-15", "to": "2026-10-21"}),
     ("gan_day 30 ngay qua thang", "gan_day", gan("30 ngày qua", "ngay", "30 ngày"), {}, {"from": "2026-09-22", "to": "2026-10-21"}),
     ("gan_day [bien 12->1] 3 ngay", "gan_day", gan("3 ngày gần đây", "ngay", "3 ngày"), {"hom_nay": "2027-01-02"},
      {"from": "2026-12-31", "to": "2027-01-02"}),

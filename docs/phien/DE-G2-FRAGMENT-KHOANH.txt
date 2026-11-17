@@ -1,0 +1,7 @@
+KHOAN-G2-FRAGMENT-KHOANH (M4) — KHOANH 0$ NGAN, CHI DOC (GS E511: kiem tai khoan M4). Mot nhom (E84). Khong sua file. Muc tieu < 10 phut.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + de nay).
+CAU HOI: test_g2_kind_by_context ca F_fragment_not_followup_stays_topic (~:482) HONG 1/171 o nhieu lan. 1) Dau vao, ky vong, thuc te, duong ma (file:dong). 2) Test cu sai (luat GS nao doi) hay san pham hong (file:dong, huong sua 0 doc cau)? 3) 1 dong de xuat.
+FILE SO HUU: khong. XONG.txt <= 2000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -6,12 +6,36 @@ from . import time_expressions
 from .domain_registry import get_registry
 from .scope_filters import extract_scope_filters, is_factory_code
 
-# Muc trong time_expressions.yaml -> goi y do min khi gom theo thoi gian
-_TE_DATE_KEYS = {"date_range", "day_full", "day_month", "weekday_last_week", "sunday_last_week",
-                 "weekday_this_week"}
-_TE_MONTH_KEYS = {"this_month", "last_month", "month_year", "month_last_year", "month",
-                  "month_to_date", "since_month"}
-_TE_YEAR_KEYS = {"this_year", "last_year", "year_to_date", "next_year", "year_before_last"}  # B65-8: + nam sau / nam kia
+def _hint_for_frame_result(result):
+    """Granularity hint for a doi_moc result, from its date range only.
+
+    A single day is a date, exactly one calendar month is a month, exactly
+    one calendar year is a year; any other span carries no hint. The detail
+    kind (do_chi_tiet) is not read: two results with the same kind can cover
+    different spans, and only the span decides the grouping default.
+    """
+    if not isinstance(result, dict):
+        return None
+    _from = str(result.get("from") or "")[:10]
+    _to = str(result.get("to") or "")[:10]
+    if not _from or not _to:
+        return None
+    if _from == _to:
+        return "date"
+    try:
+        from datetime import date as _hint_date
+        import calendar as _hint_calendar
+        _f = _hint_date.fromisoformat(_from)
+        _t = _hint_date.fromisoformat(_to)
+    except Exception:  # noqa: BLE001 - unparsable range carries no hint
+        return None
+    if (_f.day == 1 and _f.year == _t.year and _f.month == _t.month
+            and _t.day == _hint_calendar.monthrange(_t.year, _t.month)[1]):
+        return "month"
+    if (_f.year == _t.year and _f.month == 1 and _f.day == 1
+            and _t.month == 12 and _t.day == 31):
+        return "year"
+    return None
 
 
 
@@ -199,36 +223,90 @@ class SemanticResolver:
         _inherited_range = None
 
         # ============================================================
-        # MOC THOI GIAN trong cau (da viet lai): mot nguon duy nhat
-        # config/time_expressions.yaml. Truoc day ~250 dong regex rieng o day,
-        # lech voi lop chon cong cu va buoc hoi lai. B64-5: bo not phan trung (tuan ISO,
-        # quy 2025-Q1, khoang thang ISO / MM/YYYY, truoc/sau ngay theo date.today UTC) — YAML da hieu.
+        # Frame period (B5): the ONLY period source is the turn frame
+        # (khung_luot, the ticket of the ORIGINAL question) resolved by
+        # doi_moc. The rewritten text and the original text are never
+        # read for a period here: the rewriter may drop a month or
+        # invent "today", and the LLM may leave "today" out. The old
+        # find() calls on both texts are deleted, not moved.
         # ============================================================
-        _te = time_expressions.find(raw)
-        if _te:
-            time_range = {"from": _te["from"], "to": _te["to"]}
-            _k = _te["key"]
-            if _k in _TE_DATE_KEYS:
-                time_granularity_hint = "date"
-            elif _k in _TE_MONTH_KEYS:
-                time_granularity_hint = "month"
-            elif _k in _TE_YEAR_KEYS:
-                time_granularity_hint = "year"
+        _frame = {}
+        _frame_time = None
+        _frame_hoi_lai = None
+        _frame_has_chieu = False
+        _frame_chieu = []
+        try:
+            from .tool_selector import khung_luot as _khung_luot_fn
+            _frame = _khung_luot_fn() or {}
+        except Exception:  # noqa: BLE001 - no frame available: fall through
+            _frame = {}
+        if isinstance(_frame, dict):
+            _frame_time = _frame.get("thoi_gian") if isinstance(_frame.get("thoi_gian"), dict) else None
+            if "chieu" in _frame:
+                _frame_has_chieu = True
+                _frame_chieu = [str(d) for d in (_frame.get("chieu") or [])
+                                if isinstance(d, str) and d]
+            elif _frame:
+                logging.getLogger(__name__).info(
+                    "Frame has no chieu field; time grouping defaults to no split")
+        if isinstance(_frame_time, dict):
+            _tg_kieu = str(_frame_time.get("kieu") or "")
+            _tg_phrase = _frame_time.get("nguyen_van") if isinstance(_frame_time.get("nguyen_van"), str) else ""
+            if _tg_kieu == "khong_ro":
+                _frame_hoi_lai = {"hoi_lai": "khong_ro", "nguyen_van": _tg_phrase, "phrase": _tg_phrase}
+            elif _tg_kieu == "khong_co":
+                pass  # No period stated; inherit or ask below, never guess one.
+            elif _tg_kieu:
+                _ent_for_time = str(intent.get("entity") or "").strip()
+                if not _ent_for_time or _ent_for_time not in registry.known_entities():
+                    _ent_for_time = str(registry.canonical_entity(str(raw), fallback=None) or "")
+                _loai_so = None
+                if _ent_for_time:
+                    try:
+                        from .tool_selector import _loai_so_tang2
+                        _loai_so = _loai_so_tang2({"entity": _ent_for_time}, None, registry)
+                    except Exception:  # noqa: BLE001 - no kind: frame unreadable
+                        _loai_so = None
+                if _loai_so is None:
+                    logging.getLogger(__name__).info(
+                        "Frame period unreadable without loai_so for entity %s", _ent_for_time or "(unknown)")
+                else:
+                    _doi_moc = None
+                    try:
+                        from app.dw import gio_vn as _gio_vn
+                        from .kieu_thoi_gian import doi_moc as _doi_moc
+                    except Exception:  # noqa: BLE001 - resolver unavailable: no frame period
+                        _doi_moc = None
+                    if _doi_moc is not None:
+                        try:
+                            _now = _gio_vn.bay_gio()
+                            _res = _doi_moc(_frame_time, _now.date(), _now, _loai_so)
+                        except Exception as _e:  # noqa: BLE001 - doi_moc raises HoiLai
+                            _res = _e
+                        if isinstance(_res, dict) and _res.get("from") and _res.get("to"):
+                            time_range = {"from": str(_res["from"])[:10], "to": str(_res["to"])[:10]}
+                            time_granularity_hint = _hint_for_frame_result(_res)
+                        elif _res is not None and hasattr(_res, "ly_do"):
+                            _frame_hoi_lai = {"hoi_lai": str(_res.ly_do),
+                                              "nguyen_van": _tg_phrase, "phrase": _tg_phrase}
+                        else:
+                            logging.getLogger(__name__).info(
+                                "Frame period unresolvable (%s); asking back instead of guessing",
+                                type(_res).__name__ if _res is not None else "None")
 
-        # Trung tam da thay cum thoi gian ma khong doc chac ("tuan 53 nam 2027" khong ton tai,
-        # "tuan 3 thang 9", "tuan 1 va tuan 6 nam 2026") -> phai HOI LAI. Cac nhanh du phong ben
-        # duoi chi nhin "<so> <don vi>" nen nuot con so cua cum do thanh "53 nam gan nhat" /
-        # "3 thang gan nhat" (B64-5 tester), va ke thua ky cu cung lang le thay cau nguoi dung.
-        # B64-5 v3: xet ca CAU GOC nguoi dung go (original_input). Luot tiep noi, raw la ban VIET LAI:
-        # bo viet lai tung bien "tuan 53 nam 2027" thanh "53 nam gan nhat" -> ky bia. Cau goc co cum
-        # hoi_lai thi ca ky chua ro, bo luon moc ma ban viet lai sinh ra.
+        # Ambiguity guard (B64-5 v3, kept in narrowed form): the shared time
+        # layer may flag a period phrase in either text as hoi_lai ("tuan 53
+        # nam 2027" does not exist, "tuan 3 thang 9", ...). That flag NEVER
+        # clears a frame period and NEVER supplies a period: the frame is
+        # authoritative, and an ambiguous original question already arrives
+        # as khung.thoi_gian kieu=khong_ro. It only blocks the saved-context
+        # inheritance further below, so an unreadable phrase cannot silently
+        # borrow the previous turn's period.
         _goc_tg = str(request.get("original_input") or "") if isinstance(request, dict) else ""
         _hoi_lai_tg = any(
             x.get("loai") == "hoi_lai"
             for c in (raw, _goc_tg) if c
             for x in time_expressions.hieu_thoi_gian(c))
-        if _hoi_lai_tg:
-            time_range, time_granularity_hint = None, None
 
         # B64-1: bo hai nhanh du phong "<so> <don vi> [gan nhat]" -> {value, unit}. "N don vi gan
         # nhat" trung tam da doc (last_n, thang lich); "N thang/nam" tron thi trung tam danh hoi_lai
@@ -252,7 +330,7 @@ class SemanticResolver:
             # duoc (Groq 429) tung khien truy van MES KHONG co from/to -> tra ve
             # toan bo du lieu (371 dong) nhung trinh bay nhu cua ky dang xem.
             sc = request.get("_saved_context") if isinstance(request, dict) else None
-            if (not _hoi_lai_tg and isinstance(sc, dict)
+            if (_frame_hoi_lai is None and not _hoi_lai_tg and isinstance(sc, dict)
                     and sc.get("last_time_from") and sc.get("last_time_to")):
                 params["time_range"] = {"from": str(sc["last_time_from"])[:10],
                                         "to": str(sc["last_time_to"])[:10]}
@@ -278,16 +356,14 @@ class SemanticResolver:
                 logging.getLogger(__name__).info(
                     "Chieu nhom theo cau goc: them %s -> %s", _add, group_by)
 
-        # "tháng 3 thì sao ?" — "tháng 3" o day la BO LOC thoi gian, khong phai
-        # chieu nhom. registry.parse_group_by bat chu "tháng" nen tra ve ['month'],
-        # khien cau hoi ve DUNG MOT THANG bi gom lai con 1 dong vo nghia.
-        # Chi giu 'month' khi nguoi dung noi ro "theo tháng" / "by month".
+        # A bare month word is a time FILTER, not a grouping dimension:
+        # registry.parse_group_by catches "thang" and returns ['month'],
+        # which would collapse a question about ONE month into one row.
+        # Keep 'month' only when the ticket asked for a month split
+        # (frame chieu carries ticket_schema chia_theo).
         if group_by == ["month"] and isinstance(time_range, dict):
             _f, _t = str(time_range.get("from") or "")[:7], str(time_range.get("to") or "")[:7]
-            _explicit = re.search(
-                r"((theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?(th[aá]ng|thang)|by\s+(each\s+)?month|hang\s*th[aá]ng)",
-                raw, re.IGNORECASE)
-            if _f and _f == _t and not _explicit:
+            if _f and _f == _t and "month" not in _frame_chieu:
                 group_by = []
 
         # N9-B93C: a bare time word inside a single-bucket time filter is
@@ -306,21 +382,15 @@ class SemanticResolver:
         # keep [month, processType] and stay unsupported, as before.
         if isinstance(group_by, list) and len(group_by) > 1 and isinstance(time_range, dict):
             # Time-grouping law: explicit grouping is read ONLY from the
-            # shared time layer. hieu_thoi_gian() marks a grouping request
-            # as loai 'chia_nhom' (key day/week/month/quarter/year),
-            # while a plain time filter is loai 'moc'. No local time
-            # regex lives here: every grouping phrase, including
-            # standalone frequency words (monthly, hang thang),
-            # must come from config/time_expressions.yaml group_units.
-            _explicit_groups = set()
-            try:
-                _chia_map = {'day': 'date', 'week': 'week', 'month': 'month', 'quarter': 'quarter', 'year': 'year'}
-                for _src in (raw, _o_txt):
-                    for _el in time_expressions.hieu_thoi_gian(_src or ''):
-                        if _el.get('loai') == 'chia_nhom' and _el.get('key') in _chia_map:
-                            _explicit_groups.add(_chia_map[_el['key']])
-            except Exception:
-                _explicit_groups = set()
+            # ticket's split field (ticket_schema chia_theo, carried on
+            # the frame as chieu). A plain time filter in the text is not
+            # a grouping request, and no grouping phrase is read from
+            # either the rewritten or the original text here. The old
+            # hieu_thoi_gian() chia_nhom read is deleted for the same
+            # reason: the ticket field already says whether the user
+            # asked for a split, so the text read is redundant.
+            _explicit_groups = {d for d in _frame_chieu
+                                if d in ("month", "week", "quarter", "year", "date")}
             _range_from = str(time_range.get('from') or '')[:10]
             _range_to = str(time_range.get('to') or '')[:10]
             try:
@@ -691,48 +761,26 @@ class SemanticResolver:
             params["group_by"] = []
             params["_list_detail"] = True
 
-        # Moc thoi gian neu trong cau GOC luon thang bo viet lai / LLM (bo viet lai
-        # co the xoa "in August 2026", LLM co the bo trong "hom nay"). Mot nguon
-        # duy nhat: config/time_expressions.yaml (ca thi hien tai "dang chay" = hom nay).
-        if _orig_txt:
-            _o_range = time_expressions.find(_orig_txt)
-            if _o_range:
-                _o_range = {"from": _o_range["from"], "to": _o_range["to"]}
-                if params.get("time_range") != _o_range:
-                    logging.getLogger(__name__).info(
-                        "Moc thoi gian theo cau goc: %s..%s (thay cho %s)",
-                        _o_range["from"], _o_range["to"], params.get("time_range"))
-                    params["time_range"] = _o_range
-                # Ky 1 ngay ("hom nay", "dang chay") ma bo viet lai them "thang nay"
-                # -> chieu gom theo thang/tuan vo nghia, tru khi nguoi dung noi ro.
-                _gb0 = params.get("group_by") or []
-                if isinstance(_gb0, str):
-                    _gb0 = [_gb0]
-                _tdims = [d for d in _gb0 if d in ("month", "week", "year", "quarter")]
-                if (_o_range["from"] == _o_range["to"] and _tdims
-                        and not re.search(r"theo\s*(th[aá]ng|tu[aầ]n|n[aă]m|qu[yý])|by\s*(month|week|year|quarter)",
-                                          _orig_txt, re.IGNORECASE)):
-                    params["group_by"] = [d for d in _gb0 if d not in _tdims]
-                    logging.getLogger(__name__).info("Ky 1 ngay -> bo chieu thoi gian %s", _tdims)
-            else:
-                time_expressions.log_if_unmatched(_orig_txt)
+        # The old original-text override (find #18) is deleted, not moved:
+        # the frame already carries the ORIGINAL question's period, so
+        # re-reading the original text can only reintroduce the period
+        # the rewriter dropped or the LLM left out. Its single-day cut of
+        # month/week/year groupings is subsumed by the frame-based
+        # single-bucket blocks above, which read the same time_range.
 
-        # "so sanh thang 7 VA thang 8" = muon SO SANH: khoang ngay da do
-        # time_expressions (muc month_span) tinh, o day chi them chieu gom theo thang.
-        # Khac voi "tu thang 1 den thang 8" (mot khoang) — khong them chieu thang.
-        if _orig_txt and "symptom" not in (params.get("group_by") or []):
-            _ms = {int(x) for x in re.findall(r"(?:th[aá]ng|thang)\s*(\d{1,2})", _orig_txt)
-                   if 1 <= int(x) <= 12}
-            _listed = re.search(
-                r"(?:th[aá]ng|thang)\s*\d{1,2}(?:\s*/\s*\d{4})?[^\d]{0,12}(?:v[aà]|and|&|,)\s*"
-                r"(?:th[aá]ng|thang)?\s*\d{1,2}", _orig_txt, re.IGNORECASE)
-            if len(_ms) >= 2 and _listed:
-                logging.getLogger(__name__).info("Cau goc liet ke nhieu thang %s -> gom theo thang", sorted(_ms))
-                _gb = params.get("group_by") or []
-                if isinstance(_gb, str):
-                    _gb = [_gb]
-                if "month" not in _gb:
-                    params["group_by"] = list(_gb) + ["month"]
+        # A month comparison ("July AND August") wants a month split. The
+        # split comes from the ticket's chieu field (ticket_schema
+        # chia_theo), never from counting month words in the original text:
+        # the ticket already says whether the user asked to split by month,
+        # and a bare two-month range ("from January to August", one span)
+        # is not a split request.
+        if "month" in _frame_chieu and "symptom" not in (params.get("group_by") or []):
+            _gb = params.get("group_by") or []
+            if isinstance(_gb, str):
+                _gb = [_gb]
+            if "month" not in _gb:
+                logging.getLogger(__name__).info("Ticket chieu asks month split -> group by month")
+                params["group_by"] = list(_gb) + ["month"]
 
         if _inherited_range is not None and params.get("time_range") is _inherited_range:
             # H67 (MUSE-R-1BF3 S1): the saved period may be a planned turn's full month; cut it for actual figures,
@@ -741,12 +789,50 @@ class SemanticResolver:
             _f, _t = cut_open_period_for_entity(_inherited_range["from"], _inherited_range["to"], intent.get("entity"))
             params["time_range"] = {"from": _f, "to": _t}
 
+        # Ask-back (B5): no period from any non-text source (frame, context
+        # passthrough, saved inheritance) on a turn that needs one. The
+        # signal rides on the plan as time_result. With a real tier-2
+        # reason (_frame_hoi_lai) it keeps the {hoi_lai, nguyen_van,
+        # phrase} shape _validate produces and app._hoi_ky renders
+        # (ontology khung.thoi_gian_hoi_lai maps the reason). With no
+        # reason at all it is {kieu: "khong_co"} (the tool_selector
+        # precedent), so app._hoi_ky falls through to the generic period
+        # menu instead of the unclear-period question with an empty
+        # phrase. The user-facing gate is app._needs_period_question:
+        # with a ticket it asks from the ticket's time_result /
+        # khung.thoi_gian, and with no ticket at all (selector off,
+        # resolver path) it asks by E158.
+        _ask_back_result = None
+        _has_period = bool(params.get("time_range")) or bool(params.get("from") and params.get("to"))
+        if not _has_period:
+            _is_data_turn = (
+                str(intent.get("intent") or "") in ("query", "statistic")
+                or bool(params.get("metrics"))
+                or str(intent.get("entity") or "") in registry.known_entities())
+            if _is_data_turn:
+                if _frame_hoi_lai is None:
+                    # No tier-2 reason at all: no period was ever stated.
+                    # Use the {kieu: "khong_co"} shape (tool_selector
+                    # precedent) so app._hoi_ky renders the generic
+                    # period menu, not the unclear-period question with
+                    # an empty phrase.
+                    _ask_back_result = {"kieu": "khong_co"}
+                    _reason = "khong_co"
+                else:
+                    _reason = _frame_hoi_lai.get("hoi_lai") or "khong_ro"
+                    _phrase = _frame_hoi_lai.get("nguyen_van") or ""
+                    _ask_back_result = {"hoi_lai": _reason, "nguyen_van": _phrase, "phrase": _phrase}
+                logging.getLogger(__name__).info(
+                    "No period from frame, context or saved context -> ask back (%s)", _reason)
+
         out = {
             "intent": intent.get("intent"),
             "entity": intent.get("entity"),
             "raw_query": raw,
             "params": params,
         }
+        if _ask_back_result is not None:
+            out["time_result"] = _ask_back_result
         if (_prio and out["entity"] == _prio) or (_locked_entity and out["entity"] == _locked_entity):
             # DecisionEngine tu doan lai entity tu cau DA VIET LAI -> phai khoa lai.
             out["entity_locked"] = True

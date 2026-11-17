@@ -1655,10 +1655,16 @@ def _doi_ca(tg: Dict[str, Any], ngay: date, lich_entry: Any, bay_gio: datetime) 
 
 def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[str, Any]:
     so = _ints(tg.get("so_nguyen_van"))
+    don_vi = tg.get("don_vi")
     if not so or so[0] < 1:
+        # GS E473: a bare thang/tuan with no count is the previous full
+        # calendar period, not an ask-back. Reuse the existing ky_lich path.
+        if don_vi in ("thang", "tuan"):
+            rg = _ky_lich_range(don_vi, "truoc", hom_nay)
+            if rg is not None:
+                return _ket_qua(rg[0], rg[1], "gan_day:%s" % don_vi, "khung")
         raise HoiLai("so_la")
     n = so[0]
-    don_vi = tg.get("don_vi")
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
         # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
@@ -1668,9 +1674,15 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
         # GS E472 #2: "N ngay qua / last N days" counts today: today-(n-1)..today.
         return _ket_qua(hom_nay - timedelta(days=n - 1), hom_nay, "gan_day:ngay", "khung")
     if don_vi == "tuan":
-        return _ket_qua(hom_nay - timedelta(weeks=n), hom_nay, "gan_day:tuan", "khung")
+        # GS E483: back N calendar weeks + 1 day, same as last_n_range.
+        return _ket_qua(hom_nay - timedelta(days=7 * n - 1), hom_nay, "gan_day:tuan", "khung")
     if don_vi == "thang":
-        return _ket_qua(time_expressions._shift_months(hom_nay, -n), hom_nay, "gan_day:thang", "khung")
+        # GS E483: back N calendar months + 1 day; _shift_months clamps a
+        # short month (31/3 back 1 month -> 28/2, +1 day -> 1/3).
+        return _ket_qua(time_expressions._shift_months(hom_nay, -n) + timedelta(days=1), hom_nay, "gan_day:thang", "khung")
+    if don_vi == "nam":
+        # GS E483, same path as thang: back N calendar years + 1 day.
+        return _ket_qua(time_expressions._shift_months(hom_nay, -12 * n) + timedelta(days=1), hom_nay, "gan_day:nam", "khung")
     raise HoiLai("don_vi_la")
 
 
