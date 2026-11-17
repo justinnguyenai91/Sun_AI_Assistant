@@ -1,0 +1,17 @@
+KHOAN-HAM-CHET-V3B-SUA (M2) — vong SUA 0$ (GS E516/E489; ke hoach HAM-CHET-KE-HOACH-KHOANH-V1 cua M3, phan kvn). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + AP G2-M2-DO / HAM-CHET-V1 / TRAN-KHOI / G12 + de nay). Ke hoach goc: /srv/muse/outbox/KHOAN-HAM-CHET-KE-HOACH-KHOANH-V1/XONG.txt (muc 1 dong kvn, muc 3 'FILE CHET CA FILE') — so dong cua goc cu, DO LAI.
+VIEC:
+- Xoa ca file Backend/app/planner/khung_vat_ngay.py NEU grep toan Backend/app (import, import dong, importlib, chuoi 'khung_vat_ngay', getattr) = 0 caller san xuat. Con caller -> DUNG, CAN-S2.
+- Xoa file test chi ghim kvn: test_b70b_vat_ngay_muse.py, test_c16v2_tester.py, test_muse_c16_tester.py — kiem tung file: CHI khi moi ca trong file deu ghim kvn; file co ca khac -> chi xoa ca kvn.
+- run_all.py: bo cac dong + muc timeout cua file test da xoa (khong dong dong khac).
+- Bo hash/tham chieu kvn trong test_bai59_chap_nhan.py va _bai56_viet_ngoai_le.py (chi dong kvn; neu do la ghim hash ca thu muc -> ghi so truoc/sau, giai thich).
+- GIU: ontology/yaml time_window_vat_ngay (GS quyet rieng), hieu_cau.kiem_khung_thoi_gian.
+NGOAI VONG: app.py, chi_ra_top.py, dinh_tuyen.py (M4 giu), tool_selector.py, tools.yaml, domain_registry.py, test_b65_4d.py.
+TEST: KHONG dong test_32r*, acceptance_70, test_70, CT-*, fixture_duyet — ghim kvn thi DUNG, CAN-S2. Comment o cho sua: 'HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller'.
+GUARD (goc vs patch, ten SAI giong het): test_bai59_chap_nhan, _bai56_viet_ngoai_le (neu chay duoc), test_hieu_cau_thoi_gian, test_kieu_thoi_gian_chap_nhan, test_ngay_tuan, test_dinh_tuyen_chung, test_select_schema, test_pr_prompt_build, test_32r_acceptance; python tests/run_all.py --liet-ke (hoac doc danh sach) khong con ten file da xoa. Van tay prompt truoc = sau.
+DOT BIEN: them 'import app.planner.khung_vat_ngay' tam vao app.py -> ImportError bi bat o it nhat 1 bo; hoan nguyen.
+FILE SO HUU (ca file): Backend/app/planner/khung_vat_ngay.py (xoa), 3 file test tren (xoa), Backend/tests/run_all.py, Backend/tests/test_bai59_chap_nhan.py, Backend/tests/_bai56_viet_ngoai_le.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 4500 ky tu: file xoa | caller kiem | test doi; guard; dot bien; van tay; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh.
