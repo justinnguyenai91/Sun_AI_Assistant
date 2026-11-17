@@ -1,0 +1,14 @@
+KHOAN-DO-SAN-TEST-SUA (M2) — LUOT 2, SUA hep 1 file. 0$. Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= goc luot 1 2926a39faf70 + commit luot 1 cua ban 3cc0e0db + de nay).
+S2 CHAM LUOT 1 (.venv tren 113): b53 12->0, b65 4->1 (T9n), hieu 5->0; 13 bo guard 0 SAI moi. DUNG, tru MOT diem:
+- H2 'ke hoach schema -> equipment, khong equipmentCode' la GHIM LOI SO. tool_selector.to_semantic_plan chi nang args.equipment thanh params['equipmentCode'] khi ma co trong cau; chinh comment B53e2 o do noi 'equipment' mot minh KHONG loc dong. Cau 'may do dung bao nhieu lan?' sau bang top may -> so tra ra la cua CA nha may, khong phai may TMS-022-0001. 1B.5 bo viet lai cau (dung), nhung khong vi the ma so duoc phep sai pham vi.
+VIEC:
+1) Trong Backend/tests/test_b53e234_ngu_canh.py: tra check H2 schema ve ky vong san pham DUNG: sp['params'].get('equipmentCode') == 'TMS-022-0001' (bo loc dong theo may cua phieu). De no HONG tren goc, them comment tieng Anh: 'B-3 product bug: after 1B.5 the ticket equipment code is no longer promoted to the equipmentCode row filter when the code is not in the question text; fix belongs to tool_selector.to_semantic_plan (code from ticket matching the previous table / saved top), not to this test.' KHONG sua file san pham.
+2) Giu nguyen moi phan khac cua luot 1 (E1/E2, H1, H2 'nhan cau goc', H2 'planner nhan ma tu phieu', H11/H11c, b65, hieu).
+3) Chay lai 3 bo (python cua ws + stub groq_keys tam, xoa truoc commit): ky vong b53 HONG 1 (dung H2 schema), b65 HONG 1 (T9n), hieu DAT.
+4) Nop MOT patch gop luot 1 + luot 2 tren 2926a39faf70 (git format-patch tu 2926a39faf70).
+FILE SO HUU: Backend/tests/test_b53e234_ngu_canh.py, Backend/tests/test_b65_4_tester.py, Backend/tests/test_hieu_cau_thoi_gian.py (chi file dau duoc sua luot nay). Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 3000 ky tu: diff check H2, ket qua 3 bo, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh.
