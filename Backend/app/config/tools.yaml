@@ -203,8 +203,22 @@ tools:
     entity: mes_screen
     metrics: []
     desc: "So lieu DOC TREN MOT MAN HINH MES: nguoi dung neu man hinh bang ten menu hoac ma man hinh; chi doc dung man hinh do"
-    contract: "It returns the values shown on one MES screen. Use it when the question names a screen by code (such as PP01010101), by menu name, or as the screen a value is shown on. Do not use it when no screen is named, because san_luong reports production figures from the underlying data instead. Write screen exactly as the user wrote it."
+    contract: "It returns values on one MES screen. Use it when a screen is named. Do not use it with no screen, because san_luong reports production instead."
     requires_flag: HOI_MAN_HINH
     extra:
       screen: "the menu name or screen code exactly as the user wrote it"
+    group_by: []
+
+  # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: list the MES screens the asking user may view.
+  # The same branch also answers one-screen permission when the ticket names a screen:
+  # extra.screen is kept by _validate only as a verbatim span of the question (same
+  # rule as man_hinh); a missing or non-verbatim screen still answers as the list.
+  - name: danh_sach_man_hinh
+    entity: mes_screen
+    metrics: []
+    desc: "Danh sach man hinh MES nguoi hoi DUOC xem; hoi quyen 1 man hinh thi tra co/khong"
+    contract: "It lists viewable screens. Use it when asked which screens may be viewed. Do not use it for numbers on a screen, because man_hinh reads it instead."
+    requires_flag: HOI_MAN_HINH
+    extra:
+      screen: "a screen code or name"
     group_by: []

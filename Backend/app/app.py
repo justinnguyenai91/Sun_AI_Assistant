@@ -5381,6 +5381,122 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "session_id": session_id,
                 })
 
+        # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: list the MES screens the asking user
+        # may view. The same branch answers one-screen permission when the
+        # ticket names a screen. The role fetch uses the asking user's own
+        # token (never a service token); no MES data API is read. Flag off
+        # -> fall through to the pre-411C unsupported path, like man_hinh;
+        # no email -> the fixed "list could not be retrieved" sentence
+        # (rule 2), with no service call at all.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "danh_sach_man_hinh":
+            from app.mes_screens import read_client as _ds_rc
+            from app.mes_screens import screen_service as _ds_ss
+            _ds_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+            _ds_email = str(user_id or "").strip()
+            if _ds_rc.hoi_man_hinh_enabled() and "@" not in _ds_email:
+                _ds_txt = ktl.cau_man_hinh_duoc_xem_chan("no_user_email", locale)
+                kiem_so.ghi_nguon(van_ban=_ds_txt)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                    "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {}},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _ds_txt,
+                    "session_id": session_id,
+                })
+            if _ds_rc.hoi_man_hinh_enabled() and "@" in _ds_email:
+                _fc_ds = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
+                if not _fc_ds or not _is_fc(_fc_ds):
+                    ask = _hoi_nha_may(locale)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                    return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                            "needs_factory": True}
+                from app.planner.factory_registry import api_code as _ds_api_code
+                _ds_factory = _ds_api_code(_fc_ds)
+                try:
+                    _ds_headers = {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}
+                    _ds_span = str(_ds_args.get("screen") or "").strip()
+                    if _ds_span:
+                        _ds_kq = await _ds_ss.check_one_screen(
+                            _ds_span, _ds_factory, _ds_email, _ds_headers)
+                    else:
+                        _ds_kq = await _ds_ss.list_viewable_screens(
+                            _ds_factory, _ds_email, _ds_headers)
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except MesAuthError as e:
+                    return await _tra_loi_mes_auth(e)
+                if _ds_kq.get("kind") == "ready" and "screens" in _ds_kq:
+                    # List answer: grouped Name (CODE) lines from layer C.
+                    _ds_rows = [r for r in (_ds_kq.get("screens") or []) if isinstance(r, dict)]
+                    _ds_txt = ktl.dong_bang_man_hinh_duoc_xem(_ds_rows, locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
+                    _ds_dec = {"mode": "table", "viz": "table", "target": None, "entity": "mes_screen",
+                               "filters": {"factoryCode": _fc_ds}}
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "query", "source": "danh_sach_man_hinh"},
+                        "decision": _ds_dec,
+                        "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "ready":
+                    # One-screen answer: yes/no from layer C.
+                    _ds_entry = _ds_kq.get("entry") or {}
+                    _ds_name = str(_ds_entry.get("name") or "").strip()
+                    _ds_code = str(_ds_kq.get("screen") or "").strip()
+                    _ds_show = "%s (%s)" % (_ds_name, _ds_code) if _ds_name else _ds_code
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_quyen(_ds_show, bool(_ds_kq.get("allowed")), locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "empty":
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_rong(locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "ask":
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_khong_ro(str(_ds_kq.get("screen") or _ds_span or ""), locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                # blocked (role_unknown / role_error / ...): one fixed sentence, no numbers.
+                _ds_txt = ktl.cau_man_hinh_duoc_xem_chan(str(_ds_kq.get("reason") or ""), locale)
+                kiem_so.ghi_nguon(van_ban=_ds_txt)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                    "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _ds_txt,
+                    "session_id": session_id,
+                })
+
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
         # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":

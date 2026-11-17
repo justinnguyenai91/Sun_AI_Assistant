@@ -453,6 +453,65 @@ def cau_man_hinh_ly_do(fields, screen, params, locale):
     return cau("screen_why", locale, fields=fields, screen=screen, params=params)
 
 
+# ---------------------------------------------------------------- KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: viewable-screen list (layer C)
+# The app.py danh_sach_man_hinh branch calls these builders with the
+# structured result of screen_service.list_viewable_screens /
+# check_one_screen. Every user-facing sentence lives in _CAU below (vi/en/ko
+# triples in this file, following the pattern of the other _CAU entries);
+# the builders only pick the sentence and fill it with data values (screen
+# name/code, role path). Menu names come from menu_en as-is; a missing
+# menu_en shows the code plus the role path, never an invented name.
+
+def dong_bang_man_hinh_duoc_xem(entries, locale):
+    """List text for viewable screens: lead sentence, grouped Name (CODE) lines.
+
+    Entries are already sorted by (group, name, code). A group header is the
+    group's first menu segment; an entry without a name shows CODE (role path).
+    """
+    lines = [cau("danh_sach_man_hinh", locale)]
+    group = None
+    for e in (entries or []):
+        if not isinstance(e, dict):
+            continue
+        g = str(e.get("group") or "").strip()
+        if g != group:
+            group = g
+            if g:
+                lines.append(g + ":")
+        name = str(e.get("name") or "").strip()
+        code = str(e.get("code") or "").strip()
+        path = str(e.get("role_path") or "").strip()
+        if name:
+            lines.append("%s (%s)" % (name, code))
+        elif path:
+            lines.append("%s (%s)" % (code, path))
+        else:
+            lines.append(code)
+    return "\n".join(lines)
+
+
+def cau_man_hinh_duoc_xem_chan(reason, locale):
+    """Fixed sentence when the screen list could not be retrieved."""
+    return cau("danh_sach_man_hinh_loi", locale)
+
+
+def cau_man_hinh_duoc_xem_rong(locale):
+    """Fixed sentence when the role grants no viewable screen."""
+    return cau("danh_sach_man_hinh_rong", locale)
+
+
+def cau_man_hinh_duoc_xem_quyen(screen, allowed, locale):
+    """Yes/no sentence for one screen; screen is 'Name (CODE)' or a code."""
+    if allowed:
+        return cau("man_hinh_duoc_xem", locale, screen=screen)
+    return cau("man_hinh_khong_duoc_xem", locale, screen=screen)
+
+
+def cau_man_hinh_duoc_xem_khong_ro(screen, locale):
+    """Fixed sentence when the named screen is not in the catalog."""
+    return cau("man_hinh_khong_co", locale, screen=screen)
+
+
 # ---------------------------------------------------------------- BAI 56: MOT noi dung cau cho nguoi dung, du vi/en/ko
 # BAI 49 moi gom cau tra loi KHONG qua LLM ve hai noi; con lai app.py / chan_so / response_blocks / nguong_gia_dinh
 # van tu chon cau theo `is_vi` (ko lui im lang ve tieng Anh) va cau loi MES viet tay trung CAU_THEO_MA. Tu nay:
@@ -549,6 +608,26 @@ _CAU: Dict[str, tuple] = {
     "screen_source": _cau_chung("screen_source"),
     "screen_source_no_period": _cau_chung("screen_source_no_period"),
     "screen_why": _cau_chung("screen_why"),
+    # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: viewable-screen list answers (layer C).
+    # Korean is written with \u escapes (no literal Hangul in this file).
+    "danh_sach_man_hinh": ("Bạn được xem các màn hình sau:",
+                           "You can view the following screens:",
+                           "\ub2e4\uc74c \ud654\uba74\uc744 \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4:"),
+    "danh_sach_man_hinh_rong": ("Bạn chưa được cấp quyền xem màn hình nào.",
+                                "You have not been granted permission to view any screen.",
+                                "\ubcfc \uc218 \uc788\ub3c4\ub85d \ud5c8\uc6a9\ub41c \ud654\uba74\uc774 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "danh_sach_man_hinh_loi": ("Không lấy được danh sách màn hình.",
+                              "The screen list could not be retrieved.",
+                              "\ud654\uba74 \ubaa9\ub85d\uc744 \uac00\uc838\uc62c \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_duoc_xem": ("Bạn được xem màn hình %(screen)s.",
+                          "You can view screen %(screen)s.",
+                          "%(screen)s \ud654\uba74\uc744 \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_khong_duoc_xem": ("Bạn không được xem màn hình %(screen)s.",
+                                "You cannot view screen %(screen)s.",
+                                "%(screen)s \ud654\uba74\uc744 \ubcfc \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_khong_co": ("Không tìm thấy màn hình %(screen)s trong danh mục.",
+                          "Screen %(screen)s was not found in the catalog.",
+                          "\uce74\ud0c8\ub85c\uadf8\uc5d0\uc11c %(screen)s \ud654\uba74\uc744 \ucc3e\uc744 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
