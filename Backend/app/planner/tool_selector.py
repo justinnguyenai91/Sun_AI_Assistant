@@ -1635,16 +1635,32 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         _line_toks = _line_toks[1:]
     _line_c = _line_toks[0] if len(_line_toks) == 1 else ""
     if len(_line_c) >= 5 and any(c.isalpha() for c in _line_c) and any(c.isdigit() for c in _line_c):
+        def _line_in_catalogue(_code):
+            from .ten_goi_map import _load as _tg_load, tim_ten_goi as _tg_find
+            if any(str(m.get("ma") or "").upper() == _code
+                   for _items in _tg_load().values() for _k, _ms in _items for m in _ms
+                   if m.get("loai") == "line"):
+                return True
+            return bool(((_tg_find(_code, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
         _line_known = False
         try:
-            from .ten_goi_map import _load as _tg_load, tim_ten_goi as _tg_find
-            _line_known = any(str(m.get("ma") or "").upper() == _line_c
-                              for _items in _tg_load().values() for _k, _ms in _items for m in _ms
-                              if m.get("loai") == "line")
-            if not _line_known:
-                _line_known = bool(((_tg_find(_line_c, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
+            _line_known = _line_in_catalogue(_line_c)
         except Exception:  # noqa: BLE001 - no catalogue -> the shape alone does not prove a line is missing
             _line_known = True
+        if not _line_known:
+            # KHOAN-KO-MA-LATIN-LOP-CHAN-SUA-V1: the token may be a catalogue
+            # code glued to the Korean line type name (either side). Split it
+            # with the single shared script splitter (_split_latin_hangul);
+            # only when the Hangul part is a line type name is the bare Latin
+            # part looked up, and a catalogue hit keeps the line as that code.
+            _bare = _line_bare_code(_line_c)
+            if _bare:
+                try:
+                    if _line_in_catalogue(_bare):
+                        out["args"]["line"] = _bare
+                        _line_known = True
+                except Exception:  # noqa: BLE001 - no catalogue -> keep the old behaviour below
+                    pass
         if not _line_known:
             del out["args"]["line"]
             out.setdefault("missing", []).append("line")
@@ -3182,6 +3198,121 @@ def _restore_pending_machine_choice(frame: Any, obj: Any, ctx: Any) -> Any:
     return out
 
 
+def _is_hangul_char(ch):
+    """Hangul by code point (the M4 splitter's ranges, KHOAN-KO-TACH-TOKEN-
+    LATIN-HAN-V1): a syllable (AC00-D7A3) or a jamo NFKD produces (1100-11FF,
+    3130-318F, A960-A97F, D7B0-D7FF). This is the single script classifier of
+    this module: every Latin | Hangul split below goes through it."""
+    o = ord(ch)
+    return (0xAC00 <= o <= 0xD7A3 or 0x1100 <= o <= 0x11FF
+            or 0x3130 <= o <= 0x318F or 0xA960 <= o <= 0xA97F
+            or 0xD7B0 <= o <= 0xD7FF)
+
+
+def _split_latin_hangul(tok):
+    """Split one token at Latin-letter/digit | Hangul script boundaries
+    (the M4 splitter, lifted to module level unchanged). Only boundaries
+    are added; tokens are never merged."""
+    parts, cur, prev = [], [], None
+    for ch in tok:
+        kind = ("h" if _is_hangul_char(ch)
+                else "l" if ch.isascii() and (ch.isalpha() or ch.isdigit()) else "o")
+        if prev is not None and kind != prev and {kind, prev} == {"h", "l"}:
+            parts.append("".join(cur))
+            cur = []
+        cur.append(ch)
+        prev = kind
+    if cur:
+        parts.append("".join(cur))
+    return parts
+
+
+_PARTICLE_FORMS = None
+
+
+def _particle_forms():
+    """Normalized (ten_goi_map.chuan) forms of the Korean particles, from
+    the single shared source thuc_the._tro_tu_han_tat_ca, longest first so
+    the longest trailing particle is split first."""
+    global _PARTICLE_FORMS
+    if _PARTICLE_FORMS is None:
+        from .ten_goi_map import chuan as _chuan
+        from .thuc_the import _tro_tu_han_tat_ca
+        forms = {f for f in (_chuan(p) for p in _tro_tu_han_tat_ca()) if f}
+        _PARTICLE_FORMS = sorted(forms, key=len, reverse=True)
+    return _PARTICLE_FORMS
+
+
+def _split_hangul_particle(tok):
+    """Add a boundary before a trailing Korean particle of a Hangul-only
+    token (normalized form). Only boundaries are added: the token is never
+    merged or shortened, and a token that is only a particle stays whole."""
+    rest, suffix = tok, []
+    while rest:
+        hit = None
+        for part in _particle_forms():
+            if len(rest) > len(part) and rest.endswith(part):
+                hit = part
+                break
+        if hit is None:
+            break
+        suffix.append(hit)
+        rest = rest[:len(rest) - len(hit)]
+    if not suffix:
+        return [tok]
+    return [rest] + suffix[::-1]
+
+
+_TOK_PUNCT = "?!.,;:()[]\"'"
+
+
+def _phrase_tokens(phrase):
+    """Normalized tokens of a phrase (ten_goi_map.chuan, accent-stripped),
+    split at Latin | Hangul script boundaries and at a trailing Korean
+    particle of a Hangul part. Sentence punctuation glued to a token is
+    stripped from both ends first. The question and every span go through
+    this same split, so a stated span matches the question tokens."""
+    from .ten_goi_map import chuan as _chuan
+    out = []
+    for tok in _chuan(str(phrase or "")).split():
+        tok = tok.strip(_TOK_PUNCT)
+        if not tok:
+            continue
+        for part in _split_latin_hangul(tok):
+            if part and all(_is_hangul_char(c) for c in part):
+                out.extend(_split_hangul_particle(part))
+            else:
+                out.append(part)
+    return tuple(out)
+
+
+def _line_bare_code(token):
+    """Bare Latin part of a token glued to a line type name, else None.
+
+    The token must split (the shared _split_latin_hangul) into exactly two
+    parts, one Latin and one Hangul, and the Hangul part must be a single-
+    token line type name from the same source RESOLVE-SUA-V2 uses for type
+    names (hieu_cau._object_type_phrases: ontology doi_tuong_loai maps the
+    kind to the domain type, whose names live in mo_hinh_mien ten_loai)."""
+    parts = _split_latin_hangul(token)
+    if len(parts) != 2:
+        return None
+    if _is_hangul_char(parts[0][0]) and not _is_hangul_char(parts[1][0]):
+        hangul, latin = parts[0], parts[1]
+    elif _is_hangul_char(parts[1][0]) and not _is_hangul_char(parts[0][0]):
+        latin, hangul = parts[0], parts[1]
+    else:
+        return None
+    if not latin.isascii():
+        return None
+    try:
+        from .hieu_cau import _fold_word, _object_type_phrases
+        names = {p[0] for p in _object_type_phrases("line") if len(p) == 1}
+    except Exception:  # noqa: BLE001 - no type source -> no bare code
+        return None
+    return latin if _fold_word(hangul) in names else None
+
+
 def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx: dict) -> dict:
     """E296: drop ticket spans the question never stated (dem_serial only).
 
@@ -3198,7 +3329,12 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     TOKEN-LATIN-HAN-V1): NFKD decomposes a Hangul syllable into jamo with
     no space, so a particle glued to a Latin name ("printer" + the jamo of
     "reul") would otherwise hide the span; only boundaries are added,
-    tokens are never merged.
+    tokens are never merged. KHOAN-KO-MA-LATIN-LOP-CHAN-SUA-V1 adds one
+    more boundary in the same split: a Hangul part that ends with a Korean
+    particle (thuc_the._tro_tu_han_tat_ca, compared in the same normalized
+    form) is split before that particle, so a span naming the bare noun
+    (PLASMA1 + equipment noun) matches the question token that carries the
+    particle glued after the noun.
     A span also counts as stated when it is already settled: it appears in
     the frame of the previous turn (ctx last_scope_frame), in the topic the
     LLM already replaced (ctx data_topic), or in a turn record of the
@@ -3237,44 +3373,11 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
         frame = ctx["khung"]
     if not isinstance(frame, dict):
         return result
-    from .ten_goi_map import chuan as _chuan
-    _PUNCT = "?!.,;:()[]\"'"
-    def _toks(phrase):
-        # KHOAN-KO-TACH-TOKEN-LATIN-HAN-V1 (A): split a token at a script
-        # boundary between Latin letters / digits and Hangul. _chuan folds
-        # NFKD, which decomposes a Hangul syllable into jamo but inserts no
-        # space, so a particle glued to a Latin name ("printer" + the jamo
-        # of "reul") was one token and the span ("printer",) never matched
-        # the question tokens. Hangul here is a syllable (AC00-D7A3) or a
-        # jamo NFKD produces (1100-11FF, 3130-318F, A960-A97F, D7B0-D7FF),
-        # classified by code point (stdlib only, no particle list, no regex
-        # on the raw sentence). Only boundaries are added and tokens are
-        # never merged, so a span kept before stays kept; the question and
-        # the span go through this same split.
-        def _is_hangul(ch):
-            o = ord(ch)
-            return (0xAC00 <= o <= 0xD7A3 or 0x1100 <= o <= 0x11FF
-                    or 0x3130 <= o <= 0x318F or 0xA960 <= o <= 0xA97F
-                    or 0xD7B0 <= o <= 0xD7FF)
-        def _split(tok):
-            parts, cur, prev = [], [], None
-            for ch in tok:
-                kind = ("h" if _is_hangul(ch)
-                        else "l" if ch.isascii() and (ch.isalpha() or ch.isdigit()) else "o")
-                if prev is not None and kind != prev and {kind, prev} == {"h", "l"}:
-                    parts.append("".join(cur))
-                    cur = []
-                cur.append(ch)
-                prev = kind
-            if cur:
-                parts.append("".join(cur))
-            return parts
-        out = []
-        for tok in _chuan(str(phrase or "")).split():
-            tok = tok.strip(_PUNCT)
-            if tok:
-                out.extend(_split(tok))
-        return tuple(out)
+    # The token split is the module-level _phrase_tokens (the M4 splitter,
+    # lifted unchanged, plus the trailing-particle boundary of
+    # KHOAN-KO-MA-LATIN-LOP-CHAN-SUA-V1): the question and the span go
+    # through this same split.
+    _toks = _phrase_tokens
     q_tokens = _toks(user_input)
     settled = set()
     def _add_frame_spans(fr):

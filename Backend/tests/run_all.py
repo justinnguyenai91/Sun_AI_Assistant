@@ -1966,6 +1966,7 @@ UNIT = [
     ("4.3 — node_resolver acceptance (section-7 contract)", ["tests/test_node_resolver_acceptance.py"], ""),
     ("4.3 — node_resolver AST ratchet", ["tests/test_node_resolver_ratchet.py"], ""),
     ("KHOAN-KO-MA-LATIN-RESOLVE-SUA — glued Latin|Hangul token resolves to bare code", ["tests/test_ko_ma_latin_resolve.py"], ""),
+    ("KHOAN-KO-MA-LATIN-LOP-CHAN-SUA — glued code at validate + fabricated-span layers", ["tests/test_ko_ma_latin_lop_chan.py"], ""),
     ("4.3 người chấm ACC-V2", ["tests/test_rv_43_ACC_V2.py"], ""),
     ("4.3 người chấm G1-V2", ["tests/test_rv_43_G1_V2.py"], ""),
     ("4.3 người chấm G1-V3", ["tests/test_rv_43_G1_V3.py"], ""),
