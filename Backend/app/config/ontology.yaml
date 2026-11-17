@@ -1393,8 +1393,8 @@ khung:
       "thoi_gian.nam_nguyen_van": "Year span, as typed."
       "thoi_gian.bat_dau": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift."
       "thoi_gian.ket_thuc": "End of an intraday period."
-      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word."
-      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour."
+      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word. If the day-part word appears only once in the range, at the start or at the end, copy it onto the other span too."
+      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour. If the day-part word appears only once in the range, at the start or at the end, copy it onto the other span too."
       "thoi_gian.ca_nguyen_van": "Shift span, as typed."
       "thoi_gian.tu_nguyen_van": "Range start span, as typed."
       "thoi_gian.den_nguyen_van": "Range end span, as typed."
@@ -1707,6 +1707,10 @@ khung:
         - {text: "san luong tu 2h chieu toi gio", frame: {kieu: trong_ngay, nguyen_van: "tu 2h chieu toi gio", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "2h chieu", ket_thuc: bay_gio}}
         - {text: "output from 8 in the evening until now", frame: {kieu: trong_ngay, nguyen_van: "from 8 in the evening until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 in the evening", ket_thuc: bay_gio}}
         - {text: "오후 8시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "오후 8시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오후 8시", ket_thuc: bay_gio}}
+        - {text: "sản lượng từ 7 đến 9 giờ tối nay", frame: {kieu: trong_ngay, nguyen_van: "từ 7 đến 9 giờ tối nay", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7 giờ tối", ket_thuc: gio, gio_ket_thuc_nguyen_van: "9 giờ tối"}, contrast: "vi"}
+        - {text: "output from 2 to 4 in the afternoon today", frame: {kieu: trong_ngay, nguyen_van: "from 2 to 4 in the afternoon today", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "2 in the afternoon", ket_thuc: gio, gio_ket_thuc_nguyen_van: "4 in the afternoon"}, contrast: "en"}
+        - {text: "오늘 오후 5시부터 6시까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "오후 5시부터 6시까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오후 5시", ket_thuc: gio, gio_ket_thuc_nguyen_van: "오후 6시"}, contrast: "ko"}
+
     ca:
       ngay: {vi_tri: [nay, truoc]}
       nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]

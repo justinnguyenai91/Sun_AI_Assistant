@@ -24,21 +24,29 @@ hau_to_gio:
 # theo ngon ngu. thoi_gian_ghep.py khong doc khoa nay nen hau_to_gio giu nguyen.
 dau_buoi_truoc_gio:
   am: ['am', '오전']
-  pm: ['pm', '오후']
+  pm: ['pm', '오후', '저녁']
 
 # Hau to BUOI dung SAU so gio (tieng Viet: '6h sang', '8 gio toi'): nghia am/pm nhu
 # hau_to_gio nhung la tu chi buoi, khong phai dang gio. Chi kieu_thoi_gian._parse_gio
 # doc khoa nay; thoi_gian_ghep.py khong doc nen hau_to_gio giu nguyen.
 hau_to_buoi:
   am: ['sáng', 'sang', 'in the morning']
-  pm: ['chiều', 'chieu', 'tối', 'toi', 'in the afternoon', 'in the evening']
+  pm: ['chiều', 'chieu', 'tối', 'toi', 'in the afternoon', 'in the evening', '저녁', '오후']
 
 # buoi_khong_doc (GS E192): day-part words next to an hour that the hour parser
-# cannot turn into AM/PM with certainty ('10h dem' = 22:00 but '2h dem' = 02:00;
-# '12h trua' vs '11h trua'). An hour standing right before or after one of these
-# words is not read at all: the turn asks back, the word is never dropped.
+# cannot turn into AM/PM with certainty ('10h dem' = 22:00 but '2h dem' = 02:00).
+# An hour standing right before or after one of these words is not read at all:
+# the turn asks back, the word is never dropped.
 # Read by kieu_thoi_gian._gio_tai / _gio_khung only.
-buoi_khong_doc: ['đêm', 'dem', 'khuya', 'trưa', 'trua', 'at night', 'night', 'noon', 'midnight', '저녁', '밤']
+# GS E447: trua/noon moved to buoi_trua_12 (only hour 12 reads as 12:00);
+# jeonyeok moved to the readable pm lists (dau_buoi_truoc_gio / hau_to_buoi).
+buoi_khong_doc: ['đêm', 'dem', 'khuya', 'at night', 'night', 'midnight', '밤']
+
+# buoi_trua_12 (GS E447 L2): noon words that read as 12:00 ONLY next to hour 12
+# ('12 gio trua', '12 noon', '12si jeong-o'); next to any other hour the hour
+# is not read at all (kieu_thoi_gian._parse_gio returns None, _gio_tai reports
+# the unreadable day-part). Words come from here, never from a list in code.
+buoi_trua_12: ['trưa', 'trua', 'noon', '정오']
 
 # 3.2-R v4: cac cum tu dung cho CHUAN HOA TAT DINH khung LLM that o
 # kieu_thoi_gian.doi_moc (LLM dao dong giua cac nhanh; doi_moc chuan ve mot ket qua).
