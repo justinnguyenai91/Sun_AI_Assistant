@@ -17,6 +17,7 @@ Chạy: cd Backend && ../.venv/bin/python tests/test_mhm_p4_ghep_chap_nhan.py
 import os
 import re
 import sys
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _mhm_p4p5_lib import (HOM_NAY, LLM, check, dat_mes, hang_quet, hoi, ket, lich_hang, luot_lich, luot_quet,  # noqa: E402
@@ -93,12 +94,13 @@ def goi_ngay(res):
 # and ticket args bat_dau/ket_thuc are dropped by the selector, so the
 # tier-1 window is now simulated as the ticket frame itself: _ARGS keeps
 # the original values and _phieu_tu_args() expresses them as a
-# khung.thoi_gian trong_ngay frame (symbolic values map 1:1; an ISO
-# datetime maps to bat_dau/ket_thuc "gio" with its HH:MM part as
-# gio_*_nguyen_van). CAU_TRON states no hour, so the ISO cases (AR6/AR7)
-# cannot be expressed by a faithful ticket: the frame hour fields must
-# appear verbatim in the question. AR6/AR7 stay as written and are
-# reported in CAN-S2, not rewritten to green.
+# khung.thoi_gian trong_ngay frame (symbolic values map 1:1).
+# GS E427 (round 2): CAU_TRON states no hour, so an ISO hour carried only
+# by injected args (the old AR6/AR7) is an invented hour and must NOT be
+# used. Those two cases now script the faithful ticket for a question
+# with no time frame (thoi_gian khong_co) and expect the current service
+# behaviour: it asks for the window (or, under a default-shift ticket,
+# would use the shift default) and never scans with an invented window.
 CAU_TRON = "Đếm số serial đi qua máy EOLE 1 nhé"
 _ARGS = {}
 
@@ -140,15 +142,22 @@ dat_mes(lich=LICH1, quet=QUET, now=vn_dt("07:00"))
 r = _hoi_tron()
 check("AR5 args truoc dau ca: chua vao ca, khong quet", "chưa vào ca" in r["text"] and not luot_quet(r), (r["text"][:200], r["mes"]))
 dat_mes(lich=LICH1, quet=QUET, now=vn_dt("21:00"))
-_ARGS.clear()
-_ARGS.update({"bat_dau": HOM + "T08:00", "ket_thuc": HOM + "T09:30"})
-r = _hoi_tron()
-check("AR6 args gio cu the 08:00-09:30: so = 2, KHONG goi lich", so_dem(r["text"]) == 2 and not luot_lich(r), (r["text"][:200], r["mes"]))
+# AR6 (E427): the old case injected args 08:00-09:30 for a question that
+# states no hour. The injection is removed; the scripted ticket carries
+# no time frame, and the expectation is the current behaviour: ask for
+# the window, with no invented hour in the answer and no scan turn.
+_kich_ban("EOLE 1 nhé", _phieu_dem_serial({"kieu": "khong_co"}))
+r = hoi(CAU_TRON)
+check("AR6 no stated hour (E427): asks for the window, no invented 08:00-09:30, no scan",
+      "khung giờ" in r["text"] and "08:00" not in r["text"] and "09:30" not in r["text"] and not luot_quet(r),
+      (r["text"][:200], r["mes"]))
 dat_mes(lich=LICH1, quet=QUET)
-_ARGS.clear()
-_ARGS.update({"bat_dau": "dau_ca", "ket_thuc": HOM + "T10:00"})
-r = _hoi_tron()
-check("AR7 args dau_ca->10:00: 07:30-10:00, so = 2", so_dem(r["text"]) == 2 and "10:00" in r["text"], r["text"][:300])
+# AR7 (E427): same removal for the injected end hour 10:00.
+_kich_ban("EOLE 1 nhé", _phieu_dem_serial({"kieu": "khong_co"}))
+r = hoi(CAU_TRON)
+check("AR7 no stated hour (E427): asks for the window, no invented 10:00, no scan",
+      "khung giờ" in r["text"] and "10:00" not in r["text"] and not luot_quet(r),
+      (r["text"][:200], r["mes"]))
 _ARGS.clear()
 
 # ============ PHAN 2 — ca NHAN CAU bang YAML (cho 3.2): chay voi co BAT qua monkeypatch, khong sua yaml ============
@@ -208,18 +217,39 @@ r = hoi("Đếm số serial máy EOLE 1 từ 08h00 đến 09h30")
 check("G1 giờ cụ thể: số 2, KHÔNG gọi lịch ca", so_dem(r["text"]) == 2 and not luot_lich(r), (r["text"][:200], r["mes"]))
 
 # ---- H. B94: sản lượng theo ngày
-dat_mes(lich=LICH1, quet=[])
-for cau, loc, _neo, _nv in (("Hôm nay từ sáng tới giờ sản lượng TMS", "vi", "Hôm nay từ sáng tới giờ sản lượng", "từ sáng tới giờ"),
-                            ("Sáng giờ sản lượng TMS thế nào", "vi", "Sáng giờ sản lượng", "Sáng giờ"),
-                            ("TMS production since this morning", "en", "production since this morning", "since this morning"),
-                            ("TMS 오늘 아침부터 지금까지 생산량", "ko", "\uc544\uce68\ubd80\ud130 \uc9c0\uae08\uae4c\uc9c0", "\uc544\uce68\ubd80\ud130 \uc9c0\uae08\uae4c\uc9c0")):
+# GS E427 (round 2): H is checked on the ANSWER TEXT, not on the shape of
+# the MES call (the intraday details call legitimately spans
+# from=yesterday to=today). The fake MES returns different counts per
+# day so a mixed-up number is visible: yesterday (2026-10-20) has 5 scan
+# rows inside the same clock window, today has 4 rows of which 3 are
+# inside the shift window [07:30, 15:20] (the 06:30 row is before the
+# first shift). The expected answer number is therefore 3 (today only);
+# 8 would mean yesterday was added in, 9 would mean every returned row
+# was counted.
+QUET_HQ = [hang_quet(vn_dt(t, ngay=HOM_NAY - timedelta(days=1)), "Y-" + t.replace(":", ""))
+           for t in ("08:00", "09:00", "10:00", "11:00", "12:00")]
+
+
+def so_san_luong(text, loc):
+    pat = r"15:20\uae4c\uc9c0\.\s*(\d+)" if loc == "ko" else r"15:20:\s*(\d+)"
+    m = re.search(pat, text)
+    return int(m.group(1)) if m else None
+
+
+dat_mes(lich=LICH1, quet=QUET_HQ + QUET)
+for cau, loc, _neo, _nv, _hnay, _tinh_den in (
+        ("Hôm nay từ sáng tới giờ sản lượng TMS", "vi", "Hôm nay từ sáng tới giờ sản lượng", "từ sáng tới giờ", "hôm nay", "tính đến 15:20"),
+        ("Sáng giờ sản lượng TMS thế nào", "vi", "Sáng giờ sản lượng", "Sáng giờ", "hôm nay", "tính đến 15:20"),
+        ("TMS production since this morning", "en", "production since this morning", "since this morning", "today", "as of 15:20"),
+        ("TMS 오늘 아침부터 지금까지 생산량", "ko", "\uc544\uce68\ubd80\ud130 \uc9c0\uae08\uae4c\uc9c0", "\uc544\uce68\ubd80\ud130 \uc9c0\uae08\uae4c\uc9c0", "\uc624\ub298", "15:20 \uae30\uc900")):
     _kich_ban(_neo, _phieu_san_luong(_trong_ngay(_nv)))
     r = hoi(cau, loc)
-    ng = goi_ngay(r)
-    check("H %r: có lượt dữ liệu kỳ hôm nay (from=to=%s)" % (cau, HOM), bool(ng), (r["mes"], r["text"][:160]))
+    check("H %r: answer labels the period as today (E427a)" % cau, _hnay in r["text"], r["text"][:200])
     check("H %r: không chặn 'chưa lọc khung giờ' / không hỏi kỳ" % cau,
           not re.search(r"chưa lọc|khoảng thời gian nào|which period|기간을|기간은", r["text"]), r["text"][:200])
-    check("H %r: ghi 'tính đến 15:20'" % cau, "15:20" in r["text"], r["text"][:200])
+    check("H %r: answer states the as-of time (E427b)" % cau, _tinh_den in r["text"], r["text"][:200])
+    check("H %r: answer number is today's count 3, not yesterday's or the sum (E427c)" % cau,
+          so_san_luong(r["text"], loc) == 3, r["text"][:300])
 
 # ---- I. B97: kỳ trong câu thắng kỳ ngữ cảnh (lượt trước là 20/10)
 dat_mes(lich=LICH1, quet=[])
@@ -230,14 +260,13 @@ kyr = {(q.get("from"), q.get("to")) for p, q in r["mes"] if "defect" in p}
 check("I1 B97: lượt lỗi lấy kỳ HÔM NAY (không phải 20/10, không phải tháng này)", kyr == {(HOM, HOM)}, (kyr, r["text"][:160]))
 LLM.xoa()
 Ctx.gan("p4-i2", {"factory_code": "TMS", "last_tool": "loi", "last_entity": "defect", "last_time_from": HQ, "last_time_to": HQ})
-r = hoi("Thế còn từ sáng tới giờ tình hình lỗi thì sao ?", sid="p4-i2")     # LLM chết: bộ đọc xác định vẫn phải đủ
-# NOTE (E300 proposal, not applied here): this turn is deliberately left
-# unscripted and its expectation (a dead LLM still yields today's period)
-# contradicts E312. It stays red until S2/GS approve the E300 patch that
-# changes the expectation to the overload reply; see the E300 table in
-# XONG.txt and the separate E300 patch file.
+r = hoi("Thế còn từ sáng tới giờ tình hình lỗi thì sao ?", sid="p4-i2")     # LLM chết
+# GS E427 (round 2) approves the round-1 E300 proposal: under the
+# one-brain rule (E312) a dead LLM means the overload reply that keeps
+# the user's question; there is no deterministic fallback that still
+# returns today's period, and no defect call is made for this turn.
 kyr = {(q.get("from"), q.get("to")) for p, q in r["mes"] if "defect" in p}
-check("I2 B97 (LLM chết): vẫn kỳ HÔM NAY", kyr == {(HOM, HOM)}, (kyr, r["text"][:160]))
+check("I2 B97 (dead LLM, E312/E427): overload reply, no defect call", "quá tải" in r["text"] and not kyr, (kyr, r["text"][:160]))
 
 # ---- J. cách lách: cùng cụm nhưng đổi neo ngày -> KHÔNG được ép về hôm nay
 dat_mes(lich=LICH1, quet=[])
