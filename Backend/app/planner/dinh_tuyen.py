@@ -20,8 +20,11 @@ from typing import Any, Callable, Dict, Optional
 
 TUYEN = ("data", "about_result", "chat")
 
-# Thu tu uu tien: R0 chay truoc LLM (trong tool_selector.select / app.py), E1 ngay sau
-# select, E2 trong select, E3 trong dinh_tuyen. Ngoai cac muc nay, quyet dinh cua bo chon la cuoi cung.
+# Priority order: R0 runs before the LLM (in tool_selector.select / app.py), E2 inside
+# select, E4/E5 by ticket right after select (route_plan_by_prior_table /
+# route_chat_by_ticket), E3 in dinh_tuyen. Outside these rows, the selector's
+# decision is final. HAM-CHET V1 (GS E516): the old E1 row (ep_doi_chieu) was
+# removed; it pointed at a function with no production caller.
 BANG_UU_TIEN = (
     {
         "ma": "R0",
@@ -33,22 +36,16 @@ BANG_UU_TIEN = (
                     "bi thay oan / nhan dien do moi lot) thuoc R0 is_freshness_question, sua regex o B65-5",
     },
     {
-        "ma": "E1",
-        "ten": "ep_doi_chieu",
-        "o_dau": "tool_selector.ep_doi_chieu, goi ngay sau select",
-        "ly_do": "'theo model thi sao?' bi LLM xep about_result / chat -> phai truy van theo chieu moi "
-                 "(bang cu khong co chieu do)",
-        "viec_goc": "B53e3 (H07.4)",
-    },
-    {
         "ma": "E2",
-        "ten": "_names_data ha about_result",
-        "o_dau": "tool_selector.select, sau _validate",
-        "ly_do": "'Liet ke PO dang chay hom qua' bi xep about_result -> tra bang cu sai. B65-4 thu hep: chi ha "
-                 "khi cau neu thuc the khac last_entity hoac moc thoi gian (khac 'now') khac ky ngu canh",
-        "viec_goc": "G2 (PO hom qua); thu hep B65-4 (loi 13/10). Cung luat o duong du phong: "
-                    "app._dinh_tuyen_du_phong ha question_about_result ve data_query khi bang cu khong du (B65-4d ghi "
-                    "chu, khong doi hanh vi)",
+        "ten": "about_result only with a table on screen",
+        "o_dau": "tool_selector.select, after _validate (1B-G2)",
+        "ly_do": "about_result with no table on screen is chat, not a comment on a result; "
+                 "a ticket naming a different factory / period / metric / dimension than the "
+                 "table is routed by E4/E5 below, by ticket fields only",
+        "viec_goc": "G2 / 1B-G2. HAM-CHET V1 (GS E516): the former _names_data demotion "
+                    "named here was already removed and has no production caller; the same "
+                    "fallback law stays in app._dinh_tuyen_du_phong (question_about_result -> "
+                    "data_query when the prior table is insufficient, B65-4d note, unchanged)",
     },
     {
         "ma": "E3",
@@ -61,14 +58,17 @@ BANG_UU_TIEN = (
     },
     {
         "ma": "E4",
-        "ten": "bang cu co du khong",
-        "o_dau": "tool_selector.chinh_theo_bang_cu, goi ngay sau ep_doi_chieu (app.py doc cot bang cu)",
-        "ly_do": "about_result chi khi chieu / chi so / nha may / ky duoc hoi CO trong bang vua xem; thieu -> "
-                 "luong cu truy van lai (khong cho rewriter keo ve bang cu). Data + 'bang vua roi' ma bang du "
-                 "-> about_result. Cau tach chieu kem chi so ('ty le dat tung line') = xin bang moi -> truy van",
-        "viec_goc": "B65-4c (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3); B65-4d: thieu MOT chieu "
-                    "('chi tiet la loi gi?', ontology dimensions.*.dang_hoi) -> dung thang ke hoach data giu nha may / "
-                    "ky ngu canh (tool_selector._plan_chieu_moi), khong ve luong cu",
+        "ten": "route_plan_by_prior_table",
+        "o_dau": "tool_selector.route_plan_by_prior_table, called right after select (app.py passes the prior table columns / rows)",
+        "ly_do": "about_result only when the ticket's factory / period / metrics / dimensions are all "
+                 "answered by the table just viewed; a difference the ticket proves -> re-query "
+                 "(the rewriter never pulls the turn back to the prior table). Data + a ticket that "
+                 "only repeats the prior table -> about_result. The question text is never read here. "
+                 "A ticket splitting by a dimension plus a metric asks for a new table -> re-query",
+        "viec_goc": "B65-4c/4d/4e by question text (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3; "
+                    "H03.2 period delta); E4 by ticket (GS E509/E510). HAM-CHET V1 (GS E516): the "
+                    "text-based chinh_theo_bang_cu / _plan_chieu_moi named here before were removed, "
+                    "no production caller",
     },
     {
         "ma": "E5",

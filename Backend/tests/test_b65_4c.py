@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """B65-4c — about_result chi khi bang vua xem tra loi duoc (eval truoc deploy a2bc113, 15/10).
 
-A. tool_selector.bang_cu_thieu / chinh_theo_bang_cu (ham thuan, khong I/O): chieu / chi so / nha may / ky khong co
-   trong bang cu -> truy van lai; cau tach chieu kem chi so -> truy van lai; "bang vua roi" + bang du -> bang cu.
-   Bien the khong dau, tieng Anh, tieng Han; chieu co / khong co trong bang; dau vao rac khong nem loi.
+A. HAM-CHET V1 (GS E516): bang_cu_thieu / chinh_theo_bang_cu removed, no production caller;
+   section A called them directly and was removed with them. E4 now routes by ticket
+   (route_plan_by_prior_table), covered live in section C.
 B. _dinh_tuyen_du_phong voi co bang_cu_khong_du: rewriter xep "hoi ve bang cu" khong keo lai ve bang cu.
 C. Through /analyze (fake Groq / planner / Redis, reused from test_dinh_tuyen_chung):
    the ticket carries the fields E4 routes on (GS E509/E510: E4 routes by LLM ticket
@@ -98,130 +98,8 @@ def _sl_no_tham_chieu():
     return ticket
 
 
-def _ab(cau, nc, cot, tro=False):
-    """Ket qua chinh_theo_bang_cu cho ke hoach about_result: 'giu' | 'ha'."""
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, nc, cot, tro)
-    # B65-4d: thieu MOT chieu -> ke hoach data dung san (van la truy van lai, khong doc bang cu)
-    if ly_do and (plan is None or (str(ly_do).startswith("chieu:") and (plan or {}).get("kind") == "data")):
-        return "ha"
-    return "giu" if (plan or {}).get("kind") == "about_result" and not ly_do else "la:%r" % ((plan, ly_do),)
-
-
-def phan_a():
-    # --- chieu khong co trong bang cu -> truy van lai (H11.2 + bien the)
-    for cau in ("line nào bị lỗi nhiều nhất?", "line nao bi loi nhieu nhat", "LINE NÀO BỊ LỖI NHIỀU NHẤT?",
-                "which line has the most defects?", "라인별 불량은?", "dây chuyền nào lỗi nhiều nhất?",
-                "model nào lỗi nhiều nhất?"):
-        check("A1 bang theo trieu chung, hoi chieu moi %r -> ha" % cau, _ab(cau, NC_LOI, COT_LOI) == "ha")
-        check("A1b ly do la chieu %r" % cau,
-              str(ts.bang_cu_thieu(cau, NC_LOI, COT_LOI)).startswith("chieu:"))
-    # khong doc duoc bang (cot None) van ha theo chieu nhom cua ngu canh
-    check("A2 cot None, chieu khong trong last_group_by -> ha", _ab("line nào bị lỗi nhiều nhất?", NC_LOI, None) == "ha")
-    # --- chieu CO trong bang -> giu (DTH2.2, DTH4.3, chieu co qua cot)
-    for cau, nc, cot in (("line nào thấp nhất?", NC_SX8, COT_SX), ("line nao thap nhat", NC_SX8, COT_SX),
-                         ("which line is the lowest?", NC_SX8, COT_SX),
-                         ("tỷ trọng line đứng đầu là bao nhiêu %?", NC_LOI_LINE, COT_LOI_LINE),
-                         ("số này có vẻ sai, bạn kiểm lại cách tính đi", NC_LOI_LINE, COT_LOI_LINE),
-                         ("kết quả trên có đúng không", NC_SX8, COT_SX),
-                         ("line nào thấp nhất?", dict(NC_SX8, last_group_by=[]), COT_SX),
-                         ("tỷ lệ đạt kế hoạch cao nhất là line nào?", NC_SX8, COT_SX),
-                         ("thế còn TMS?", NC_SX8, COT_SX)):
-        check("A3 bang du %r -> giu about_result" % cau, _ab(cau, nc, cot) == "giu")
-    # chi so tinh lai duoc tu cot (depends_on) -> giu
-    check("A4 ty le dat tinh lai tu totalPlanQty/totalActualQty -> giu",
-          _ab("tỷ lệ đạt kế hoạch cao nhất là line nào?", NC_SX8, COT_SX[:4]) == "giu")
-    # --- chi so khong co trong bang -> ha
-    check("A5 bang san luong khong cot loi, hoi ty le loi -> ha",
-          str(ts.bang_cu_thieu("tỷ lệ lỗi bao nhiêu?", NC_SX8, COT_SX)).startswith(("chi_so:", "thuc_the:")))
-    check("A5b cot None, chi so thuoc loai du lieu khac -> ha", _ab("defect rate là bao nhiêu?", NC_SX8, None) == "ha")
-    # --- tach chieu kem chi so = xin bang moi (H07.2, H08.2 + bien the)
-    for cau in ("tỷ lệ đạt kế hoạch từng line thì sao?", "ty le dat ke hoach tung line thi sao?",
-                "what about plan attainment per line?", "plan attainment by line?",
-                "tỷ lệ đạt kế hoạch theo line", "Tỷ Lệ Đạt Kế Hoạch Mỗi Line?"):
-        check("A6 tach chieu kem chi so %r -> ha" % cau, _ab(cau, NC_SX8, COT_SX) == "ha")
-        check("A6b ly do tach_chieu %r" % cau, ts.bang_cu_thieu(cau, NC_SX8, COT_SX) == "tach_chieu")
-    # ky tu trang la (NBSP / tab) giua tu tach chieu va chieu
-    for cau in ("tỷ lệ đạt kế hoạch từng line?", "plan attainment per\tline"):
-        check("A6c tach chieu voi ky tu trang la %r -> ha" % cau, _ab(cau, NC_SX8, COT_SX) == "ha")
-    # ranh tu: 'theory' / 'super' khong phai tu tach chieu
-    check("A6d 'theory line' khong la tach chieu",
-          ts.bang_cu_thieu("plan attainment theory line", NC_SX8, COT_SX) != "tach_chieu")
-    # ReDoS: chuoi dai ~2000 ky tu toan tu tach chieu chay nhanh
-    import time
-    t0 = time.process_time()
-    for cau in ("theo " * 400, "tỷ lệ đạt kế hoạch " + "từng " * 400 + "line", "라인별" * 600):
-        ts.bang_cu_thieu(cau, NC_SX8, COT_SX)
-    check("A6e chuoi dai 2000 ky tu < 3 s (%.2f)" % (time.process_time() - t0), time.process_time() - t0 < 3)
-    # tinh giup / ty trong (R0 about_result) khong ap luat tach chieu
-    check("A7 'tinh giup ty trong san luong tung line' -> giu",
-          _ab("tính giúp tỷ trọng sản lượng từng line", NC_SX8, COT_SX) == "giu")
-    # --- nha may khac (DTH4.4)
-    for cau in ("thế còn DJVN?", "the con DJVN", "what about DJVN?", "còn djvn thì sao"):
-        check("A8 nha may khac %r -> ha" % cau, _ab(cau, NC_LOI_LINE, COT_LOI_LINE) == "ha")
-    # vong sua 1: moi cach goi nha may ve cung ma API (khoa env chi co TMS / DJVN)
-    nc_dj = dict(NC_LOI_LINE, factory_code="DJVN")
-    for cau, nc, kq in (("thế còn DJVN1?", NC_LOI_LINE, "ha"), ("the con djvn1", NC_LOI_LINE, "ha"),
-                        ("còn dj vn 1 thì sao?", NC_LOI_LINE, "ha"), ("DJVN1_PROD thì sao", NC_LOI_LINE, "ha"),
-                        ("còn FAC01 thì sao?", nc_dj, "ha"), ("tms thì sao?", nc_dj, "ha"),
-                        ("thế còn TMS?", nc_dj, "ha"), ("FAC01_CLOUD?", nc_dj, "ha"),
-                        ("còn FAC01 thì sao?", NC_LOI_LINE, "giu"), ("thế còn DJVN1?", nc_dj, "giu"),
-                        ("dj vn line nào lỗi nhiều nhất?", nc_dj, "giu"),
-                        ("còn nhà máy kia thì sao?", NC_LOI_LINE, "ha"), ("nha may con lai thi sao", nc_dj, "ha"),
-                        ("what about the other factory?", NC_LOI_LINE, "ha"), ("다른 공장은?", NC_LOI_LINE, "ha"),
-                        ("còn nhà máy khác?", NC_LOI_LINE, "ha"),
-                        ("items line nào lỗi nhiều nhất?", NC_LOI_LINE, "giu"),
-                        ("line MO01 ổn không?", NC_LOI_LINE, "giu")):
-        check("A8c %r bang %s -> %s" % (cau, nc.get("factory_code"), kq), _ab(cau, nc, COT_LOI_LINE) == kq)
-    # bang khong ghi nha may -> giu hanh vi cu (khong co bang chung khac nha may)
-    nc_0 = {k: v for k, v in NC_LOI_LINE.items() if k != "factory_code"}
-    for cau in ("thế còn DJVN1?", "còn nhà máy kia thì sao?", "tms thì sao?"):
-        check("A8d bang khong nha may %r -> giu" % cau, _ab(cau, nc_0, COT_LOI_LINE) == "giu")
-    # --- ky khac
-    check("A9 ky khac (thang 7) -> ha", _ab("còn tháng 7/2026 thì sao?", NC_SX8, COT_SX) == "ha")
-    check("A9b cung ky (thang 8/2026) + chieu co -> giu",
-          _ab("tháng 8/2026 line nào thấp nhất?", NC_SX8, COT_SX) == "giu")
-    # --- H-437 (tin 13/10): 'dang' = now, cung thuc the -> giu
-    nc437 = dict(NC_SX, last_group_by=["line"])
-    check("A10 tin 13/10 gop y -> giu", _ab(TIN_2, nc437, COT_SX) == "giu")
-    check("A10b tin 13/10 khong dau -> giu",
-          _ab("sao ban lai phan dinh KPI khi dang dien ra san xuat ?", nc437, COT_SX) == "giu")
-    # --- data + "bang vua roi" (DTH2.3)
-    p, ly = ts.chinh_theo_bang_cu(dict(SL), "trong bảng vừa rồi line nào cao nhất", NC_SX8, COT_SX, True)
-    check("A11 data + bang vua roi + bang du -> about_result (%r)" % (p,), (p or {}).get("kind") == "about_result")
-    for cau, cot, tro in (("trong bảng vừa rồi model nào cao nhất", COT_SX, True),
-                          ("trong bảng vừa rồi line nào cao nhất", None, True),
-                          ("trong bảng vừa rồi line nào cao nhất", [], True),
-                          ("line nào cao nhất", COT_SX, False),
-                          ("trong bảng vừa rồi, DJVN line nào cao nhất", COT_SX, True)):
-        p, ly = ts.chinh_theo_bang_cu(dict(SL), cau, NC_SX8, cot, tro)
-        check("A12 data giu data %r cot=%r tro=%r" % (cau, cot, tro), (p or {}).get("kind") == "data")
-    for tool in ("truy_vet", "hoi_sau"):
-        p, ly = ts.chinh_theo_bang_cu({"kind": "data", "tool": tool}, "trong bảng vừa rồi line nào cao nhất",
-                                      NC_SX8, COT_SX, True)
-        check("A13 cong cu luat %s khong doi" % tool, (p or {}).get("tool") == tool)
-    # --- dau vao rac
-    for plan in (None, "x", 5, {}, {"kind": "chat"}, {"kind": None}):
-        p, ly = ts.chinh_theo_bang_cu(plan, "line nào?", NC_SX8, COT_SX, False)
-        check("A14 plan %r giu nguyen" % (plan,), p == plan and ly is None)
-    for cau in ("", None, "\ud800", "a" * 5000, "😀" * 200, "'; DROP TABLE x;--"):
-        for nc in (None, {}, "rac", NC_SX8):
-            try:
-                ts.bang_cu_thieu(cau, nc, COT_SX)
-                ts.chinh_theo_bang_cu(dict(AB), cau, nc, ["x", 3, None], True)
-                ok = True
-            except Exception:  # noqa: BLE001
-                ok = False
-            check("A15 rac %r / %r khong nem loi" % (str(cau)[:8], str(nc)[:8]), ok)
-    # loi bat ngo -> khong chac -> truy van lai
-    import app.planner.domain_registry as dr
-    goc = dr.get_registry
-    dr.get_registry = lambda: (_ for _ in ()).throw(RuntimeError("hong"))
-    try:
-        check("A16 registry hong -> 'loi:' (truy van lai)",
-              str(ts.bang_cu_thieu("line nào?", NC_SX8, COT_SX)).startswith("loi:"))
-    finally:
-        dr.get_registry = goc
-
+# HAM-CHET V1 (GS E516): chinh_theo_bang_cu / bang_cu_thieu removed, no production caller
+# Section A called them directly; the live E4 path is covered by sections B and C.
 
 def phan_b():
     dp = appmod._dinh_tuyen_du_phong
@@ -329,7 +207,6 @@ logging.getLogger().addHandler(BatLog())
 logging.getLogger().setLevel(logging.INFO)
 install()
 try:
-    phan_a()
     phan_b()
     phan_c()
 finally:

@@ -3,14 +3,14 @@
 
 A. dinh_tuyen thuan: kind hop le -> tuyen = kind, KHONG goi du_phong; None / kind la / JSON la -> du_phong;
    du_phong thieu / nem loi / tra rac -> tuyen None, khong nem loi; cau rong / ky tu dac biet / surrogate.
-   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E1/E2, moi muc co ly do + viec goc.
+   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E2/E3/E4/E5, moi muc co ly do + viec goc.
 B. chon=None: _dinh_tuyen_du_phong ra DUNG tuyen + nguon nhu ba cong regex cua 12273de (ban chep lai o day)
    tren luoi cau x rewrite_meta x needs_rewriter_ok x strength.
 C. E2 thu hep (tool_selector.select, Groq gia): select giu about_result khi ctx khong co history;
    ha chi o lop bang khi co history. _RULES co dong gop y / phan bien.
 D. Qua /analyze (Groq / planner / Redis gia): 3 tin 13/10 + "theo model thi sao?" (E1) + "cam on nhe" + chon None;
    select that bai -> 200 llm_busy / llm_unclear, tuyen chat, 0 planner; log [GopY]; intent.tuyen.
-E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; ep_doi_chieu kiem bang hanh vi.
+E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; duong song E5 la route_chat_by_ticket.
 F. Luot 2: bo chon chay TRUOC cong tu khoa (T15 toi duoc bo chon; xa giao phien moi +1 luot select — dem in
    ra); select None / loi / timeout / khong khoa Groq -> 200 llm_busy, 0 planner; R0 (do moi B58v, hoi sau)
    truoc bo chon; B11b2v2(2) may chu / Sun loi; token MES chi cho tuyen data; H44=b answer_kind gop_y.
@@ -139,7 +139,7 @@ def phan_a():
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
     ma = [m.get("ma") for m in dt.BANG_UU_TIEN]
-    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E1", "E2", "E3", "E4", "E5"])
+    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E2", "E3", "E4", "E5"])
     check("A11 moi muc co ly do + viec goc + o dau",
           all(str(m.get(k) or "").strip() for m in dt.BANG_UU_TIEN for k in ("ly_do", "viec_goc", "o_dau", "ten")))
     # E3: chat + chu de chi kho (luot quet) -> du phong (khoi B10s2b2g); chi True dung kieu moi tinh
@@ -615,19 +615,14 @@ def phan_e():
           len(goi_fw) == 1 and "allow_local" in goi_fw[0])
     check("E4 khong con _struct_followup / cong 'other' trong app.py",
           "_struct_followup" not in app_src and 'rewrite_meta.get("kind") == "other"' not in app_src)
-    # KHOAN-BO-DOC-GIO-HOI-SAU #4: _names_data da xoa; E5 gio ghim duong song ep_khoi_chat (dinh_tuyen E5).
-    # (app.py goi ep_khoi_chat mot lan chi dung o repo day du; goi cat nay khong co -> khong ghim o day.)
+    # KHOAN-BO-DOC-GIO-HOI-SAU #4: _names_data da xoa; E5 gio ghim duong song route_chat_by_ticket (dinh_tuyen E5).
     goi_nd = [ln for ln in ts_src.splitlines() if "_names_data(" in ln]
-    check("E5 khong con _names_data( trong tool_selector; duong song la ep_khoi_chat",
-          not goi_nd and "def ep_khoi_chat(" in ts_src)
-    # 1B.6 / D7: expectation follows current rule (GS E500 pattern). ep_doi_chieu has
-    # no call site left in app.py, so the call-count pin is dropped; its behaviour is
-    # checked directly here, and end to end by D7 (DAT).
-    _ep = ts.ep_doi_chieu({"kind": "about_result"}, "theo model thì sao?",
-                          dict(NC_SX, last_group_by=["line"]))
-    check("E6 ep_doi_chieu 'theo model thi sao?' -> data theo model",
-          isinstance(_ep, dict) and _ep.get("kind") == "data" and _ep.get("tool") == "san_luong"
-          and (_ep.get("args") or {}).get("group_by") == ["model"])
+    check("E5 khong con _names_data( trong tool_selector; duong song la route_chat_by_ticket",
+          not goi_nd and "def route_chat_by_ticket(" in ts_src)
+    # 1B.6 / D7: expectation follows current rule (GS E500 pattern).
+# HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller
+# E6 called it directly and was removed with it; the live path is covered by D7.
+
     check("E7 dinh_tuyen goi mot lan trong app.py", app_src.count("_dinh_tuyen(user_input, tool_plan") == 1)
     check("E8 dinh_tuyen.py thuan (khong I/O / mang / LLM)",
           not re.search(r"^\s*(import|from)\s+(os|httpx|requests|asyncio|socket|app\.|\.\.?\w)", dt_src, re.M)

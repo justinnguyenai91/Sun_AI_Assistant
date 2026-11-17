@@ -10,8 +10,7 @@ D. app._top_sau_luot_du_lieu: top moi thang; top cu chi giu khi luot loc dung ma
 E. tool_selector: reconcile buoc 1c (ma may tu cau) + to_semantic_plan -> equipmentCode (bo loc dong) dau-cuoi;
    ma LLM tu bia khong loc; 2 ma -> khong doan; bang khong co chieu may -> khong dat.
 F. hoi_sau_plan dung line cua may top (H10.4); khong top / top khong line / khac nha may / cau khong nhac ma -> hoi line.
-G. ep_doi_chieu (H07.4): ep khi chac; chieu khong cho phep / da co / khong last_entity / cau hoi ve bang / co ma /
-   dang loc line / plan data -> giu nguyen.
+G. HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller; section G called it directly and was removed with it.
 H. Qua /analyze (Groq / planner / Redis gia): chuoi H10 (top -> "may do" -> hoi sau khong hoi line -> doi chu de xoa
    top), H08 "why?" giu en, H07.4 ep chieu; Redis tat / Redis loi -> nhu cu.
 
@@ -297,51 +296,13 @@ def phan_f():
     check("F9 tieng Anh", p and p["args"].get("line") == "MO01")
 
 
-# ============================================================================ G. ep_doi_chieu
+# ============================================================================ G. HAM-CHET V1 (GS E516): ep_doi_chieu section removed
 CTX_DJ = {"factory_code": "DJVN", "last_entity": "production", "last_group_by": ["line"],
           "last_time_from": "2026-07-01", "last_time_to": "2026-07-31"}
 
 
-def phan_g():
-    ep = ts.ep_doi_chieu
-    for cau in ("theo model thì sao?", "theo model thi sao", "Theo Model?", "còn theo model thì sao?",
-                "by model?", "what about by model?", "từng model thì sao"):
-        p = ep({"kind": "about_result"}, cau, CTX_DJ)
-        check("G1 %r -> du lieu theo model DJVN T7 (%s)" % (cau, p),
-              p and p.get("kind") == "data" and p.get("tool") == "san_luong" and p["args"].get("group_by") == ["model"]
-              and p["args"].get("factory") == "DJVN" and p["args"].get("from") == "2026-07-01"
-              and p["args"].get("to") == "2026-07-31")
-    p = ep({"kind": "chat"}, "theo model thì sao?", CTX_DJ)
-    check("G2 plan chat cung ep", p and p.get("kind") == "data")
-    giu = [
-        ("G3 chieu khong cho phep (oee x model)", {"kind": "about_result"}, "theo model thì sao?",
-         dict(CTX_DJ, last_entity="oee")),
-        ("G4 chieu da co", {"kind": "about_result"}, "theo line thì sao?", CTX_DJ),
-        ("G5 khong last_entity", {"kind": "about_result"}, "theo model thì sao?", dict(CTX_DJ, last_entity=None)),
-        ("G6 cau hoi ve bang (_ABOUT_RESULT_RE)", {"kind": "about_result"}, "nếu theo model thì sao?", CTX_DJ),
-        ("G6b tai sao", {"kind": "about_result"}, "tại sao theo model thấp?", CTX_DJ),
-        ("G7 co ma", {"kind": "about_result"}, "theo model CA01 thì sao?", CTX_DJ),
-        ("G7b co ky", {"kind": "about_result"}, "theo model tháng 8 thì sao?", CTX_DJ),
-        ("G8 dang loc line", {"kind": "about_result"}, "theo model thì sao?", dict(CTX_DJ, line_codes=["CA01"])),
-        ("G9 cau dai / them y", {"kind": "about_result"}, "theo model thì sao, model nào thấp nhất?", CTX_DJ),
-        ("G10 khong 'theo'", {"kind": "about_result"}, "model thì sao?", CTX_DJ),
-        ("G11 nha may khong phai chieu", {"kind": "about_result"}, "theo nhà máy thì sao?", CTX_DJ),
-        ("G12 hai chieu", {"kind": "about_result"}, "theo model và ca thì sao?", CTX_DJ),
-    ]
-    for ten, plan, cau, ctx in giu:
-        p = ep(copy.deepcopy(plan), cau, ctx)
-        check("%s -> giu nguyen (%s)" % (ten, p), p == plan)
-    data = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"group_by": ["line"]}}
-    check("G13 plan data -> giu nguyen", ep(copy.deepcopy(data), "theo model thì sao?", CTX_DJ) == data)
-    check("G14 plan None -> None", ep(None, "theo model thì sao?", CTX_DJ) is None)
-    check("G15 ctx hong -> giu", ep({"kind": "chat"}, "theo model thì sao?", None) == {"kind": "chat"})
-    p = ep({"kind": "about_result"}, "theo model thì sao?", dict(CTX_DJ, last_time_from=None, last_time_to=None))
-    check("G16 khong ky -> data khong from/to (app.py hoi ky)", p and p.get("kind") == "data" and "from" not in p["args"])
-    p = ep({"kind": "about_result"}, "theo máy thì sao?", dict(CTX_DJ, last_entity="loss_time"))
-    check("G17 dung may theo may", p and p.get("tool") == "dung_may" and p["args"].get("group_by") == ["equipment"])
-    p = ep({"kind": "about_result"}, "theo model thì sao?", dict(CTX_DJ, last_group_by="line"))
-    check("G18 last_group_by la chuoi", p and p.get("kind") == "data")
-
+# HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller
+# Section G called it directly and was removed with it (CTX_DJ stays for section H).
 
 # ============================================================================ H. qua /analyze
 class FakeCache:
@@ -649,7 +610,6 @@ try:
     phan_d()
     phan_e()
     phan_f()
-    phan_g()
     phan_h()
     asyncio.new_event_loop().run_until_complete(_don_vi_redis())
 finally:

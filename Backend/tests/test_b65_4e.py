@@ -4,12 +4,9 @@ bi xep about_result, LLM doc bang cu va tinh "giam so voi KE HOACH" (5 253 / 1 4
 
 A. tool_selector.hoi_muc_doi (lop cau): tang / giam / chenh / hon / kem bao nhieu — vi co / khong dau, en, ko;
    cau khong hoi muc ("line nao giam nhieu nhat", "giam dan", "tang ca") khong khop; rac khong nem loi.
-B. chinh_theo_bang_cu voi BANG CU THAT cua eval (2 dong month x Ke hoach / Thuc te): about_result -> data san_luong
-   group_by month, TMS, 2026-07-01..2026-08-31 (nhu prod 5e95880). Khong doc duoc bang / bang nhieu dong moi ky ->
-   truy van lai.
-C. Ca duong: bang co dung hai ky va chi so ro (khong co cot ke hoach, hoac cau neu chi so co trong bang), cau tu noi
-   "so voi ke hoach" -> giu about_result.
-D. Ca am: cau about_result khong hoi muc, bang khong phai so sanh ky -> giu about_result; ctx / rows rac.
+B/C/D. HAM-CHET V1 (GS E516): chinh_theo_bang_cu / chenh_ky_can_truy_van removed, no production
+   caller; sections B, C and D called them directly and were removed with them. The period-delta
+   rule now lives in route_plan_by_prior_table (ticket phep_tinh loai=chenh_ky), covered in E.
 E. Qua /analyze (Groq / planner / Redis gia): H03.2 -> planner co month, 0 about_result; ca duong -> bang cu.
 F. Eval cases_hoithoai H03 luot 2 van kiem muc giam theo ky (prod_drop_total, metric drop).
 
@@ -85,100 +82,9 @@ def phan_a():
         check("A2 %r -> khong hoi muc (%s)" % (str(cau)[:30], r), r is False)
 
 
-def _la_truy_van_month(plan):
-    a = (plan or {}).get("args") or {} if isinstance(plan, dict) else {}
-    return (isinstance(plan, dict) and plan.get("kind") == "data" and plan.get("tool") == "san_luong"
-            and "month" in (a.get("group_by") or []) and a.get("factory") == "TMS"
-            and (a.get("from"), a.get("to")) == ("2026-07-01", "2026-08-31"))
-
-
-def phan_b():
-    # Bang cu that: dung hai ky nhung co ca cot ke hoach, cau khong neu chi so -> mo ho -> truy van lai
-    for cau in HOI_MUC:
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, NC_H03, COT_H03, False, rows=BANG_H03)
-        check("B1 %r bang H03 -> san_luong theo month (%s %s)" % (cau, ly_do, plan), _la_truy_van_month(plan))
-    # Khong doc duoc bang (rows None) -> khong chac -> truy van lai
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", NC_H03, COT_H03)
-    check("B2 khong doc duoc dong bang -> truy van lai (%s)" % ly_do, _la_truy_van_month(plan))
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", NC_H03, None)
-    check("B2b khong doc duoc ca cot -> truy van lai (%s)" % ly_do, _la_truy_van_month(plan))
-    # Bang theo line x month (nhieu dong moi ky) -> khong co san dung hai gia tri -> truy van lai, giu line + month
-    nc_lm = dict(NC_H03, last_group_by=["line", "month"])
-    bang_lm = [{"lineCode": l, "month": m, "totalActualQty": 1.0} for l in ("L1", "L2") for m in ("2026-07", "2026-08")]
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", nc_lm, ["lineCode", "month", "totalActualQty"],
-                                        rows=bang_lm)
-    g = ((plan or {}).get("args") or {}).get("group_by") or []
-    check("B3 bang line x month -> truy van lai giu line + month (%s %s)" % (ly_do, plan),
-          isinstance(plan, dict) and plan.get("kind") == "data" and "line" in g and "month" in g)
-    # Bang tong T7+T8 (khong chieu thoi gian, ky 2 thang) -> truy van lai, them month
-    nc_tong = dict(NC_H03, last_group_by=[])
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", nc_tong, ["totalPlanQty", "totalActualQty"],
-                                        rows=[{"totalPlanQty": 1.0, "totalActualQty": 2.0}])
-    check("B4 bang tong 2 thang -> truy van theo month (%s %s)" % (ly_do, plan), _la_truy_van_month(plan))
-    # Nha may thu hai: giu DJVN cua ngu canh (khong roi ve TMS)
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", dict(NC_H03, factory_code="DJVN"), COT_H03,
-                                        rows=BANG_H03)
-    check("B4b ngu canh DJVN -> truy van DJVN (%s)" % plan,
-          isinstance(plan, dict) and ((plan.get("args") or {}).get("factory") == "DJVN"))
-    # Bang dang loc line -> khong dung ke hoach rieng (mat bo loc), ve luong cu (None) nhung VAN khong about_result
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", dict(NC_H03, line_codes=["MO01"]), COT_H03,
-                                        rows=BANG_H03)
-    check("B5 bang loc line -> luong cu, khong about_result (%s %s)" % (ly_do, plan), plan is None and ly_do)
-
-
-def phan_c():
-    # Bang hai ky, khong cot ke hoach -> tinh tu bang
-    for cau in ("giảm bao nhiêu?", "how much did it drop?", "얼마나 줄었어?"):
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, NC_H03, COT_2KY, rows=BANG_2KY)
-        check("C1 %r bang 2 ky khong ke hoach -> about_result (%s %s)" % (cau, ly_do, plan),
-              plan == AB and ly_do is None)
-    # Cau neu chi so co trong bang -> tinh tu bang
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "tỷ lệ lỗi tăng bao nhiêu?", NC_H03, COT_H03, rows=BANG_H03)
-    check("C2 'ty le loi tang bao nhieu' bang co defect_percent -> about_result (%s %s)" % (ly_do, plan),
-          plan == AB and ly_do is None)
-    # Nguoi dung tu noi so voi ke hoach -> khong phai so ky
-    for cau in ("giảm bao nhiêu so với kế hoạch?", "kế hoạch giảm bao nhiêu", "how much lower than plan?",
-                "계획 대비 얼마나 줄었어?"):
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, NC_H03, COT_H03, rows=BANG_H03)
-        check("C3 %r -> giu about_result (%s %s)" % (cau, ly_do, plan), plan == AB and ly_do is None)
-
-
-def phan_d():
-    # Cau about_result khong hoi muc tren bang H03 -> giu
-    for cau in ("tổng là bao nhiêu?", "tháng nào cao hơn?", "giải thích bảng trên", "tại sao?"):
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, NC_H03, COT_H03, rows=BANG_H03)
-        check("D1 %r -> giu about_result (%s %s)" % (cau, ly_do, plan), plan == AB and ly_do is None)
-    # Khong phai so sanh ky: bang theo line mot thang
-    nc_t8 = {"factory_code": "TMS", "last_entity": "production", "last_group_by": ["line"],
-             "last_time_from": "2026-08-01", "last_time_to": "2026-08-31"}
-    bang = [{"lineCode": "MO01", "totalPlanQty": 100, "totalActualQty": 82},
-            {"lineCode": "CA01", "totalPlanQty": 100, "totalActualQty": 93}]
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "chênh bao nhiêu?", nc_t8, sorted(bang[0]), rows=bang)
-    check("D2 bang line 1 thang -> giu about_result (%s %s)" % (ly_do, plan), plan == AB and ly_do is None)
-    # Plan khac about_result khong dong vao
-    sl = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by": ["month"]}}
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(sl), "giảm bao nhiêu?", NC_H03, COT_H03, rows=BANG_H03)
-    check("D3 data giu nguyen", plan == sl and ly_do is None)
-    plan, ly_do = ts.chinh_theo_bang_cu({"kind": "chat"}, "giảm bao nhiêu?", NC_H03, COT_H03, rows=BANG_H03)
-    check("D3b chat giu nguyen", plan == {"kind": "chat"} and ly_do is None)
-    # Rac
-    for nc, rows in ((None, BANG_H03), ("rac", BANG_H03), ([], None), (NC_H03, "rac"), (NC_H03, [1, 2]),
-                     (NC_H03, [{}, {}]), ({"last_entity": "production", "last_group_by": "month"}, BANG_H03),
-                     ({"last_entity": "khong_co", "last_group_by": ["month"]}, None)):
-        try:
-            plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "giảm bao nhiêu?", nc, COT_H03, rows=rows)
-            ok = plan is None or isinstance(plan, dict)
-        except Exception as e:  # noqa: BLE001
-            ok, ly_do = False, "NEM:" + type(e).__name__
-        check("D4 rac ctx=%r rows=%r khong nem (%s)" % (str(nc)[:20], str(rows)[:20], ly_do), ok)
-    for cau in ("", "   ", None, "\ud800", "giảm bao nhiêu " * 3000):
-        try:
-            ts.chenh_ky_can_truy_van(cau, NC_H03, COT_H03, BANG_H03)
-            ok = True
-        except Exception:  # noqa: BLE001
-            ok = False
-        check("D5 cau rac %r khong nem" % str(cau)[:20], ok)
-
+# HAM-CHET V1 (GS E516): chinh_theo_bang_cu / chenh_ky_can_truy_van removed, no production caller
+# Sections B, C and D called them directly; hoi_muc_doi (kept) stays in section A,
+# the live E4 path stays in section E.
 
 def phan_e():
     # GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin).
@@ -230,9 +136,6 @@ logging.getLogger().setLevel(logging.INFO)
 install()
 try:
     phan_a()
-    phan_b()
-    phan_c()
-    phan_d()
     phan_e()
     phan_f()
 finally:

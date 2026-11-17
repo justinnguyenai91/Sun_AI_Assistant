@@ -668,17 +668,8 @@ class DomainRegistry:
             out.append(d)
         return out
 
-    def parse_chieu_hoi(self, text: str | None) -> List[str]:
-        """Chieu duoc hoi bang dang cau hoi (ontology dimensions.*.dang_hoi), thu tu nhu YAML. Khong khop -> []."""
-        # Gop khoang trang: mau YAML viet mot dau cach ("lỗi gì"), nguoi dung go "lỗi   gì"
-        t = re.sub(r"\s+", " ", (text or "")).strip().lower()
-        if not t:
-            return []
-        out: List[str] = []
-        for m in getattr(self, "_dimension_ask_matchers", []):
-            if m.canonical not in out and m.pattern.search(t):
-                out.append(m.canonical)
-        return out
+    # HAM-CHET V1 (GS E516): parse_chieu_hoi removed, no production caller
+    # (its only caller was the removed bang_cu_thieu). Only tests called it directly.
 
     def parse_metrics(self, text: str | None) -> List[str]:
         t = (text or "").strip().lower()

@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """B65-4d — hoi thoai 1859 (15/10): "thế còn TMS ?" bi hieu la Transportation, "chi tiết là lỗi gì thế ?" ra gop_y 0 dong.
 
-A. E5 tool_selector.ep_khoi_chat (ham thuan): chat + phien co bang + cau doi nha may / ky / loai du lieu -> None
-   (du phong); xa giao / cau nhac lai dung bang / phien chua co bang -> giu chat. Bien the dau / hoa / khoang trang,
-   dau vao rac (rong, 20.000 ky tu, surrogate, ctx rac) khong nem loi.
-B. E4 (chieu duoc hoi bang dang cau hoi, khoa ontology dimensions.*.dang_hoi): about_result tren bang loi theo line
-   -> ke hoach data loi + symptom, nha may / ky ngu canh; bang da co symptom -> giu about_result; cau dau phien
-   "hom qua TMS co loi gi khong" KHONG tu chia theo symptom.
+A. HAM-CHET V1 (GS E516): ep_khoi_chat / _ep_khoi_chat removed, no production caller; section A
+   called them directly and was removed with them. E5 now routes by ticket
+   (route_chat_by_ticket), covered end to end in section D.
+B. HAM-CHET V1 (GS E516): chinh_theo_bang_cu / _plan_chieu_moi / parse_chieu_hoi removed, no
+   production caller; the direct cases were removed with them, keeping B0 (tool shape),
+   B5 (parse_group_by) and B6 (reconcile_with_text), which go through live code.
 C. Nhan gop_y: tin 2 H-437 van gop_y; cau hoi thong tin (gi / nao / chi tiet / co chieu) khong.
 D. Qua /analyze (Groq / planner / Redis / DB gia): E5 -> planner; E4 -> planner co symptom, khong gop_y;
    moi luot luu DUNG 1 cau nguoi dung (nhanh hoi ky, chat, data).
-E. Grep guard: E5 never hard-codes a factory name; BANG_UU_TIEN lists E5; app.py calls route_chat_by_ticket( once and never ep_khoi_chat( (dead E5 pin).
+E. Grep guard: BANG_UU_TIEN lists E5; app.py calls route_chat_by_ticket( once and never ep_khoi_chat( (dead E5 pin).
 
 Chay: python tests/test_b65_4d.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
@@ -62,54 +62,9 @@ NC_LOI_HQ = {"factory_code": "TMS", "last_entity": "defect", "last_group_by": ["
 COT_LOI_LINE = ["lineCode", "defect_count", "defect_percent"]
 
 
-def _e5(cau, nc, plan=CHAT):
-    """'du_phong' khi E5 tra None, 'chat' khi giu nguyen."""
-    r = ts.ep_khoi_chat(dict(plan) if isinstance(plan, dict) else plan, cau, nc)
-    return "du_phong" if r is None else str((r or {}).get("kind") if isinstance(r, dict) else r)
-
-
-def phan_a():
-    # Cau doi nha may / ky -> du phong (moi cach goi, dau / hoa / khoang trang)
-    for cau, nc in (("thế còn TMS ?", NC_DJ), ("the con TMS ?", NC_DJ), ("THẾ CÒN tms ?", NC_DJ),
-                    ("  thế   còn   TMS   ?  ", NC_DJ), ("TMS", NC_DJ), ("thế còn DJVN1?", NC_TMS),
-                    ("dj vn thì sao", NC_TMS), ("DJVN", NC_TMS), ("hôm qua thì sao", NC_TMS),
-                    ("thế hôm qua ?", NC_TMS), ("the hom qua ?", NC_DJ), ("ý mình là nhà máy TMS ấy", NC_DJ),
-                    ("thế còn sản lượng?", NC_TMS), ("còn sản lượng thì sao", NC_TMS),
-                    ("thế còn\xa0TMS ?", NC_DJ), ("​thế còn TMS﻿", NC_DJ), ("how about TMS?", NC_DJ),
-                    ("what about yesterday?", NC_TMS),
-                    ("thế còn TMS ?", {"last_time_from": HOM_NAY, "last_time_to": HOM_NAY})):
-        check("A1 %r tren %s -> du phong (%s)" % (cau, nc.get("factory_code"), _e5(cau, nc)), _e5(cau, nc) == "du_phong")
-    # Luat chu SP (E5a): cau co ten nha may KHAC + phien dang co bang -> khong bao gio la chat, ke ca cau trong nhu
-    # hoi nghia / cam on (dieu phoi chot sau tester 15/10, khoa hanh vi co chu y)
-    for cau in ("TMS là gì", "cảm ơn TMS nhé"):
-        check("A1b %r tren bang DJVN -> du phong (luat: ten nha may + co bang = data)" % cau,
-              _e5(cau, NC_DJ) == "du_phong")
-    # Giu chat
-    giu = [("cảm ơn", NC_DJ), ("thế còn bạn?", NC_DJ), ("may quá", NC_DJ), ("line này đẹp", NC_DJ),
-           ("xin lỗi nhé", NC_SX), ("cảm ơn nhé", NC_TMS), ("Sun lỗi à?", NC_SX), ("máy chủ bị lỗi?", NC_SX),
-           ("sản lượng thế nào rồi bạn ơi?", {"factory_code": "TMS", "last_entity": "defect",
-                                              "last_time_from": HOM_NAY, "last_time_to": HOM_NAY}), ("ok", NC_TMS), ("bạn là ai?", NC_TMS),
-           (TIN_2, NC_SX),                         # nhac lai dung bang dang xem: gop y, khong truy van
-           ("thế còn TMS ?", NC_TMS),              # cung nha may voi bang
-           ("hôm nay thì sao", NC_TMS),            # cung ky voi bang
-           ("TMS là gì", {}), ("TMS là gì", None), ("thế còn TMS ?", {"factory_code": "DJVN"}),
-           ("", NC_DJ), ("   ", NC_DJ), ("a" * 20000, NC_DJ), ("TMS " * 5000, NC_DJ), ("\ud800", NC_DJ),
-           ("TMS \ud800 ?", {"x": 1}), ("😀" * 300, NC_DJ), ("thế còn TMS ?", "rac"), ("thế còn TMS ?", [])]
-    for cau, nc in giu:
-        try:
-            k = _e5(cau, nc)
-        except Exception as e:  # noqa: BLE001
-            k = "NEM:" + type(e).__name__
-        check("A2 %r ctx %r -> giu chat (%s)" % (cau[:30], str(nc)[:40], k), k == "chat")
-    # Bo chon khong noi chat -> E5 khong dung
-    for plan in (AB, {"kind": "data", "tool": "san_luong"}, None, "x", {"kind": None}):
-        r = ts.ep_khoi_chat(plan, "thế còn TMS ?", NC_DJ)
-        check("A3 plan %r -> tra nguyen" % (plan,), r == plan)
-    # E3 (luot quet) khong doi o day
-    cau_kho = "lượt quét hôm qua thì sao?"
-    check("A4 chu de chi kho (%s) -> giu chat" % ts_reg().chu_de_chi_kho(cau_kho),
-          ts_reg().chu_de_chi_kho(cau_kho) is not True or _e5(cau_kho, NC_DJ) == "chat")
-
+# HAM-CHET V1 (GS E516): ep_khoi_chat / _ep_khoi_chat removed, no production caller
+# Section A called them directly; the live E5 path (route_chat_by_ticket) is
+# covered end to end in section D.
 
 def _tool_loi():
     return next((x for x in ts.tools() if x.get("entity") == "defect"), {})
@@ -118,38 +73,9 @@ def _tool_loi():
 def phan_b():
     tl = _tool_loi()
     check("B0 co cong cu loi chia theo symptom", "symptom" in (tl.get("group_by") or []))
-    for cau in ("chi tiết là lỗi gì thế ?", "chi tiet la loi gi the ?", "lỗi gì vậy", "LỖI GÌ VẬY",
-                "what defects?", "Which defects", "loại lỗi nào", "  chi  tiết là lỗi   gì thế ?  "):
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), cau, NC_LOI_HQ, COT_LOI_LINE)
-        a = (plan or {}).get("args") or {}
-        ok = (isinstance(plan, dict) and plan.get("kind") == "data" and plan.get("entity") == "defect"
-              and "symptom" in (a.get("group_by") or []) and a.get("factory") == "TMS"
-              and (a.get("from"), a.get("to")) == (_HQ["from"], _HQ["to"]))
-        check("B1 %r bang loi theo line -> loi + symptom, TMS, hom qua (%s %s)" % (cau, ly_do, plan), ok)
-        # Ngu canh khong co cot (khong doc duoc bang) -> van theo last_group_by
-        plan2, _ = ts.chinh_theo_bang_cu(dict(AB), cau, NC_LOI_HQ, None)
-        check("B2 %r cot None -> data symptom" % cau,
-              (plan2 or {}).get("kind") == "data" and "symptom" in ((plan2 or {}).get("args") or {}).get("group_by", []))
-    # Giu chieu cu cua bang (chu SP: "loi theo symptom + line"), ten chieu hay ten cot deu duoc
-    for nc, cot, muon in ((NC_LOI_HQ, COT_LOI_LINE, ["line", "symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by=["lineCode"]), None, ["line", "symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by="line"), None, ["line", "symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by=[]), ["lineCode", "defect_count"], ["line", "symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by=[]), ["defect_count", "defect_percent"], ["symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by=["date"]), None, ["symptom"]),
-                          (dict(NC_LOI_HQ, last_group_by=["month", "line"]), None, ["line", "symptom"])):
-        plan, _ = ts.chinh_theo_bang_cu(dict(AB), "chi tiết là lỗi gì thế ?", nc, cot)
-        gb = ((plan or {}).get("args") or {}).get("group_by")
-        check("B2b gb ngu canh %r cot %r -> %s (%s)" % (nc.get("last_group_by"), cot, muon, gb), gb == muon)
-    # Bang da co symptom -> giu about_result
-    for cot, nc in ((["symptom", "defect_count"], NC_LOI_HQ), (None, dict(NC_LOI_HQ, last_group_by=["symptom"]))):
-        plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "chi tiết là lỗi gì thế ?", nc, cot)
-        check("B3 bang co symptom -> about_result (%s %s)" % (plan, ly_do),
-              (plan or {}).get("kind") == "about_result" and ly_do is None)
-    # Bang dang loc line -> khong dung plan (luong cu)
-    plan, ly_do = ts.chinh_theo_bang_cu(dict(AB), "lỗi gì vậy", dict(NC_LOI_HQ, line_codes=["MO01"]), COT_LOI_LINE)
-    check("B4 bang dang loc line -> None (luong cu) (%s %s)" % (plan, ly_do), plan is None and ly_do == "chieu:symptom")
-    # Cau dau phien: khong tu chia symptom (khoa dang_hoi tach khoi synonyms)
+    # HAM-CHET V1 (GS E516): chinh_theo_bang_cu / _plan_chieu_moi / parse_chieu_hoi removed, no production caller
+    # B1-B4, B7 and B8 called them directly and were removed with them; the live E4
+    # path (route_plan_by_prior_table) is covered end to end in section D.
     reg = ts_reg()
     check("B5 parse_group_by cau dau phien khong co symptom",
           "symptom" not in reg.parse_group_by("hôm qua TMS có lỗi gì không"))
@@ -157,17 +83,6 @@ def phan_b():
                                "hôm qua TMS có lỗi gì không", {})
     check("B6 reconcile cau dau phien khong them symptom (%s)" % p.get("args"),
           "symptom" not in (p.get("args") or {}).get("group_by", []))
-    check("B7 parse_chieu_hoi", reg.parse_chieu_hoi("chi tiết là lỗi gì thế ?") == ["symptom"]
-          and reg.parse_chieu_hoi("cảm ơn") == [] and reg.parse_chieu_hoi("") == [] and reg.parse_chieu_hoi(None) == [])
-    for rac in ("", "\ud800", "a" * 20000, None):
-        try:
-            ts.chinh_theo_bang_cu(dict(AB), rac, NC_LOI_HQ, COT_LOI_LINE)
-            ts._plan_chieu_moi("symptom", rac, NC_LOI_HQ)
-            ts._plan_chieu_moi(None, "x", None)
-            ok = True
-        except Exception:  # noqa: BLE001
-            ok = False
-        check("B8 rac %r khong nem loi" % (str(rac)[:8],), ok)
 
 
 def ts_reg():
@@ -282,11 +197,8 @@ def phan_e():
     goc = os.path.abspath(os.path.join(HERE, "..", "app"))
     ts_src = open(os.path.join(goc, "planner", "tool_selector.py"), encoding="utf-8").read()
     app_src = open(os.path.join(goc, "app.py"), encoding="utf-8").read()
-    e5 = _than(ts_src, "_ep_khoi_chat") + _than(ts_src, "ep_khoi_chat")
-    code = "\n".join(ln.split("#")[0] for ln in e5.splitlines() if not ln.strip().startswith(("#", '"')))
-    # B65-7 luot 2: ten nha may qua mot cua thuc_the (_ten_nha_may_trong) thay cho _ten_nha_may_re
-    check("E1 E5 co than ham", "_ten_nha_may_re()" in e5 or "_ten_nha_may_trong(" in e5)
-    check("E2 E5 khong viet cung TMS / DJVN / FAC01", not re.search(r"TMS|DJVN|FAC01", code))
+    # HAM-CHET V1 (GS E516): ep_khoi_chat / _ep_khoi_chat removed, no production caller
+    # E1/E2 read their bodies directly and were removed with them.
     check("E3 BANG_UU_TIEN co E5", any(x.get("ma") == "E5" for x in dt.BANG_UU_TIEN))
     # GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin).
     check("E4 app.py calls route_chat_by_ticket( once, never ep_khoi_chat(",
@@ -494,7 +406,6 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     install()
     try:
-        phan_a()
         phan_b()
         phan_c()
         phan_d()
