@@ -1,0 +1,22 @@
+KHOAN-MHM-P4-CHAP-NHAN-MOT-BO-NAO (M3) — vong sua bo do nghiem thu, 0$. GS E421/E422 ung vien (1) "lam sau". Mot nhom (E84): test_mhm_p4_ghep_chap_nhan khong con do duoc duong ghep / dem serial dau ca vi moi luot bi tra cau qua tai.
+GOC: cay AP M4-B ab7025cb (cho_bo_sung.apply_ticket, chua vao dot 10 — cho vong C4 cua M4) + de nay, tren muse/M3-TICHHOP (S2 ghi commit luc giao).
+SU KIEN (S2 do .venv 17/11, goc 4fe9b989 va AP ab7025cb GIONG HET, md5 tap SAI trung):
+- HONG 31 ca. 29 dong tra "Sun đang quá tải ..." / "Sun is overloaded ..." / ko tuong duong (vd AR1/AR2/AR3 args dau_ca->bay_gio, H 'TMS production since this morning', H 'TMS 오늘 아침부터 지금까지 생산량'); A2 B99 vi tra '[]' (nghi cung goc).
+- Nguyen nhan nghi: bo duoc dung thoi bo doc xac dinh / regex: luot khong khop kich ban LLM.dat thi _mhm_p4p5_lib nem loi "nhu LLM chet" (lib :157), va ca ghi chu "LLM chet: bo doc xac dinh van phai du" (test :159-163). Sau mot bo nao (E312) LLM chet = cau qua tai, khong con duong du phong tra so.
+- He qua: nghiem thu duong ghep (B100) va dem serial dau ca cua M4-B KHONG do duoc; cac bo con lai (test_cho_bo_sung*, rv_MHM_P5_CHO, one_brain_ask_back_reply) dung phieu viet tay muc ham.
+VIEC:
+1) Bang 31 ca: id / cau / vi sao do (khong kich ban / kich ban khong khop cau / LLM chet co chu dich / khac) / ky vong goc cua ca.
+2) Ca do vi THIEU kich ban: them LLM.dat voi phieu ma LLM that se tra theo hop dong hien tai (kind / tool / args / khung, ke ca khung.tham_chieu_cau_truoc khi la loi dap hoi lai), GIU NGUYEN ky vong hanh vi (ghep / khong ghep / so / khung / 'tính đến'). Phieu kich ban KHONG duoc chua so lieu hay tham so ma cau khong noi (E296).
+3) Ca ky vong "LLM chet van tra so / van du ky" (mau thuan E312): KHONG sua im — bang E300 rieng (id, ky vong cu, ky vong de xuat = cau qua tai giu cau hoi, ly do E312) + patch de xuat rieng.
+4) Sau sua: chay bo tren AP ab7025cb. Ca nao do vi HANH VI that cua apply_ticket (khong phai harness) -> KHONG sua test cho xanh: ghi CAN-S2 kem ca, phieu, ket qua — day la bang chung cho vong C4 / M4-B.
+TEST: bo truoc/sau (31 -> ?); dot bien: (a) cho apply_ticket luon tra None -> cac ca ghep phai do; (b) xoa khung.tham_chieu_cau_truoc khoi phieu kich ban ca ghep -> cac ca do phai do (chung minh bo do doc co nhu app).
+E371: grep test_32r*/CT-*/fixture_duyet cac cau cua 31 ca; ghi ca nao rang buoc.
+GUARD (python Muse + stub; S2 chay lai .venv xen ke goc/patch): test_mhm_p4_ghep_chap_nhan, test_rv_MHM_P4_GHEP_V3, test_mhm_p1_v5_tester, test_cho_bo_sung* va test_rv_MHM_P5_CHO (sau E300 M4-B), test_one_brain_ask_back_reply, test_pr_prompt_build (van tay KHONG doi).
+KHONG: sua app.py, cho_bo_sung.py, tool_selector.py, _mhm_p4p5_lib.py (chi doc; can sua lib -> CAN-S2 truoc vi bo khac dung chung), prompt, tools.yaml (M2), truy_vet_service / khung_tra_loi (M1), test_ask_back_real_flag / bien the C4 (M4), run_all.py; them thu vien; goi LLM / DO / MES / DB.
+CHI PHI (E372): 0$.
+FILE SO HUU: Backend/tests/test_mhm_p4_ghep_chap_nhan.py. Giao M1 (truy_vet_service, khung_tra_loi, test_trace_two_factories_parallel) = 0; M2 (tools.yaml, test_scan_count_llm_tool) = 0; M4 (test_ask_back_real_flag + bien the) = 0; 11 AP dot 10 + M4-B + M2 BAI59 E300 + M3 muse_q1 = 0 (S2 diff ten file).
+Code + chu thich + commit 100% tieng Anh (luat 10); cau ko trong .py dung \u escape, khong them chuoi Hangul tran (BAI 59).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2, khong muon quyen user khac.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M3. AP_PATCH CHI sau khi S2 ghi XONG-BO DAT; dong PATCH chi ghi duong dan .patch (khong chu thich phia sau).
+XONG.txt: diff, bang 31 ca, bang E300 (neu co) + ten patch rieng, CAN-S2 hanh vi (neu co), test + dot bien, grep E371, guard, chi phi.
+GS E424: DUYET (0$, 0 chong). Phieu kich ban la GIA DINH: ghi ro trong test (hang so / chu thich) phieu nao gia dinh co khung.tham_chieu_cau_truoc; khi DO C4 cua M4 cho co that khac -> S2 sua phieu theo so that (de tach phieu kich ban thanh mot cho de doi).

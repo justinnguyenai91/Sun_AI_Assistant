@@ -1,24 +1,30 @@
 # -*- coding: utf-8 -*-
-"""MHM P5-CHO — trang thai CHO BO SUNG cua khung tang 1 (B100).
+"""MHM P5-CHO — the CHO BO SUNG (waiting for a supplement) state of layer 1 (B100).
 
-Hop dong (test_mhm_p5_cho_bo_sung_chap_nhan.py): khi mot luot tra cau hoi lai vi
-THIEU THAM SO cua mot cong cu du lieu, he thong ghi vao ngu canh phien, qua
-context_manager.update_context(session_id, {...}), khoa "cho_bo_sung" =
-    {"tool": ..., "cau_goc": "<cau goc>", "thieu": ..., "luc": "<ISO8601 co mui gio>"}
+Contract: when a turn asks back because a data tool lacks a parameter, the
+system stores a waiting item in the session context, via
+context_manager.update_context(session_id, {...}), under the key
+"cho_bo_sung" =
+    {"tool": ..., "cau_goc": "<original question>", "thieu": ..., "luc": "<ISO8601 with tz>"}
 
-Luot ke tiep CUNG phien, trong het_han_phut (config/cho_bo_sung.yaml), ma loi dap HOP LE cho tham so thieu
--> ghep voi cau goc va chay cong cu do; xong thi xoa khoa (dat null).
-Loi dap KHONG phai cau tra loi cho tham so thieu (doi chu de, cam on, cau
-moi du y) -> KHONG ghep, xu ly nhu cau moi, va khoa bi xoa o luot ke.
-Qua han (> 10 phut) hoac khac nha may phien -> khong ghep.
+The next turn of the SAME session runs the selector on the reply VERBATIM
+(E138-R1: no rewrite before routing). The merge / new-question decision is
+then made from that turn's ticket, by apply_ticket() in this module: the
+ticket's structured fields (kind, tool, args, missing, khung.tham_chieu_
+cau_truoc, khung.thoi_gian, khung.doi_tuong) plus the waiting item (tool,
+thieu, luc, factory). A merge runs the ticket with the waiting question's
+object when the ticket names none; any other ticket runs as a new question.
+The waiting key is deleted on the next turn either way (app.py).
 
-Ham thuan, khong LLM, khong luu trang thai ngoai muc cho duoc truyen vao.
-Loi dap hop le cho "khung_gio" chi duoc quyet dinh boi bo doc thoi gian
-CHUNG (time_expressions.hieu_thoi_gian) — khong so chuoi "sang"/"gio" rieng.
-Tham so thieu khac "khung_gio" khong duoc doan bang gio o day: tra None,
-cong cu tuong lai can bo doc rieng cho tham so do.
+Expiry is het_han_phut from config/cho_bo_sung.yaml; a different factory
+also means no merge. A missing parameter other than "khung_gio" is never
+guessed from a time value here: it returns None.
+
+Pure functions, no LLM, no raw-sentence regex, no state outside the
+arguments passed in.
 """
 import logging
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -84,65 +90,83 @@ def ghi(tool: str, cau_goc: str, thieu: str, luc: Any = None) -> Dict[str, Any]:
             "thieu": str(thieu or "").strip(), "luc": luc_iso}
 
 
-def _co_khung_gio(loi_dap: str, today) -> bool:
-    """Loi dap co khung gio ma bo doc chung hieu duoc (item time_window, loai moc).
+def _ticket_window(ticket: Any) -> Optional[tuple]:
+    """Concrete time window the ticket carries, as (from, to), else None.
 
-    Item hoi_lai (cum mo ho, chua doc chac) khong tinh: dem_serial khong
-    doc duoc gio tu no nen khong duoc ghep.
+    Read from the structured ticket only: khung.thoi_gian, then args
+    (from/to, or a time_window mapping). A window the ticket still lists
+    in missing does not count: the missing list is the selector's own
+    verdict that the value is not supplied yet.
     """
-    try:
-        from app.planner import time_expressions
-
-        items = time_expressions.hieu_thoi_gian(str(loi_dap or ""), today)
-    except Exception:  # noqa: BLE001 — doc hong = khong chac co khung gio
-        return False
-    # key "ghep" = the composite reader (thoi_gian_ghep, "tu sang toi gio"); it marks
-    # its item with ghep=True and a from/to, so it is a clear frame like time_window.
-    return any(isinstance(x, dict) and x.get("loai") == "moc"
-               and (x.get("key") == "time_window" or (x.get("ghep") is True and x.get("from") and x.get("to")))
-               for x in items or [])
-
-
-def _la_cau_moi_du_y(tool: str, loi_dap: str) -> bool:
-    """Loi dap tu no da la cau day du cho cong cu dang cho.
-
-    Chi ap dung khi khoa tool chi ro cong cu: dem_serial co luat nhan dien
-    rieng (tool_selector.dem_serial_plan). Cong cu khac: khong co luat rieng
-    o day, khong tu quyet cau moi — loi dap co khung gio thi ghep.
-    """
-    if tool != "dem_serial":
-        return False
-    try:
-        from app.planner import tool_selector
-
-        return tool_selector.dem_serial_plan(str(loi_dap or ""), {}) is not None
-    except Exception:  # noqa: BLE001 — luat hong = khong chac la cau moi
-        return False
+    if not isinstance(ticket, dict):
+        return None
+    raw_missing = ticket.get("missing")
+    missing = [str(m).strip() for m in raw_missing if str(m).strip()] \
+        if isinstance(raw_missing, list) else []
+    if "khung_gio" in missing or "thoi_gian" in missing:
+        return None
+    args = ticket.get("args") if isinstance(ticket.get("args"), dict) else {}
+    khung = ticket.get("khung") if isinstance(ticket.get("khung"), dict) else {}
+    period = khung.get("thoi_gian") if isinstance(khung.get("thoi_gian"), dict) else {}
+    window = args.get("time_window") if isinstance(args.get("time_window"), dict) else {}
+    start = period.get("from") or args.get("from") or window.get("from")
+    end = period.get("to") or args.get("to") or window.get("to")
+    if start and end:
+        return (str(start), str(end))
+    return None
 
 
-def thu_ghep(muc: Any, loi_dap: str, bay_gio: Any = None,
-             nha_may: Any = None, nha_may_goc: Any = None) -> Optional[str]:
-    """Quyet dinh ghep loi dap vao cau goc dang cho.
+def _norm_doi_tuong(items: Any) -> list:
+    """doi_tuong entries normalised to a sorted list of (loai, nguyen_van) pairs."""
+    out = []
+    if isinstance(items, list):
+        for entry in items:
+            if isinstance(entry, dict):
+                name = unicodedata.normalize("NFC", str(entry.get("nguyen_van") or ""))
+                name = " ".join(name.strip().lower().split())
+                if name:
+                    out.append((str(entry.get("loai") or "").strip().lower(), name))
+            elif str(entry).strip():
+                name = unicodedata.normalize("NFC", str(entry))
+                out.append(("", " ".join(name.strip().lower().split())))
+    return sorted(out)
 
-    Tra cau da ghep "<cau_goc> <loi_dap>" khi tat ca dung, neu khong tra None:
-    - muc phai la dict co tool, cau_goc, thieu, luc;
-    - thieu == "khung_gio" (tham so khac khong doan bang gio);
-    - luc doc duoc va tuoi <= het_han_phut (luc tuong lai = chua het han);
-    - nha_may va nha_may_goc deu co va khac nhau -> khong ghep;
-    - loi dap co khung gio theo bo doc chung;
-    - loi dap khong phai cau moi du y cho chinh cong cu do.
-    Ham nay chi QUYET DINH; viec xoa khoa o luot ke do lop goi lam
-    (app.py goi update_context {"cho_bo_sung": None} moi luot co muc cho).
+
+def apply_ticket(muc: Any, ticket: Any, bay_gio: Any = None,
+                 nha_may: Any = None, nha_may_goc: Any = None,
+                 doi_tuong_cho: Any = None) -> Optional[Dict[str, Any]]:
+    """Decide, AFTER the selector, whether this turn's reply merges into the
+    waiting ask-back question, reading the ticket's structured fields only.
+
+    Returns the ticket to run when the reply merges (with the waiting
+    question's object filled into khung.doi_tuong when the ticket names
+    none), else None for a new question (the caller runs the ticket as-is;
+    the waiting key is already deleted by the caller).
+
+    Merge needs all of: a well-formed waiting item whose missing parameter
+    is "khung_gio"; the reply inside het_han_phut and from the same factory;
+    a data ticket for the same tool that refers to the previous question
+    (khung.tham_chieu_cau_truoc) and carries a concrete time window for the
+    missing parameter; and no different object: a ticket object that differs
+    from the waiting question's object is a new question.
+
+    Pure function: no LLM, no raw-sentence regex, no tool_selector call.
+    A ticket that lacks a field the decision needs is a new question, and
+    the missing field is logged; no extra LLM call is ever made.
     """
     if not isinstance(muc, dict):
+        logger.info("[ChoBoSung] no merge: waiting item is not a dict")
         return None
     tool = str(muc.get("tool") or "").strip()
     cau_goc = str(muc.get("cau_goc") or "").strip()
     thieu = str(muc.get("thieu") or "").strip()
     if not tool or not cau_goc or thieu != "khung_gio":
+        logger.info("[ChoBoSung] no merge: waiting item lacks tool/cau_goc or thieu=%s (not khung_gio)",
+                    thieu or "?")
         return None
     luc = _parse_luc(muc.get("luc"))
     if luc is None:
+        logger.info("[ChoBoSung] no merge: waiting item luc is unreadable")
         return None
     now = _parse_luc(bay_gio) if bay_gio is not None else _bay_gio_mac_dinh()
     if now is None:
@@ -152,23 +176,51 @@ def thu_ghep(muc: Any, loi_dap: str, bay_gio: Any = None,
     if tuoi_phut > han:
         # Expiry is only observable at the next turn (no timer), so both events are
         # logged here: the wait expired, and a reply arrived after it (+ whether that
-        # reply carried a frame, i.e. would have merged had it come in time).
-        dap_muon = str(loi_dap or "").strip()
-        logger.info("[ChoBoSung] het han cho: tool=%s tuoi=%.1f phut han=%s phut", tool, tuoi_phut, han)
-        logger.info("[ChoBoSung] tra loi sau het han -> xu ly nhu cau moi: co_khung_gio=%s loi_dap=%s",
-                    _co_khung_gio(dap_muon, now.astimezone(VN).date()) if dap_muon else False,
-                    dap_muon[:120])
+        # reply's ticket carried a window, i.e. would have merged had it come in time).
+        logger.info("[ChoBoSung] wait expired: tool=%s age=%.1f min limit=%s min", tool, tuoi_phut, han)
+        logger.info("[ChoBoSung] late reply -> new question: has_time_window=%s",
+                    _ticket_window(ticket) is not None)
         return None
     fm = str(nha_may or "").strip().upper()
     fg = str(nha_may_goc or "").strip().upper()
     if fm and fg and fm != fg:
+        logger.info("[ChoBoSung] no merge: factory differs (%s != %s)", fm, fg)
         return None
-    dap = str(loi_dap or "").strip()
-    if not dap:
+    if not isinstance(ticket, dict):
+        logger.info("[ChoBoSung] no merge: ticket is not a dict")
         return None
-    today = now.astimezone(VN).date()
-    if not _co_khung_gio(dap, today):
+    kind = str(ticket.get("kind") or "").strip().lower()
+    if kind != "data":
+        logger.info("[ChoBoSung] no merge: ticket kind=%s (not data)", kind or "?")
         return None
-    if _la_cau_moi_du_y(tool, dap):
+    ticket_tool = str(ticket.get("tool") or "").strip()
+    if not ticket_tool:
+        logger.info("[ChoBoSung] no merge: ticket lacks field 'tool'")
         return None
-    return "%s %s" % (cau_goc, dap)
+    if ticket_tool != tool:
+        logger.info("[ChoBoSung] no merge: ticket tool=%s differs from waiting tool=%s", ticket_tool, tool)
+        return None
+    khung = ticket.get("khung") if isinstance(ticket.get("khung"), dict) else {}
+    if khung.get("tham_chieu_cau_truoc") is not True:
+        logger.info("[ChoBoSung] no merge: ticket does not refer to the previous question")
+        return None
+    if _ticket_window(ticket) is None:
+        logger.info("[ChoBoSung] no merge: ticket carries no time window for the missing parameter")
+        return None
+    doi_tuong_phieu = khung.get("doi_tuong") or []
+    if doi_tuong_phieu:
+        cho = _norm_doi_tuong(doi_tuong_cho)
+        if cho and _norm_doi_tuong(doi_tuong_phieu) != cho:
+            logger.info("[ChoBoSung] no merge: ticket names a different object than the waiting question")
+            return None
+        logger.info("[ChoBoSung] merged reply into waiting question: tool=%s (object from ticket)", tool)
+        return ticket
+    if isinstance(doi_tuong_cho, list) and doi_tuong_cho:
+        merged = dict(ticket)
+        merged_khung = dict(khung)
+        merged_khung["doi_tuong"] = [dict(d) for d in doi_tuong_cho if isinstance(d, dict)]
+        merged["khung"] = merged_khung
+        logger.info("[ChoBoSung] merged reply into waiting question: tool=%s (kept waiting question object)", tool)
+        return merged
+    logger.info("[ChoBoSung] merged reply into waiting question: tool=%s", tool)
+    return ticket
