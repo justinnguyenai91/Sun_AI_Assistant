@@ -1,0 +1,13 @@
+KHOAN-THONG-SO-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP sau AP HAM-CHET-V3B + de nay).
+BOI CANH: ca G12c (cau hoi thong so / thong_so) da bi M3 commit 14a84842 (GS E405) bo khoi test_b65_4d khi gop f02ccfa2 — hop le; loi san pham con lai thuoc vong THONG-SO, du kien can doi prompt (phai DUYET PROMPT, vong nay KHONG doi).
+CAU HOI:
+1) Doc 14a84842 (git show) + GS-QUYET-0411.md muc E405: ca G12c la cau gi, ky vong cu, vi sao bo.
+2) Duong ma hien tai cho cau thong so (vi/en/ko): phieu LLM nao, tool/ontology nao (grep thong_so trong tools.yaml/ontology.yaml/app/planner), ket qua tren goc (probe khung tay, 0 LLM). Loi nam o: (P) prompt/spec chua day LLM chon dung; (C) contract tools.yaml thieu; (O) ontology thieu; (K) code. Moi ket luan kem file:dong.
+3) Neu P/C: de xuat CAU NGUYEN VAN (tieng Anh) them/sua + vi tri trong prompt spec (section/rule id) + so ky tu tang; doi chieu tran spec_total 24100 (test_pr_prompt_build) va tran tung section. Neu O/K: FILE SO HUU du kien (ca file), test du kien vi/en/ko.
+4) Chong file voi vong dang chay: M3 V4b (domain_registry.py, tool_selector.py, test_b65_4d.py, test_b70a_tester3.py), M4 V3A (app.py, dinh_tuyen.py, chi_ra_top.py).
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 5000 ky tu: bang (muc | ket luan | file:dong), cau de xuat nguyen van, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
