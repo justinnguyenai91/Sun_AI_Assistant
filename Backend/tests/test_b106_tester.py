@@ -410,9 +410,12 @@ def kiem(rb, cgd, his, ghi=None):
         ck("C /history %s: response_json trong DB khong bi sua" % ten, rj == rj_goc, rj)
     out = chay_history(his, [SimpleNamespace(id=3, role="assistant", content="Chữ cũ.", created_at=None,
                                              request_id=None, response_json=None)], "vi")
-    ck("C /history tin rat cu (khong blocks): legacy giu nguyen", out["messages"][0]["response"] == {
-        "response_version": 2, "legacy": True, "blocks": [{"type": "text", "format": "markdown", "content": "Chữ cũ."}]},
-       out["messages"][0])
+    # GS E435 (E300): a legacy message now comes back in the /analyze frame (history.LEGACY_FRAME), chat_text = its
+    # text, blocks still rebuilt from that text; the old {"legacy": True} marker is not an /analyze key.
+    _leg = out["messages"][0]["response"]
+    ck("C /history tin rat cu (khong blocks): khung /analyze, chu giu nguyen",
+       set(_leg) == set(his.LEGACY_FRAME) and _leg.get("chat_text") == "Chữ cũ."
+       and _leg.get("blocks") == [{"type": "text", "format": "markdown", "content": "Chữ cũ."}], out["messages"][0])
 
     # ---------------------------------------------------------------- D. ngu canh luot sau = 1bf3ef3
     if CU:

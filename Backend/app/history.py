@@ -34,6 +34,20 @@ _LY_DO_MAX = 500
 _FEEDBACK_404 = "Khong tim thay cau tra loi."
 # B65-2: khoa noi bo trong response_json (ket qua kiem so) — /history bo truoc khi tra FE
 KHOA_KIEM_SO = "kiem_so"
+# GS E435 hotfix: the MES FE renders a reopened assistant message with the same renderer as a live /analyze
+# answer, so /history returns each assistant message's "response" with the same top-level keys /analyze returned
+# for that turn. FULL_PAYLOAD_KEY marks a message stored with every top-level payload key (from this hotfix on);
+# INTERNAL_KEYS never reach the FE.
+FULL_PAYLOAD_KEY = "_full_payload"
+INTERNAL_KEYS = (KHOA_KIEM_SO, "turn_record", FULL_PAYLOAD_KEY)
+# Frame for messages stored before the hotfix (only response_version / request_id / blocks / usage kept): the keys
+# of a /analyze data answer, values not stored come back empty. chat_text / user_input / session_id / locale /
+# request_id are filled from the message and its conversation in _analyze_shape.
+LEGACY_FRAME = {
+    "response_version": 2, "request_id": None, "session_id": "", "locale": "", "user_input": "", "chat_text": "",
+    "blocks": [], "usage": None, "intent": {}, "decision": {}, "planner_result": {"data": [], "count": 0},
+    "insights": {}, "data_warnings": [], "chat_backend": {},
+}
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -75,6 +89,25 @@ def _chu_hien_thi(content: Any, response_json: Any, locale: Any) -> str:
                        if b.get("type") == "text" and str(b.get("content") or "").strip())
 
 
+def _analyze_shape(m: Any, conv: Any, question: str) -> Dict[str, Any]:
+    """GS E435: the "response" of one assistant message in /history, with the top-level keys /analyze returned.
+
+    Stored with the full payload (FULL_PAYLOAD_KEY) -> those keys, internal ones (kiem_so, turn_record) dropped.
+    Stored before (blocks / usage only, or nothing) -> LEGACY_FRAME with what the message still holds: chat_text
+    from the message text, user_input from the question before it, session / locale from the conversation; the
+    rest stays empty. blocks always go through _blocks_hien_thi (same display rule as when answering)."""
+    resp = m.response_json if isinstance(m.response_json, dict) else None
+    if resp and resp.get(FULL_PAYLOAD_KEY):
+        out = {k: v for k, v in resp.items() if k not in INTERNAL_KEYS}
+    else:
+        out = json.loads(json.dumps(LEGACY_FRAME))
+        out.update({k: v for k, v in (resp or {}).items() if k in LEGACY_FRAME and v is not None})
+        out.update({"chat_text": m.content or "", "user_input": question or "", "session_id": conv.session_id,
+                    "locale": conv.locale or "", "request_id": m.request_id})
+    out["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)
+    return out
+
+
 def _loc_luot(request_id: Optional[str], started_at: datetime):
     """B68b: tin cua MOT luot hoi. Co request_id -> chon theo request_id (+ tin cu khong co request_id va moi hon
     started_at, de khong mat tin luu bang duong khong co contextvar). Khong co -> theo gio nhu truoc.
@@ -101,12 +134,15 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
 
     if not session_id:
         return
-    stored = {
-        "response_version": payload.get("response_version"),
-        "request_id": request_id,
-        "blocks": payload.get("blocks") or [],
-        "usage": payload.get("usage"),
-    }
+    # GS E435: keep every top-level key of the payload (planner_result rows included: the MES FE may draw its
+    # table from them) so /history can return the same shape as /analyze.
+    stored = {k: v for k, v in payload.items() if k not in INTERNAL_KEYS}
+    # B112: /analyze sets payload["locale"] = this turn's locale right after this call -> store the same value.
+    stored["locale"] = locale
+    stored["blocks"] = payload.get("blocks") or []
+    if "request_id" in payload or request_id:
+        stored["request_id"] = request_id
+    stored[FULL_PAYLOAD_KEY] = True
     if isinstance(kiem_so, dict):
         stored[KHOA_KIEM_SO] = kiem_so
     if isinstance(turn_record, dict):
@@ -445,21 +481,16 @@ async def get_conversation(
         votes = await _votes_for(db, user_id, [m.request_id for m in msgs
                                                if m.role == "assistant" and m.request_id])
     out = []
+    question = ""
     for m in msgs:
         item = {"id": m.id, "role": m.role, "created_at": _iso(m.created_at), "request_id": m.request_id}
         if m.role == "user":
             item["content"] = m.content
+            question = m.content or ""
         else:
             # FE to sang nut da bam khi mo lai lich su
             item["feedback"] = votes.get(m.request_id) if m.request_id else None
-            resp = m.response_json if isinstance(m.response_json, dict) else None
-            if resp and resp.get("blocks"):
-                # kiem_so chi danh cho ra soat noi bo (so la / doan trich) — khong lo ra FE
-                item["response"] = {k: v for k, v in resp.items() if k != KHOA_KIEM_SO}
-            else:
-                # Tin nhan cu (truoc khi co luu blocks): chi con chu.
-                item["response"] = {"response_version": 2, "legacy": True}
-            item["response"]["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)
+            item["response"] = _analyze_shape(m, conv, question)
         out.append(item)
     return {"session_id": conv.session_id, "factory_code": conv.factory_code,
             "created_at": _iso(conv.created_at), "updated_at": _iso(conv.updated_at), "messages": out}
