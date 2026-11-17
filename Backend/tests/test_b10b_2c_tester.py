@@ -294,7 +294,8 @@ def index_va_ghim():
     allt = [t.get("name") for t in __import__("yaml").safe_load(open(os.path.join(BACKEND, "app", "config", "tools.yaml"), encoding="utf-8"))["tools"]]
     # Danh sach cong cu da them danh_muc (KHOAN-NHOM-0811) sau B66: 20 muc, [truy_vet, danh_muc, dem_serial] truoc tra_kho.
     check("GHIM tools.yaml 20 muc, truy_vet + danh_muc + dem_serial truoc tra_kho (%s)" % allt[-4:], len(allt) == 20 and allt[-4:] == ["truy_vet", "danh_muc", "dem_serial", "tra_kho"])
-    check("GHIM tools() khi TRA_KHO tat: 19 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 19)
+    # KHOAN-SCAN-COUNT-CONG-CU-LLM-V2: scan_count them vao tools() (19 -> 20 khi TRA_KHO tat).
+    check("GHIM tools() khi TRA_KHO tat: 20 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 20)
     check("GHIM ten cu van con", all(n in allt for n in ("san_luong", "hoi_sau", "ton_kho", "loi", "oee")))
     # test cu khong bi noi long: chuoi ghim van yeu cau dung ten
     t1 = open(os.path.join(BACKEND, "tests", "test_tra_kho_chat.py"), encoding="utf-8").read()
