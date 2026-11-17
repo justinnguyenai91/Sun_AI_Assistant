@@ -1,0 +1,16 @@
+KHOAN-KO-MA-LATIN-RESOLVE-SUA (M3) — vong SUA (GS E439 DUYET), tiep KHOAN-KO-MA-LATIN-HOI-LAI-KHOANH-V1 (XONG-BO DAT 17/11). Mot nhom (E84).
+GOC: muse/M3-TICHHOP + probe vong khoanh (Backend/tests/probe_ko_ma_latin_hoi_lai.py) + de nay.
+SU KIEN (vong khoanh, S2 chay lai 27 ROW khop): phieu nguyen_van ma sach 'CA01'/'PLASMA1' -> DATA; cum dinh 'CA01라인', 'CA01라인 ', '라인CA01', 'PLASMA1설비', 'PLASMA1설비를' -> not_found TAT DINH o node_resolver (_tokens :57 tach theo khoang trang -> cum dinh la 1 token; _variants :231 chi bo token ten-loai o DAU theo don vi token; _search khop token-tuple).
+VIEC (lop resolve, E312):
+1) node_resolver: khi MOT token chua ranh doi chu viet Latin/so | Hangul, THEM bien the token con: bo phan Hangul o ranh NEU phan do la ten loai (type_tokens san co: line/thiet bi/may... cac ngon ngu) co the kem tieu tu Han (nguon tieu tu san co, vd tro_tu_han_nhom) — ca phia phai ('CA01라인', 'PLASMA1설비를') lan phia trai ('라인CA01'). CHI THEM bien the, khong doi khop goc; ket qua van phai khop node that (khong khop -> not_found nhu cu).
+2) MOT NGUON ranh Latin|Hangul: dung helper da co (hieu_cau _HANGUL_CLASS/_la_ky_tu_hangul hoac helper tach token cua M4 kotach) — import, KHONG viet bang khoang Hangul thu ba. Neu helper can doi cho import thi ghi CAN-S2, khong sua hieu_cau.
+3) Phan khong phai ten loai/tieu tu (vd 'CA01공장인' hay ma co chu Han giua) -> KHONG cat (giu not_found).
+TEST: Backend/tests/test_ko_ma_latin_resolve.py (moi, dang ky run_all): cac dang cum dinh tren -> resolved dung ma (KG gia nhu probe); doi chung: ma sach, '라인 CA01' (co khoang trang), vi/en, DJVN1 nha may khong doi, 'CA01라인은' -> resolved. Dot bien bat buoc: (a) cat hau to bat ky (khong kiem ten loai/tieu tu) -> 'CA011라인' / 'CA02라인' / ma co chu Han giua phai DO (van not_found khi KG khong co); (b) bo bien the trai -> '라인CA01' DO; (c) cat ca tieu tu giua token -> DO.
+Chay lai probe_ko_ma_latin_hoi_lai.py: 27 ROW truoc/sau (ROW cum dinh -> DATA, con lai khong doi).
+GUARD (goc vs patch, .venv): test co 'node_resolver' (grep), test_hieu_cau_tester, test_b62y_tester, test_ko_latin_han_boundary, test_frame_metric_unknown, test_kiem_khung_thoi_gian_chap_nhan, test_32r_a_v2, test_32r_b_v3, test_b93*, test_e138c0*, test_b10b_2c (neu co). Bang g/a; do san giong het.
+FILE SO HUU: Backend/app/planner/node_resolver.py, Backend/tests/test_ko_ma_latin_resolve.py, Backend/tests/run_all.py (1 dong). Giao nhau: M1 multi_metric/ontology/app.py:533, M2 time_expressions*, M4 hieu_cau.py -> 0 file chung (KHONG sua hieu_cau, chi import).
+KHONG: sua prompt / yaml / ontology / hieu_cau / thuc_the; goi LLM/MES/DB that; them thu vien; Hangul literal trong .py (\u escape — BAI 59).
+CHI PHI: 0$ (DO s2_m3_ko_ma_latin_sua.yaml do S2 gui sau).
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: diff tom tat, 27 ROW truoc/sau, test moi goc DO -> patch XANH, dot bien, bang guard, CAN-S2.
