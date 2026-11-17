@@ -1,0 +1,27 @@
+KHOAN-KO-MA-LATIN-LOP-CHAN-SUA (M3, vong SUA 1) — sau KHOANH (GS E445/E446), viet lai theo GS E448.
+GOC: muse/M3-TICHHOP bcc01f96 (= RESOLVE-SUA-V2 + probe khoanh, probe KHONG dang ky run_all) + cherry-pick 87770d7e (M4 KHOAN-KO-TACH-TOKEN-LATIN-HAN-V1, DAT, hang dot 10: tach token Latin|Hangul trong _drop_fabricated_ticket_spans._toks) + file de nay. Dot 10 gop M4 87770d7e TRUOC, roi ban nay.
+
+DO LAI TREN GOC NAY (S2, .venv, 0$): probe_ko_ma_latin_lop_chan.py 29 ROW. test_drop_fabricated_latin_hangul 0/31, test_ko_ma_latin_resolve 0/22.
+ - May (S3): ban M4 lam QUA dang ma sach: "S3 (b) clean code" PLASMA1 -> DATA (truoc E296). Con DO: "S3 REAL" va "(a) glued" nv "PLASMA1설비" -> E296, vi span -> (plasma1, 설비) con cau -> (plasma1, 설비를): token Hangul cuoi con tieu tu dinh nen chay token khong khop. "(a2) glued+particle" (span = nguyen token) DATA.
+ - Line (S2, CTL, S1 a/e2): VAN do o _validate tool_selector.py (khoi args.line, ~1632-1650 + do lech dong do cherry-pick): token dinh "CA01라인"/"라인CA01" khong co trong catalogue -> del line + missing [line].
+
+VIEC (MOT nguon tach chu viet; KHONG nguong ky tu moi; KHONG nhanh "da noi" rieng; KHONG regex/danh sach moi)
+0) Liet ke cac ham phan loai/tach chu viet dang co (it nhat: tool_selector._drop_fabricated_ticket_spans._toks/_is_hangul/_split cua M4, domain_registry._is_hangul_char, hieu_cau._cac_khop_ranh_tu, node_resolver bien the RESOLVE-V2) — file:dong, ham nao lam gi. Chon MOT lam nguon; ghi ly do.
+1) Dua ham tach cua M4 (_is_hangul/_split, dang long trong _toks) ra muc module trong tool_selector.py (hoac goi nguon da chon o 0 neu tuong duong — khong tao ham thu ba), hanh vi _toks KHONG doi (test_drop_fabricated_latin_hangul 31/31 giu).
+2) May — sua TREN ban M4, trong _toks: sau khi tach Latin|Hangul, token Hangul KET THUC bang tieu tu (nguon duy nhat thuc_the._tro_tu_han_tat_ca, so sanh cung dang chuan hoa _chuan/NFKD voi token) -> them RANH tach tieu tu (chi them ranh, khong gop, khong xoa token) — ap cho CA cau va span (cung ham). Ket qua: span (plasma1, 설비) khop chay (plasma1, 설비, 를). Neu lam vay khong du (ghi so) -> CAN-S2, khong tu mo rong.
+   Giu: ma khong co trong cau (PLASMA9) van bo + missing may; nhanh gio E296 (KHUNG-GIO-CAP-V3) va nguon settled khong doi.
+3) Line _validate: truoc khi tra catalogue, tach token bang CUNG ham o (1); neu dung 2 manh Latin|Hangul va manh Hangul la ten loai line (nguon ten loai da dung o RESOLVE-SUA-V2, ghi file:dong; KHONG them chuoi moi) -> tra catalogue bang manh Latin; co -> args.line = manh Latin; khong -> hanh vi cu (del + missing). Token khong co ranh -> khong doi gi. GIU nguyen nguong/dieu kien hien co cua khoi nay (khong them nguong ky tu).
+4) Khong cham prompt/ontology/hieu_cau/node_resolver/adapter.
+
+TEST MOI Backend/tests/test_ko_ma_latin_lop_chan.py (dang ky run_all), muc select/plan that (harness nhu probe, 0 LLM/MES/DB):
+ - 4 phieu that (truong llm trong /srv/muse/cau_noi/ket_qua/s2-m3-lopchan-do-1711/luot.jsonl, chep vao test dang \u escape): k2/k3 -> DATA line=CA01; k4 -> DATA equipment PLASMA1, khung giu doi_tuong; k1 khong doi.
+ - Line: dinh phai + dinh trai voi ma co catalogue -> line = ma; ma bia dinh (CA011라인, ZZ99라인) -> van missing; ma sach khong doi; manh Hangul KHONG phai ten loai line (vd CA01공장) -> hanh vi cu.
+ - May: PLASMA1 / PLASMA1설비 trong cau co token dinh tieu tu -> giu; PLASMA9 khong co trong cau -> bo + missing; 31 ca cua M4 giu.
+ - Dot bien (ghi so SAI, khoi phuc byte-identical): (m1) tach o moi vi tri (khong chi ranh script/tieu tu) -> ca ma bia SAI; (m2) bo buoc tach tieu tu -> k4 SAI; (m3) line bo kiem ten loai (lay manh Latin bat ky) -> CA01공장 SAI; (m4) bo bien the trai (라인CA01) -> k3 SAI.
+GUARD (goc vs patch cung lenh): test_drop_fabricated_latin_hangul, test_ko_ma_latin_resolve, test_node_resolver*, test_ko_latin_han_boundary, test_51_frame_scope, multi_metric ratchet/acceptance, test_khung_gio_cap*/e296*, test_select_schema*, b93/b93b, B64-1/B64-4. Tap do patch = tap do goc. Probe 29 ROW truoc/sau.
+UOC DO: S2 DO bien the s2_m3_ko_ma_latin_sua.yaml (8 cau) LAP 1 tren commit moi (~0.015$, tran 0.02$).
+
+FILE SO HUU: Backend/app/planner/tool_selector.py (CHI ham tach module-level, _drop_fabricated_ticket_spans._toks, khoi args.line cua _validate), Backend/tests/test_ko_ma_latin_lop_chan.py, Backend/tests/run_all.py (+1 dong). KHONG sua test_drop_fabricated_latin_hangul.py.
+XONG.txt: muc 0 bang ham; diff --stat; probe 29 ROW truoc/sau; test + dot bien; guard goc/patch; CAN-S2.
+Code + comment tieng Anh; khong chu Hangul that trong .py (\u escape). 0$.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
