@@ -372,13 +372,20 @@ def lich_su(sid, user="u@b106t2"):
         return r.status_code, {}
 
 
+# GS E452: a message stored without its turn locale reopens in the language of its question (history._turn_locale),
+# so the stored question is in the conversation language, as when the turn was asked in that conversation.
+_OLD_QUESTION = {"vi": "câu cũ", "en": "Show the production of TMS yesterday",
+                 "ko": "어제 TMS 생산량"}
+
+
 def tin_cu(content, response_json, conv_loc):
     """Them mot cuoc tro chuyen co SAN mot tin assistant (luu truoc ban sua) vao kho gia -> sid."""
     _SO[0] += 1
     sid = "b106t2-cu-%d" % _SO[0]
     c = Conversation(session_id=sid, user_id="u@b106t2", factory_code="TMS", locale=conv_loc)
     KHO.add(c)
-    KHO.add(Message(conversation_id=c.id, role="user", content="câu cũ", request_id="rq-%d" % _SO[0]))
+    KHO.add(Message(conversation_id=c.id, role="user", content=_OLD_QUESTION.get(conv_loc, "câu cũ"),
+                    request_id="rq-%d" % _SO[0]))
     KHO.add(Message(conversation_id=c.id, role="assistant", content=content, response_json=response_json,
                     request_id="rq-%d" % _SO[0]))
     return sid

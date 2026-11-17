@@ -78,7 +78,8 @@ def legacy(tag, content, response_json, loc):
     check(tag + ": keys == LEGACY_FRAME keys (the /analyze data-answer keys)", set(resp) == set(H.LEGACY_FRAME),
           sorted(resp))
     check(tag + ": chat_text = text of the display blocks", resp.get("chat_text") == content, resp.get("chat_text"))
-    check(tag + ": user_input = question before it", resp.get("user_input") == "câu cũ", resp.get("user_input"))
+    check(tag + ": user_input = question before it", resp.get("user_input") == T._OLD_QUESTION[loc],
+          resp.get("user_input"))
     check(tag + ": session_id / locale from conversation",
           resp.get("session_id") == sid and resp.get("locale") == loc, (resp.get("session_id"), resp.get("locale")))
     check(tag + ": request_id = message request_id", resp.get("request_id") == items[0].get("request_id"))

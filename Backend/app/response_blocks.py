@@ -154,7 +154,9 @@ def _scalar_cell(v: Any, file_column: bool) -> Any:
 
 def ensure_scalar_cells(blocks: Any, locale: str = "vi") -> Any:
     """GS E441 safety latch: every table block handed to the FE has only scalar cells (or {url} in a file column).
-    Group rows are spread into rows; any other non-scalar cell becomes text and its column type text. Used by
+    Group rows are spread into rows; any other non-scalar cell becomes text and its column type text. A column
+    whose label is still its raw key while columns.NHAN has a label for that key (a table stored before the key
+    got its label, GS E452) takes the label in this turn's locale. Used by
     bao_dam_co_chu (/analyze + /history) and finalize_analyze_blocks (tables expanded after it). Idempotent; the
     input list is not modified."""
     if not isinstance(blocks, list):
@@ -181,10 +183,18 @@ def ensure_scalar_cells(blocks: Any, locale: str = "vi") -> Any:
                     changed.add(k)
                 nr[k] = nv
             new_rows.append(nr)
-        if not changed and len(rows) == len(b["rows"]):
+        raw = {c.get("key") for c in cols if c.get("key") and c.get("label") == c.get("key")
+               and columns.co_nhan(c.get("key"))}
+        if not changed and not raw and len(rows) == len(b["rows"]):
             out.append(b)
             continue
-        new_cols = [dict(c, type="text", align="left") if c.get("key") in changed else c for c in cols]
+        new_cols = []
+        for c in cols:
+            if c.get("key") in changed:
+                c = dict(c, type="text", align="left")
+            if c.get("key") in raw:
+                c = dict(c, label=column_label(c["key"], locale))
+            new_cols.append(c)
         out.append(dict(b, columns=new_cols, rows=new_rows, total_rows=len(new_rows)))
     return out
 

@@ -89,6 +89,22 @@ def _chu_hien_thi(content: Any, response_json: Any, locale: Any) -> str:
                        if b.get("type") == "text" and str(b.get("content") or "").strip())
 
 
+def _turn_locale(response_json: Any, question: Any, conv_locale: Any) -> str:
+    """GS E452: the language of ONE turn, not of the conversation. A conversation opened in English keeps
+    conv.locale "en" while a later Vietnamese question was answered in Vietnamese, so its reopened table took
+    English labels. The locale stored with the turn (B112) wins; a message stored without it gets the locale
+    /analyze computed for that question (locale_detect.effective_locale, same call as when answering, with the
+    conversation locale as the previous turn's)."""
+    from app.locale_detect import effective_locale
+
+    resp = response_json if isinstance(response_json, dict) else {}
+    stored = str(resp.get("locale") or "").strip().lower()
+    if stored in ("vi", "en", "ko"):
+        return stored
+    conv_loc = str(conv_locale or "").strip().lower() or None
+    return effective_locale(str(question or ""), conv_loc or "vi", conv_loc)
+
+
 def _analyze_shape(m: Any, conv: Any, question: str) -> Dict[str, Any]:
     """GS E435: the "response" of one assistant message in /history, with the top-level keys /analyze returned.
 
@@ -97,14 +113,15 @@ def _analyze_shape(m: Any, conv: Any, question: str) -> Dict[str, Any]:
     = the text its display blocks show, user_input from the question before it, session / locale from the conversation; the
     rest stays empty. blocks always go through _blocks_hien_thi (same display rule as when answering)."""
     resp = m.response_json if isinstance(m.response_json, dict) else None
+    locale = _turn_locale(resp, question, conv.locale)
     if resp and resp.get(FULL_PAYLOAD_KEY):
         out = {k: v for k, v in resp.items() if k not in INTERNAL_KEYS}
     else:
         out = json.loads(json.dumps(LEGACY_FRAME))
         out.update({k: v for k, v in (resp or {}).items() if k in LEGACY_FRAME and v is not None})
-        out.update({"user_input": question or "", "session_id": conv.session_id, "locale": conv.locale or "",
+        out.update({"user_input": question or "", "session_id": conv.session_id, "locale": locale,
                     "request_id": m.request_id})
-    out["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)
+    out["blocks"] = _blocks_hien_thi(m.content, m.response_json, locale)
     if not (resp and resp.get(FULL_PAYLOAD_KEY)):
         # chat_text = the text the blocks show, not the raw message text: an old ui_command message stored an
         # internal label as its text (B106 P3), the blocks already describe the command in the user's language.
@@ -445,6 +462,10 @@ async def list_conversations(
             last_msg = (await db.execute(
                 select(Message.content, Message.role, Message.response_json).where(Message.conversation_id == cv.id)
                 .order_by(Message.id.desc()).limit(1))).first()
+            # GS E452: the preview takes the locale of the last turn, as the reopened message does
+            last_question = (await db.execute(
+                select(Message.content).where(Message.conversation_id == cv.id, Message.role == "user")
+                .order_by(Message.id.desc()).limit(1))).scalar()
             count = int((await db.execute(
                 select(func.count(Message.id)).where(Message.conversation_id == cv.id))).scalar() or 0)
             if count == 0:
@@ -459,7 +480,8 @@ async def list_conversations(
                 "message_count": count,
                 # B106 sua 2: tin assistant -> chu FE thay (khoi text / mo ta lenh theo locale), khong phai
                 # Message.content (co the la nhan noi bo cua ui_command; _assistant_text giu nguyen cho ngu canh).
-                "last_message_preview": (((_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)
+                "last_message_preview": (((_chu_hien_thi(last_msg[0], last_msg[2],
+                                                         _turn_locale(last_msg[2], last_question, cv.locale))
                                            if last_msg[1] == "assistant" else last_msg[0]) or "")[:120]
                                          if last_msg else ""),
             })

@@ -231,6 +231,15 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "adjustDecrease": ("Điều chỉnh giảm", "Adjustment −", "조정 감소"),
     "closingQty": ("Tồn cuối kỳ", "Closing stock", "기말 재고"),
     "gap": ("Chênh lệch", "Difference", "차이"),
+    # --- GS E452: serial count table (dem_serial_service rows); the raw keys reached the FE as column titles
+    "may": ("Máy", "Machine", "설비"),
+    "ngay": ("Ngày", "Date", "날짜"),
+    "gio_tu": ("Từ giờ", "From", "시작 시각"),
+    "gio_den": ("Đến giờ", "To", "종료 시각"),
+    "so_serial": ("Số serial", "Serials", "시리얼 수"),
+    "so_luot": ("Số lượt quét", "Scans", "스캔 횟수"),
+    "manual_dong": ("Dòng nhập tay", "Manual rows", "수동 입력 행"),
+    "manual_qty": ("SL nhập tay", "Manual qty", "수동 입력 수량"),
 }
 NHAN: Dict[str, Dict[str, str]] = {k: {"vi": v[0], "en": v[1], "ko": v[2]} for k, v in _NHAN.items()}
 

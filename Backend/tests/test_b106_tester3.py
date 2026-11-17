@@ -1090,7 +1090,7 @@ DOT_BIEN = [
     ("(b) /history tra nguyen blocks luu", "app/history.py", [(
         "        return bao_dam_co_chu(resp[\"blocks\"], content, locale)", "        return list(resp[\"blocks\"])")]),
     ("(c) preview = Message.content", "app/history.py", [(
-        "(_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)", "(last_msg[0]")]),
+        "(_chu_hien_thi(last_msg[0], last_msg[2],\n", "(last_msg[0] or (\n")]),
     ("clarify khong con la khoi mang chu", "app/response_blocks.py", [(
         '_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("notice",)')]),
     ("clarify khong chat_text: bo lua chon", "app/response_blocks.py", [(
