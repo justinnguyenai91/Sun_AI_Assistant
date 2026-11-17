@@ -29,6 +29,7 @@ Groq = NS["Groq"]
 BatLog = NS["BatLog"]
 dt = NS["dt"]
 NC_SX = NS["NC_SX"]
+TIN_1 = NS["TIN_1"]
 TIN_2 = NS["TIN_2"]
 API_KEY = NS["API_KEY"]
 fails = 0
@@ -152,20 +153,38 @@ def ca():
     for p in ({"kind": "chat"}, {"kind": "about_result"}):
         code, b = ask(c, TIN_2, p, "t9", saved=NC_SX, bang=bang)
         check("T9 tin 13/10 %s: 0 MES 0 planner" % p["kind"], Dem.mes == 0 and not Planner.requests)
+    # GS E521(3): no ticket -> llm_busy, never planner/chat by raw text
     code, b = ask(c, TIN_2, None, "t9n", saved=NC_SX, bang=bang)
-    check("T9n tin 13/10 chon None = 12273de (planner)", code == 200 and len(Planner.requests) >= 1)
+    check("T9n tin 13/10 chon None -> llm_busy, 0 planner, 0 MES (%s)" % _intent(b),
+          code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("source") == "llm_busy")
+    # T9b GS E521(3): a ticket decides (data -> planner, chat -> chat); no ticket -> llm_busy.
+    # At least one case per group in each of vi / en / ko (question language; the fake selector
+    # fails with a busy error for the None group, as a Groq 429 would).
+    _t9_data = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+    for _lang, _q_data, _q_chat, _q_none in (
+            ("vi", TIN_1, TIN_2, TIN_2),
+            ("en", "production today", "hello, who are you?", "how many stops today?"),
+            ("ko", "\uc624\ub298 \uc0dd\uc0b0\ub7c9", "\uc548\ub155\ud558\uc138\uc694", "\uc624\ub298 \uc0dd\uc0b0\ub7c9")):
+        code, b = ask(c, _q_data, dict(_t9_data), "t9b-data-" + _lang, saved=NC_SX, bang=bang)
+        check("T9b %s phieu data -> planner (%s)" % (_lang, code), code == 200 and len(Planner.requests) >= 1)
+        code, b = ask(c, _q_chat, {"kind": "chat"}, "t9b-chat-" + _lang, saved=NC_SX, bang=bang)
+        check("T9b %s phieu chat -> chat, 0 planner, 0 MES (%s)" % (_lang, _intent(b)),
+              code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("tuyen") == "chat")
+        code, b = ask(c, _q_none, None, "t9b-none-" + _lang, saved=NC_SX, bang=bang)
+        check("T9b %s khong phieu -> llm_busy, 0 planner, 0 MES (%s)" % (_lang, _intent(b)),
+              code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("source") == "llm_busy")
 
 
 def dot_bien():
     """Doi hanh vi trong bo nho: bo test cua coder phai bat. Tra so dot bien bi bat."""
     import copy
     bat = 0
+    # HAM-CHET V3A (GS E516): dt.hoi_so was removed (gop_y comes only from the turn frame);
+    # the old M2/M3 mutations targeted that deleted function and are retired with it.
     muts = {
         "M1 _kind luon None (bo chon khong con quyet)": lambda: setattr(dt, "_kind", lambda chon: None),
-        "M2 hoi_so luon False (moi about_result la gop y)": lambda: setattr(dt, "hoi_so", lambda cau: False),
-        "M3 hoi_so luon True": lambda: setattr(dt, "hoi_so", lambda cau: True),
     }
-    saved = {"_kind": dt._kind, "hoi_so": dt.hoi_so}
+    saved = {"_kind": dt._kind}
     out = {}
     for ten, f in muts.items():
         f()

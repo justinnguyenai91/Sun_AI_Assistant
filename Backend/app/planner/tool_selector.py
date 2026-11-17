@@ -2241,6 +2241,10 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
     """
     if not isinstance(plan, dict):
         return plan, None
+    # B-3 (GS E521): the prior table's rows are at hand here (the E4 source); record a ticket
+    # equipment code they prove so to_semantic_plan can promote it later. Set-only: this ctx
+    # has no saved top, so a record the selector already made must survive.
+    _note_prior_equipment(plan, ctx, rows, clear=False)
     kind = str(plan.get("kind") or "").strip().lower()
     if kind not in ("data", "about_result"):
         return plan, None
@@ -3932,6 +3936,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             # A cached plan returns before the validated frame is read below; its frame was
             # restored with it (goi_tool_select cache path), so note the display mode here too.
             _note_display_mode(kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
+        _note_prior_equipment(_pc, ctx)
         return _plan_with_frame(_pc, kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
     obj = kq.get("obj")
     if not obj:
@@ -3953,6 +3958,8 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None
+    # B-3 (GS E521): record a ticket equipment code the saved top proves (ctx carries it).
+    _note_prior_equipment(plan, ctx)
     # 1B-G2: about_result with no table on screen is chat, not a comment
     # on a stale table. The turn frame (loai_cau) is left untouched, so
     # the chat route still sees it. A missing history (info None)
@@ -4126,6 +4133,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
                 if not _m1.get("phrase") and _rtg.get("nguyen_van"):
                     _m1["phrase"] = _rtg["nguyen_van"]
                 rule_plan = dict(rule_plan, time_result=_m1)
+        _note_prior_equipment(rule_plan, ctx)
         return _plan_with_frame(rule_plan, _frame)
     plan = reconcile_with_text(plan, user_input, ctx)
     # KHOAN-NHOM-0811-V7: same single-gate rule as the rule-plan exit:
@@ -4145,6 +4153,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             plan = dict(plan, time_result=_m2)
     if plan.get("kind") == "about_result":
         _note_display_mode(_frame)
+    _note_prior_equipment(plan, ctx)
     plan = _plan_with_frame(plan, _frame)
 
     logger.info("[Schema] %s -> %s %s", time_expressions.safe_log_text(user_input), plan.get("tool") or plan.get("kind"),
@@ -4268,8 +4277,59 @@ def _equipment_code_value(value) -> Optional[str]:
     return v.upper()
 
 
+def _prior_equipment_code(plan, ctx=None, rows=None) -> Optional[str]:
+    """The ticket's equipment code when the prior table / saved top proves it, else None.
+
+    B-3 (GS E521): after 1B.5 the question is no longer rewritten, so a
+    follow-up ("how many stops did that machine have?") carries the machine
+    code only on the ticket. That code may become the equipmentCode row
+    filter when it matches a code the session already showed: the saved
+    top object (ctx["doi_tuong_top"], the same source hoi_sau_plan reads)
+    or the equipment column of the prior table's rows (the same rows E4
+    routes on; a caller may also pass them as ctx["prior_rows"]). A code
+    in neither place stays unfiltered: the LLM may have invented it. The
+    question text is never read here.
+    """
+    if not isinstance(plan, dict):
+        return None
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    eq = _equipment_code_value(args.get("equipment"))
+    if not eq:
+        return None
+    c = ctx if isinstance(ctx, dict) else {}
+    top = c.get("doi_tuong_top")
+    if isinstance(top, dict) and str(top.get("loai") or "") == "equipment" \
+            and _equipment_code_value(top.get("ma")) == eq:
+        return eq
+    prior_rows = rows if isinstance(rows, (list, tuple)) else c.get("prior_rows")
+    if isinstance(prior_rows, (list, tuple)):
+        for row in prior_rows:
+            if isinstance(row, dict) and (_equipment_code_value(row.get("equipment")) == eq
+                                          or _equipment_code_value(row.get("equipmentCode")) == eq):
+                return eq
+    return None
+
+
+def _note_prior_equipment(plan, ctx=None, rows=None, clear=True):
+    """Record the proven prior-table equipment code on the plan itself.
+
+    to_semantic_plan runs later, in the planner, without the selector's
+    ctx (its production caller passes just the plan and the question),
+    so the proof travels on the plan. With clear=False an existing
+    record is kept when this call has no proof of its own (E4 sees the
+    prior rows but not the selector's ctx)."""
+    if not isinstance(plan, dict):
+        return plan
+    code = _prior_equipment_code(plan, ctx, rows)
+    if code:
+        plan["_equipment_prior_code"] = code
+    elif clear:
+        plan.pop("_equipment_prior_code", None)
+    return plan
+
+
 # ------------------------------------------------- doi sang ke hoach cua planner
-def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
+def to_semantic_plan(plan: dict, user_input: str, ctx: dict = None) -> Dict[str, Any]:
     """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi).
 
     BAI 54 v4: khong chep auth (token nguoi hoi) vao plan nua: nguon duy nhat la khai bao auth_plan.nguoi_hoi."""
@@ -4296,7 +4356,12 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
         # KHOAN-PLASMA-MA: chi MA MAY that (token chu+so+gach, khong khoang trang) moi thanh equipmentCode;
         # cum ten ("MAY PLASMA 1" khi LLM bo dau) giu o params["equipment"] cho bo phan giai may, khong loc dong.
         _eq = _equipment_code_value(args["equipment"])
-        if _eq and re.search(r"(?<![\w\-])" + re.escape(_eq) + r"(?![\w\-])", str(user_input or ""), re.IGNORECASE):
+        # B-3 (GS E521): a code absent from the question still becomes the row filter when the
+        # prior table / saved top proves it (the code recorded on the plan by select / E4, or a
+        # ctx passed by the caller). A name phrase never qualifies (_equipment_code_value is None).
+        if _eq and (re.search(r"(?<![\w\-])" + re.escape(_eq) + r"(?![\w\-])", str(user_input or ""), re.IGNORECASE)
+                    or plan.get("_equipment_prior_code") == _eq
+                    or _prior_equipment_code(plan, ctx) == _eq):
             params["equipmentCode"] = _eq
     if args.get("top"):
         params["limit"] = args["top"]
