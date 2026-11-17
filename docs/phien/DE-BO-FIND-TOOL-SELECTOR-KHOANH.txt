@@ -1,0 +1,14 @@
+KHOAN-BO-FIND-TOOL-SELECTOR-KHOANH (M1) — KHOANH 0$, CHI DOC. GS E475 (buoc B2 ke hoach bo doc gio/thoi gian cau tho; B4+B5 = M3 BO-FIND-DEM-SEMANTIC, da XONG). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP 3f13132f (HOI-SAU-SUA-V2) + M2 MAN-HINH 3406fb1b + de nay). So dong duoi day la cua cay 3f13132f — doc lai tren goc.
+PHAM VI: CHI Backend/app/planner/tool_selector.py (M1 dang giu). Moi cho doc CAU THO de lay thoi gian/gio/ky: time_expressions.find (vd :470 bong, :1784, :2286/:2290 khoi ky reconcile_with_text, :4135), hieu_thoi_gian, regex/tu khoa tren cau (re.search/match/findall, .lower() + 'in' tren text) PHUC VU thoi gian. Cho doc cau tho cho viec KHAC (chon tool, ten may, logging safe_log_text, tim '{' JSON :2420, span :3364) -> chi liet ke 1 dong "ngoai pham vi" + ly do.
+CAU HOI (moi cho 1 dong bang, file:dong):
+1) Cho do lam gi: dau vao (cau goc / cau viet lai / khung), gia tri lay ra, ai dung tiep (ham/dong), chay truoc/sau doi_moc va khung phieu; la duong chinh hay du phong (khung vang).
+2) Phieu LLM (schema hien tai, ke ca khung thoi_gian M4 V4, chot TON neu co tren goc, pham_vi LATEST CHUA co) da du thay chua: du / thieu truong gi (ten truong + kieu, it nhat) / khong the (vd cau khong co khung).
+3) Ca/test nao do cho do (ten test:dong + luot that trong /srv/muse/cau_noi/ket_qua/*/luot.jsonl — chi dem, KHONG chep cau that vao ws): bo find thi test nao doi, doi gi.
+4) Phuong an moi cho: BO (thay bang khung), GIU (ly do: du phong cau khong khung / chi log), hay CHO (doi truong moi — ghi vong nao: LATEST pham_vi, ngay_tuan M4, ...). Khong tu quyet luat nghiep vu: ca can quyet -> CAN-S2.
+5) FILE SO HUU + thu tu cho vong SUA (ca file, GS E475 — khong chia vung trong file); chong lan voi M2 TON (ticket_schema/prompt_build/ontology/kieu_thoi_gian), M1 LATEST-PHAM-VI-SUA (da viet, cho M2 TON ap — cung tool_selector.py), M4 ngay_tuan, guard C M4 V4. De xuat gop vao LATEST-PHAM-VI-SUA hay vong rieng, kem ly do.
+6) Dot bien du kien cho vong SUA + bo test bat duoc.
+BANG CHUNG: probe tam trong ws (khong sua SP), ghi lenh + ket qua. Doc ket qua M3 KHOANH (/srv/muse/outbox/KHOAN-BO-FIND-DEM-SEMANTIC-KHOANH-V1/XONG.txt) de khong lap va noi cho goi cheo (vd tool_selector -> dem_serial args).
+XONG.txt: bang 1-4, muc 5-6, CAN-S2. <= 12000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
