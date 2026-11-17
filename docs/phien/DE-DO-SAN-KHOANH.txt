@@ -1,0 +1,9 @@
+KHOAN-DO-SAN-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: cac vong HAM-CHET cham bang 'goc == patch' nen bo do san chua ai phan loai: test_b53e234_ngu_canh HONG 12, test_b65_4_tester HONG 4 (T5, T8 x2, T9n), test_hieu_cau_thoi_gian HONG 5, test_bai59_chap_nhan HONG 1 (ratchet Hangul).
+CAU HOI: voi tung ca SAI (chay tren goc, stub groq_keys has_keys=False ngoai cay): ma ca | cau/dau vao | ky vong | thuc te | duong ma (file:dong) | loai: (L) stub/LLM gia lam sai; (H) ham/co che da xoa co duyet (ma GS + commit/tombstone); (B) san pham hong that; (D) thieu bang chung. Dem tung loai moi bo. Voi B: nhom theo nguyen nhan chung, huong sua theo nguon chung (khong regex/bang moi trong .py), FILE SO HUU du kien (ca file). Voi H: ca nao can xoa/viet lai (file test). Ca thuoc bo chap nhan chu SP (test_32r*, CT-*, fixture_duyet) -> chi bao, KHONG de xuat doi ky vong.
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 6000 ky tu: bang moi bo, dem loai, nhom B, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
