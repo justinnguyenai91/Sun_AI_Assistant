@@ -5,9 +5,14 @@ A. tool_selector.bang_cu_thieu / chinh_theo_bang_cu (ham thuan, khong I/O): chie
    trong bang cu -> truy van lai; cau tach chieu kem chi so -> truy van lai; "bang vua roi" + bang du -> bang cu.
    Bien the khong dau, tieng Anh, tieng Han; chieu co / khong co trong bang; dau vao rac khong nem loi.
 B. _dinh_tuyen_du_phong voi co bang_cu_khong_du: rewriter xep "hoi ve bang cu" khong keo lai ve bang cu.
-C. Qua /analyze (Groq / planner / Redis gia — dung lai bo gia cua test_dinh_tuyen_chung): H11.2, H07.2, H08.2,
-   DTH4.4 -> planner; DTH2.3 -> bang cu; chuoi 3 tin 13/10 (H-437) giu nguyen; rewriter noi about_result sau khi
-   ha -> van truy van.
+C. Through /analyze (fake Groq / planner / Redis, reused from test_dinh_tuyen_chung):
+   the ticket carries the fields E4 routes on (GS E509/E510: E4 routes by LLM ticket
+   fields only, never the question text). H11.2, H07.2, H08.2, DTH4.4 carry a full
+   about_result ticket -> E4 demotes to data (planner); DTH2.3 carries a full data
+   ticket -> E4 flips to about_result; an empty ticket keeps about_result (control
+   cases); the 13/10 three-message chain (H-437) stays, with TIN_2 filed as gop_y.
+   The cut package lacks app/ai/groq_keys.py: run via the out-of-tree stub
+   /tmp/run_stub_groq.py (registers a fake groq_keys, never committed).
 
 Chay: python tests/test_b65_4c.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
@@ -55,6 +60,42 @@ NC_LOI_LINE = dict(T8, factory_code="TMS", last_entity="defect", last_group_by=[
 COT_LOI_LINE = ["lineCode", "defect_count", "defect_percent"]
 AB = {"kind": "about_result"}
 SL = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by": ["line"]}}
+
+
+# GS E509/E510: E4 routes by LLM ticket fields only (was text cue). Each builder
+# returns a fresh ticket: an empty ticket proves no difference, so E4 keeps
+# about_result, while a full ticket demotes (C1) or flips (C2).
+def _ab_line():
+    return {"kind": "about_result", "args": {"group_by": ["line"]},
+            "khung": {"chi_so": ["defect_count"]}}
+
+
+def _ab_split():
+    return {"kind": "about_result", "args": {"group_by": ["line"]},
+            "khung": {"chi_so": ["plan_attainment_percent"]}}
+
+
+def _ab_djvn():
+    return {"kind": "about_result", "khung": {"nha_may_nguyen_van": "DJVN"}}
+
+
+def _ab_gopy():
+    return {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}
+
+
+def _sl_day():
+    # Full DTH2.3 ticket: prior-question reference + metric + Aug 2026 + TMS.
+    return {"kind": "data", "tool": "san_luong", "entity": "production",
+            "args": {"factory": "TMS", "group_by": ["line"], "from": "2026-08-01", "to": "2026-08-31"},
+            "khung": {"chi_so": ["plan_attainment_percent"], "tham_chieu_cau_truoc": True,
+                      "thoi_gian": {"from": "2026-08-01", "to": "2026-08-31"}}}
+
+
+def _sl_no_tham_chieu():
+    # Same fields minus the prior-question reference: E4 must not flip it.
+    ticket = _sl_day()
+    del ticket["khung"]["tham_chieu_cau_truoc"]
+    return ticket
 
 
 def _ab(cau, nc, cot, tro=False):
@@ -209,50 +250,67 @@ BANG_LOI_LINE = [{"lineCode": "MO01", "defect_count": 313}, {"lineCode": "CA01",
 
 def phan_c():
     c = TestClient(appmod.app, raise_server_exceptions=False)
-    for ma, cau, nc, bang in (("H11.2", "line nào bị lỗi nhiều nhất?", NC_LOI, BANG_LOI),
-                              ("H07.2", "tỷ lệ đạt kế hoạch từng line thì sao?", NC_SX8, BANG_SX),
-                              ("H08.2", "what about plan attainment per line?", NC_SX8, BANG_SX),
-                              ("DTH4.4", "thế còn DJVN?", NC_LOI_LINE, BANG_LOI_LINE),
-                              ("H11.2 khong dau", "line nao bi loi nhieu nhat", NC_LOI, BANG_LOI)):
-        code, b = ask(c, cau, dict(AB), "c-" + ma, saved=nc, bang=bang)
-        check("C1 %s about_result + bang thieu -> planner, 0 doc bang cu (%s %s)" % (ma, code, _intent(b)),
+    for ma, cau, nc, bang, phieu in (
+            ("H11.2", "line nào bị lỗi nhiều nhất?", NC_LOI, BANG_LOI, _ab_line()),
+            ("H07.2", "tỷ lệ đạt kế hoạch từng line thì sao?", NC_SX8, BANG_SX, _ab_split()),
+            ("H08.2", "what about plan attainment per line?", NC_SX8, BANG_SX, _ab_split()),
+            ("DTH4.4", "thế còn DJVN?", NC_LOI_LINE, BANG_LOI_LINE, _ab_djvn()),
+            ("H11.2 khong dau", "line nao bi loi nhieu nhat", NC_LOI, BANG_LOI, _ab_line())):
+        code, b = ask(c, cau, phieu, "c-" + ma, saved=nc, bang=bang)
+        check("C1 %s full ticket -> planner, 0 table answer (%s %s)" % (ma, code, _intent(b)),
               code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
-        check("C1b %s log ha" % ma, any("bang cu khong du" in m for m in BatLog.dong))
-    # DTH2.3: bo chon data nhung cau tro bang vua xem, bang co line -> doc bang cu
-    code, b = ask(c, "trong bảng vừa rồi line nào cao nhất", dict(SL), "c-dth23", saved=NC_SX8, bang=BANG_SX)
+        check("C1b %s log [E4] route about_result -> data" % ma,
+              any("[E4] route about_result -> data" in m for m in BatLog.dong))
+        # Control: the same question with the empty ticket keeps about_result.
+        code, b = ask(c, cau, dict(AB), "c-ctrl-" + ma, saved=nc, bang=bang)
+        check("C1c %s empty ticket -> keep about_result (%s %s)" % (ma, code, _intent(b)),
+              code == 200 and not Planner.requests and Dem.about == 1
+              and _intent(b).get("tuyen") == "about_result")
+    # DTH2.3: full data ticket, question refers to the table on screen -> about_result.
+    code, b = ask(c, "trong bảng vừa rồi line nào cao nhất", _sl_day(), "c-dth23", saved=NC_SX8, bang=BANG_SX)
     check("C2 DTH2.3 -> about_result, 0 planner (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.about == 1 and _intent(b).get("tuyen") == "about_result")
+    # Control: same fields minus the prior-question reference stay data.
+    code, b = ask(c, "trong bảng vừa rồi line nào cao nhất", _sl_no_tham_chieu(), "c-dth23-ctrl",
+                  saved=NC_SX8, bang=BANG_SX)
+    check("C2c DTH2.3 ticket without tham_chieu -> keep data, planner (%s %s)" % (code, _intent(b)),
+          code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
     # DTH2.2: bang du -> giu about_result
     code, b = ask(c, "line nào thấp nhất?", dict(AB), "c-dth22", saved=NC_SX8, bang=BANG_SX)
     check("C3 DTH2.2 -> about_result (%s)" % _intent(b),
           code == 200 and not Planner.requests and _intent(b).get("tuyen") == "about_result")
-    # Rewriter (sau khi ha) lai xep "hoi ve bang cu" -> van truy van, khong doc bang cu
-    import app.ai.query_rewriter as qr
-    goc = qr.rewrite_query
-
-    async def rw_qa(*a, **kw):
-        return {"rewritten": "lỗi tháng 8/2026 theo line, TMS", "is_followup": True, "kind": "question_about_result"}
-
-    qr.rewrite_query = rw_qa
-    try:
-        code, b = ask(c, "line nào bị lỗi nhiều nhất?", dict(AB), "c-rw", saved=NC_LOI, bang=BANG_LOI)
-        check("C4 rewriter qa sau khi ha -> planner (%s %s)" % (code, _intent(b)),
-              code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
-        # doi chung: about_result bang du + rewriter khong chay -> van bang cu
-        code, b = ask(c, "line nào thấp nhất?", dict(AB), "c-rw2", saved=NC_SX8, bang=BANG_SX)
-        check("C4b bang du -> bang cu", not Planner.requests and Dem.about == 1)
-    finally:
-        qr.rewrite_query = goc
+    # No rewriter mock: the schema layer already classified the ticket, so the
+    # rewriter never runs (app.py logs "[Rewriter] bo qua: lop schema da xu ly").
+    # The demotion is proven through E4 (log + planner). It also sets
+    # _bang_cu_khong_du (app.py:4442), the flag the app.py:4850 guard reads
+    # before letting a question_about_result rewrite_meta pull the turn back.
+    code, b = ask(c, "line nào bị lỗi nhiều nhất?", _ab_line(), "c-rw", saved=NC_LOI, bang=BANG_LOI)
+    check("C4 full ticket, no rewriter mock -> planner (%s %s)" % (code, _intent(b)),
+          code == 200 and len(Planner.requests) >= 1 and Dem.about == 0
+          and any("[E4] route about_result -> data" in m for m in BatLog.dong)
+          and any("[Rewriter] bo qua" in m for m in BatLog.dong))
+    # Control: empty ticket + sufficient table -> keep about_result.
+    code, b = ask(c, "line nào thấp nhất?", dict(AB), "c-rw2", saved=NC_SX8, bang=BANG_SX)
+    check("C4b bang du -> bang cu", not Planner.requests and Dem.about == 1)
     # Chuoi 3 tin 13/10 (H-437): tin 1 data, tin 2 gop y -> bang cu + [GopY], tin 3 theo model -> planner
     nc437 = dict(NC_SX, last_group_by=["line"])
     code, b = ask(c, TIN_1, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "c-437")
     check("C5 tin 1 -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
-    code, b = ask(c, TIN_2, dict(AB), "c-437", saved=nc437, bang=BANG_SX)
-    check("C6 tin 2 gop y -> bang cu, 0 planner, 0 MES (%s %s)" % (code, _intent(b)),
-          code == 200 and not Planner.requests and Dem.mes == 0 and Dem.about == 1
-          and _intent(b).get("tuyen") == "about_result")
-    check("C6b tin 2 -> log [GopY], khong log ha",
+    # TIN_2 filed as gop_y: _phieu turns it into a chat ticket (dinh_tuyen_chung
+    # D3), so the route is chat with gop_y, not about_result. The [GopY] label
+    # comes only from khung.loai_cau (dinh_tuyen.py:148-150), never the text.
+    code, b = ask(c, TIN_2, _ab_gopy(), "c-437", saved=nc437, bang=BANG_SX)
+    check("C6 tin 2 gop_y ticket -> chat, gop_y, 0 planner, 0 MES (%s %s)" % (code, _intent(b)),
+          code == 200 and not Planner.requests and Dem.mes == 0 and Dem.about == 0
+          and _intent(b).get("tuyen") == "chat" and _intent(b).get("gop_y") is True
+          and bool(b.get("chat_text")))
+    check("C6b tin 2 -> log [GopY], no demotion log",
           any(m.startswith("[GopY]") for m in BatLog.dong) and not any("bang cu khong du" in m for m in BatLog.dong))
+    # Control: the same message with the empty ticket keeps about_result.
+    code, b = ask(c, TIN_2, dict(AB), "c-437-ctrl", saved=nc437, bang=BANG_SX)
+    check("C6c tin 2 empty ticket -> keep about_result (%s %s)" % (code, _intent(b)),
+          code == 200 and not Planner.requests and Dem.about == 1
+          and _intent(b).get("tuyen") == "about_result")
     code, b = ask(c, TIN_3, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by": ["model"]}},
                   "c-437", saved=nc437, bang=BANG_SX)
     check("C7 tin 3 theo model -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
