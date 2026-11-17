@@ -151,8 +151,10 @@ def kiem_ngay_args(args: Any) -> None:
 
 
 def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
-    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
-    co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from args ONLY: args.gio_tu / gio_den
+    (+ args.ngay, default today VN). The question text is never re-parsed here:
+    the time_expressions.find fallback is removed (B4), so a turn whose window
+    did not arrive through args or the ticket frame asks back. Thieu mot dau / khac ngay / vat nua dem
     / khong doc duoc -> HoiLai. KHONG doan gio."""
     a = args if isinstance(args, dict) else {}
     tu, den = _chuan_gio(a.get("gio_tu")), _chuan_gio(a.get("gio_den"))
@@ -160,21 +162,11 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
     if not (tu and den):
         if a.get("gio_tu") or a.get("gio_den"):
             raise _hoi_khung()                      # moi co mot dau hoac dinh dang hong
-        try:
-            from app.planner import time_expressions
-            f = time_expressions.find(str(text or ""), gio_vn.hom_nay())
-        except Exception as e:  # noqa: BLE001 — khong doc duoc moc thoi gian = hoi lai, khong doan
-            logger.info("[DemSerial] find loi %s", type(e).__name__)
-            f = None
-        if not isinstance(f, dict) or f.get("key") != "time_window":
-            raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()  # bo doc chung (B64-0) khong ra khung -> hoi lai
-        tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
-        d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
-        if not (tu and den and d1 and d2):
-            raise _hoi_khung()
-        if d1 != d2:
-            raise HoiLai("khung_nhieu_ngay")
-        ngay = d1
+        # No find fallback (B4): the text is only consulted for the specific
+        # ask-back reason (window not yet arrived / future / overnight /
+        # reversed) through _hoi_ngay_khung_chua_toi, never for the window
+        # itself; anything else asks back for the window.
+        raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()
     if ngay is None:
         ngay = gio_vn.hom_nay()
     if den <= tu:
@@ -1188,6 +1180,47 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
 
 
 # ----------------------------------------------------------------------------- chay
+# ----------------------------------------------------------------------------- B4: ticket frame branch
+# The ticket frame (plan.khung.thoi_gian) is the last window source before the
+# args-only fallback in chay(): it goes through the shared tier-2 resolver
+# doi_moc, with the dem_serial figure kind (entity serial_count -> san_xuat in
+# ontology khung.thoi_gian_loai_so). No new field and no new frame kind: a
+# frame that resolves to several days, a reversed window or no hours at all
+# asks back with the reasons this service already has.
+_KHUNG_PHIEU_LY_DO = {"khung_nhieu_ngay": "khung_nhieu_ngay", "khung_dao": "khung_dao",
+                      "khung_hong": "khung_hong", "tuong_lai": "khung_tuong_lai",
+                      "qua_nua_dem": "khung_qua_nua_dem"}
+
+
+def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from the ticket frame, or None when
+    the frame carries no time at all (missing / khong_co / khong_ro). A frame
+    that is present but cannot serve a one-day serial count raises HoiLai:
+    several days -> khung_nhieu_ngay, reversed -> khung_dao, no hours ->
+    thieu_khung; a resolver ask-back keeps its matching reason here."""
+    tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    if not isinstance(tg, dict):
+        return None
+    if str(tg.get("kieu") or "").strip() in ("", "khong_co", "khong_ro"):
+        return None
+    from app.planner import kieu_thoi_gian as _kt
+
+    moc = _kt.doi_moc(tg, gio_vn.hom_nay(), gio_vn.bay_gio(), "san_xuat")
+    if not isinstance(moc, dict):
+        raise HoiLai(_KHUNG_PHIEU_LY_DO.get(str(getattr(moc, "ly_do", "") or ""), "thieu_khung"))
+    d1, d2 = _ngay(moc.get("from")), _ngay(moc.get("to"))
+    if d1 is None or d2 is None:
+        raise _hoi_khung()
+    if d1 != d2:
+        raise HoiLai("khung_nhieu_ngay")
+    tu, den = _chuan_gio(moc.get("gio_tu")), _chuan_gio(moc.get("gio_den"))
+    if not (tu and den):
+        raise _hoi_khung()
+    if den <= tu:
+        raise HoiLai("khung_dao")
+    return d1, tu, den
+
+
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
@@ -1245,6 +1278,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             _dsf = None
         if _dsf is not None:
             _khung_args = _dsf
+    # B4 frame branch: no resolved window and no plain gio_tu/gio_den args ->
+    # the ticket frame itself (plan.khung.thoi_gian) through doi_moc. A frame
+    # that cannot serve the count raises HoiLai here; no frame at all falls
+    # through to the args-only doc_khung_gio, which asks back.
+    _khung_phieu: Optional[Tuple[date, str, str]] = None
+    if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
+        _khung_phieu = khung_tu_phieu(plan.get("khung"))
     _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
     _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
     may = None
@@ -1254,6 +1294,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     if _khung_args is not None:
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
+    elif _khung_phieu is not None:
+        ngay, gio_tu, gio_den = _khung_phieu
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)

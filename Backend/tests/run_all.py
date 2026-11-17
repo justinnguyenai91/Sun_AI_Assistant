@@ -177,6 +177,7 @@ UNIT = [
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
     ("KHOAN-LIET-KE-SERIAL-SUA-V1: liet_ke serial chi tiet sau dem_serial detail=true (DISTINCT gio dau, sap gio VN, cot whitelist, tran 1000, /analyze)", ["tests/test_liet_ke_serial.py"], ""),
+    ("KHOAN-BO-FIND-DEM-SERIAL-SUA-V1: dem_serial bo find — cua so tu args/khung phieu qua doi_moc, khong khung thi hoi lai (20 ca)", ["tests/test_bo_find_dem_serial.py"], ""),
     ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
     ("B66-noi: câu đếm serial vào được nhánh dem_serial qua /analyze, cổng chưa-có-công-cụ + B70a không chặn (32 ca)", ["tests/test_b66_noi.py"], ""),
     ("B66-noi tester S1T: dương tính giả, đầu-cuối biến thể, MES lỗi, tương tác ca B70a (53 ca)", ["tests/test_b66_noi_tester.py"], ""),
