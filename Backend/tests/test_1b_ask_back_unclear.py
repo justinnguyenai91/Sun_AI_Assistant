@@ -415,8 +415,10 @@ check("J_named_machine_on_line_left_to_service", "may" not in (p.get("missing") 
 # so a connector before another object keeps the phrase named.
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm X"}]}) or {}
 check("J_connector_not_before_line_kept", "may" not in (p.get("missing") or []), str(p))
+# GS E506 (E484b/R3.9): "máy ở trạm" has no name or code, only bare type
+# words, so the service asks which machine (was: kept as named, 1B-P2).
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm"}]}) or {}
-check("J_connector_alone_before_no_line_kept", "may" not in (p.get("missing") or []), str(p))
+check("J_connector_alone_bare_type_words_asks", p.get("missing") == ["may"], str(p))
 # J6d: the question asks about one unnamed machine after a breakdown table but the frame dropped the phrase
 # (gs_khoa G1 48d1644a, 1/3 rounds) -> still asks; a breakdown word keeps the aggregate
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}, question="cho 1 máy thì sao ?") or {}
