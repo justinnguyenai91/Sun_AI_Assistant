@@ -173,7 +173,7 @@ tools:
   # from the question text plus the common line arg, so no tool_selector.py change is needed).
   - name: scan_count
     entity: scan_count
-    metrics: [so_serial, so_luot_quet]
+    metrics: [so_luot_quet]
     desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
     contract: "It returns the number of scans at one named node (line, process, station or machine) over a period, from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials (dem_serial); for scans grouped by shift or a closed period with no named node, because tra_kho answers those; or for total production quantity (san_luong). No grouping."
     group_by: []
