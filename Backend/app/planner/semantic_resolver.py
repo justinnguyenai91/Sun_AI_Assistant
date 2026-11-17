@@ -791,13 +791,17 @@ class SemanticResolver:
 
         # Ask-back (B5): no period from any non-text source (frame, context
         # passthrough, saved inheritance) on a turn that needs one. The
-        # signal rides on the plan as time_result, the same shape _validate
-        # produces and app._hoi_ky renders (ontology khung.thoi_gian_hoi_lai
-        # maps the reason; "khong_co" is unmapped there and falls back to
-        # the generic unclear-period question). The user-facing gate is
-        # app._needs_period_question: with a ticket it asks from the
-        # ticket's time_result / khung.thoi_gian, and with no ticket at all
-        # (selector off, resolver path) it asks by E158.
+        # signal rides on the plan as time_result. With a real tier-2
+        # reason (_frame_hoi_lai) it keeps the {hoi_lai, nguyen_van,
+        # phrase} shape _validate produces and app._hoi_ky renders
+        # (ontology khung.thoi_gian_hoi_lai maps the reason). With no
+        # reason at all it is {kieu: "khong_co"} (the tool_selector
+        # precedent), so app._hoi_ky falls through to the generic period
+        # menu instead of the unclear-period question with an empty
+        # phrase. The user-facing gate is app._needs_period_question:
+        # with a ticket it asks from the ticket's time_result /
+        # khung.thoi_gian, and with no ticket at all (selector off,
+        # resolver path) it asks by E158.
         _ask_back_result = None
         _has_period = bool(params.get("time_range")) or bool(params.get("from") and params.get("to"))
         if not _has_period:
@@ -806,9 +810,18 @@ class SemanticResolver:
                 or bool(params.get("metrics"))
                 or str(intent.get("entity") or "") in registry.known_entities())
             if _is_data_turn:
-                _reason = (_frame_hoi_lai or {}).get("hoi_lai") or "khong_co"
-                _phrase = (_frame_hoi_lai or {}).get("nguyen_van") or ""
-                _ask_back_result = {"hoi_lai": _reason, "nguyen_van": _phrase, "phrase": _phrase}
+                if _frame_hoi_lai is None:
+                    # No tier-2 reason at all: no period was ever stated.
+                    # Use the {kieu: "khong_co"} shape (tool_selector
+                    # precedent) so app._hoi_ky renders the generic
+                    # period menu, not the unclear-period question with
+                    # an empty phrase.
+                    _ask_back_result = {"kieu": "khong_co"}
+                    _reason = "khong_co"
+                else:
+                    _reason = _frame_hoi_lai.get("hoi_lai") or "khong_ro"
+                    _phrase = _frame_hoi_lai.get("nguyen_van") or ""
+                    _ask_back_result = {"hoi_lai": _reason, "nguyen_van": _phrase, "phrase": _phrase}
                 logging.getLogger(__name__).info(
                     "No period from frame, context or saved context -> ask back (%s)", _reason)
 
