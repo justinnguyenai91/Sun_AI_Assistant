@@ -1,0 +1,21 @@
+KHOAN-KO-TACH-TOKEN-LATIN-HAN (M4) — vong SUA, hang A, tiep KHOAN-KO-TEN-MAY-LATIN-KHOANH-V1 (XONG-BO DAT 17/11). Mot nhom (E84).
+GOC: muse/M4-TICHHOP 82af2674 + de nay (S2 ghi commit luc giao).
+SU KIEN (vong khoanh M4, S2 doi chieu code):
+- Cau ko 'Solder Printer를 통과한 시리얼 몇 개야': LLM CO ghi doi_tuong 'Solder Printer'; _drop_fabricated_ticket_spans (tool_selector.py:3185) bo span vi _toks (:3237-3239) = _chuan(...).split() + strip dau cau. _chuan (ten_goi_map.chuan -> scope_filters._fold, NFKD) tach am tiet Han thanh jamo nhung khong chen khoang trang o ranh Latin|Hangul -> token cau 'printer'+jamo tieu tu != span 'printer' -> _contains_tokens False -> pop equipment + missing 'may' -> Sun hoi lai may du nguoi dung da noi.
+- Pham vi: 11/11 tieu tu, 'EOLE 1에서', ten gach noi + tieu tu, ten dau cau + 는 deu MAT; vi/en 4/4 GIU; span gio da co cuu rieng (KHUNG-GIO-CAP-V3).
+VIEC (phuong an A cua vong khoanh):
+1) Trong _toks cua _drop_fabricated_ticket_spans: tach token tai ranh doi chu viet giua (chu Latin / chu so) va Hangul. Hangul o day gom ca jamo do NFKD sinh ra (U+1100-11FF, U+3130-318F, A960-A97F, D7B0-D7FF) ngoai am tiet (AC00-D7A3). Xac dinh bang khoang ma Unicode hoac unicodedata (stdlib) — KHONG regex tren cau tho, KHONG danh sach tieu tu. Cau va span di qua CUNG _toks.
+2) Chi them ranh gioi, khong gop token: span nao GIU truoc day van GIU; khong dung ten_goi_map.chuan / _fold (dung chung cho catalogue) — neu thay buoc phai sua chuan thi DUNG, ghi CAN-S2.
+3) Giu E296 (GS E426b): ten KHONG co trong cau van bi bo — dot bien bat buoc: may khac ('Camera Tester 2' khi cau noi 'Solder Printer를'), ten dai hon ('Solder Printer 2' khi cau noi 'Solder Printer를'), may bia trong cau ko khong ten ('plasma 9') -> van MAT + missing may.
+4) Lo tap con/tien to ('Solder' khi cau noi 'Solder Printer 2') la lo co san, KHONG sua vong nay: PIN hanh vi hien tai (GIU) kem chu thich "pre-existing, tracked separately".
+TEST: file moi Backend/tests/test_drop_fabricated_latin_hangul.py (~30 ca): 6 cau ko loi (Solder Printer + 를/을/에서, Camera Tester 2 + 를/이, EOLE 1 + 에서) + ten Han thuan + gach noi + ten dau cau 는 -> GIU, khong missing may; canary vi/en x3 GIU; dot bien bia (muc 3) MAT; pin tien to (muc 4); hoi quy gio B98 (9h30 + 까지 GIU, 9h bia MAT). Dot bien code: bo phan tach script -> 6 ca ko phai do. Cau ko trong .py dung \u escape (BAI 59).
+GUARD (chay xen ke goc/patch, ghi bang): test_koen_serial_window, test_b98_hour_range_spans, test_chon_may_v1, test_ask_back_real_flag, test_one_brain_dem_serial, test_32r*, test_b93b, test_bai59_chap_nhan, test_pr_prompt_build. Do san phai ghi ro la do san (vd koen ghim ngay).
+DO (S2 gui sau XONG-BO DAT): 6 cau ko loi + canary vi/en x3, LAP 3, tran 0,10$.
+FILE SO HUU: Backend/app/planner/tool_selector.py (chi vung _toks trong _drop_fabricated_ticket_spans) + file test moi. Giao nhau: M2 scan_count (ontology/tools.yaml), M1 truy_vet_service/khung_tra_loi, M3 (hieu_cau.py neu GS duyet ung vien A1) -> 0 file chung.
+KHONG: prompt / yaml / config / fixtures/hoi_quy_chat_that.yaml / run_all; goi LLM / MES / DB; them thu vien.
+CHI PHI: 0$ phan Muse; DO 0,10$ do S2 gui.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+PHIEU CAU NOI: AP_PATCH chi sau XONG-BO DAT; dong PATCH chi ghi duong dan .patch.
+XONG.txt: bang truoc/sau, dot bien, guard, CAN-S2 (neu co), chi phi.
+GS E429: DUYET (span check E296, khong regex cau tho, tran DO 0,10$).
