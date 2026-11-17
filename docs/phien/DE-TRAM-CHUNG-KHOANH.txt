@@ -1,0 +1,13 @@
+KHOAN-TRAM-CHUNG-KHOANH (M4) — KHOANH 0$, CHI DOC (GS E489: KHOANH giao khong cho soat). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113 (khong phai cloud), thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md. Khong tra loi chu khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + cherry-pick DOI-TUONG-KHO-SUA da AP o M1-TICHHOP (a5b2c8f8 -> M1 7edd8ddc) + de nay).
+BOI CANH (S2 DO 17/11, s2-m4-doituongkho-do2-1711, goc = patch 3/7): luat GS E484 (b) "cong cu requires_one -> hoi lai dung loai (may/tram)". Patch DOI-TUONG-KHO-SUA cai (b) trong tool_selector._validate, nhung chi chay khi phieu LLM con doi_tuong generic / missing doi_tuong. DO that: 'Đếm số serial đã quét ở trạm hôm nay TMS' / 'How many serials were scanned at the station today in TMS' / ko 'stesyeon' -> phieu LLM doi_tuong=[] , thieu=[] -> plan data dem_serial ca nha may hom nay (KHONG hoi lai). Tuc LLM bo han tu loai 'trạm' -> (b) khong bao gio toi duoc tren luot that.
+CAU HOI:
+1) Tai sao doi_tuong rong: prompt/vi du/spec (prompt_build, ontology khung) noi gi ve tu loai tran ('ở trạm', 'at the station', 'kho', 'line')? Co huong dan LLM bo tu loai khong (E136)? file:dong. Phan biet: LLM tu bo vs hieu_cau/kiem_khung cat sau LLM (in phieu tho tu fake selector).
+2) dem_serial requires_one [may] (tools.yaml): tai sao plan data khong may van qua _validate? Requires_one co nghia 'bat buoc 1' hay 'neu co thi 1'? Liet ke moi cho doc requires_one + y nghia that; ca nao (khong ten doi_tuong) thi hien nay chay ca nha may la DUNG theo luat cu (vd 'đếm serial hôm nay TMS').
+3) Phuong an (chi neu, khong sua): (a) giu nhu nay — 'ở trạm' khong ten = ca nha may, cau tra loi neu pham vi (giong E484 a); (b) bat lai tu loai bang nguyen van cau (khong regex moi: dung tu loai co san ontology/hieu_cau) -> hoi lai may; (c) sua prompt de LLM giu doi_tuong generic (can DUYET PROMPT). Moi phuong an: file so huu (ca file), anh huong prompt, ca hoi quy co the.
+4) Test du kien 3 ngon ngu + doi chung ('đếm serial hôm nay TMS' khong tu loai; 'trạm 3'/'TMS-022-0001' co ten).
+BANG CHUNG: probe tam 0 LLM (fake selector / phieu dung tay) trong ws, ghi lenh + ket qua.
+XONG.txt: muc 1-4, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
