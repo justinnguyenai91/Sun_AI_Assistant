@@ -120,7 +120,7 @@ def _allowed_arg_keys(tools_doc: dict, tool_name: str) -> set:
 
 
 _TIME_COPY_FIELDS = ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
-                     "thang_nguyen_van", "nam_nguyen_van", "bat_dau", "ket_thuc",
+                     "thang_nguyen_van", "nam_nguyen_van", "moc", "bat_dau", "ket_thuc",
                      "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van",
                      "ca_nguyen_van")
 _TICKET_ONLY_SCOPE = ("huong_truy_vet", "cung_lo")
@@ -448,6 +448,16 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
         out["nguyen_van"] = flat["nguyen_van"]
     for field in _TIME_COPY_FIELDS:
         if field in owned and flat.get(field):
+            if field == "moc":
+                # Only an enum value the kind owns survives; anything else
+                # is dropped, never guessed (TON-CUOI-THANG).
+                dac = bang.get(kieu) if isinstance(bang, dict) else None
+                cho = dac.get("moc") if isinstance(dac, dict) else None
+                if (not isinstance(cho, list)
+                        or flat[field].strip().lower() not in [str(x).strip().lower() for x in cho]):
+                    continue
+                out[field] = flat[field].strip().lower()
+                continue
             out[field] = flat[field]
     if kieu in ("trong_ngay", "ca") and flat.get("vi_tri"):
         out["ngay"] = {"vi_tri": flat["vi_tri"]}

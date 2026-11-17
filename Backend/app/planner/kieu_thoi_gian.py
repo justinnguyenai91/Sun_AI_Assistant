@@ -17,6 +17,7 @@ bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
  `day_so_far_args` (H-2): a frame that is exactly today with no hours -> {"bat_dau": "dau_ca",
  "ket_thuc": "bay_gio"}, anything else None; dem_serial_service uses it to count from shift start to now.
 """
+import calendar
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -471,15 +472,38 @@ def _suy_nam_thieu(lam_khoang: Any, hom_nay: date, nam_thieu: str) -> Optional[T
     raise HoiLai("nam_mo_ho")
 
 
-def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
-    if not isinstance(frame, dict):
-        return None
+def _gop_ngay_thang(frame: Any) -> Dict[str, int]:
+    """Day/month/year digits a ngay_ten frame names, from its own fields."""
     gop: Dict[str, int] = {}
     for truong, vai in (("ngay_nguyen_van", "ngay"), ("thang_nguyen_van", "thang"), ("nam_nguyen_van", "nam")):
         for k, v in _parse_truong(frame.get(truong), vai).items():
             gop.setdefault(k, v)
     for k, v in _parse_truong(frame.get("nguyen_van"), None).items():
         gop.setdefault(k, v)
+    return gop
+
+
+def _ngay_cuoi_thang(frame: Any, rg: Tuple[date, date]) -> Optional[date]:
+    """Closing day of the month a ngay_ten frame names, or None.
+
+    Only a month with no specific day qualifies: a named day keeps its own
+    date and a year-only frame has no month to close. The year comes from
+    the already-resolved range, so the missing-year rule is not re-applied.
+    """
+    gop = _gop_ngay_thang(frame)
+    if gop.get("thang") is None or gop.get("ngay") is not None:
+        return None
+    nam, thang = rg[0].year, rg[0].month
+    try:
+        return date(nam, thang, calendar.monthrange(nam, thang)[1])
+    except ValueError:
+        return None
+
+
+def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
+    if not isinstance(frame, dict):
+        return None
+    gop = _gop_ngay_thang(frame)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
     if nam is not None and thang is not None and ngay is not None:
         try:
@@ -1380,6 +1404,16 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             rg = _ngay_ten_range(thoi_gian, hom_nay, cat, nam_thieu)
             if rg is None:
                 return HoiLai("ngay_ten_la")
+            # TON-CUOI-THANG (GS E452 c): a named month marked cuoi_ky asks
+            # for the stock at the closing day, for kho figures only. A month
+            # still open keeps its current range (cut to today); any other
+            # figure kind, a value outside the enum, or a frame naming a
+            # specific day ignores the marker and keeps the whole month.
+            if (str(thoi_gian.get("moc") or "").strip().lower() == "cuoi_ky"
+                    and loai_so == "kho"):
+                cuoi = _ngay_cuoi_thang(thoi_gian, rg)
+                if cuoi is not None and not (rg[0] <= hom_nay <= rg[1]):
+                    return _ket_qua(cuoi, cuoi, "ngay_ten", "khung")
             return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
         if kieu == "trong_ngay":
             return _doi_trong_ngay(thoi_gian, hom_nay, bg, lich, cat, nam_thieu)
