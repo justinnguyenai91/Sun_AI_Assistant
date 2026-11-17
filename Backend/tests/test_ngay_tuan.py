@@ -58,7 +58,7 @@ KO_LAST_SUNDAY = "\uc9c0\ub09c\uc8fc \uc77c\uc694\uc77c"
 SAT_LAST_WEEK = ("2026-10-10", "2026-10-10")
 MON_LAST_WEEK = ("2026-10-05", "2026-10-05")
 SUN_LAST_WEEK = ("2026-10-11", "2026-10-11")
-WEEK_7 = ("2026-08-25", "2026-10-13")  # today minus 7 weeks .. today
+WEEK_7 = ("2026-08-26", "2026-10-13")  # GS E483: today minus 7 weeks + 1 day .. today
 DAYS_3_INCL_TODAY = ("2026-10-11", "2026-10-13")  # GS #2: today-2..today
 LAST_MONTH = ("2026-09-01", "2026-09-30")
 
