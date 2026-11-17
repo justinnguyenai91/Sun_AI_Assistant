@@ -37,6 +37,9 @@ SRC = os.path.join(BACKEND, "app", "mes_screens", "screen_plan.py")
 
 fails = 0
 total = 0
+# True while chay() runs on a mutated module: its inner checks are
+# expected to fail there, so they print DOT BIEN instead of SAI.
+_IN_MUTATION = False
 
 
 def check(name, cond, detail=""):
@@ -174,7 +177,7 @@ def chay(mod, cat_mod):
         st["n"] += 1
         if not cond:
             st["f"] += 1
-            print("SAI ", name, detail)
+            print(("DOT BIEN " if _IN_MUTATION else "SAI "), name, detail)
 
     fx = cat_mod.load_catalog(FIXTURE, overrides_path="/tmp/no-overrides.yaml")
     full = {"factoryCode": "DJVN1", "from": "2026-11-01",
@@ -498,7 +501,7 @@ def dot_bien(ten, pairs):
     src = open(SRC, encoding="utf-8").read()
     for cu, _moi in pairs:
         if src.count(cu) != 1:
-            print("SAI  dot bien %s: khong tim thay dung 1 cho de sua: %r"
+            print("DOT BIEN dot bien %s: khong tim thay dung 1 cho de sua: %r"
                   % (ten, cu[:40]))
             return -1
     for cu, moi in pairs:
@@ -512,10 +515,14 @@ def dot_bien(ten, pairs):
             "plan_dot_bien_%d" % abs(hash(ten)), p)
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
+        global _IN_MUTATION
+        _IN_MUTATION = True
         try:
             f_, _ = chay(m, cat)
         except Exception:
             f_ = 1
+        finally:
+            _IN_MUTATION = False
         return f_
     finally:
         shutil.rmtree(d)
@@ -573,7 +580,7 @@ for ten, pairs in DOT_BIEN:
     k = dot_bien(ten, pairs)
     if k <= 0:
         fails += 1
-        print("SAI  dot bien '%s' khong lam test HONG (%d loi)" % (ten, k))
+        print("DOT BIEN dot bien '%s' khong lam test HONG (%d loi)" % (ten, k))
     else:
         print("dot bien '%s': do %d ca" % (ten, k))
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
