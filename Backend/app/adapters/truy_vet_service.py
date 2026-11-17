@@ -16,9 +16,17 @@ Khong tim thay / khong noi duoc / ma hong -> TruyVetTraLoi (cau co dinh, ly_do n
 
 KHONG loc / cat ky: truy vet theo ma, khong theo ngay; ngay nhan kg_tt lech +7 gio (B10b-1a2) chi hien, khong loc.
 """
+import asyncio
 import logging
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+# Total budget for one trace turn (GS E407/E415): the whole warehouse-read
+# part of a turn — both factories in parallel, or the single factory — must
+# finish within this many seconds. Past it the turn answers tv_kho_cham
+# (P5b: unless one factory already found the serial, see below). A cold MES
+# token check alone costs 15 s, so the budget equals that check, not more.
+TRACE_TOTAL_TIMEOUT_S = 15.0
 
 from app.ai import khung_tra_loi as ktl
 
@@ -435,37 +443,70 @@ def _tra_loi_loi(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
     return TruyVetTraLoi(gh("vi"), gh("en"), tt or "loi", gh("ko"))
 
 
+
+
+async def _huy_sach(tasks):
+    """Cancel every still-running task and wait for the cancellation to land,
+    so no warehouse / token task outlives the turn that raised or timed out.
+    asyncio.wait only waits — it never raises the tasks' own errors — and
+    each finished task's error is retrieved here so asyncio does not warn
+    about an unretrieved exception. Nothing is decided here: the caller
+    inspected (and re-raises) any real error before calling this, and
+    re-inspects after it on the timeout path, so a real error always wins
+    over the timeout. (No gather-with-swallow here: the BAI 54 v5 R4 rule
+    forbids swallowing errors that way.)"""
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    if tasks:
+        await asyncio.wait(tasks)
+        for t in tasks:
+            if not t.cancelled():
+                t.exception()
+
+
 async def _tim_serial_ca_hai_nha_may(svc, plan, thang, read, period, ten, ma, token):
     """KHOAN-412-DOC-V1 (b): search one serial in BOTH production factories (LIVE_MAP
     order), each with its own token / rights check exactly as the single-factory
-    path does. A factory whose token is not confirmed is not searched. Returns
-    (api code, snapshot date, result) of the ONE factory where the serial was
-    found (chain: 'ok' / 'unsupported'; same lot: 'ok' / 'no_lot' / 'malformed').
+    path does. A factory whose token is not confirmed is not searched. The two
+    factories run IN PARALLEL (P2): total time is ~max, not ~sum. Returns
+    (api code, snapshot date, result, unchecked) of the ONE factory where the
+    serial was found (chain: 'ok' / 'unsupported'; same lot: 'ok' / 'no_lot' /
+    'malformed'); unchecked is the tuple of display names of factories that
+    had NOT been checked yet when the turn ended — only non-empty on the
+    timeout path where one factory already found the serial (P5b).
     Found in both -> ask back which factory (tvs_nhieu_nha_may); found in none
     and both read -> not found naming both factories (tvs_not_found_both). A
-    factory that could not be read at all is never claimed as searched."""
+    factory that could not be read at all is never claimed as searched.
+    Total budget TRACE_TOTAL_TIMEOUT_S (P5): past it, with no factory having
+    found the serial, the turn answers tv_kho_cham instead of waiting."""
     from app.planner.factory_registry import LIVE_MAP, user_facing_factories
 
     _cung_lo = ten == "serial_no" and bool((plan.get("args") or {}).get("cung_lo"))
     _tim_thay = ("ok", "no_lot", "malformed") if _cung_lo else ("ok", "unsupported")
-    found = []  # (code, snap, got), in LIVE_MAP order
-    token_loi = False
-    token_none = False
-    doc_duoc = 0
-    for routing_key in LIVE_MAP:
+    _keys = list(LIVE_MAP)
+
+    async def _mot_nha_may(routing_key):
+        """One factory of the two-factory search (closure over this call's
+        svc / plan / token). The MES token for THIS factory must be
+        confirmed before any warehouse SQL of this factory runs (GS E415:
+        never run the token check in parallel with the warehouse read, and
+        never use one factory's token for the other factory). The token is
+        only handed to _token_ok, the rights check for this factory.
+        Returns a dict: found (code, snap, got) or None, token_loi /
+        token_none, doc_duoc (the warehouse answered). A real token error
+        (401/601) or a declaration error raises, like the old sequential
+        loop did."""
         try:
             ok = await svc._token_ok(routing_key, token, thang)
-        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration error propagates, never swallowed
             raise
         except MesAuthError as e:
             if la_loi_token(e):
                 raise
             ok = None
         if not ok:
-            token_loi = True
-            if ok is None:
-                token_none = True
-            continue
+            return {"found": None, "token_loi": True, "token_none": ok is None, "doc_duoc": False}
         try:
             res = await svc._dw_checked(plan, routing_key, thang, read, period)
         except _ap_kb.LOI_KHAI_BAO:
@@ -475,13 +516,63 @@ async def _tim_serial_ca_hai_nha_may(svc, plan, thang, read, period, ten, ma, to
                 raise
             res = None
         if res is None:
-            continue
-        doc_duoc += 1
+            return {"found": None, "token_loi": False, "token_none": False, "doc_duoc": False}
         code, rng, got = res
+        found = None
         if isinstance(got, dict) and got.get("status") in _tim_thay:
-            found.append((code, (rng or {}).get("start_vn"), got))
+            found = (code, (rng or {}).get("start_vn"), got)
+        return {"found": found, "token_loi": False, "token_none": False, "doc_duoc": True}
+
+    tasks = [asyncio.ensure_future(_mot_nha_may(k)) for k in _keys]
+    # FIRST_EXCEPTION: a real error in one branch cancels the other at once
+    # instead of leaving it running; the timeout bounds the whole search.
+    _done, _pending = await asyncio.wait(
+        tasks, timeout=TRACE_TOTAL_TIMEOUT_S, return_when=asyncio.FIRST_EXCEPTION)
+    _loi = None
+    for t in tasks:
+        if t.done() and not t.cancelled():
+            exc = t.exception()
+            if exc is not None and _loi is None:
+                _loi = exc
+    if _loi is not None:
+        await _huy_sach(list(_pending))
+        raise _loi
+    if _pending:
+        # Total budget spent: cancel the slow branch(es) cleanly, then P5b —
+        # a factory that already found the serial still answers, with a note
+        # naming the factory that was not checked yet.
+        _chua_kiem = tuple(user_facing_factories(
+            [LIVE_MAP[k] for k, t in zip(_keys, tasks) if t in _pending]))
+        await _huy_sach(list(_pending))
+        # A branch may have raised a real error just as the budget ran out;
+        # that error still wins over the timeout.
+        for t in tasks:
+            if t.done() and not t.cancelled():
+                exc = t.exception()
+                if exc is not None:
+                    raise exc
+        _found = [t.result()["found"] for t in tasks
+                  if t.done() and not t.cancelled() and t.result()["found"] is not None]
+        if len(_found) == 1:
+            return _found[0] + (_chua_kiem,)
+        raise TruyVetVeDuongCu.tu_ma("tv_kho_cham", "kho_loi")
+    # All branches finished: merge in LIVE_MAP order, exactly as before.
+    found = []  # (code, snap, got), in LIVE_MAP order
+    token_loi = False
+    token_none = False
+    doc_duoc = 0
+    for t in tasks:
+        r = t.result()
+        if r["token_loi"]:
+            token_loi = True
+            if r["token_none"]:
+                token_none = True
+        if r["doc_duoc"]:
+            doc_duoc += 1
+        if r["found"] is not None:
+            found.append(r["found"])
     if len(found) == 1:
-        return found[0]
+        return found[0] + ((),)
     _ten_hien = ", ".join(user_facing_factories(list(LIVE_MAP.values())))
     if len(found) >= 2:
         def _gh(loc):
@@ -545,19 +636,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise TruyVetVeDuongCu.tu_ma("tv_khong_token", "khong_token")
     svc = get_supply_service()
     thang = gio_vn.hom_nay().strftime("%Y-%m")
-    if not _ca_hai:
-        # Kiem token TRUOC khi doc kho (nhu hoi_sau): token bi tu choi thi 0 cau SQL kho
-        try:
-            ok = await svc._token_ok(routing, token, thang)
-        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-            raise
-        except MesAuthError as e:
-            if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
-                raise
-            ok = None
-        if not ok:
-            raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
-
+    # Single factory: the token check runs inside _doc_mot_nha_may below,
+    # still BEFORE any warehouse SQL and inside the total budget (P5).
+    # Two factories: the check runs inside _tim_serial_ca_hai_nha_may.
     st: Dict[str, Any] = {}
 
     async def period(code: str, _month: str):
@@ -576,18 +657,43 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         return await dw_reader.truy_vet(code, chieu, ma, ten)
 
     _snap_ca_hai = None
+    _chua_kiem: Tuple[str, ...] = ()
     if _ca_hai:
-        code, _snap_ca_hai, got = await _tim_serial_ca_hai_nha_may(
+        # Total budget lives inside _tim_serial_ca_hai_nha_may (P5/P5b):
+        # wrapping it here would throw away a factory that already found
+        # the serial when the budget runs out.
+        code, _snap_ca_hai, got, _chua_kiem = await _tim_serial_ca_hai_nha_may(
             svc, plan, thang, read, period, ten, ma, token)
     else:
-        try:
-            res = await svc._dw_checked(plan, routing, thang, read, period)
-        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-            raise
-        except MesAuthError as e:
-            if la_loi_token(e):
+        async def _doc_mot_nha_may():
+            # Check the token BEFORE reading the warehouse (as before): a
+            # refused token means 0 warehouse SQL.
+            try:
+                _ok = await svc._token_ok(routing, token, thang)
+            except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration error propagates
                 raise
-            res = None
+            except MesAuthError as e:
+                if la_loi_token(e):  # B62d: expired/broken token re-raised for app.py (403 keeps the old way)
+                    raise
+                _ok = None
+            if not _ok:
+                raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if _ok is None else "token_chua_xac_nhan")
+            try:
+                return await svc._dw_checked(plan, routing, thang, read, period)
+            except _ap_kb.LOI_KHAI_BAO:
+                raise
+            except MesAuthError as e:
+                if la_loi_token(e):
+                    raise
+                return None
+        try:
+            # P5: the whole warehouse-read part of a one-factory turn —
+            # token check included — must finish within the total budget.
+            res = await asyncio.wait_for(_doc_mot_nha_may(), TRACE_TOTAL_TIMEOUT_S)
+        except (asyncio.TimeoutError, TimeoutError):
+            # wait_for cancelled the slow read; the token is never logged
+            # or put in the error message.
+            raise TruyVetVeDuongCu.tu_ma("tv_kho_cham", "kho_loi") from None
         if res is None:
             raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
         code, _rng, got = res
@@ -603,7 +709,17 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if _status != "ok":
         logger.info("[DW] truy vet %s %s %s: %s", chieu, ten, code, _status)
         if ten == "serial_no":
-            raise _same_lot_error_reply(got, vi_ma) if _cung_lo else _serial_error_reply(got, vi_ma)
+            _e = _same_lot_error_reply(got, vi_ma) if _cung_lo else _serial_error_reply(got, vi_ma)
+            if _chua_kiem:
+                # P5b: the found factory's answer still names the factory
+                # that was not checked yet, even when its status is not ok.
+                _note = ", ".join(_chua_kiem)
+                raise TruyVetTraLoi(
+                    _e.vi + "\n" + ktl.cau("tvs_nha_may_chua_kiem", "vi", factories=_note),
+                    _e.en + "\n" + ktl.cau("tvs_nha_may_chua_kiem", "en", factories=_note),
+                    _e.ly_do,
+                    _e.ko + "\n" + ktl.cau("tvs_nha_may_chua_kiem", "ko", factories=_note))
+            raise _e
         raise _tra_loi_loi(got, vi_ma)
     snap = _snap_ca_hai if _ca_hai else st.get("snap")
     if ten == "serial_no":
@@ -616,6 +732,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     else:
         rows = phang_hoa(got, vi)
         text = cau_tra_loi(got, code, snap, vi)
+    if _chua_kiem:
+        # P5b: the result covers only the factory that was checked in time.
+        text += "\n" + ktl.cau("tvs_nha_may_chua_kiem", vi, factories=", ".join(_chua_kiem))
     logger.info("[DW] truy vet %s %s %s (%s): %d dong", chieu, ten, code, routing, len(rows))
     return {"chat_text": text, "rows": rows, "factory": code, "snapshot": _d(snap)}
 

@@ -1066,6 +1066,10 @@ _CAU: Dict[str, tuple] = {
         "Không đọc được kho dữ liệu lúc này nên chưa truy vết được.",
         "The data warehouse could not be read right now, so no trace.",
         "지금은 데이터 웨어하우스를 읽을 수 없어 추적하지 못했습니다."),
+    "tv_kho_cham": (
+        "Kho dữ liệu phản hồi chậm nên chưa truy vết được. Bạn thử lại sau nhé.",
+        "The data warehouse is responding slowly, so the trace could not be run yet. Please try again later.",
+        "\ub370\uc774\ud130 \uc6e8\uc5b4\ud558\uc6b0\uc2a4\uac00 \ub290\ub9ac\uac8c \uc751\ub2f5\ud558\uace0 \uc788\uc5b4 \ucd94\uc801\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4. \ub098\uc911\uc5d0 \ub2e4\uc2dc \uc2dc\ub3c4\ud574 \uc8fc\uc138\uc694."),
     "tv_ket_qua_la": (
         "Kết quả truy vết từ kho không đọc được.",
         "The warehouse trace result was unreadable.",
@@ -1112,6 +1116,10 @@ _CAU: Dict[str, tuple] = {
     "tvs_not_found_both": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở nhà máy %(factories)s.",
                    "No scan of serial '%(serial)s' was found at factories %(factories)s.",
                    "%(factories)s 공장에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+
+    "tvs_nha_may_chua_kiem": ("Nhà máy %(factories)s chưa kiểm được lúc này nên kết quả trên chỉ gồm nhà máy đã kiểm được.",
+                    "Factory %(factories)s could not be checked yet, so the result above only covers the factory that was checked.",
+                    "%(factories)s \uacf5\uc7a5\uc740 \uc544\uc9c1 \ud655\uc778\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4. \uc704 \uacb0\uacfc\ub294 \ud655\uc778\ub41c \uacf5\uc7a5\uc758 \uacb0\uacfc\ub9cc \ud3ec\ud568\ud569\ub2c8\ub2e4."),
 
     # ---- KHOAN-76 V4 (7.6): serials of the same lot (tvl_*, own block) ----
     "tvl_title": ("Các serial cùng lô với **%(serial)s** — lô %(lot)s · mã hàng %(model)s · %(factory)s:",
