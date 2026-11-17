@@ -14,17 +14,17 @@ Ham thuan: khong I/O, khong goi LLM, khong nem loi.
 """
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import Any, Callable, Dict, Optional
 
 TUYEN = ("data", "about_result", "chat")
 
 # Priority order: R0 runs before the LLM (in tool_selector.select / app.py), E2 inside
 # select, E4/E5 by ticket right after select (route_plan_by_prior_table /
-# route_chat_by_ticket), E3 in dinh_tuyen. Outside these rows, the selector's
+# route_chat_by_ticket). Outside these rows, the selector's
 # decision is final. HAM-CHET V1 (GS E516): the old E1 row (ep_doi_chieu) was
 # removed; it pointed at a function with no production caller.
+# HAM-CHET V4a (GS E516): the E3 row was removed with the dinh_tuyen E3 gate,
+# no production caller.
 BANG_UU_TIEN = (
     {
         "ma": "R0",
@@ -46,15 +46,6 @@ BANG_UU_TIEN = (
                     "named here was already removed and has no production caller; the same "
                     "fallback law stays in app._dinh_tuyen_du_phong (question_about_result -> "
                     "data_query when the prior table is insufficient, B65-4d note, unchanged)",
-    },
-    {
-        "ma": "E3",
-        "ten": "chu de chi kho (luot quet)",
-        "o_dau": "dinh_tuyen: chon=chat + ngu_canh['chu_de_chi_kho'] (domain_registry.chu_de_chi_kho, app.py tinh)",
-        "ly_do": "khong cong cu API nao co luot quet -> bo chon tra chat la DU KIEN; khoi B10s2b2g phia sau "
-                 "(tra_kho / cau co dinh / hoi ky) can nhan cau nay -> giu duong cu (du phong), khong tra chat. "
-                 "Luot 2: cong tu khoa chay cho E3; cau co ky ro rang (T15) -> data du khong co tu khoa du lieu",
-        "viec_goc": "B10s2b2g (T05/T06)",
     },
     {
         "ma": "E4",
@@ -87,33 +78,15 @@ BANG_UU_TIEN = (
 
 # HAM-CHET V3A (GS E516): _HOI_SO_RE removed with hoi_so, no production caller.
 
-def _bo_dau(s: str) -> str:
-    try:
-        s = unicodedata.normalize("NFD", s)
-        s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-    except Exception:  # noqa: BLE001 — chuoi hong (surrogate) -> dung nguyen ban
-        pass
-    return s.replace("đ", "d").replace("Đ", "D").lower()
+# HAM-CHET V4a (GS E516): _bo_dau removed, no production caller
+# (it only served hoi_thong_tin in this module; the _bo_dau helpers in
+# hieu_cau / domain_registry are separate and untouched).
 
 
 # HAM-CHET V3A (GS E516): hoi_so removed, no production caller.
 
 
-# B65-4d: cau HOI THONG TIN tren bang ("chi tiet la loi gi?", "line nao", "what/which", "liet ke") khong phai gop y /
-# phan bien. Truoc day chi loai cau hoi so -> tin 1864 bi ghi gop_y. Chi doi nhan log, khong doi tuyen.
-_HOI_THONG_TIN_RE = re.compile(r"\b(?:gi|nao|what|which|liet\s*ke|chi\s*tiet|list)\b")
-
-
-def hoi_thong_tin(cau: Any, chieu: Any = None) -> bool:
-    """Cau hoi xin thong tin (tu hoi gi / nao / what / which / liet ke / chi tiet, hoac cau neu mot chieu ontology)?
-    chieu: ket qua parse_group_by do noi goi tinh (ham nay thuan, khong doc ontology). Khong doc duoc -> False."""
-    try:
-        if isinstance(chieu, (list, tuple)) and chieu:
-            return True
-        t = _bo_dau(str(cau or ""))
-        return bool(t.strip()) and bool(_HOI_THONG_TIN_RE.search(t))
-    except Exception:  # noqa: BLE001
-        return False
+# HAM-CHET V4a (GS E516): hoi_thong_tin removed, no production caller
 
 
 def _kind(chon: Any) -> Optional[str]:
@@ -132,7 +105,7 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
     """Tra {"tuyen": "data"|"about_result"|"chat"|None, "ly_do": str, ...}.
 
     - chon co kind hop le -> tuyen = kind, khong goi du_phong (regex khong duoc de).
-    - chon None / kind la / E3 (chat + ngu_canh["chu_de_chi_kho"] is True) -> du_phong(cau, ngu_canh)
+    - chon None / kind la -> du_phong(cau, ngu_canh)
       (cac cong regex cu).
       du_phong thieu / loi / tra rac -> tuyen None: noi goi giu duong mac dinh cu (planner).
     Khoa them: "nguon" (tu du_phong, giu intent.source cu), "gop_y" (ngu_canh["loai_cau"] == "gop_y":
@@ -140,8 +113,6 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
     is never read for this label; a missing frame labels nothing.
     """
     k = _kind(chon)
-    if k == "chat" and isinstance(ngu_canh, dict) and ngu_canh.get("chu_de_chi_kho") is True:
-        k = None  # E3: chat vi khong co cong cu API, du lieu chi o kho -> duong cu
     if k:
         out: Dict[str, Any] = {"tuyen": k, "ly_do": "bo_chon:" + k}
     elif not callable(du_phong):

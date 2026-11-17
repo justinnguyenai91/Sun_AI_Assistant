@@ -86,12 +86,14 @@ def source_cases():
     check("nguon: khong con intent source chu_de_chi_kho",
           '"source": "chu_de_chi_kho"' not in src)
     check("nguon: app.py khong con goi cau cdk_co_tat", "cdk_co_tat" not in src)
-    # The other chu_de_chi_kho uses stay untouched (E158: the removed
+    # The remaining chu_de_chi_kho use stays untouched (E158: the removed
     # [ChuDeKho] override took the _needs_period_question use with it):
-    # _chan_vi_ca (shift gate), the E3 context key in
-    # _dinh_tuyen_du_phong, and the dinh_tuyen call site.
-    check("nguon: 3 cho dung chu_de_chi_kho con lai giu nguyen (%d)" % src.count("chu_de_chi_kho"),
-          src.count("chu_de_chi_kho") == 3)
+    # only _chan_vi_ca (shift gate) still reads the registry topic.
+    # HAM-CHET V4a (GS E516): the E3 context key in _dinh_tuyen_du_phong and
+    # the dinh_tuyen call site were removed with the _chi_kho flag (assigned
+    # once to False, no production caller set it), so the count drops 3 -> 1.
+    check("nguon: 1 cho dung chu_de_chi_kho con lai giu nguyen (%d)" % src.count("chu_de_chi_kho"),
+          src.count("chu_de_chi_kho") == 1)
 
 
 def main():

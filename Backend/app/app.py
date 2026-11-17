@@ -744,7 +744,7 @@ def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     return "ca_chua_tach"
 
 
-def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
+def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None):
     """B70a v2: MOT luat cho moi cho truoc khi ra so (nguong gia dinh tren bang cu, bieu do bang cu, cong chinh truoc
     bang cu / planner / kho). `cau` = cau goc + cau da viet lai (rewriter ke thua "ca đêm" tu lich su: "còn line LB02
     thì sao" -> "sản lượng ca đêm line LB02"). Bat ky cau nao bi chan -> chan: bo sot cau viet lai la tra so ca ngay.
@@ -752,7 +752,7 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     ds = [cau] if isinstance(cau, str) else [c for c in cau if isinstance(c, str)] if isinstance(cau, (list, tuple)) else []
     ds = [c for c in dict.fromkeys(ds) if c.strip()]
     for c in ds:
-        if _chan_vi_ca(c, tool_plan, saved_ctx, tuyen, chi_kho):
+        if _chan_vi_ca(c, tool_plan, saved_ctx, tuyen):
             return "ca_chua_tach"
     # Khung gio ma bo doc chua doc ra moc co gio (vat ngay "22h hôm qua đến 6h sáng nay") -> tra so ca ngay. Cau trong
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
@@ -2354,15 +2354,8 @@ def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
     # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc thoi gian) DANG TIN hon phan
     # doan cua rewriter: model local tung xep "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
     _struct = _followup_without_llm(cau)
-    if nc.get("chu_de_chi_kho") is True and not _refers_to_last_table:
-        # E3 (luot 2): bo chon noi chat vi khong cong cu API nao co luot quet. Cau co KY ro rang (T15 "từ 5/9 đến
-        # 20/9/2026 mỗi ca quét") la cau hoi so lieu kho -> khoi B10s2b2g; truoc day cong tu khoa chan vi khong
-        # co tu khoa du lieu. Khong ky ("lượt quét là gì") -> cac cong ben duoi nhu cu (thuong ra chat).
-        try:
-            if _has_period(str(cau or ""), strong=True):
-                return {"tuyen": "data", "ly_do": "e3_chi_kho_co_ky"}
-        except Exception:  # noqa: BLE001 — khong doc duoc ky thi giu cong cu
-            pass
+    # HAM-CHET V4a (GS E516): the E3 warehouse-scan branch was removed; it read
+    # a context key whose only writer always passed False.
     _needs = bool(nc.get("needs_rewriter_ok")) and not _struct
     if _needs and kind not in ("data_query", "question_about_result"):
         # Rewriter noi khong phai cau hoi du lieu, HOAC khong dung duoc (Groq 429/timeout) -> hoi thoai
@@ -4254,7 +4247,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Truoc day cong tu khoa chan moi cau khong co tu khoa du lieu o phien moi (T15 "Tra trong kho dữ liệu:
         # từ 5/9 đến 20/9/2026 mỗi ca quét" -> tra loi xa giao, bo chon khong bao gio thay cau). Bo chon da quyet
         # thi cong tu khoa khong chay; cong chi con la DU PHONG khi bo chon tra None (Groq ban / JSON hong / kind
-        # la) hoac E3. Doi lai: cau xa giao o phien moi ton them 1 luot tool_select (co cache cau + ngu canh + ngay).
+        # la). Doi lai: cau xa giao o phien moi ton them 1 luot tool_select (co cache cau + ngu canh + ngay).
         # Cac luat tra cau co dinh o tren (ca nhan, bieu do, UI, do moi, ngoai pham vi, nang luc) van chay truoc.
         from app.planner import tool_selector
         from app.planner.dinh_tuyen import TUYEN as _TUYEN
@@ -4265,7 +4258,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _da_tao_hoi_thoai = False
         _bang_cu_khong_du = False
         _e5_demoted = False
-        _chi_kho = False  # E3 flag; E5 reads it below, dinh_tuyen gets it at 1.3
         if tool_selector.ENABLED:
             try:
                 # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
@@ -4355,7 +4347,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _kind_e5 = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
                     if _has_table_e5 and _kind_e5 == "chat":
                         _e5_demoted, _e5_reason = tool_selector.route_chat_by_ticket(
-                            tool_plan, saved_ctx, stock_only=_chi_kho,
+                            tool_plan, saved_ctx,
                             frame=tool_selector.khung_luot())
                         if _e5_demoted:
                             logger.info("[E5] chat ticket differs from prior table (%s) -> backup", _e5_reason)
@@ -4532,7 +4524,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _needs_rewriter_ok = False
         if not tool_selector.ENABLED and not _bo_chon_quyet:
             # Selector switched off (TOOL_SCHEMA_ENABLED=false, tests / local only): legacy keyword gates
-            # DU PHONG (bo chon None / E3): cong tu khoa cu, y nguyen 12273de.
+            # DU PHONG (bo chon None): cong tu khoa cu, y nguyen 12273de.
             # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
             # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng
             # độ dài câu hay danh sách từ xã giao: khi phiên ĐANG có ngữ cảnh dữ liệu thì mọi
@@ -4562,7 +4554,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
             if not _is_data_req and not _bo_chon_quyet:
                 # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
-                # E3 (bo chon da noi chat) khong ve day: _dinh_tuyen_du_phong quyet (co ky -> khoi kho)
+                # A selector chat verdict does not reach here (_bo_chon_quyet); routing is decided at 1.3 in dinh_tuyen.
                 assistant_text = await _chat_via_llm(user_input)
                 await _persist_exchange(assistant_text)
                 return JSONResponse(
@@ -4664,11 +4656,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1.3️⃣ Dinh tuyen (B65-4): data / about_result / chat — MOT cho quyet dinh
         # -----------------------
         # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
-        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E3, E4, E5,
+        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E4, E5,
         # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
-        # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
+        # _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
         # chieu_cau (B65-4d): cau neu mot chieu ontology = hoi thong tin, khong gan nhan gop_y (dinh_tuyen thuan)
         try:
             from app.planner.domain_registry import get_registry as _greg_dt
@@ -4691,7 +4683,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         try:
             _dt = _dinh_tuyen(user_input, tool_plan,
                               {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
-                               "strength": _strength, "chu_de_chi_kho": _chi_kho,
+                               "strength": _strength,
                                "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
                                "loai_cau": _loai_cau_dt},
                               _dinh_tuyen_du_phong)
@@ -4736,7 +4728,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # bieu do bang cu) goi cung _ly_do_chan_ca tren cau goc — chua co cau viet lai o do.
         _ly_do_ca = _ly_do_chan_ca(
             [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
-            tool_plan, saved_ctx or {}, _tuyen, _chi_kho)
+            tool_plan, saved_ctx or {}, _tuyen)
         # 4.5 G3: a specific shift that resolves to a calendar frame passes
         # the gate with its query plan rewritten; an unresolved shift keeps
         # the block, with a specific note only when a loader was consulted

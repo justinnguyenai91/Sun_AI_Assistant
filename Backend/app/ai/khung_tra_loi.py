@@ -1007,7 +1007,7 @@ _CAU: Dict[str, tuple] = {
     "hoi_ky_khoang_la": ("Khoảng thời gian chưa rõ ở một đầu — bạn ghi rõ cả hai đầu giúp mình nhé, ví dụ từ tháng 8 đến tháng 9/2026.",
                          "One end of the range is unclear — please name both ends, e.g. from August to September 2026.",
                          "기간의 한쪽 끝이 불분명합니다 — 2026년 8월부터 9월까지처럼 양쪽 끝을 적어 주세요."),
-    # ---- ngoai pham vi (app._OUT_OF_SCOPE_RULES khoa theo ma luat)
+    # ---- out of scope (oos_* replies keyed by rule code; app._OUT_OF_SCOPE_RULES was removed in HAM-CHET V3A, GS E516)
     "oos_hr_data": ("Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
                     "Sun has no HR data (salary, attendance, leave); the MES does not expose it.",
                     "Sun에는 인사 데이터(급여, 근태, 휴가)가 없습니다 — MES가 이 부분을 제공하지 않습니다."),

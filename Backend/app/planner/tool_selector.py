@@ -2364,13 +2364,12 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
     return requery, reason
 
 
-def route_chat_by_ticket(plan, ctx, stock_only=False, frame=None):
+def route_chat_by_ticket(plan, ctx, frame=None):
     """Route a chat ticket against the prior table (E5, GS E509/E510).
 
     plan: the selector's ticket (kind/khung). ctx: the saved session
     context (factory_code, last_time_from/to, last_group_by,
-    last_entity). stock_only: the warehouse-scan topic flag app.py
-    already computed (E3); a scan topic stays chat. frame: the turn
+    last_entity). frame: the turn
     frame (khung_luot) when the ticket itself carries no frame; a
     chat ticket validated by _validate carries none, so the caller
     passes the turn frame. When frame is not a dict, the ticket's
@@ -2395,8 +2394,8 @@ def route_chat_by_ticket(plan, ctx, stock_only=False, frame=None):
         return False, None
     if str(plan.get("kind") or "").strip().lower() != "chat":
         return False, None
-    if stock_only is True:
-        return False, "stock_only"
+    # HAM-CHET V4a (GS E516): the stock_only parameter was removed; its only
+    # production caller (app.py) always passed False.
     c = ctx if isinstance(ctx, dict) else {}
     eff_frame = frame if isinstance(frame, dict) else (
         plan.get("khung") if isinstance(plan.get("khung"), dict) else {})

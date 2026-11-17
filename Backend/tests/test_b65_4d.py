@@ -99,13 +99,8 @@ def phan_c():
         nc = {"chieu_cau": ts_reg().parse_group_by(cau)}
         check("C2 %r -> khong gop_y" % cau, dt.dinh_tuyen(cau, AB, nc).get("gop_y") is False)
     check("C3 chat khong bao gio gop_y", dt.dinh_tuyen(TIN_2, CHAT).get("gop_y") is False)
-    for rac in ("", "\ud800", None, "a" * 20000):
-        try:
-            dt.hoi_thong_tin(rac, "x")
-            ok = True
-        except Exception:  # noqa: BLE001
-            ok = False
-        check("C4 hoi_thong_tin rac khong nem loi", ok)
+    # HAM-CHET V4a (GS E516): hoi_thong_tin removed, no production caller
+    # C4 called it directly and was removed with it.
 
 
 class DemLuu:

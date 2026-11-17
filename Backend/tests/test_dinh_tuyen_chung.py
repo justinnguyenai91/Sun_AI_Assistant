@@ -3,7 +3,7 @@
 
 A. dinh_tuyen thuan: kind hop le -> tuyen = kind, KHONG goi du_phong; None / kind la / JSON la -> du_phong;
    du_phong thieu / nem loi / tra rac -> tuyen None, khong nem loi; cau rong / ky tu dac biet / surrogate.
-   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E2/E3/E4/E5, moi muc co ly do + viec goc.
+   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E2/E4/E5, moi muc co ly do + viec goc.
 B. chon=None: _dinh_tuyen_du_phong ra DUNG tuyen + nguon nhu ba cong regex cua 12273de (ban chep lai o day)
    tren luoi cau x rewrite_meta x needs_rewriter_ok x strength.
 C. E2 thu hep (tool_selector.select, Groq gia): select giu about_result khi ctx khong co history;
@@ -138,20 +138,13 @@ def phan_a():
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
     ma = [m.get("ma") for m in dt.BANG_UU_TIEN]
-    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E2", "E3", "E4", "E5"])
+    # HAM-CHET V4a (GS E516): the E3 row of BANG_UU_TIEN was removed with the
+    # dinh_tuyen E3 gate, no production caller; A10 now pins the shorter table.
+    check("A10 BANG_UU_TIEN = R0, E2, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E2", "E4", "E5"])
     check("A11 moi muc co ly do + viec goc + o dau",
           all(str(m.get(k) or "").strip() for m in dt.BANG_UU_TIEN for k in ("ly_do", "viec_goc", "o_dau", "ten")))
-    # E3: chat + chu de chi kho (luot quet) -> du phong (khoi B10s2b2g); chi True dung kieu moi tinh
-    goi.clear()
-    r = dt.dinh_tuyen("số lượt quét tháng 9 theo line", {"kind": "chat"}, {"chu_de_chi_kho": True}, dp)
-    check("A12 E3 chat + chi kho -> du phong", r["tuyen"] == "data" and goi and r["ly_do"].startswith("du_phong"))
-    for v in (False, None, 1, "true", [True]):
-        goi.clear()
-        r = dt.dinh_tuyen("cảm ơn nhé", {"kind": "chat"}, {"chu_de_chi_kho": v}, dp)
-        check("A13 E3 co %r (khong phai True) -> chat" % (v,), r["tuyen"] == "chat" and not goi)
-    for k in ("data", "about_result"):
-        r = dt.dinh_tuyen("số lượt quét", {"kind": k}, {"chu_de_chi_kho": True}, dp)
-        check("A14 E3 chi ap cho chat (%s giu)" % k, r["tuyen"] == k)
+    # HAM-CHET V4a (GS E516): dinh_tuyen E3 gate removed, no production caller
+    # A12-A14 called the E3 gate directly and were removed with it.
 
 
 # ============================================================================ B. chon=None == 12273de
@@ -733,14 +726,8 @@ def phan_f():
     code, b = ask(client, T15, {"kind": "chat"}, "f4")
     check("F4 T15 phien moi -> qua bo chon (goi=%d), khong router (%s)" % (Groq.goi, _intent(b)),
           code == 200 and Groq.goi == 1 and _intent(b).get("source") != "router")
-    nc_e3 = {"rewrite_meta": {"kind": "other"}, "needs_rewriter_ok": True, "strength": "", "chu_de_chi_kho": True}
-    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
-    check("F4b T15 E3 + co ky -> data (%s)" % r, r["tuyen"] == "data" and "e3_chi_kho_co_ky" in r["ly_do"])
-    for cau in ("lượt quét là gì", "hướng dẫn quét tem", "đang quét tem"):
-        r = dt.dinh_tuyen(cau, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
-        check("F4c E3 khong ky %r -> chat nhu cu (%s)" % (cau, r), r["tuyen"] == "chat")
-    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3, chu_de_chi_kho=False), appmod._dinh_tuyen_du_phong)
-    check("F4d T15 nhung khong phai E3 -> bo chon chat thang", r["tuyen"] == "chat")
+    # HAM-CHET V4a (GS E516): _dinh_tuyen_du_phong E3 branch removed, no production caller
+    # F4b-F4d called the E3 branch directly and were removed with it.
     # X01 / cau du lieu thuong: bo chon data -> planner, cong tu khoa khong chay
     code, b = ask(client, "sản lượng hôm qua theo line", {"kind": "data", "tool": "san_luong",
                                                           "args": {"factory": "TMS"}}, "f4e")
