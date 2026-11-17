@@ -1,11 +1,20 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-TON-MIEN-KY-SUA-V1: stock (ton kho) without a period needs no period.
+"""KHOAN-TON-MIEN-KY-SUA-V2: stock (ton kho) without a period needs no period
+ONLY when the frame explicitly says so (thoi_gian kieu khong_co).
 
 Law (kho-du-lieu-MES Q17/Q18, GS E439): a TON question with no period means the
 CURRENT stock, never ask the period back; the answer frame stamps the server
 time ("tinh den HH:MM", gio_vn.bay_gio, never the LLM). The exemption lives in
 multi_metric.plan_metrics and reads ONE source: ontology.yaml entities.<name>
 .period_optional (the same source app.py _PERIOD_OPTIONAL_ENTITIES reads).
+
+SUA-V2 (S2): V1 exempted whenever the usable period was None, so a period
+lost upstream (frame thoi_gian None — e.g. "cuoi thang 10" dropped by tier 1)
+was silently answered as CURRENT stock. V2 exempts only a frame that
+EXPLICITLY says khong_co; thoi_gian None / missing key / non-dict / khong_ro
+still asks (no_period, or mixed_periods when a chua_hieu ky is present).
+Follow-up: this turn khong_co + prior frame with no period -> exempt;
+this turn None / missing key -> asks, even when the prior frame was khong_co.
 
 Cases are hand-written from the brief (vi/en/ko x warehouse/line/supplier/code/
 follow-up) plus controls (stock WITH a period, output without a period, mixed
@@ -18,7 +27,9 @@ Mutations (each must turn at least one case red):
   (a) remove inventory from the ontology source -> stock without a period asks again;
   (b) exempt EVERY entity in plan_metrics -> output without a period stops asking;
   (c) drop the dong_khung as-of branch -> the frame cases go red;
-  (d) take the time from a fixed string instead of gio_vn -> the fixed-now cases go red.
+  (d) take the time from a fixed string instead of gio_vn -> the fixed-now cases go red;
+  (f) exemption condition back to V1 ("period is None") -> the (a)/(b) cases
+      below go red, and the 3 probe Oct-end cases stop asking (see XONG.txt).
 
 Run (from Backend): python3 tests/test_ton_mien_ky.py
 """
@@ -110,7 +121,6 @@ def pm(fr, chosen=None, prior=None, ontology=None, tools=None):
 # --- plan_metrics: stock without a period is exempt (tier-1 frame shape) ---
 for _ten, _fr, _chosen in [
     ("ton chung", frame([], NO_PER), "ton_kho"),
-    ("ton khong co khoa thoi_gian", frame([]), "ton_kho"),
     ("ton chi_so ton_kho", frame(["ton_kho"], NO_PER), "ton_kho"),
     ("hang dang ve", frame([], NO_PER), "hang_dang_ve"),
     ("lich bao tri", frame([], NO_PER), "lich_bao_tri"),
@@ -139,6 +149,29 @@ check("ton khong ky nhung chua_hieu ky -> van mixed_periods", _r.get("clarify") 
 _r = pm(frame([], NO_PER), "ton_kho", prior=frame([], OCT_RANGE))
 check("ton khong ky + khung truoc co ky -> ke thua, khong clarify", _r.get("clarify") is None, _r)
 
+# --- SUA-V2: only an explicit khong_co exempts; a lost period still asks ---
+KHONG_RO = {"kieu": "khong_ro", "nguyen_van": "cuoi thang 10"}
+_r = pm({"chi_so": [], "thoi_gian": None}, "ton_kho")
+check("(a) ton thoi_gian None + inventory -> hoi no_period", _r.get("clarify") == "no_period", _r)
+_r = pm(frame([]), "ton_kho")
+check("(b) ton khong co khoa thoi_gian -> hoi no_period", _r.get("clarify") == "no_period", _r)
+_r = pm(frame([], "thang 10"), "ton_kho")
+check("ton thoi_gian khong phai dict -> hoi no_period", _r.get("clarify") == "no_period", _r)
+_r = pm(frame([], NO_PER), "ton_kho", prior=frame([], NO_PER))
+check("follow-up khong_co + khung truoc khong_co -> mien", _r.get("clarify") is None, _r)
+_r = pm(frame([], NO_PER), "ton_kho", prior=frame([]))
+check("follow-up khong_co + khung truoc khong co khoa -> mien", _r.get("clarify") is None, _r)
+_r = pm({"chi_so": [], "thoi_gian": None}, "ton_kho", prior=frame([], NO_PER))
+check("follow-up thoi_gian None + khung truoc khong_co -> hoi", _r.get("clarify") == "no_period", _r)
+_r = pm(frame([]), "ton_kho", prior=frame([], NO_PER))
+check("follow-up khong co khoa + khung truoc khong_co -> hoi", _r.get("clarify") == "no_period", _r)
+_r = pm(frame([]), "ton_kho", prior=frame([], OCT_RANGE))
+check("follow-up khong co khoa + khung truoc co ky -> ke thua, khong clarify", _r.get("clarify") is None, _r)
+_r = pm(frame([], None, chua=[{"nguyen_van": "thang 10", "loai": "ky"}]), "ton_kho")
+check("ton thoi_gian None nhung chua_hieu ky -> van mixed_periods", _r.get("clarify") == "mixed_periods", _r)
+_r = pm(frame([], KHONG_RO), "ton_kho")
+check("(c) ton khong_ro (dang tier-1) -> giu hanh vi goc, khong clarify", _r.get("clarify") is None, _r)
+
 # --- plan_metrics: a real run on a period-optional entity proceeds without a period ---
 _ont2 = copy.deepcopy(ONTOLOGY)
 _ont2.setdefault("metrics", {})["ton_qty_test"] = {"canonical": "ton_qty_test", "entity": "inventory"}
@@ -149,6 +182,12 @@ _ont3 = copy.deepcopy(ONTOLOGY)
 _ont3.setdefault("metrics", {})["ton_qty_test"] = {"canonical": "ton_qty_test", "entity": "production"}
 _r = pm(frame(["ton_qty_test"], NO_PER), None, ontology=_ont3, tools=_tools2)
 check("run san luong (entity production) khong ky -> van hoi", _r.get("clarify") == "no_period", _r)
+_r = pm({"chi_so": ["ton_qty_test"], "thoi_gian": None}, None, ontology=_ont2, tools=_tools2)
+check("(a) run ton thoi_gian None -> hoi no_period", _r.get("clarify") == "no_period", _r)
+_r = pm({"chi_so": ["ton_qty_test"]}, None, ontology=_ont2, tools=_tools2)
+check("(b) run ton khong co khoa thoi_gian -> hoi no_period", _r.get("clarify") == "no_period", _r)
+_r = pm(frame(["ton_qty_test"], KHONG_RO), None, ontology=_ont2, tools=_tools2)
+check("(c) run ton khong_ro -> khong mien: ky theo args", _r.get("clarify") is None and _r.get("runs") == [{"metric": "ton_qty_test", "tool": "ton_kho", "args": {"thoi_gian": KHONG_RO}}], _r)
 
 # --- one source: ontology.yaml entities.<name>.period_optional ---
 _ents = ONTOLOGY.get("entities") or {}

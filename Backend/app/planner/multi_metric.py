@@ -25,9 +25,14 @@ counts like any other key); mixed_periods when any
 chua_hieu item has kind ky; no_period when neither the frame nor
 the prior frame carries a usable period. A period is usable when
 thoi_gian is a dict whose kieu is present and is not khong_co.
-A no-period plan whose every entity is period-optional (ontology
-entities.<name>.period_optional) is exempt from no_period: its runs
-proceed with no period in args and the handler defaults the period.
+A no-period plan is exempt from no_period only when this turn's
+frame explicitly says it has no period (thoi_gian is a dict whose
+kieu is khong_co) AND every entity it runs on is period-optional
+(ontology entities.<name>.period_optional): its runs proceed with
+no period in args and the handler defaults the period. A missing,
+None, non-dict, khong_ro or otherwise unreadable thoi_gian is not
+an explicit no-period statement, so it is never exempt: the period
+may have been dropped upstream, and asking is the safe answer.
 A frame without a usable period inherits the prior frame period.
 
 Tool choice reads the single tool-to-metric source in tools.yaml: a key
@@ -78,8 +83,14 @@ from typing import Any, Dict, List, Optional
 from .decision_engine import _is_computed, formula_dependencies
 
 
-def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
-    """Return the frame period dict when it is usable, else None."""
+# The one literal for the explicit no-period kind (GS E439 / SUA-V2):
+# _usable_period and _frame_says_no_period both read it from here,
+# so no second copy of the string exists anywhere in this module.
+_NO_PERIOD_KIND = "khong_co"
+
+
+def _period_kind(frame: Any) -> Optional[str]:
+    """The stripped thoi_gian kieu of a frame, or None when it is absent."""
     if not isinstance(frame, dict):
         return None
     period = frame.get("thoi_gian")
@@ -88,10 +99,23 @@ def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
     kind = period.get("kieu")
     if not isinstance(kind, str):
         return None
-    kind = kind.strip()
-    if not kind:
+    return kind.strip() or None
+
+
+def _frame_says_no_period(frame: Any) -> bool:
+    """True only when this turn's frame explicitly says it has no period."""
+    return _period_kind(frame) == _NO_PERIOD_KIND
+
+
+def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
+    """Return the frame period dict when it is usable, else None."""
+    if not isinstance(frame, dict):
         return None
-    if kind == "khong_co":
+    period = frame.get("thoi_gian")
+    if not isinstance(period, dict):
+        return None
+    kind = _period_kind(frame)
+    if kind is None or kind == _NO_PERIOD_KIND:
         return None
     return period
 
@@ -468,11 +492,15 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
         return {"runs": [], "unsupported": [], "clarify": "too_many_metrics"}
     if mixed:
         return {"runs": [], "unsupported": [], "clarify": "mixed_periods"}
-    # GS E439: a plan whose every entity is period-optional (ontology
-    # entities.<name>.period_optional) needs no period: its runs proceed with
-    # no period in args and the handler defaults the period (current stock for
-    # inventory). Any other entity, or no entity at all, still asks.
-    if period is None and not _all_period_optional(keys, metrics, tools, runs, chosen_tool, period_optional_entities(ontology)):
+    # GS E439 / SUA-V2: a plan whose every entity is period-optional
+    # (ontology entities.<name>.period_optional) needs no period ONLY when
+    # this turn's frame explicitly says it has no period (kieu khong_co):
+    # its runs proceed with no period in args and the handler defaults the
+    # period (current stock for inventory). A period lost upstream leaves
+    # thoi_gian None / missing, which must still ask: a dropped period is
+    # not a statement that there is no period. Any other entity, or no
+    # entity at all, still asks.
+    if period is None and not (_frame_says_no_period(frame_dict) and _all_period_optional(keys, metrics, tools, runs, chosen_tool, period_optional_entities(ontology))):
         return {"runs": [], "unsupported": [], "clarify": "no_period"}
     for name in unknown:
         unsupported.append({"name": name, "reason": "not_recognized"})

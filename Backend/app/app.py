@@ -33,6 +33,7 @@ from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
+from app.planner.multi_metric import load_period_optional_entities
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.adapters import mes_gateway
 from app.adapters import auth_plan as _auth_plan  # BAI 54 v5: LOI_KHAI_BAO + doc khai bao o cua vao
@@ -530,7 +531,7 @@ _FOLLOWUP_MARK = re.compile(
 # "stock on hand at a point in time, not receipts over a period"), so no period
 # means the CURRENT stock; the handler defaults a missing period to the current
 # month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
-_PERIOD_OPTIONAL_ENTITIES = __import__("app.planner.multi_metric", fromlist=["load_period_optional_entities"]).load_period_optional_entities()  # GS E439: one source, ontology entities.<name>.period_optional (no import line: only this definition line may change here)
+_PERIOD_OPTIONAL_ENTITIES = load_period_optional_entities()  # GS E439: one source, ontology entities.<name>.period_optional
 
 
 def _has_period(text: str, strong: bool = False) -> bool:
