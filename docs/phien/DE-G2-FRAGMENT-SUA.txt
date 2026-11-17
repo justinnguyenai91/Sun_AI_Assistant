@@ -1,0 +1,10 @@
+KHOAN-G2-FRAGMENT-SUA (M4) — vong SUA nho CHI FILE TEST, E300 (mau E500). Mot nhom (E84). 0$. Ngan.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + de nay).
+NGUON: KHOANH cua ban /srv/muse/outbox/KHOAN-G2-FRAGMENT-KHOANH-V1/XONG.txt.
+VIEC (chi Backend/tests/test_g2_kind_by_context.py ~:482): ca F_fragment_not_followup_stays_topic doi ky vong {kind:clarify, missing:[topic]} -> {kind:clarify, missing:[may]}; doi ten ca cho dung y (vd F_fragment_not_followup_asks_required_key) va comment tieng Anh 'GS E484(b): tool with requires_one + generic/missing object asks that key, never bare topic (was M3G-VONG-4)'. Khong sua ca khac, khong sua san pham.
+TEST: goc HONG 1/171 -> patch DAT 0/171. DOT BIEN: tam doi requires_one dem_serial trong tools.yaml (khoi phuc) -> ca moi HONG.
+GUARD (goc vs patch giong het): test_1b_ask_back_unclear, test_dem1_generic_object, test_tu_loai_nguon_chung (neu co), test_select_schema.
+FILE SO HUU: Backend/tests/test_g2_kind_by_context.py. XONG.txt <= 2000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
