@@ -185,8 +185,7 @@ def don_vi():
     check("U6 B70a van chan san luong khung gio", appmod._ly_do_chan_ca("sản lượng từ 19h đến 20h hôm nay", None, {})
           == "chua_co_cong_cu:khung_gio")
     check("U8 khoa dem_serial KHONG nam trong khoa da co (khong ho_tro toan cuc)", "dem_serial" not in ts.khoa_cong_cu_da_co())
-    check("U9 may airleak khong gio van vao dem_serial_plan",
-          ts.dem_serial_plan("máy airleak test 1 có bao nhiêu serial") is not None)
+    # HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 
 
 if __name__ == "__main__":

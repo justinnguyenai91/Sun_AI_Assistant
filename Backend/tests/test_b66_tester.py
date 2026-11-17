@@ -544,40 +544,7 @@ DEM = ["máy airleak test 1 từ 19h04 đến 20h04 có bao nhiêu serial lên h
        "máy CAS01-110 hôm nay đếm được bao nhiêu serial", "How many serials did the air leak tester register between 19:04 and 20:04?",
        "Count the serial numbers on machine CAS01-110 from 8:00 to 9:00", "airleak test 1 설비 19:04~20:04 시리얼 몇 개 올라갔어?",
        "에어리크 설비 시리얼 개수 알려줘 19시부터 20시", "số lượng serial của máy airleak test 1 trong ca đêm qua", "Máy airleak 1 hôm qua lên bao nhiêu serial"]
-for q in DEM:
-    check("E bat dem_serial: %s" % q[:50], (tool_selector.dem_serial_plan(q, {}) or {}).get("tool") == "dem_serial")
-for q in ("serial", "Serial?", "", "   ", None, "bao nhiêu", "how many", "시리얼", "SERIAL SERIAL SERIAL", "serial" * 500, "x" * 100000):
-    try:
-        tool_selector.dem_serial_plan(q, {})
-        check("E dem_serial_plan(%r) khong sap" % (str(q)[:20],), True)
-    except Exception as e:  # noqa: BLE001
-        check("E dem_serial_plan(%r) khong sap (%s)" % (str(q)[:20], type(e).__name__), False)
-check("E 'serial' tran -> None", tool_selector.dem_serial_plan("serial", {}) is None)
-KHAC = [
-    ("sản lượng máy airleak test 1 hôm nay", "san luong"), ("sản lượng line CA01 từ 19h đến 20h", "san luong"), ("OEE máy CAS01-110 hôm nay", "oee"),
-    ("tồn kho vật tư 1234", "ton kho"), ("đếm số lỗi máy airleak 1 hôm nay", "dem loi"), ("bao nhiêu máy đang chạy", "bao nhieu may"),
-    ("bao nhiêu máy airleak ở TMS", "bao nhieu may"), ("bao nhiêu lỗi hôm nay", "loi"), ("how many machines are running", "bao nhieu may en"),
-    ("how many defects today", "loi en"), ("how many units were produced by the air leak tester", "san luong en"),
-    ("máy airleak 1 có bao nhiêu sản phẩm lỗi", "loi"), ("truy vết nhãn ABC123", "truy vet"), ("truy vết lô vật tư L12345", "truy vet"),
-    ("설비 몇 대 가동 중이야", "ko may"), ("불량 몇 개", "ko loi"), ("재고 몇 개", "ko ton"),
-    ("máy nào lỗi nhiều nhất", "may loi"), ("số lượng đơn hàng hôm nay", "don hang"), ("serial là gì", "serial la gi"),
-]
-for q, ten in KHAC:
-    check("E khong nuot cau %s: %s" % (ten, q[:50]), tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
-# cau co chu 'serial' nhung KHONG phai dem theo may+khung gio: phai nhuong luong khac
-CO_SERIAL_KHAC = [
-    ("đếm serial lỗi hôm nay", "loi"), ("serial lỗi bao nhiêu", "loi"), ("bao nhiêu serial NG", "loi"), ("serial NG bao nhiêu hôm nay", "loi"),
-    ("bao nhiêu serial tồn kho", "ton kho"), ("tồn kho serial bao nhiêu", "ton kho"), ("số lượng serial của PO 123", "po"),
-    ("serial ABC123 đã qua máy nào", "truy vet serial"), ("Serial SN-0001 làm ở máy nào", "truy vet serial"),
-    ("truy vết serial của máy CAS01-110", "truy vet"), ("máy nào sản xuất serial 20260101", "truy vet"),
-    ("may I see the serial history of PO 123", "en may = co the"), ("tra serial abc123 của máy airleak", "truy vet"),
-    ("OEE máy CAS01-110 serial", "oee"), ("sản lượng serial hôm nay", "san luong"), ("how many serial numbers are defective", "loi en"),
-    ("number of serial with defects", "loi en"), ("시리얼 불량 몇 개", "ko loi"), ("serial nào bị lỗi nhiều nhất trên máy airleak", "loi"),
-    ("bao nhiêu máy có serial trùng", "may"),
-]
-for q, ten in CO_SERIAL_KHAC:
-    pl = tool_selector.dem_serial_plan(q, {})
-    check("E [LOI PHAI] khong nuot cau serial khong phai dem-theo-may-khung-gio (%s): %s" % (ten, q[:50]), pl is None, pl)
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 # cau dem hop le thieu moc thoi gian -> dem_serial bat roi HOI LAI (khong doan)
 for q in ("máy airleak test 1 có bao nhiêu serial", "how many serials on air leak test 1"):
     r = Env(TRONG, find=None).run(text=q)

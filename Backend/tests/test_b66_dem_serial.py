@@ -300,26 +300,7 @@ for lc, mau in (("vi", "theo kết quả sản xuất ghi nhận (có thể lệ
 r9 = Env(DATA, find=tw()).run(locale="en")
 check("9 en: khong lan tieng Viet", "Có" not in r9["chat_text"] and "serials registered" in r9["chat_text"], r9["chat_text"])
 
-# 10. dem_serial_plan
-for q in (CAU, "how many serials were registered on air leak test 1 between 19:04 and 20:04",
-          "에어리크 테스트 1 설비 19:04부터 20:04까지 시리얼 몇 개 올라갔어", "may airleak test 1 tu 19h04 den 20h04 co bao nhieu so serial"):
-    pl = tool_selector.dem_serial_plan(q, {})
-    check("10 bat: %s" % q[:30], isinstance(pl, dict) and pl.get("tool") == "dem_serial" and pl.get("kind") == "data", pl)
-for q in ("sản lượng line CA01 hôm nay", "truy vết nhãn ABC123", "truy vết serial AB12345 đã dùng vật tư nào",
-          "how many units did line CA01 make today", "tổng sản lượng tháng 9", "serial là gì"):
-    check("10 khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
-# 10b. vong sua: cau co chu "serial" nhung KHONG phai dem-theo-may (loi, ton kho, PO, truy vet, "may" tieng Anh) -> khong bat
-for q in ("truy vết serial của máy CAS01-110", "đếm serial lỗi hôm nay", "bao nhiêu serial tồn kho", "số lượng serial của PO 123",
-          "Serial SN-0001 làm ở máy nào", "may I see the serial history of PO 123", "how many serial numbers are defective",
-          "시리얼 불량 몇 개"):
-    check("10b khong bat: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
-for q in ("máy airleak test 1 có bao nhiêu serial lỗi", "máy airleak test 1 có bao nhiêu serial trùng", "máy airleak test 1 đếm serial của PO 123",
-          "how many serials on the machine are defective", "máy airleak test 1 hôm nay đếm serial theo OEE"):
-    check("10b bang loai tru: %s" % q, tool_selector.dem_serial_plan(q, {}) is None, tool_selector.dem_serial_plan(q, {}))
-check("10b cau 1860 van bat", tool_selector.dem_serial_plan(CAU, {}) is not None)
-check("10b 'may' tran khong con la tu dem", tool_selector.dem_serial_plan("may airleak test 1 serial", {}) is None)
-check("10b 'may serial' (mấy serial) van la tu dem",
-      tool_selector.dem_serial_plan("máy airleak test 1 từ 19h đến 20h có may serial", {}) is not None)
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 tool_selector.ENABLED = True
 sel = asyncio.run(tool_selector.select(CAU, {}, "vi"))
 check("10 select() tra dem_serial (luat, 0 LLM)", isinstance(sel, dict) and sel.get("tool") == "dem_serial", sel)

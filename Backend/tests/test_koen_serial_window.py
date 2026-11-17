@@ -98,11 +98,8 @@ for label, q, has_may, has_window in QS:
     else:
         check(label + " keeps missing may", rp.get("missing") == ["may"], rp.get("missing"))
 
-# The regex gate itself is unchanged: it still matches only vi.
-check("gate still matches vi may+gio", ts.dem_serial_plan(QS[0][1], {}) is not None)
-check("gate still misses ko may+gio", ts.dem_serial_plan(QS[1][1], {}) is None)
-check("gate still misses en may+gio", ts.dem_serial_plan(QS[2][1], {}) is None)
-check("scan gate still misses ko/en", ts.scan_count_plan(QS[1][1], {}) is None and ts.scan_count_plan(QS[2][1], {}) is None)
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
+# HAM-CHET V2 (GS E516): scan_count_plan removed, no production caller
 
 # Item 3: standalone 'this morning' / '오늘 오전' reads as today, like 'sáng nay'.
 for q, text in [("sáng nay", "sáng nay"), ("this morning", "this morning"), ("오늘 오전", "오늘 오전"),

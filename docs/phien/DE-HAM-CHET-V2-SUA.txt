@@ -1,0 +1,13 @@
+KHOAN-HAM-CHET-V2-SUA (M3) — vong SUA 0$ (GS E516; ke hoach HAM-CHET-KE-HOACH-KHOANH-V1 buoc V2, thu hep). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + AP G2-M2-DO-SUA + AP HAM-CHET-V1 cua ban + de nay). Do lai so dong tren goc nay.
+S2 TRA CAN-S2 V1: (1) _chi_so_co_trong_bang/_cot_ky GIU dung (E4 song dung). (2) comment app.py de V3. (3) _dimension_ask_matchers GIU (test_n9 doc). (4) _TACH_CHIEU_RE, DEM_THOI_GIAN_BONG: xoa trong vong nay neu grep 0 caller (ke ca chuoi ten/getattr).
+VIEC (chi tool_selector.py): dem_serial_plan + scan_count_plan va helper chi chung dung (_ds_loai_tru + cache, _sc_triggers + cache, _SC_NODE_CODE_RE/_SC_PER_SHIFT_RE, _sc_factory_tokens/_sc_has_node_code); tombstone E293/1B.5 rut con 1 dong; (4) o tren. TRUOC KHI XOA: grep caller toan Backend/app (import dong, getattr, chuoi ten). Con caller song -> GIU, CAN-S2.
+NGOAI VONG (de V3/V4): dr.chua_co_cong_cu + chu_de_chi_kho (test_b65_4d dang do M2 giu), app.py, chi_ra_top, dinh_tuyen, khung_vat_ngay.
+TEST: test ghim TRUC TIEP ham xoa -> xoa dung ca do, comment 'HAM-CHET V2 (GS E516): <fn> removed, no production caller'. KHONG dong test_32r*, acceptance_70, test_70, CT-*, fixture_duyet, test_b65_4d.py (M2 giu) — neu ghim ham xoa -> DUNG, CAN-S2.
+GUARD (goc vs patch, ten SAI giong het): test_b66_dem_serial, test_scan_count_llm_tool, test_44v2_g3_scan_count, test_g2_kind_by_context, test_multi_metric_acceptance, test_1b_ask_back_unclear, test_dinh_tuyen_chung, test_select_schema, test_pr_tool_contracts, test_pr_prompt_build, test_32r_acceptance. Van tay prompt truoc = sau.
+DOT BIEN: goi lai 1 ham xoa tu app.py tam -> AttributeError bi bat; hoan nguyen.
+FILE SO HUU (ca file): Backend/app/planner/tool_selector.py, Backend/tests/run_all.py, test ghim truc tiep ham V2 (liet ke, tru test_b65_4d). KHONG: tools.yaml (M4 giu), app.py, domain_registry.py, dinh_tuyen.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 5000 ky tu: bang ham xoa | dong | caller kiem | test doi; guard; dot bien; van tay; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh.
