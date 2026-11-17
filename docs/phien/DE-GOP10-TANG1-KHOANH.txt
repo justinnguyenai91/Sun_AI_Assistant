@@ -1,0 +1,8 @@
+KHOAN-GOP10-TANG1-KHOANH (M1) — KHOANH 0$, CHI DOC + CHAY TEST (GS E516). Mot nhom (E84). Khong sua file, khong DO tra tien, 0 LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10: M1..M4-TICHHOP + cat prompt E514 + AP B65-4D-4E-CON-SUA + de nay).
+VIEC: guard toan bo tests tren cay gop, QUY TUNG BO DO VE LAN GOC. 1) Chay tung file trong tests/run_all.py (python cua ws minh, stub groq_keys ngoai cay neu thieu; KHONG chay run_all.py nguyen khoi, khong song song qua 2). 2) Bo nao HONG/CO LOI tren cay gop: chay cung bo tren 4 cay lan (git worktree tam o muse/M1..M4-TICHHOP, xoa sau) -> bang (bo | gop | M1 | M2 | M3 | M4 | loai). Loai: L = do san o lan (ghi lan nao); G = MOI do do gop (khong lan nao do) -> ca do, ham/file, 2 ban lan nao xung dot; M = moi truong/stub (ImportError, httpx...). 3) Voi moi G: de xuat ban dung (theo ban do GOP10-* trong docs/phien + GS-QUYET-0411.md), file:dong.
+S2 song song chay .venv tang 1 that; bang cua ban la doi chieu doc lap.
+FILE SO HUU: khong. XONG.txt <= 6000 ky tu (bang G truoc, L/M gom), CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.
