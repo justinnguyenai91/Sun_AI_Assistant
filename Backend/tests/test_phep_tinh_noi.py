@@ -165,16 +165,10 @@ def phan_a():
           (mt or {}).get("phep_tinh") == {"loai": "con_thieu_ke_hoach", "muc_tieu": 5000.0, "dong": ["SA01"]})
     for loai in P.LOAI + ("khac",):
         check("A7 _RULES co phep %s" % loai, loai in ts._RULES)
-    # E4: data + "bang vua roi" ma bang cu du -> about_result, spec di theo
-    plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "tong"}}
-    nc = {"factory_code": "TMS", "last_entity": "production", "last_time_from": NGAY, "last_time_to": NGAY}
-    r, _ = ts.chinh_theo_bang_cu(copy.deepcopy(plan), "tổng sản lượng bảng vừa rồi", nc,
-                                 ["lineCode", "totalActualQty", "totalPlanQty"], True)
-    check("A8 E4 data->about_result giu spec (%r)" % (r,),
-          not isinstance(r, dict) or r.get("kind") != "about_result" or r.get("phep_tinh") == {"loai": "tong"})
+# HAM-CHET V1 (GS E516): chinh_theo_bang_cu removed, no production caller
+# The A8 case called it directly and was removed with it; the live E4 flip is
+# covered by test_e4_phieu and test_b65_4c section C.
 
-
-# ============================================================== B. synthesis
 def phan_b():
     for ten in ("QA_SYSTEM_PROMPT_VI", "QA_SYSTEM_PROMPT_EN", "SYSTEM_PROMPT_VI", "SYSTEM_PROMPT_EN"):
         p = getattr(synthesis, ten)

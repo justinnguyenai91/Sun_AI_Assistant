@@ -83,11 +83,8 @@ thu = _Thu()
 lg = logging.getLogger("app.planner.tool_selector")
 lg.addHandler(thu)
 lg.setLevel(logging.INFO)
-loai = ts._log_so_sanh_thoi_gian({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc"}}, CAU)
-check("bong: log khop khi cum trung duong cu", loai == "khop" and any("so_sanh=khop" in d for d in thu.dong), (loai, thu.dong))
-loai = ts._log_so_sanh_thoi_gian({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc"}}, "loi oee")
-check("bong: log chi_mot_ben_co khi duong cu khong co moc", loai == "chi_mot_ben_co" and any("so_sanh=chi_mot_ben_co" in d for d in thu.dong), (loai, thu.dong))
-
+# HAM-CHET V1 (GS E516): _log_so_sanh_thoi_gian removed, no production caller
+# The two shadow-log checks called it directly and were removed with it.
 
 def rec_ban(tg_env):
     dat("bong", tg_env)

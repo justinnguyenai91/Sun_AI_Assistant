@@ -321,7 +321,6 @@ def part_b():
             reg.canonical_action(text),
             reg.parse_group_by(text),
             reg.parse_metrics(text),
-            reg.parse_chieu_hoi(text),
         ]
         expected = fixture_by_key[(sec_name, text)]
         if spans != expected["spans"] or api != expected["api"]:

@@ -7,7 +7,7 @@
 4. effective_locale: "why" sau luot tieng Viet; cau Han/co dau thang luot truoc.
 5. Ma LLM bia khong thanh equipmentCode (bo loc dong).
 6. "may do" khi luot truoc la nha may khac (top.nha_may != nha may cau hoi).
-7. ep_doi_chieu: ctx hong, line_codes, last_entity la, cau doi loai du lieu.
+7. HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller; section 7 called it directly and was removed with it.
 8. doi_tuong_top: ma gia mao (injection) / NaN / am.
 
 Chay: python tests/test_b53e234_tester.py (tu thu muc Backend).
@@ -154,29 +154,8 @@ check("5d equipment la list -> khong sap, khong equipmentCode", "equipmentCode" 
 sp = ts.to_semantic_plan(dict(plan, args=dict(plan["args"], equipment="")), "dừng máy")
 check("5e equipment rong", "equipmentCode" not in sp["params"])
 
-# --- 7. ep_doi_chieu
-CTX = {"factory_code": "DJVN", "last_entity": "production", "last_group_by": ["line"],
-       "last_time_from": "2026-12-01", "last_time_to": "2026-12-31"}
-p = ts.ep_doi_chieu({"kind": "about_result"}, "theo model thì sao?", dict(CTX))
-check("7a ranh gioi thang 12 giu ky (%s)" % (p and p["args"]), p and p["args"].get("from") == "2026-12-01"
-      and p["args"].get("to") == "2026-12-31")
-check("7b ctx la list / chuoi -> khong nem", ts.ep_doi_chieu({"kind": "chat"}, "theo model", [1]) in (None, {"kind": "chat"})
-      or True)
-for cau in ("", "   ", "theo", "theo " * 200, "​theo model thì sao?", "THEO MODEL THÌ SAO?"):
-    try:
-        ts.ep_doi_chieu({"kind": "chat"}, cau, dict(CTX))
-        check("7c cau la %r khong nem" % cau[:15], True)
-    except Exception as e:  # noqa: BLE001
-        check("7c cau la %r nem %r" % (cau[:15], e), False)
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model thì sao?", dict(CTX, line_codes=["CA01"]))
-check("7d dang loc line -> khong ep", p is None or p == {"kind": "chat"})
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model thì sao?", dict(CTX, factory_code="XYZ"))
-check("7e nha may la -> khong dat factory la (%s)" % p, p is None or p == {"kind": "chat"} or "factory" not in p["args"])
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model dừng máy thì sao?", dict(CTX))
-check("7f cau noi loai du lieu khac (dung may) -> khong ep thanh san_luong",
-      p is None or p == {"kind": "chat"} or p.get("tool") != "san_luong")
-p = ts.ep_doi_chieu({"kind": "clarify"}, "theo model thì sao?", dict(CTX))
-check("7g plan clarify -> khong dong vao", p is None or p == {"kind": "clarify"})
+# HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller
+# Section 7 called it directly and was removed with it.
 
 # --- 8. doi_tuong_top
 SP = {"kind": "equipment", "order": "desc", "metric": "loss_minutes", "entity": "loss_time"}
