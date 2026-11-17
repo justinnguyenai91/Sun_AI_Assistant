@@ -3193,7 +3193,12 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     contiguous run in the normalized question tokens (_contains_tokens).
     Sentence punctuation glued to a token ("may plasma 1?") is stripped
     from both ends of each token first, so a span the question does state
-    at a sentence end is not dropped for the punctuation.
+    at a sentence end is not dropped for the punctuation. Tokens are also
+    split at a Latin-letter/digit | Hangul script boundary (KHOAN-KO-TACH-
+    TOKEN-LATIN-HAN-V1): NFKD decomposes a Hangul syllable into jamo with
+    no space, so a particle glued to a Latin name ("printer" + the jamo of
+    "reul") would otherwise hide the span; only boundaries are added,
+    tokens are never merged.
     A span also counts as stated when it is already settled: it appears in
     the frame of the previous turn (ctx last_scope_frame), in the topic the
     LLM already replaced (ctx data_topic), or in a turn record of the
@@ -3235,7 +3240,41 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     from .ten_goi_map import chuan as _chuan
     _PUNCT = "?!.,;:()[]\"'"
     def _toks(phrase):
-        return tuple(t for t in (tok.strip(_PUNCT) for tok in _chuan(str(phrase or "")).split()) if t)
+        # KHOAN-KO-TACH-TOKEN-LATIN-HAN-V1 (A): split a token at a script
+        # boundary between Latin letters / digits and Hangul. _chuan folds
+        # NFKD, which decomposes a Hangul syllable into jamo but inserts no
+        # space, so a particle glued to a Latin name ("printer" + the jamo
+        # of "reul") was one token and the span ("printer",) never matched
+        # the question tokens. Hangul here is a syllable (AC00-D7A3) or a
+        # jamo NFKD produces (1100-11FF, 3130-318F, A960-A97F, D7B0-D7FF),
+        # classified by code point (stdlib only, no particle list, no regex
+        # on the raw sentence). Only boundaries are added and tokens are
+        # never merged, so a span kept before stays kept; the question and
+        # the span go through this same split.
+        def _is_hangul(ch):
+            o = ord(ch)
+            return (0xAC00 <= o <= 0xD7A3 or 0x1100 <= o <= 0x11FF
+                    or 0x3130 <= o <= 0x318F or 0xA960 <= o <= 0xA97F
+                    or 0xD7B0 <= o <= 0xD7FF)
+        def _split(tok):
+            parts, cur, prev = [], [], None
+            for ch in tok:
+                kind = ("h" if _is_hangul(ch)
+                        else "l" if ch.isascii() and (ch.isalpha() or ch.isdigit()) else "o")
+                if prev is not None and kind != prev and {kind, prev} == {"h", "l"}:
+                    parts.append("".join(cur))
+                    cur = []
+                cur.append(ch)
+                prev = kind
+            if cur:
+                parts.append("".join(cur))
+            return parts
+        out = []
+        for tok in _chuan(str(phrase or "")).split():
+            tok = tok.strip(_PUNCT)
+            if tok:
+                out.extend(_split(tok))
+        return tuple(out)
     q_tokens = _toks(user_input)
     settled = set()
     def _add_frame_spans(fr):
