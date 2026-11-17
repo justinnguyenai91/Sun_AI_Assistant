@@ -2334,23 +2334,13 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         # data period: it never becomes from/to for a danh_muc turn.
         period = None
         _hieu_la_hom_nay = False
-    # KHOAN-GAN-NHAT-V3 (LOI 3): khung LLM noi latest nhung CAU HOI co ky ghi ro
-    # (nguyen_van cua khung chi la cum ngan "gan nhat") -> ky ghi ro thang.
-    # doi_moc chi thay nguyen_van, reconcile moi thay ca cau; sua o mot cho nay.
-    if (isinstance(moc_bat, dict) and moc_bat.get("do_chi_tiet") == "latest_day_with_data"
-            and not _dm_no_period):
-        _p_ro = time_expressions.find(str(text))
-        if (isinstance(_p_ro, dict) and _p_ro.get("key") not in (None, "latest_day_with_data", "time_window")
-                and _p_ro.get("from") and _p_ro.get("to")):
-            # KHOAN-GAN-NHAT-V4 (GS E266): cau co ky ghi ro + "gan nhat" -> ngay gan nhat
-            # co du lieu TRONG KY DO. Giu do_chi_tiet latest_day_with_data (de planner loc
-            # ve ngay lon nhat), cua so = ky ghi ro cat toi hom nay bang _cut_open_period
-            # (cung luat cat ky mo nhu duong period); latest_within giu key cua ky.
-            _cat_ro = _cut_open_period({"from": _p_ro["from"], "to": _p_ro["to"]}, plan, tool, reg)
-            moc_bat = {"from": str(_cat_ro["from"])[:10], "to": str(_cat_ro["to"])[:10],
-                       "do_chi_tiet": "latest_day_with_data", "nguon": "moc",
-                       "latest_within": str(_p_ro["key"])}
-            time_result = dict(moc_bat)
+    # KHOAN-BO-DOC-GIO-HOI-SAU (E458): a "latest" frame's inner period comes
+    # only from doi_moc, which already cut that period to today and stored its
+    # key in moc_bat["latest_within"]. reconcile never re-reads the question
+    # text for it: without latest_within the plain 90-day latest window stands
+    # (moc_bat unchanged). A ticket whose nguyen_van is only "gan nhat" while
+    # the question names a month is a ticket gap (needs the M4 pham_vi field),
+    # not a reason to read the text here.
     # SUA 2 (C): a ticket that stated hours the engine could not anchor or
     # read (time_result carries hoi_lai) must ask back, never silently take
     # the deterministic text period for the whole day: find() reads 'today'
