@@ -1,0 +1,17 @@
+KHOAN-HANGUL-RATCHET-SUA (M2) — luot 2 (S2 cham luot 1: noi dung DUNG huong GS E521(4), SUA vi ten moi tieng Viet). 0$. Mot nhom. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP 80dcb2e2 + patch luot 1 cua ban (commit cua ban trong outbox KHOAN-HANGUL-RATCHET-SUA-V1) da ap san + de nay). KHONG lam lai luot 1.
+S2 CHAM LUOT 1 (.venv, 20/77 bo guard xong luc giao: tap SAI = goc; ratchet 44 -> 18 chi o 2 file M3, dung):
+SUA BAT BUOC (luat chu SP 28/10 + 01/11: TEN MOI 100% tieng Anh, ca khoa yaml moi):
+ 1) columns.py: _nhan_cot_ko -> _korean_column_labels; _NHAN_COT_KO_CACHE -> _KOREAN_COLUMN_LABELS_CACHE.
+ 2) ontology.yaml: khoa moi khung.nhan_cot_ko -> khung.korean_column_labels (doi ca noi doc + comment + test).
+ 3) Moi ten MOI khac ban them (grep dong '+' cua patch luot 1: ham/bien/khoa/test id) con tieng Viet -> doi sang tieng Anh. Ten CU san co (_NHAN, ngay_tuong_doi, thoi_gian_ghep.yaml, _tu_nha_may_han...) GIU nguyen (E.1 lo sau).
+ 4) test_hangul_ratchet_sua.py: ten test/ham moi tieng Anh; giu chung minh byte bang nhau.
+GHI NHAN (khong can sua): time_expressions.yaml ngoai FILE SO HUU luot 1 nhung khong lan nao giu va la data — S2 chap nhan, them vao so huu luot nay.
+GUARD (goc 80dcb2e2 vs patch): test_bai59_chap_nhan (ratchet chi con 18 o khung_tra_loi/tool_selector), test_hangul_ratchet_sua, test_columns, test_bai56_v5, test_kieu_thoi_gian, test_time_expressions, test_cau_kieu_thoi_gian_hop_le, test_ko_latin_han_boundary, test_pr_prompt_build (van tay khong doi).
+DOT BIEN: doi lai khoa yaml cu trong ontology -> test_hangul_ratchet_sua HONG.
+FILE SO HUU (ca file, E475): Backend/app/columns.py, Backend/app/config/ontology.yaml, Backend/app/config/time_expressions.yaml, Backend/app/planner/time_expressions.py, Backend/app/planner/kieu_thoi_gian.py, Backend/app/services/data_freshness.py, Backend/tests/test_bai59_chap_nhan.py, Backend/tests/test_hangul_ratchet_sua.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay); chay le tung bo.
+XONG.txt <= 4000 ky tu: bang ten cu -> ten moi (file:dong); guard; dot bien; CAN-S2. Nop 1 patch tren goc (chi phan luot 2).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
