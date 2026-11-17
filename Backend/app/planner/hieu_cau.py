@@ -1470,6 +1470,94 @@ def _cum_ca_co_so(texts) -> Any:
     return None
 
 
+def _buoi_cua_cum(text: Any) -> Optional[str]:
+    """'sang' / 'khac' / None: day-part a text names. Word lists come from
+    config/thoi_gian_ghep.yaml through the shared loader: buoi_sang /
+    buoi_khac via day_part_kind, am/pm markers via hau_to_gio /
+    dau_buoi_truoc_gio / hau_to_buoi. No word list is written here."""
+    try:
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return None
+    try:
+        part = _kt.day_part_kind(text)
+    except Exception:
+        part = None
+    if part:
+        return part
+    try:
+        cfg = _kt._cau_hinh_gio()
+        t = _kt._van_ban(text)
+    except Exception:
+        return None
+    if not t:
+        return None
+    am: List[str] = []
+    pm: List[str] = []
+    for key in ("hau", "truoc", "hau_buoi"):
+        grp = cfg.get(key) or {}
+        if isinstance(grp, dict):
+            am += [str(x) for x in (grp.get("am") or []) if str(x).strip()]
+            pm += [str(x) for x in (grp.get("pm") or []) if str(x).strip()]
+    try:
+        if _kt._tim_tu(t, am):
+            return "sang"
+        if _kt._tim_tu(t, pm):
+            return "khac"
+    except Exception:
+        return None
+    return None
+
+
+def _trong_ngay_lech_buoi(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> bool:
+    """True when a trong_ngay frame reads a bare hour range below 12 while
+    its anchored span -- or the word touching that span in the sentence --
+    names a non-morning day-part: the frame would silently read 07:00-09:00
+    for an afternoon/evening range, so the turn must ask back. A morning
+    day-part matches hours below 12; an hour that already carries its
+    day-part (19:00) or is 12 or later is not bare. Only the anchored span
+    and its immediate neighbours are read, never the whole sentence (E312)."""
+    try:
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return False
+    if cleaned.get('bat_dau') != 'gio' or cleaned.get('ket_thuc') != 'gio':
+        return False
+    for key in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
+        gio = _kt._parse_gio(cleaned.get(key))
+        if gio is None:
+            return False
+        if int(gio[:2]) >= 12:
+            return False
+        if _buoi_cua_cum(cleaned.get(key)) is not None:
+            return False
+    span = cleaned.get('nguyen_van')
+    if not isinstance(span, str) or not span.strip():
+        return False
+    if _buoi_cua_cum(span) == 'khac':
+        return True
+    if _buoi_cua_cum(span) == 'sang':
+        return False
+    try:
+        neo = _neo(span, cau_chuan, cau_bo_dau)
+    except Exception:
+        neo = None
+    if neo is None:
+        return False
+    g = _chuan(span)
+    for start, end in neo.vi_tri:
+        for cau in (cau_chuan, cau_bo_dau):
+            if cau[start:end] != g and _bo_dau(cau[start:end]) != _bo_dau(g):
+                continue
+            truoc = cau[:start].split()
+            sau = cau[end:].split()
+            ke = ([truoc[-1]] if truoc else []) + ([sau[0]] if sau else [])
+            for w in ke:
+                if _buoi_cua_cum(w) == 'khac':
+                    return True
+    return False
+
+
 def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
     """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
     sentence (this checker is the only tier that ever sees it). Three shapes
@@ -1493,6 +1581,12 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
         # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
         if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
             return cleaned
+        if kieu == 'trong_ngay':
+            # Vong SUA 1: a bare hour range below 12 whose anchored span
+            # (or its touching word) names a non-morning day-part would
+            # silently read as a morning range; ask back instead. The
+            # hours themselves are never re-read (+12 is round SUA 2).
+            return {'kieu': 'khong_ro'} if _trong_ngay_lech_buoi(cleaned, cau_chuan, cau_bo_dau) else cleaned
         if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
             return cleaned
         rel = None
