@@ -2086,6 +2086,399 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
                     else {"kind": "about_result"}), None
     return plan, None
 
+
+# ------------------------------------------- E4 by ticket (GS E509/E510)
+# The selected ticket is compared with the prior table using ONLY the
+# ticket's own fields (metrics, period, factory, dimensions, reference
+# flag) plus the saved context and the table columns. The question text
+# is never read here. A ticket that lacks a field cannot prove the
+# table answers it, so it keeps the selector's route.
+_E4_OPEN_PERIOD_MAX_TABLE_AGE_SECONDS = 600  # GS E510: an open-period table older than this is stale.
+
+
+def _e4_iso_date(value):
+    """ISO calendar date (YYYY-MM-DD) from a value, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()[:10]
+    if len(text) != 10 or text[4] != "-" or text[7] != "-":
+        return None
+    if not (text[:4].isdigit() and text[5:7].isdigit() and text[8:10].isdigit()):
+        return None
+    return text
+
+
+def _e4_period_from_window(window):
+    """(from, to) ISO dates from one time window dict, else (None, None).
+
+    Accepts the flat {from, to} shape and a tu/den pair whose sides may
+    each carry from/to or a plain date.
+    """
+    if not isinstance(window, dict):
+        return None, None
+    frm = _e4_iso_date(window.get("from"))
+    to = _e4_iso_date(window.get("to"))
+    if frm and to:
+        return frm, to
+    for side in ("tu", "den"):
+        sub = window.get(side)
+        if isinstance(sub, dict):
+            day = _e4_iso_date(sub.get("from") or sub.get("to") or sub.get("ngay") or sub.get("date"))
+        elif isinstance(sub, str):
+            day = _e4_iso_date(sub)
+        else:
+            day = None
+        if side == "tu":
+            frm = frm or day
+        else:
+            to = to or day
+    return frm, to
+
+
+def _e4_ticket_period(plan):
+    """(from, to) ISO dates the ticket itself carries, else (None, None).
+
+    Sources in order: the plan args, a time_result, then the frame's
+    time window. The question text is never consulted.
+    """
+    if not isinstance(plan, dict):
+        return None, None
+    for source in (plan.get("args"), plan.get("time_result")):
+        frm, to = _e4_period_from_window(source)
+        if frm and to:
+            return frm, to
+    frame = plan.get("khung")
+    if isinstance(frame, dict):
+        return _e4_period_from_window(frame.get("thoi_gian"))
+    return None, None
+
+
+def _e4_factory_code(value):
+    """Factory API code for one ticket/context value, else None.
+
+    The value may already be a code (TMS, FAC01) or a verbatim factory
+    span from the ticket ('dj vn 1'): spaces are dropped before the
+    registry maps it, and only a known factory code counts. An
+    unresolvable span (e.g. 'the other factory' with no code) is not a
+    factory and proves no difference.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    # The registry's own map decides: a routing key (TMS) maps to its API
+    # code (FAC01); an API code maps to itself. scope_filters
+    # is_factory_code is NOT used here: its known set holds routing keys,
+    # so it rejects every API code. An unmapped span proves no factory.
+    from .factory_registry import _codes
+    known = _codes()
+    squashed = value.strip().upper().replace(" ", "").replace("_", "").replace("-", "")
+    for candidate in (value.strip().upper(), squashed):
+        if candidate in known:
+            return known[candidate]
+        if candidate in known.values():
+            return candidate
+    return None
+
+
+def _e4_ticket_factory(plan):
+    """Factory API code the ticket names, else None.
+
+    A data plan carries it in args; an about_result plan carries only
+    the ticket's verbatim factory span in the frame, which is a ticket
+    field, not the question text.
+    """
+    if not isinstance(plan, dict):
+        return None
+    args = plan.get("args")
+    if isinstance(args, dict):
+        code = _e4_factory_code(args.get("factory"))
+        if code:
+            return code
+    frame = plan.get("khung")
+    if isinstance(frame, dict):
+        return _e4_factory_code(frame.get("nha_may_nguyen_van"))
+    return None
+
+
+def _e4_ticket_metrics(plan):
+    """Metric ids the ticket names (frame chi_so), deduplicated."""
+    if not isinstance(plan, dict):
+        return []
+    frame = plan.get("khung")
+    if not isinstance(frame, dict):
+        return []
+    raw = frame.get("chi_so")
+    raw = [raw] if isinstance(raw, str) else (list(raw) if isinstance(raw, (list, tuple)) else [])
+    return list(dict.fromkeys(str(x).strip() for x in raw if str(x).strip()))
+
+
+def _e4_ticket_dimensions(plan, allowed):
+    """Dimensions the ticket asks for, deduplicated.
+
+    Sources: the plan args group_by, the frame chieu list (from the
+    ticket chia_theo), and frame doi_tuong kinds that are dimensions of
+    this tool. All three are ticket fields.
+    """
+    if not isinstance(plan, dict):
+        return []
+    found = []
+    args = plan.get("args")
+    if isinstance(args, dict):
+        gb = args.get("group_by")
+        gb = [gb] if isinstance(gb, str) else (list(gb) if isinstance(gb, list) else [])
+        found += [str(x).strip() for x in gb if str(x).strip()]
+    frame = plan.get("khung")
+    if isinstance(frame, dict):
+        chieu = frame.get("chieu")
+        chieu = [chieu] if isinstance(chieu, str) else (list(chieu) if isinstance(chieu, list) else [])
+        found += [str(x).strip() for x in chieu if str(x).strip()]
+        allowed_set = {str(x) for x in (allowed or [])}
+        for item in (frame.get("doi_tuong") or []):
+            if isinstance(item, dict):
+                kind = str(item.get("loai") or "").strip()
+                if kind and kind in allowed_set:
+                    found.append(kind)
+    return list(dict.fromkeys(found))
+
+
+def _e4_metric_defs():
+    """Metric definitions from the live registry ({}, never raises)."""
+    try:
+        from .domain_registry import get_registry
+        reg = get_registry()
+        mdefs = (reg._doc or {}).get("metrics") if isinstance(getattr(reg, "_doc", None), dict) else {}
+        return mdefs if isinstance(mdefs, dict) else {}
+    except Exception:  # noqa: BLE001 - registry unreadable -> column names only
+        return {}
+
+
+def _e4_dimension_in_table(dim, table_group_by, columns_set):
+    """True when the table already groups by dim or holds its column.
+
+    Same rule as the old step-5 check: the dimension itself, or a
+    column name containing it (line -> lineCode).
+    """
+    if dim in (table_group_by or []):
+        return True
+    if columns_set and any(dim in col for col in columns_set):
+        return True
+    return False
+
+
+def _e4_requery_plan(ctx, ticket_period, ticket_factory, new_dims):
+    """Data plan that re-queries the table's subject (ticket fields + ctx only).
+
+    Mirrors _plan_chieu_moi / _plan_truy_van_lai without their text
+    input: the tool comes from the table's entity, the grouping keeps
+    the table's first non-time dimension plus the ticket's new ones
+    (at most two), the factory/period come from the ticket when it
+    states them, else from the context. None when no such plan can be
+    built (no tool, a law tool, a line-filtered table): the caller then
+    keeps about_result instead of emitting an empty plan.
+    """
+    c = ctx if isinstance(ctx, dict) else {}
+    last_entity = c.get("last_entity")
+    tool = next((x for x in tools() if x.get("entity") == last_entity), None) if last_entity else None
+    if not tool or str(tool.get("name") or "") in _TOOL_LUAT or c.get("line_codes"):
+        return None
+    allowed = [str(x) for x in (tool.get("group_by") or [])]
+    ctx_gb = c.get("last_group_by") or []
+    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else ([str(x) for x in ctx_gb] if isinstance(ctx_gb, list) else [])
+    old = [g for g in ctx_gb if g in allowed and g not in _TIME_DIMS][:1]
+    gb = list(old)
+    for dim in (new_dims or []):
+        if dim in allowed and dim not in gb:
+            gb.append(dim)
+    gb = gb[:2]
+    if not new_dims and not gb:
+        gb = [g for g in ctx_gb if g in allowed][:2]
+    if not new_dims:
+        frm, to = (c.get("last_time_from") or "")[:10], (c.get("last_time_to") or "")[:10]
+        if "month" in allowed and not any(g in _TIME_DIMS for g in gb):
+            try:
+                if _so_thang(frm, to) >= 2:
+                    gb = (gb + ["month"])[:2]
+            except Exception:  # noqa: BLE001 - unreadable period -> no month dimension
+                pass
+    args = {}
+    if gb:
+        args["group_by"] = gb
+    factory = ticket_factory or _e4_factory_code(c.get("factory_code"))
+    if factory:  # already validated by _e4_factory_code
+        args["factory"] = factory
+    frm, to = ticket_period or (None, None)
+    if not (frm and to):
+        frm, to = (c.get("last_time_from") or "")[:10], (c.get("last_time_to") or "")[:10]
+    if frm and to:
+        args["from"] = frm
+        args["to"] = to
+    return {"kind": "data", "tool": tool["name"], "entity": tool["entity"], "args": args}
+
+
+def _e4_delta_answerable(rows, metrics, mdefs, columns_set):
+    """True when the table can answer a between-periods delta question.
+
+    Needs exactly two rows, two distinct values of the table's time
+    column, and the ticket metric available in the table. Anything
+    else means the delta needs a fresh query.
+    """
+    if not isinstance(rows, list) or len(rows) != 2:
+        return False
+    col = _cot_ky(rows)
+    if not col:
+        return False
+    if len({str(r.get(col)) for r in rows if isinstance(r, dict)}) != 2:
+        return False
+    if not metrics:
+        return False
+    if columns_set is None:
+        return False
+    return all(_chi_so_co_trong_bang(m, columns_set, mdefs) for m in metrics)
+
+
+def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=None, today=None):
+    """Route one selected ticket against the prior table (E4, GS E509/E510).
+
+    plan: the selector's ticket/plan (kind/tool/entity/args/khung).
+    ctx: the saved session context (factory_code, last_time_from/to,
+    last_group_by, last_entity). columns: the prior table's column
+    names (None when the table could not be read). rows: the prior
+    table's rows (needed only for a between-periods delta question).
+    table_age_seconds: the table's age from the cache (None when the
+    cache carries no marker). today: ISO date the period is judged
+    against (defaults to the local calendar day).
+
+    Returns (plan, reason): reason None means the route stands (a data
+    ticket flipped to about_result, or an about_result ticket the table
+    answers); any other reason names why the table cannot answer it.
+    A demoted about_result ticket comes back as a data plan built from
+    the ticket and the context; when no such plan can be built the
+    ticket is kept as about_result. This function never returns None
+    as the plan, so its result can never fall through to llm_busy.
+    """
+    if not isinstance(plan, dict):
+        return plan, None
+    kind = str(plan.get("kind") or "").strip().lower()
+    if kind not in ("data", "about_result"):
+        return plan, None
+    c = ctx if isinstance(ctx, dict) else {}
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    columns_set = None
+    if isinstance(columns, (list, tuple, set)) and columns:
+        columns_set = {str(x).strip().lower() for x in columns}
+    table_period = (_e4_iso_date(c.get("last_time_from")), _e4_iso_date(c.get("last_time_to")))
+    table_group_by = c.get("last_group_by") or []
+    table_group_by = [table_group_by] if isinstance(table_group_by, str) else (
+        [str(x) for x in table_group_by] if isinstance(table_group_by, list) else [])
+    table_entity = str(c.get("last_entity") or "").strip()
+    if not (table_entity or table_period[0] or table_group_by or columns_set):
+        return plan, "no_prior_table"
+    metrics = _e4_ticket_metrics(plan)
+    mdefs = _e4_metric_defs()
+    ticket_period = _e4_ticket_period(plan)
+    ticket_factory = _e4_ticket_factory(plan)
+    table_factory = _e4_factory_code(c.get("factory_code"))
+    if kind == "data":
+        if str(plan.get("tool") or "") in _TOOL_LUAT:
+            return plan, "law_tool"
+        if frame.get("tham_chieu_cau_truoc") is not True:
+            return plan, "not_a_prior_table_reference"
+        if not metrics:
+            return plan, "missing_metric"
+        if columns_set is None:
+            return plan, "no_table_columns"
+        for metric in metrics:
+            if not _chi_so_co_trong_bang(metric, columns_set, mdefs):
+                return plan, "metric_not_in_table:" + metric
+        if not ticket_factory or not table_factory:
+            return plan, "missing_factory"
+        if ticket_factory != table_factory:
+            return plan, "factory_differs"
+        if not (ticket_period[0] and ticket_period[1]) or not (table_period[0] and table_period[1]):
+            return plan, "missing_period"
+        if ticket_period != table_period:
+            return plan, "period_differs"
+        entity = str(plan.get("entity") or "").strip()
+        if not entity:
+            return plan, "missing_entity"
+        if table_entity and entity != table_entity:
+            return plan, "entity_differs"
+        tool = tool_by_name(str(plan.get("tool") or ""))
+        allowed = [str(x) for x in ((tool or {}).get("group_by") or [])]
+        for dim in _e4_ticket_dimensions(plan, allowed):
+            if not _e4_dimension_in_table(dim, table_group_by, columns_set):
+                return plan, "dimension_not_in_table:" + dim
+        spec = plan.get("phep_tinh") if isinstance(plan.get("phep_tinh"), dict) else {}
+        if str(spec.get("loai") or "") == "chenh_ky":
+            if not _e4_delta_answerable(rows, metrics, mdefs, columns_set):
+                return plan, "period_delta_not_in_table"
+        day = _e4_iso_date(today) if isinstance(today, str) else None
+        if day is None:
+            from datetime import date as _date
+            day = _date.today().isoformat()
+        if ticket_period[0] <= day <= ticket_period[1]:
+            if table_age_seconds is None or table_age_seconds > _E4_OPEN_PERIOD_MAX_TABLE_AGE_SECONDS:
+                return plan, "table_stale_open_period"
+        flipped = {"kind": "about_result"}
+        if plan.get("phep_tinh"):
+            flipped["phep_tinh"] = plan["phep_tinh"]
+        if frame:
+            flipped["khung"] = frame
+        logger.info("[E4] data ticket matches prior table -> about_result")
+        return flipped, None
+    # kind == "about_result": demote only on a difference the ticket proves.
+    ctx_tool = next((x for x in tools() if x.get("entity") == table_entity), None) if table_entity else None
+    allowed = [str(x) for x in ((ctx_tool or {}).get("group_by") or [])]
+    dims = _e4_ticket_dimensions(plan, allowed)
+    reason = None
+    new_dims = []
+    if ticket_factory and table_factory and ticket_factory != table_factory:
+        reason = "factory_differs"
+    elif ticket_period[0] and ticket_period[1] and table_period[0] and table_period[1] \
+            and ticket_period != table_period:
+        reason = "period_differs"
+    else:
+        if metrics:
+            if columns_set is not None:
+                for metric in metrics:
+                    if not _chi_so_co_trong_bang(metric, columns_set, mdefs):
+                        reason = "metric_not_in_table:" + metric
+                        break
+            else:
+                # No columns to check: a metric owned by another entity still proves the difference.
+                try:
+                    from .domain_registry import get_registry as _greg
+                    for metric in metrics:
+                        owner = _greg().metric_entity(metric)
+                        if owner and table_entity and owner != table_entity:
+                            reason = "metric_not_in_table:" + metric
+                            break
+                except Exception:  # noqa: BLE001 - registry unreadable -> no metric verdict
+                    pass
+        if reason is None:
+            for dim in dims:
+                if not _e4_dimension_in_table(dim, table_group_by, columns_set):
+                    reason = "dimension_not_in_table:" + dim
+                    new_dims = [dim]
+                    break
+        if reason is None and dims and metrics:
+            # A split by a dimension plus a metric asks for a new breakdown, even when the table
+            # already holds that split (the old tach_chieu rule, read off ticket fields).
+            reason = "split_with_metric"
+            new_dims = [d for d in dims if d in allowed]
+        if reason is None:
+            spec = plan.get("phep_tinh") if isinstance(plan.get("phep_tinh"), dict) else {}
+            if str(spec.get("loai") or "") == "chenh_ky":
+                if not _e4_delta_answerable(rows, metrics, mdefs, columns_set):
+                    reason = "period_delta_not_in_table"
+    if reason is None:
+        return plan, None
+    requery = _e4_requery_plan(c, ticket_period, ticket_factory, new_dims)
+    if requery is None:
+        logger.info("[E4] prior table insufficient (%s) but no re-query plan -> keep about_result", reason)
+        return plan, reason
+    logger.info("[E4] prior table insufficient (%s) -> re-query", reason)
+    return requery, reason
+
 _ONTOLOGY = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
 _ONT_DOC: Optional[dict] = None
 _ONT_STAMP = None

@@ -312,6 +312,9 @@ UNIT = [
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
+    ("E4-phieu — E4 theo phieu (GS E509/E510): phieu du truong khop bang -> about_result, "
+     "thieu truong / khac nha may / ky / chieu -> truy van lai, bang ky mo cu >10 phut khong lap",
+     ["tests/test_e4_phieu.py"], ""),
     # ~1 s, ham thuan (khong TestClient)
     ("B65-3 lượt 1 — phép tính bằng mã (Σtử/Σmẫu, không cộng %, bảng cắt, ca biên) + lịch ca TMS (UTC/VN, "
      "ca qua đêm, nghỉ, OVERTIME, process cuối) + dự báo chỉ TMS có chữ 'dự báo', đột biến",
