@@ -1,0 +1,13 @@
+KHOAN-PARSE-TRUONG-N-NAM-KHOANH (M2) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489). Mot nhom (E84). KHONG giu file san pham sua (probe khoi phuc, git diff sach truoc XONG). Khong DO/LLM/MES.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: vong THANG-NAY-NAM-TRUOC-SUA cua ban (CAN-S2.2): kieu_thoi_gian._parse_truong doc 'thang 3 nam ngoai' / 'quy 4 nam truoc' / 'thang 11 nam truoc' thanh nam=3/4/11 (nam 0003/0004/0011); vong do va bang fallback _relative_year_period_hit. Goc re cua loi con nguyen.
+CAU HOI:
+1) Duong ma tao nam=N: ham + file:dong (_parse_truong va noi goi), vi sao so dung TRUOC chu 'nam' bi doc la nam (thu tu token? regex? truong tach tu khung LLM?).
+2) Lop dau vao bi anh huong (vi/en/ko): 'thang N nam ngoai|truoc|sau', 'quy N nam ...', 'tuan N nam ...', 'N nam truoc' (= N nam ve truoc, khac!), 'thang N nam 2025', ko 'N월 작년'. Bang: cau | ket qua hien | ky vong theo luat (E508 / kho-du-lieu-MES) | qua fallback hay khong.
+3) Huong sua goc (khong regex/bang moi trong .py, nguon chung time_expressions / thoi_gian_ghep.yaml): sua o dau, co bo duoc fallback _relative_year_period_hit khong; chong voi _nam_td_tu_find (dong M3, nhanh NAM-TUONG-DOI — tim trong git cua cay; neu khong co thi ghi) ra sao.
+4) Test du kien vong sua + guard.
+FILE SO HUU: khong (chi doc; probe tam khoi phuc).
+XONG.txt: muc 1-4, git diff sach, CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
