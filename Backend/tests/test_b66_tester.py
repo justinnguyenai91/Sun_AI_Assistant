@@ -302,7 +302,10 @@ except Exception as e:  # noqa: BLE001
     check("B find nem loi -> HoiLai (sap %s)" % type(e).__name__, False)
 finally:
     time_expressions.find = sv
-check("B ngay ranh gioi 31/12 qua find", khung("x", None, tw(d1="2026-12-31", d2="2026-12-31"))[0] == date(2026, 12, 31))
+# B4 (KHOAN-BO-FIND-DEM-SERIAL-SUA-V1): doc_khung_gio no longer reads the text
+# through find, so this boundary case now enters through args (the tw() window
+# 19:04-20:04 on 2026-12-31 as gio_tu/gio_den/ngay). INPUT changed, OUTPUT kept.
+check("B ngay ranh gioi 31/12 qua args", khung("x", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-12-31"})[0] == date(2026, 12, 31))
 check("B args khong phai dict khong sap", isinstance(hoi("x", "abc", None), D.HoiLai))
 check("B args.ngay hop le duoc dung", khung("x", {"gio_tu": "01:00", "gio_den": "02:00", "ngay": "2028-02-29"})[0] == date(2028, 2, 29))
 for tu, den in (("19:04", "20:04"), ("7:05", "9:15")):
