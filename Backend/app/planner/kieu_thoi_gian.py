@@ -103,7 +103,9 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or [],
            "dau_khoang_gio": doc.get("dau_khoang_gio") or [],
            "buoi_khong_doc": doc.get("buoi_khong_doc") or [],
-           "buoi_trua_12": doc.get("buoi_trua_12") or []}
+           "buoi_trua_12": doc.get("buoi_trua_12") or [],
+            "nam_en": [str(x).strip().lower() for x in (doc.get("don_vi_nam_en") or [])
+                       if str(x).strip()]}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -476,14 +478,187 @@ def _suy_nam_thieu(lam_khoang: Any, hom_nay: date, nam_thieu: str) -> Optional[T
     raise HoiLai("nam_mo_ho")
 
 
-def _gop_ngay_thang(frame: Any) -> Dict[str, int]:
-    """Day/month/year digits a ngay_ten frame names, from its own fields."""
+# ------------------------------------------------------------------ relative year
+# KHOAN-NAM-TUONG-DOI-SUA: a ngay_ten frame may name its year relatively
+# (the vi/en/ko last/this/next/before-last forms, or a digit count of
+# years back). The fixed offsets come from the single layer-1 source
+# (time_expressions.find over the NAM_TD macro, read via _nam_tu_nhom /
+# _NAM_TUONG_DOI); no second word table lives here. Only the digit-
+# counted form is read locally, because layer 1 reads it as plain 'last
+# year': the digit is a count, so the offset is minus the count. A count
+# written in words, or a year phrase layer 1 cannot read, is never
+# guessed: HoiLai 'nam_tuong_doi_la'.
+
+def _don_vi_nam() -> List[str]:
+    """Year unit words from the shared config (vi + ko; ko lives in yaml)."""
+    dv = (_cau_hinh_gio().get("ngay") or {}).get("nam") or []
+    return [str(u).strip().lower() for u in dv if str(u).strip()]
+
+
+def _don_vi_nam_en() -> List[str]:
+    return list(_cau_hinh_gio().get("nam_en") or [])
+
+
+def _chan_so_thang(u: str) -> str:
+    # Negative lookbehinds keeping a month digit ("month 3 ...") from being
+    # read as the count of a counted year phrase; the month words come from
+    # the same config list the digit parser uses. Hangul units need none:
+    # their counted form has its own branch.
+    if _la_don_vi_han(u):
+        return ""
+    parts = []
+    for w in ((_cau_hinh_gio().get("ngay") or {}).get("thang") or []):
+        w = str(w).strip().lower()
+        if w and not _la_don_vi_han(w):
+            parts.append("(?<!" + w + " )")
+    return "".join(parts)
+
+
+def _la_don_vi_han(u: str) -> bool:
+    return any("\uac00" <= c <= "\ud7a3" for c in u)
+
+
+def _dau_quay_lui(u: str) -> str:
+    # Past marker closing a counted year phrase, per unit language: the
+    # ko 'before' word (U+C804) for a Hangul unit, the vi 'before' word
+    # otherwise.
+    if _la_don_vi_han(u):
+        return "\uc804"
+    return r"(?:tr\u01b0\u1edbc|truoc)"
+
+
+def _dem_nam_bang_so(t: str) -> Optional[int]:
+    """Digit count of a counted past-year phrase ('2 <unit> before',
+    '2 years ago'), else None. The digit is a count, never the year."""
+    for u in _don_vi_nam():
+        gap = r"\s*" if _la_don_vi_han(u) else r"\s+"
+        # A digit right after the month word is the month, not a count
+        # ('thang 3 <year> before' = March last year, not 3 years back).
+        truoc_so = _chan_so_thang(u)
+        m = re.search(truoc_so + r"(?<!\d)(\d{1,3})" + gap + re.escape(u) + r"\s*"
+                      + _dau_quay_lui(u) + r"(?![^\W\d_])", t)
+        if m:
+            return int(m.group(1))
+    for u in _don_vi_nam_en():
+        m = re.search(r"(?<!\d)(\d{1,3})\s+" + re.escape(u) + r"\s+ago\b", t)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _dem_nam_bang_chu(t: str) -> bool:
+    """True for a counted past-year phrase whose count is written as a
+    word ('<word> <unit> before', '<word> years ago'): no digit to read,
+    and layer 1 has no number-word table for years, so never guess."""
+    for u in _don_vi_nam():
+        gap = r"\s*" if _la_don_vi_han(u) else r"\s+"
+        if re.search(r"([^\W\d_]+)" + gap + re.escape(u) + r"\s*"
+                     + _dau_quay_lui(u) + r"(?![^\W\d_])", t):
+            return True
+    for u in _don_vi_nam_en():
+        if re.search(r"\b[^\W\d_]+\s+" + re.escape(u) + r"\s+ago\b", t):
+            return True
+    return False
+
+
+def _nam_td_tu_find(t: str, hom_nay: date) -> Optional[int]:
+    """Year layer 1 reads from a relative-year phrase, else None.
+
+    Accepts only keys that carry a relative year: the fixed year keys
+    (_NAM_TUONG_DOI, the single source next to _nam_tu_nhom) and the
+    month keys layer 1 builds from them. 'month_year' is reached only
+    when the phrase holds no 4-digit year (the caller checks that
+    first), so its year is the relative one, never an absolute year.
+    """
+    try:
+        hit = time_expressions.find(t, hom_nay)
+    except Exception:  # noqa: BLE001 - unreadable phrase -> no relative year
+        return None
+    if not isinstance(hit, dict) or hit.get("loai") not in (None, "moc"):
+        return None
+    if (hit.get("key") not in time_expressions._NAM_TUONG_DOI
+            and hit.get("key") not in ("month_last_year", "month_year")):
+        return None
+    frm = hit.get("from")
+    if isinstance(frm, str) and len(frm) >= 4 and frm[:4].isdigit():
+        return int(frm[:4])
+    return None
+
+
+def _nam_tuong_doi(frame: Any, hom_nay: date) -> Optional[int]:
+    """Absolute year a ngay_ten frame names relatively, else None.
+
+    Reads nam_nguyen_van first, then nguyen_van (calendar-month frames
+    carry the phrase only there). An absolute year (>= 1000) anywhere
+    wins and no relative reading applies. Raises HoiLai
+    'nam_tuong_doi_la' when a year phrase is present but unreadable
+    (a count in words, or a year word layer 1 does not know).
+    """
+    if not isinstance(frame, dict):
+        return None
+    texts: List[str] = []
+    for k in ("nam_nguyen_van", "nguyen_van"):
+        v = frame.get(k)
+        if isinstance(v, str) and v.strip():
+            texts.append(" ".join(v.strip().lower().split()))
+    if not texts:
+        return None
+    if any(n >= 1000 for t in texts for n in _ints(t)):
+        return None
+    for t in texts:
+        if _dem_nam_bang_chu(t):
+            raise HoiLai("nam_tuong_doi_la")
+    for t in texts:
+        n = _dem_nam_bang_so(t)
+        if n is not None:
+            if 1 <= n <= 200:
+                return hom_nay.year - n
+            raise HoiLai("nam_tuong_doi_la")
+    for t in texts:
+        y = _nam_td_tu_find(t, hom_nay)
+        if y is not None:
+            return y
+    nam_txt = frame.get("nam_nguyen_van")
+    if isinstance(nam_txt, str) and nam_txt.strip():
+        # Layer 1 keeps a bare next-year phrase ambiguous on raw text,
+        # but a year FIELD holding exactly that phrase is a year phrase.
+        if time_expressions._NAM_SAU_KHONG_DAU.fullmatch(
+                " ".join(nam_txt.strip().lower().split())):
+            return hom_nay.year + 1
+        if (any(c.isalpha() for c in nam_txt)
+                and "nam" not in _parse_truong(nam_txt, "nam")):
+            raise HoiLai("nam_tuong_doi_la")
+        return None
+    full = " ".join(str(frame.get("nguyen_van") or "").strip().lower().split())
+    best: Optional[Tuple[int, str]] = None
+    for u in sorted(_don_vi_nam() + _don_vi_nam_en(), key=len, reverse=True):
+        i = full.rfind(u)
+        if i >= 0 and (best is None or i > best[0]):
+            best = (i, u)
+    if best is not None:
+        rest = full[best[0] + len(best[1]):].strip(" .,;:()")
+        if rest and any(c.isalpha() for c in rest):
+            raise HoiLai("nam_tuong_doi_la")
+    return None
+
+
+def _gop_ngay_thang(frame: Any, hom_nay: Optional[date] = None) -> Dict[str, int]:
+    """Day/month/year digits a ngay_ten frame names, from its own fields.
+
+    With hom_nay given, a relative year named by the frame overrides the
+    digit parse: the digit in front of the year word is the month or the
+    count, never the year itself.
+    """
     gop: Dict[str, int] = {}
     for truong, vai in (("ngay_nguyen_van", "ngay"), ("thang_nguyen_van", "thang"), ("nam_nguyen_van", "nam")):
         for k, v in _parse_truong(frame.get(truong), vai).items():
             gop.setdefault(k, v)
     for k, v in _parse_truong(frame.get("nguyen_van"), None).items():
         gop.setdefault(k, v)
+    if hom_nay is not None and isinstance(frame, dict):
+        nam_td = _nam_tuong_doi(frame, hom_nay)
+        if nam_td is not None:
+            gop["nam"] = nam_td
     return gop
 
 
@@ -507,7 +682,7 @@ def _ngay_cuoi_thang(frame: Any, rg: Tuple[date, date]) -> Optional[date]:
 def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
     if not isinstance(frame, dict):
         return None
-    gop = _gop_ngay_thang(frame)
+    gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
     if nam is not None and thang is not None and ngay is not None:
         try:
