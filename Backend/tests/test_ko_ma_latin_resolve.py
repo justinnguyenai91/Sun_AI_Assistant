@@ -26,6 +26,7 @@ FACTORY = "\uacf5\uc7a5"
 OBJ_P = "\ub97c"
 TOPIC_P = "\uc740"
 PERSON = "\uc778"
+HON_P = "\uacb8\uc11c"  # honorific subject particle; ontology has only its short form
 
 fails = 0
 total = 0
@@ -107,6 +108,33 @@ check("type name plus non-particle stays not_found", outcome("CA01" + FACTORY + 
 check("Hangul inside code stays not_found", outcome("CA" + FACTORY + "01", "line") == "not_found")
 check("particle inside token stays not_found", outcome("CA01" + OBJ_P + LINE, "line") == "not_found")
 check("glued wrong kind stays not_found", outcome("CA01" + LINE, "may") == "not_found")
+
+
+def outcome_with_ontology_particle(text, loai, extra):
+    # Same resolve, but the shared ontology particle list (the one
+    # hieu_cau._khung_ontology returns) is extended at runtime with one
+    # extra particle. thuc_the caches by list content and the resolver
+    # cache is reset, so no stale particle set can leak either way.
+    from app.planner import hieu_cau
+    original = hieu_cau._khung_ontology
+    extended = dict(original())
+    extended["tro_tu_han"] = list(extended.get("tro_tu_han") or []) + [extra]
+    hieu_cau._khung_ontology = lambda: extended
+    node_resolver._PARTICLE_NAMES = None
+    try:
+        return outcome(text, loai)
+    finally:
+        hieu_cau._khung_ontology = original
+        node_resolver._PARTICLE_NAMES = None
+
+
+# Single source (V2): HON_P is not in the ontology list today (only its
+# short form is), so the glued token stays not_found; once the particle
+# exists only in the ontology list, the same token resolves with no code
+# change -- the resolver reads particles from that one source.
+check("ontology-only particle recognised (single source)",
+      outcome("CA01" + LINE + HON_P, "line") == "not_found"
+      and outcome_with_ontology_particle("CA01" + LINE + HON_P, "line", HON_P) == "resolved:CA01")
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

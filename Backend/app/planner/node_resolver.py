@@ -232,23 +232,21 @@ _PARTICLE_NAMES = None
 
 
 def _particle_names():
-    # Korean particles come from the single shared source in hieu_cau
-    # (tro_tu_han_nhom, built from the ontology particle list). That helper
-    # returns one regex group string; its members are recovered here by
-    # splitting on the group separator character, so this module keeps no
+    # Korean particles come from the single shared source: the ontology
+    # particle list, exposed by thuc_the._tro_tu_han_tat_ca (it reads
+    # ontology khung.tro_tu_han and returns every particle in NFC and
+    # folded form, longest first). Each name is normalised here with _norm,
+    # like every other name this module compares, so this module keeps no
     # second particle list and no regex engine (the AST ratchet forbids
-    # both). The separator is spelled chr(124) because a literal separator
-    # string would itself fail that ratchet.
+    # both).
     global _PARTICLE_NAMES
     if _PARTICLE_NAMES is None:
-        from app.planner.hieu_cau import tro_tu_han_nhom
+        from app.planner.thuc_the import _tro_tu_han_tat_ca
         names = set()
-        group = tro_tu_han_nhom()
-        if isinstance(group, str) and len(group) > 4:
-            for part in group[3:-2].split(chr(124)):
-                norm = _norm(part)
-                if norm:
-                    names.add(norm)
+        for part in _tro_tu_han_tat_ca():
+            norm = _norm(part)
+            if norm:
+                names.add(norm)
         _PARTICLE_NAMES = names
     return _PARTICLE_NAMES
 
