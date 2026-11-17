@@ -19,9 +19,8 @@ HoiLai 'tuong_lai' mechanism. V2: a word before the year unit is a
  in thoi_gian_ghep.yaml, past markers likewise from dau_quay_lui_nam);
  a preposition or demonstrative ('cua', 'nay', 'ky', 'the') is not a
  count and the phrase falls through to the fixed forms (group H).
- 'thang nay nam truoc' resolves its year (2025) on the year-frame
- path, like the 'thang nay nam nay' control: the ngay_ten path does
- not month-resolve 'thang nay'. An open period ('thang 11 nam nay') is
+ 'thang nay nam truoc' is GS E508: this month last year = Nov 2025
+ whole (see test_thang_nay_nam_truoc_doi_moc.py). An open period ('thang 11 nam nay') is
 cut at today under cat_ky_mo; a future month of this year is not cut.
 
 Today is fixed at 2026-11-17; loai_so 'san_xuat' (cat_ky_mo True).
@@ -163,7 +162,7 @@ def main():
 
     # ---- H: a non-count word before the year unit is not a count (V2) ----
     check_range("H", "vi cua", nt("th\u00e1ng 3 c\u1ee7a n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "n\u0103m tr\u01b0\u1edbc"), m(2025, 3))
-    check_range("H", "vi thang nay", nt("th\u00e1ng n\u00e0y n\u0103m tr\u01b0\u1edbc", "th\u00e1ng n\u00e0y", "n\u0103m tr\u01b0\u1edbc"), ("2025-01-01", "2025-12-31"))
+    check_range("H", "vi thang nay", nt("th\u00e1ng n\u00e0y n\u0103m tr\u01b0\u1edbc", "th\u00e1ng n\u00e0y", "n\u0103m tr\u01b0\u1edbc"), ("2025-11-01", "2025-11-30"))  # GS E508: this month + last year = Nov 2025 whole (was year-frame 2025)
     check_range("H", "vi cung ky (ngay_ten path)", nt("c\u00f9ng k\u1ef3 n\u0103m tr\u01b0\u1edbc"), ("2025-01-01", "2025-12-31"))
     check_range("H", "en the year before", nt("March of the year before", "March", "the year before"), m(2025, 3))
     check_hoilai("H", "control hai", nt("th\u00e1ng 3 hai n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "hai n\u0103m tr\u01b0\u1edbc"), "nam_tuong_doi_la")
