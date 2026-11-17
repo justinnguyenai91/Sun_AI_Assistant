@@ -1,0 +1,8 @@
+KHOAN-TRAN-KHOI-CONTRACT-KHOANH (M4) — KHOANH 0$, CHI DOC + DO TAM (GS E516, E514). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + cat prompt E514 (ban nhap PROMPT-CAT V1/V2 cua ban da ap) + de nay).
+S2 DA DO (kiem lai doc lap): legacy 12290 (tran 12450); spec build_system_prompt 24078 -> test moi 'spec_total_le_24100' (test_pr_prompt_build); khoi tool_contracts mac dinh 10457; khoi contract day du _BLOCK (moi cong cu ke ca requires_flag HOI_MAN_HINH: man_hinh, danh_sach_man_hinh) 11633 > tran 11400 (test_pr_tool_contracts 'contract block is within budget' DO).
+CAU HOI: 1) Do lai 4 so tren (ham ghim nhu test, file:dong). 2) Khoi 11633: dong gop tung cong cu (ky tu), phan tang so voi M2 11362 (danh_sach_man_hinh moi + contract man_hinh M3 dai). 3) Ban nhap cat >= 233 ky tu chi bang luat chung (trung lap / mo ta dai), KHONG doi nghia, giu cau thu 3 'because' (luat test), giu cac cum test ghim nguyen van (grep tests) — bang truoc/sau nguyen van tung muc, so ky tu, cho nghia con lai. 4) Neu khong du 233 ma giu nghia -> noi ro, de xuat tran moi (so do + ly do) de S2 trinh GS.
+FILE SO HUU: khong. XONG.txt <= 5000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.
