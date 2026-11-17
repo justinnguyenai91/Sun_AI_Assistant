@@ -4023,9 +4023,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _rerun_note = None
         _rerun_question = None
         _pending_for_rerun = None
-        # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
-        # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
-        # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
+        # MHM P5-CHO (B100) (1) start of turn: read the waiting ask-back item.
+        # The selector below sees the verbatim reply (E138-R1); the merge /
+        # new-question decision is made AFTER it, from its ticket. A waiting
+        # item is ALWAYS cleared on the next turn (set null), merged or not —
+        # a new question wins, it is never merged again on a later turn.
+        _muc_cho_bs = None
         try:
             _ctx_cho = await context_manager.get_context(session_id) or {}
             _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
@@ -4033,11 +4036,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # MUSE-B108: keep the pending question for a retry/correction turn:
                 # the block below clears the key before the retry logic runs.
                 _pending_for_rerun = _muc_cho
-                from app.planner import cho_bo_sung as _cho_bs
-
-                _ghep_cho = _cho_bs.thu_ghep(
-                    _muc_cho, user_input, nha_may=factory_code,
-                    nha_may_goc=(_ctx_cho.get("factory_code") or factory_code))
+                _muc_cho_bs = _muc_cho
                 try:
                     _xoa_cho = await context_manager.update_context(session_id, {"cho_bo_sung": None})
                     if _xoa_cho is False:
@@ -4046,13 +4045,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     raise
                 except Exception as _e_cho:
                     logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
-                if _ghep_cho:
-                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
-                    user_input = _ghep_cho
         except _auth_plan.LOI_KHAI_BAO:
             raise
         except Exception as _e_cho:
-            logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
+            logger.warning("[ChoBoSung] waiting item read failed: %s", type(_e_cho).__name__)
         # MUSE-B108 / E138-R1: no rewrite before routing any more — the
         # selector sees the verbatim sentence. The rerun note is decided
         # after the selector (below, after _selector_turn()).
@@ -4383,6 +4379,29 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # A threshold command above may already have asked it (one call per turn either way).
                 saved_ctx, tool_plan = await _selector_turn()
                 _da_tao_hoi_thoai = _sel_once["created"]
+                # MHM P5-CHO (B100) one-brain: the merge / new-question decision
+                # is made here, right after the selector returns the ticket, from
+                # the ticket's structured fields (cho_bo_sung.apply_ticket). No
+                # pre-selector rewrite, no raw-text regex, no extra LLM call.
+                # A merge keeps the waiting question's object; a new question
+                # runs the ticket as-is. The waiting key is already deleted.
+                try:
+                    from app.planner import cho_bo_sung as _cho_bs_tk
+                    _cho_doi_tuong = None
+                    _cho_prev_q = (saved_ctx or {}).get("previous_question") if isinstance(saved_ctx, dict) else None
+                    _cho_prev_params = _cho_prev_q.get("params") if isinstance(_cho_prev_q, dict) else None
+                    if isinstance(_cho_prev_params, dict):
+                        _cho_doi_tuong = _cho_prev_params.get("frame/doi_tuong")
+                    _cho_hop = _cho_bs_tk.apply_ticket(
+                        _muc_cho_bs, tool_plan, nha_may=factory_code,
+                        nha_may_goc=((saved_ctx or {}).get("factory_code") or factory_code),
+                        doi_tuong_cho=_cho_doi_tuong)
+                    if _cho_hop is not None:
+                        tool_plan = _cho_hop
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_hop:
+                    logger.warning("[ChoBoSung] apply_ticket failed: %s -> ticket unchanged", type(_e_hop).__name__)
                 # MUSE-B108 / E138-R1: note decided HERE, after the selector. It fires
                 # when the ticket refers to the previous question (khung.tham_chieu_cau_truoc)
                 # or, as a fallback until proven equivalent (CAN-S2), when the turn is a retry

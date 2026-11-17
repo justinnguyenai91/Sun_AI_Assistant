@@ -1,0 +1,20 @@
+KHOAN-KO-KHOANG-GIO-CHIEU-KHOANH (M4) — vong KHOANH 0$, hang A (kho-du-lieu-MES Q16, chu SP chot 17/11, GS E430 (1) + E434 "M4 = khoanh 7-9 오늘 오후: ok, gui de"). Mot nhom (E84).
+GOC: muse/M4-TICHHOP + de nay (S2 ghi commit luc giao; prod hien tai ecccd943).
+LUAT CHU SP (Q16): khoang gio di kem buoi chieu/toi ("오늘 오후", "chieu nay", "this afternoon/evening") ma gio < 12 -> cong 12: "7-9 오늘 오후" = 19:00-21:00. KHONG hoi lai. Sua o dot sau; khoanh truoc: tim cho hien dang hoi lai hoac doc 07:00-09:00 roi moi sua (KHONG regex cau tho — E312).
+SU KIEN DA BIET (S2 doc ma ecccd943, chua do):
+- time_expressions.yaml:1093-1095: mau khoang gio ko nhan nhom b1/b2 (오전|오후) chi khi dung NGAY TRUOC gio ("오후 7시부터 9시"); "7-9 오늘 오후" (buoi dung SAU khoang) chua thay mau nao.
+- thoi_gian_ghep.yaml:27/34/89: tu buoi pm / buoi_khac (오후, chieu, toi, afternoon, evening, 저녁).
+- time_expressions.yaml:919: '오늘\s*(?:오전|오후|아침|저녁)' khop "오늘 오후" nhu MOC NGAY (ca ngay hom nay?).
+- ontology.yaml:1396: truong phieu LLM thoi_gian.gio_bat_dau_nguyen_van "with the day-part word next to the hour" -> phieu LLM co the mang buoi; E312: lop kiem chi NEO span phieu.
+VIEC (CHI KHOANH, KHONG SUA MA SAN PHAM):
+1) Bang probe 0$ (stub LLM = phieu viet tay nhu LLM that tra — ca hai dang: phieu co gio_bat_dau_nguyen_van mang '오후' va phieu chi co '7-9'; stub MES ghi params): it nhat 12 cau — ko "7-9 오늘 오후 생산량", "오늘 오후 7-9시", "오늘 오후 7시부터 9시까지", "7시-9시 오후", vi "7-9h chiều nay", "từ 7 đến 9 giờ tối nay", en "7-9 this evening", "from 7 to 9 pm today", doi chung buoi sang ("7-9 오늘 오전" = 07-09), gio >= 12 ("13-15 오늘 오후" giu nguyen), khoang qua 12 ("11-1 오후"). Moi cau ghi: hoi lai (lop nao, file:dong) / doc 07-09 / doc 19-21, params from/to gui MES.
+2) Chi ra MOI cho lam mat hoac doc sai buoi (file:ham:dong) theo thu tu duong chay: mau time_expressions, ghep thoi_gian_ghep, neo span phieu, kiem_khung, hoi lai.
+3) De xuat ke hoach vong SUA theo E312 (sua o lop nao, KHONG mo rong regex cau tho): FILE SO HUU du kien, test du kien (ca + dot bien), ca doi chung phai giu (buoi sang, gio >= 12, cau khong co buoi).
+TEST: khong them test vao run_all. Script probe dat Backend/tests/probe_ko_khoang_gio_chieu.py (chay tay, \u escape cho chu Han — BAI 59).
+GUARD: khong can (khong sua ma). Sua tam de do: chi tren ban sao, khong dua vao patch.
+FILE SO HUU: Backend/tests/probe_ko_khoang_gio_chieu.py (moi). Giao nhau: M1 probe ton, M3 hieu_cau/thuc_the -> 0 file chung.
+KHONG: sua prompt / yaml / ontology / fixtures / run_all / ma san pham; goi LLM / MES / DB that; them thu vien.
+CHI PHI: 0$.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: bang probe (cau | ket qua hien tai | lop file:dong | params MES), danh sach cho can doi, ke hoach vong SUA, CAN-S2 (neu co).
