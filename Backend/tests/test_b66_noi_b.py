@@ -106,8 +106,7 @@ def don_vi():
 
     # (3) ko: retired 1B: 3 / 3c asserted ts.tra_loi_chua_co_cong_cu (the pre-LLM "no tool yet" gate, no caller any more);
     # the ko serial question now reaches dem_serial by the LLM pick (e2e case 7 below).
-    check("3b ko co may (설비) duoc nhan boi dem_serial_plan",
-          N.ts.dem_serial_plan("설비 CAS01-110 오늘 시리얼 몇 개") is not None)
+    # HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
     # doi chung san luong between: B70a van chan
     for cau in ("sản lượng line CA01 between 19:04 and 20:04 hôm nay", "output of line CA01 between 19:04 and 20:04 today"):
         r = N.appmod._ly_do_chan_ca(cau, None, {})
