@@ -23,7 +23,7 @@ def don_vi_them():
               "máy airleak test 1 từ 19h đến 20h sản lượng bao nhiêu serial",
               "máy airleak test 1 từ 19h đến 20h có bao nhiêu serial lỗi",
               "máy 3 từ 8h đến 9h tỉ lệ lỗi bao nhiêu"):
-        check("D1 %r khong khop dem_serial_plan" % c, ts.dem_serial_plan(c, {}) is None)
+        # HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
         # retired 1B: the ts.tra_loi_chua_co_cong_cu gate (no caller any more); the B70a gate below still blocks
         check("D1 %r cong B70a van chan" % c, chan(c, None, {}) == "chua_co_cong_cu:khung_gio")
     # D2 rác không ném, không miễn

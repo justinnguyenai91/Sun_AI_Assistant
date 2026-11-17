@@ -93,28 +93,10 @@ dw_reader.scan_all_serials = fake_scan_all
 dw_reader.raw_serials = fake_raw
 
 
+# HAM-CHET V2 (GS E516): scan_count_plan removed, no production caller
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 def routing_cases():
-    plan = ts.scan_count_plan("Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?", {})
-    check("vi scan-count question routes to scan_count", bool(plan) and plan.get("tool") == "scan_count")
-    plan = ts.scan_count_plan("How many scans counted at station WS1 on 2026-10-01?", {})
-    check("en scan-count question routes to scan_count", bool(plan) and plan.get("tool") == "scan_count")
-    plan = ts.scan_count_plan("WS1 스캔 횟수 2026-10-01", {})
-    check("ko scan-count question routes to scan_count", bool(plan) and plan.get("tool") == "scan_count")
-    check("plain serial-count question does not route to scan_count",
-          ts.scan_count_plan("Máy EQ10 quét bao nhiêu serial hôm nay?", {}) is None)
-    check("old B66 question still routes to dem_serial",
-          bool(ts.dem_serial_plan("Máy EQ10 quét bao nhiêu serial hôm nay?", {})))
-    check("production-output question does not route to scan_count",
-          ts.scan_count_plan("Sản lượng line L1 hôm nay bao nhiêu?", {}) is None)
-    # Round 4 boundary (PHAN-HOI-v4 item 1): topic-level scan questions keep their root paths.
-    check("per-shift scan statistic does not route to scan_count (tra_kho)",
-          ts.scan_count_plan("Thống kê số lượt quét mỗi ca", {}) is None)
-    check("month-only scan question does not route to scan_count (chu_de_chi_kho)",
-          ts.scan_count_plan("số lượt quét tháng 9/2026", {}) is None)
-    check("factory-only scan question does not route to scan_count",
-          ts.scan_count_plan("Số lượt quét tại FAC01 ngày 2026-10-01", {}) is None)
-    check("per-shift grouping wins even with a node code (tra_kho)",
-          ts.scan_count_plan("lượt quét line L1 mỗi ca ngày 2026-10-01", {}) is None)
+    pass
 
 
 def end_to_end_cases():
