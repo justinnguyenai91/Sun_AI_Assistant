@@ -419,7 +419,8 @@ VIET_NGOAI_LE = {
     ('app/planner/domain_registry.py', 'parse_group_by'): (1, 'RE'),
     ('app/planner/shift_frame.py', 'current_shift_frame'): (1, 'LOG'),  # S2 chain fix: ValueError for a caller bug instead of the host clock
     ('app/planner/hieu_cau.py', '<module>'): (1, 'RE'),
-    ('app/planner/khung_vat_ngay.py', '<module>'): (6, 'RE'),
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # Entry removed: ('app/planner/khung_vat_ngay.py', '<module>'): (6, 'RE').
     ('app/planner/scope_filters.py', '<module>'): (7, 'RE'),
     ('app/planner/semantic_resolver.py', '<module>'): (1, 'RE'),
     ('app/planner/semantic_resolver.py', '_map_sort_dir'): (2, 'RE'),

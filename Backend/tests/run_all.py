@@ -113,11 +113,13 @@ UNIT = [
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
-    ("MUSE-C16 v2 tester S2: khung vắt ngày 24h/12am/đêm/cuối tháng-năm-nhuận/cùng giờ/ReDoS 20k/fuzz 6000 (120 ca)",
-     ["tests/test_c16v2_tester.py"], ""),
-    ("MUSE-C16 tester vòng 1 (B70b): khung vắt ngày — giờ không hợp lệ, buổi tối, cache, ReDoS (215 ca)",
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # test_c16v2_tester.py deleted (all cases pinned khung_vat_ngay).
+    # test_muse_c16_tester.py trimmed to 5 cases (hieu_thoi_gian stability only).
+    ("MUSE-C16 tester (trimmed, HAM-CHET V3B): time_expressions.hieu_thoi_gian stable across repeated calls (5 ca)",
      ["tests/test_muse_c16_tester.py"], ""),
-    ("MUSE-C16 (Beam, B70b): khung giờ vắt ngày 'từ 22h hôm qua đến 6h sáng nay' → hai ngày (160 ca)",
+    # test_b70b_vat_ngay_muse.py trimmed to 2 cases (ReDoS guard for kept time_window_vat_ngay YAML only).
+    ("MUSE-C16 (Beam, B70b) (trimmed, HAM-CHET V3B): ReDoS guard for kept time_window_vat_ngay YAML patterns (2 ca)",
      ["tests/test_b70b_vat_ngay_muse.py"], ""),
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
@@ -2144,8 +2146,9 @@ TUAN_TU = {
     "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v3_tester.py": "do thoi gian: ReDoS < 1 s",
-    "tests/test_c16v2_tester.py": "do thoi gian: ReDoS < 1 s",
-    "tests/test_muse_c16_tester.py": "do thoi gian: moi goi < 30 ms, ReDoS < 0.5 s",
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # test_c16v2_tester.py deleted; test_muse_c16_tester.py no longer measures
+    # timing, so both leave TUAN_TU. test_b70b keeps its YAML ReDoS timing guard.
     "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
     "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
