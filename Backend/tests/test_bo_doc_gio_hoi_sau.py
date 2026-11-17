@@ -127,5 +127,31 @@ _a = _out.get("args") or {}
 check("b10 llm hoi_sau khung khong ky + ctx -> ky ctx",
       (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31"), _a)
 
+# ==================================================================== (c) #4
+check("c1 import khong co _names_data", not hasattr(ts, "_names_data"))
+check("c2 import khong co _khac_ngu_canh", not hasattr(ts, "_khac_ngu_canh"))
+
+
+def _grep_app(needle):
+    hits = []
+    _app = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app"))
+    for _dp, _dn, _fn in os.walk(_app):
+        for _f in _fn:
+            if not _f.endswith(".py"):
+                continue
+            _p = os.path.join(_dp, _f)
+            with open(_p, encoding="utf-8") as _fh:
+                for _i, _ln in enumerate(_fh, 1):
+                    if needle in _ln:
+                        hits.append("%s:%d" % (_p, _i))
+    return hits
+
+
+# dinh_tuyen.py:45 giu chuoi ten "_names_data ha about_result" (bang E2, ngoai pham vi M1)
+# nen chi dem dang goi/dinh nghia: "_names_data(" va "def _names_data".
+check("c3 grep san pham 0 _names_data(", not _grep_app("_names_data("))
+check("c4 grep san pham 0 def _names_data", not _grep_app("def _names_data"))
+check("c5 grep san pham 0 _khac_ngu_canh", not _grep_app("_khac_ngu_canh"))
+
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)

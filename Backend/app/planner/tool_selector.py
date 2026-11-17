@@ -1707,45 +1707,6 @@ _SYMPTOM_ASK_NOI = re.compile(
     r"what\s+(?:kinds?\s+of\s+|types?\s+of\s+)?(?:defects?|errors?)|(?:무슨|어떤)\s*불량|불량\s*(?:유형|종류)",
     re.IGNORECASE)
 
-def _names_data(text: str) -> bool:
-    """Cau co neu ro loai du lieu hoac moc thoi gian khong?"""
-    from .domain_registry import get_registry
-
-    t = str(text or "")
-    # "dang fail KPI nhu vay, tu gio den cuoi thang..." la hoi TIEP ve bang vua
-    # xem: thi hien tai ("dang", "bay gio") qua yeu de coi la cau hoi du lieu moi.
-    p = time_expressions.find(t)
-    if p and p.get("key") != "now":
-        return True
-    try:
-        reg = get_registry()
-        return bool(reg.canonical_entity(t, fallback=None))
-    except Exception:
-        return False
-
-def _khac_ngu_canh(text: str, ctx: dict | None) -> bool:
-    """B65-4 (E2 thu hep): cau neu thuc the KHAC last_entity, hoac moc thoi gian (khac 'now') KHAC ky ngu canh?
-
-    Cau nhac lai dung thuc the / ky cua bang vua xem ("san luong hom nay thap vay sao?") van la phan ung voi
-    bang do. Khong doc duoc -> True (giu hanh vi cu: ha about_result ve luong cu).
-    """
-    from .domain_registry import get_registry
-
-    try:
-        c = ctx if isinstance(ctx, dict) else {}
-        t = str(text or "")
-        ent = get_registry().canonical_entity(t, fallback=None)
-        if ent and ent != c.get("last_entity"):
-            return True
-        p = time_expressions.find(t)
-        if p and p.get("key") != "now":
-            ky = (str(c.get("last_time_from") or "")[:10], str(c.get("last_time_to") or "")[:10])
-            if (str(p.get("from") or "")[:10], str(p.get("to") or "")[:10]) != ky:
-                return True
-        return False
-    except Exception:  # noqa: BLE001 — khong chac thi giu hanh vi 12273de
-        return True
-
 # ------------------------------------------- B65-4c: bang cu co tra loi duoc cau nay khong
 # Eval a2bc113 (15/10): bo chon xep about_result cho cau hoi tiep xin CHIEU moi ("line nao bi loi nhieu nhat?" sau
 # bang theo trieu chung), CHI SO moi, NHA MAY khac ("the con DJVN?") -> Sun doc lai bang cu roi tu choi / tra chu

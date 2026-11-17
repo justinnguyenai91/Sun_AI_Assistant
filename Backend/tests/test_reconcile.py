@@ -49,10 +49,8 @@ p = rec("loi", "defect", {"factory": "FAC01", "group_by": ["line", "month"]},
         "thống kê tỷ lệ lỗi từ tháng 1/2026 đến tháng 8/2026 theo line và theo tháng")
 check("ty le loi line x thang giu nguyen", p["args"].get("group_by") == ["line", "month"], p["args"])
 
-# 4. "dang" (thi hien tai) khong du de coi la cau hoi du lieu moi
-check("'dang fail nhu vay' khong phai cau du lieu moi",
-      not ts._names_data("đang fail như vậy thì mình nên làm gì"))
-check("'hom qua' van la cau du lieu", ts._names_data("còn hôm qua thì sao"))
+# 4. (KHOAN-BO-DOC-GIO-HOI-SAU #4) hai ca _names_data da xoa cung ham chet; hanh vi "dang" /
+# "hom qua" khong con duong san pham nao ghim (S2 xac nhan khong con diem goi san pham).
 
 # 5. Khong co tu khoa uu tien -> giu cong cu LLM chon
 p = rec("san_luong", "production", {"factory": "TMS", "group_by": ["line"]}, "sản lượng hôm nay theo line")

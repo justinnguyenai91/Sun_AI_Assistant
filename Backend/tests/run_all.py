@@ -86,6 +86,8 @@ UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("KHOAN-GAN-NHAT: ngay gan nhat co du lieu trong 90 ngay (GS E249, #3174/#3175)",
      ["tests/test_latest_day_with_data.py"], ""),
+    ("KHOAN-BO-DOC-GIO-HOI-SAU: ky hoi sau tu khung luot, khong doc cau tho (GS E458/E459)",
+     ["tests/test_bo_doc_gio_hoi_sau.py"], ""),
     ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
      ["tests/test_kiem_bi_mat.py"], ""),
     ("1.4 aidev post-deploy probe (Tools/aidev_probe.py): login body email+password, no removeSession, login file kept, secret scan",

@@ -10,7 +10,7 @@ C. E2 thu hep (tool_selector.select, Groq gia): about_result chi bi ha khi cau n
    moc thoi gian (khac 'now') khac ky ngu canh. _RULES co dong gop y / phan bien.
 D. Qua /analyze (Groq / planner / Redis gia): 3 tin 13/10 + "theo model thi sao?" (E1) + "cam on nhe" + chon None;
    chat -> 0 luot planner; about_result -> bang cu (khong bang -> chat); log [GopY]; intent.tuyen.
-E. Grep gac: regex cu chi trong ham du phong; _names_data( chi o E2; ep_doi_chieu( mot cho.
+E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; ep_doi_chieu( mot cho.
 F. Luot 2: bo chon chay TRUOC cong tu khoa (T15 toi duoc bo chon; xa giao phien moi +1 luot select — dem in
    ra); select None / loi / timeout / khong khoa Groq -> cong tu khoa nhu 12273de; R0 (do moi B58v, hoi sau)
    truoc bo chon; B11b2v2(2) may chu / Sun loi; token MES chi cho tuyen data; H44=b answer_kind gop_y.
@@ -345,16 +345,14 @@ def phan_c():
     check("C8 ngu canh rong -> about_result bi ha nhu cu", _sel(TIN_2, {}, ab) is None)
     check("C9 Groq tra JSON hong -> None", _sel(TIN_2, NC_SX, "khong phai json") is None)
     check("C10 Groq tra kind la -> None", _sel(TIN_2, NC_SX, {"kind": "hoi_lai"}) is None)
-    check("C11 _khac_ngu_canh ctx None / rac khong nem loi",
-          ts._khac_ngu_canh(TIN_2, None) is True and ts._khac_ngu_canh(None, "x") in (True, False))
+    # C11 (KHOAN-BO-DOC-GIO-HOI-SAU #4) da xoa cung ham chet _khac_ngu_canh.
     # 1B-G2: the prompt now states the about_result rule (gop y / che)
     # and the XEM-so-lieu -> data rule, without the old feedback example.
     check("C12 _RULES co dong gop y / che -> about_result, XEM -> data",
           re.search(r"gop\s*y\s*/\s*che", ts._RULES) is not None
           and "Xin XEM so lieu" in ts._RULES
           and "sao ban lai ket luan" not in ts._RULES)
-    check("C13 _names_data giu nguyen (test_reconcile)",
-          not ts._names_data("đang fail như vậy thì mình nên làm gì") and ts._names_data("còn hôm qua thì sao"))
+    # C13 (KHOAN-BO-DOC-GIO-HOI-SAU #4) da xoa cung ham chet _names_data.
 
 
 # ============================================================================ D. qua /analyze
@@ -597,8 +595,11 @@ def phan_e():
           len(goi_fw) == 1 and "allow_local" in goi_fw[0])
     check("E4 khong con _struct_followup / cong 'other' trong app.py",
           "_struct_followup" not in app_src and 'rewrite_meta.get("kind") == "other"' not in app_src)
-    goi_nd = [ln for ln in ts_src.splitlines() if "_names_data(" in ln and "def _names_data" not in ln]
-    check("E5 _names_data( chi o E2", len(goi_nd) == 1 and 'plan.get("kind") == "about_result"' in goi_nd[0])
+    # KHOAN-BO-DOC-GIO-HOI-SAU #4: _names_data da xoa; E5 gio ghim duong song ep_khoi_chat (dinh_tuyen E5).
+    # (app.py goi ep_khoi_chat mot lan chi dung o repo day du; goi cat nay khong co -> khong ghim o day.)
+    goi_nd = [ln for ln in ts_src.splitlines() if "_names_data(" in ln]
+    check("E5 khong con _names_data( trong tool_selector; duong song la ep_khoi_chat",
+          not goi_nd and "def ep_khoi_chat(" in ts_src)
     goi_ep = [ln for ln in app_src.splitlines() if "ep_doi_chieu(" in ln]
     check("E6 ep_doi_chieu( mot cho trong app.py", len(goi_ep) == 1)
     check("E7 dinh_tuyen goi mot lan trong app.py", app_src.count("_dinh_tuyen(user_input, tool_plan") == 1)
