@@ -449,7 +449,7 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
         _cau_chuan = _chuan(cau)
         _cau_bo_dau = _bo_dau(_cau_chuan)
         _span_ok = any(isinstance(x, str) and x.strip() and _la_chuoi_con(x, _cau_chuan, _cau_bo_dau) is not None for x in _spans)
-        _fc_ctx = (ctx or {}).get("factory_code")
+        _fc_ctx = ctx.get("factory_code") if isinstance(ctx, dict) else None
         _known = [api_code(_fc_ctx).upper()] if isinstance(_fc_ctx, str) and _fc_ctx.strip() else []
         # The shared rule returns the factory to use (candidate, or the first
         # known one); _args keeps the ticket factory only when the rule returns
@@ -517,13 +517,15 @@ def kiem_yeu_cau(obj: Any, cau: Any, ctx: Optional[dict] = None) -> Optional[Dic
     ky ngu canh van la viec cua tool_selector._validate. Khong bao gio nem loi voi dau vao rac.
     """
     try:
-        return _kiem(obj, cau, ctx or {})
+        return _kiem(obj, cau, ctx if isinstance(ctx, dict) else {})
     except Exception:
         logger.exception("[HieuCau] loi khi lam sach -> giu duong cu")
         return None
 
 
 def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
+    if not isinstance(ctx, dict):
+        ctx = {}
     if isinstance(obj, (str, bytes)):
         try:
             obj = json.loads(obj)
@@ -1836,7 +1838,7 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
         # SCHEMA-TONG-0611: tickets are converted to the legacy shape ONCE,
         # at the caller (tool_selector.goi_tool_select); this checker only
         # validates the legacy shape (M3G-DIEU-PHOI-2, REVIEW-GS-1 item 8).
-        return _kiem_khung(obj, cau, ctx or {}, khung_truoc)
+        return _kiem_khung(obj, cau, ctx if isinstance(ctx, dict) else {}, khung_truoc)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung -> bo khung")
         return None

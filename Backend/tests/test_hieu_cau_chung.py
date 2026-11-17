@@ -273,6 +273,14 @@ def a_args():
         r = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": fac}}, cau, ctx)
         check("factory %s / %r / ctx %r -> %s" % (fac, cau, ctx, "giu" if giu else "bo"),
               ("factory" in r["args"]) == giu)
+    # Non-dict ctx is treated as no context: same result as ctx=None, never None.
+    for cau_ctx, ctx_xau in (("sản lượng tháng này", "FAC01"),
+                             ("output this month", 5),
+                             ("\uc774\ub2ec \uc0dd\uc0b0\ub7c9", ["FAC01"])):
+        r_xau = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": "FAC01"}}, cau_ctx, ctx_xau)
+        r_khong = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": "FAC01"}}, cau_ctx, None)
+        check("non-dict ctx %r -> same as ctx=None, not None" % (ctx_xau,),
+              r_xau is not None and r_xau == r_khong)
     for a in ({"from": "2026-13-01", "to": "2026-12-31"}, {"from": "2026-08-01"}, {"from": 20260801, "to": 20260831},
               {"from": ["2026-08-01"], "to": "2026-08-31"}, {"from": "1999-01-01", "to": "1999-01-31"},
               {"from": "0000-01-01", "to": "2026-08-31"}, {"from": "2026-08-01", "to": "10000-01-01"},
