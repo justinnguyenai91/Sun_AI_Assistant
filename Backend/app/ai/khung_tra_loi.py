@@ -2640,6 +2640,8 @@ _CAU["scope_value_dropped"] = (
 # which looks up "ds_" + reason, so reuse the existing tier-2
 # question text here. No new Korean literal is added (bai59 ratchet).
 _CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
+# GS E441: label of the total row in a per-group table.
+_CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
 
 
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:

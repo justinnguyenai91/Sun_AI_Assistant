@@ -497,7 +497,9 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         lines.append(ktl.cau("pi_window_truncated", locale))
     return {"chat_text": "\n".join(lines),
             "rows": [{"factory": routing, "day": ngay.isoformat(), "start": gio_tu, "end": gio_den,
-                      "total": total, "groups": result["groups"]}]}
+                      "total": total, "groups": result["groups"],
+                      # GS E441: names the group column when response_blocks spreads groups into rows.
+                      "group_by": list(dims)}]}
 
 
 async def run(plan: Dict[str, Any]) -> Dict[str, Any]:

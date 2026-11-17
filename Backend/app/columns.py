@@ -59,6 +59,8 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "model": ("Model", "Model", "모델"),
     "modelCode": ("Mã model", "Model code", "모델 코드"),
     "modelName": ("Tên model", "Model name", "모델명"),
+    # GS E441: group column of an intraday per-group table (line + model grouping).
+    "group": ("Nhóm", "Group", "\uadf8\ub8f9"),
     "process": ("Công đoạn", "Process", "공정"),
     "equipment": ("Mã máy", "Machine", "설비"),
     "equipment_name": ("Tên máy", "Machine name", "설비명"),

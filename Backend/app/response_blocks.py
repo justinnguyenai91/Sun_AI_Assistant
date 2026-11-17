@@ -106,7 +106,91 @@ def _to_number(v: Any) -> Any:
     return v
 
 
+# GS E441: a table cell the FE renders must be a scalar. A dict cell reached the MES FE as a React child (error #31,
+# blank page): the intraday per-line row {"factory", "day", "start", "end", "total", "groups": {line: qty}}.
+_SCALAR_CELL = (str, int, float, bool, type(None))
+_GROUP_KEY_BY_DIMS = {("line",): "line", ("model",): "modelCode"}
+
+
+def _is_group_row(r: Any) -> bool:
+    g = r.get("groups") if isinstance(r, dict) else None
+    return isinstance(g, dict) and all(isinstance(v, _SCALAR_CELL) for v in g.values())
+
+
+def _group_rows(rows: List[dict], locale: str) -> List[dict]:
+    """Intraday rows (production_intraday: total + groups dict) -> one row per group plus a total row. The group
+    column follows the row's group_by (rows stored before it carried group_by were all grouped by line)."""
+    out: List[dict] = []
+    for r in rows:
+        dims = r.get("group_by")
+        dims = tuple(str(d) for d in dims) if isinstance(dims, (list, tuple)) and dims else ("line",)
+        gk = _GROUP_KEY_BY_DIMS.get(dims, "group")
+        for k, v in r["groups"].items():
+            out.append({gk: str(k), "actual_production_qty": v})
+        total = r.get("total")
+        if isinstance(total, (int, float)) and not isinstance(total, bool):
+            out.append({gk: khung_tra_loi.cau("table_total_row", locale), "actual_production_qty": total})
+    return out
+
+
+def _display_rows(rows: List[dict], locale: str) -> List[dict]:
+    if rows and all(_is_group_row(r) for r in rows):
+        return _group_rows(rows, locale)
+    return rows
+
+
+def _scalar_cell(v: Any, file_column: bool) -> Any:
+    """A non-scalar cell -> list of scalars joined, anything else as JSON text. A {url} cell of a file column is the
+    declared file type and stays."""
+    if isinstance(v, _SCALAR_CELL) or (file_column and isinstance(v, dict) and v.get("url")):
+        return v
+    if isinstance(v, (list, tuple)) and all(isinstance(x, _SCALAR_CELL) for x in v):
+        return ", ".join("" if x is None else str(x) for x in v)
+    try:
+        return json.dumps(v, ensure_ascii=False, sort_keys=True, default=str)
+    except Exception:  # noqa: BLE001 - unserialisable value: its str form, never the object
+        return str(v)
+
+
+def ensure_scalar_cells(blocks: Any, locale: str = "vi") -> Any:
+    """GS E441 safety latch: every table block handed to the FE has only scalar cells (or {url} in a file column).
+    Group rows are spread into rows; any other non-scalar cell becomes text and its column type text. Used by
+    bao_dam_co_chu (/analyze + /history) and finalize_analyze_blocks (tables expanded after it). Idempotent; the
+    input list is not modified."""
+    if not isinstance(blocks, list):
+        return blocks
+    out = []
+    for b in blocks:
+        if not (isinstance(b, dict) and b.get("type") == "table" and isinstance(b.get("rows"), list)):
+            out.append(b)
+            continue
+        rows = [r for r in b["rows"] if isinstance(r, dict)]
+        if rows and all(_is_group_row(r) for r in rows):
+            t = _table_block(rows, str(b.get("id") or "t1"), locale)
+            out.append(dict(b, columns=t["columns"], rows=t["rows"], total_rows=t["total_rows"]))
+            continue
+        cols = [c for c in (b.get("columns") or []) if isinstance(c, dict)]
+        files = {c.get("key") for c in cols if c.get("type") == "file"}
+        changed = set()
+        new_rows = []
+        for r in rows:
+            nr = {}
+            for k, v in r.items():
+                nv = _scalar_cell(v, k in files)
+                if nv is not v:
+                    changed.add(k)
+                nr[k] = nv
+            new_rows.append(nr)
+        if not changed and len(rows) == len(b["rows"]):
+            out.append(b)
+            continue
+        new_cols = [dict(c, type="text", align="left") if c.get("key") in changed else c for c in cols]
+        out.append(dict(b, columns=new_cols, rows=new_rows, total_rows=len(new_rows)))
+    return out
+
+
 def _table_block(rows: List[dict], block_id: str, locale: str = "vi") -> Dict[str, Any]:
+    rows = _display_rows(rows, locale)
     keys: List[str] = []
     for r in rows:
         for k in r.keys():
@@ -829,7 +913,7 @@ def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: st
         if b.get("type") == "notice" and b.get("code") and not str(b.get("message") or "").strip():
             b = dict(b, message=cau_theo_ma(b.get("code"), ngon))
         vao.append(b)
-    out = bao_dam_khoi_text(vao, chat_text, locale)
+    out = bao_dam_khoi_text(ensure_scalar_cells(vao, locale), chat_text, locale)
     if co_khoi_text_co_chu(out):
         return out
     cau = _cau_toi_thieu(out, ngon)
@@ -1020,7 +1104,7 @@ def finalize_analyze_blocks(resp: Any, blocks: Any, multi_parts: Any, locale: st
         return blocks
     if not isinstance(resp, dict):
         return blocks
-    expanded = _expand_multi_metric_blocks(blocks, multi_parts, locale)
+    expanded = ensure_scalar_cells(_expand_multi_metric_blocks(blocks, multi_parts, locale), locale)
     return _ensure_single_source_block(resp, expanded, locale, session_id, user_id)
 
 

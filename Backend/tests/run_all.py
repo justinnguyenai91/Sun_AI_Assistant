@@ -1128,6 +1128,7 @@ UNIT = [
     ("M3G-VONG-14 — next_scope_frame: one shared scope-frame law for data/about_result/chat/ask_back, display preference kept across turns, scope only from data turns (supervisor 06/11)", ["tests/test_next_scope_frame.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
     ("GS E435 hotfix — /history assistant response has the same top-level keys and values as /analyze (5 paths x vi/en/ko), legacy messages in the same frame, no internal keys", ["tests/test_history_shape_matches_analyze.py"], ""),
+    ("GS E441 hotfix 3 — table cells are scalars: intraday groups spread into Line | Output rows + total (vi/en/ko), safety latch in bao_dam_co_chu / finalize, old /history messages flattened", ["tests/test_table_scalar_cells.py"], ""),
     ("1B-G1 ask back — clarify kind, calculation without a table, missing union, data-built replies, mutations", ["tests/test_1b_ask_back_unclear.py"], ""),
     ("1B-G2 kind by context — about_result only with a table on screen, gop_y from the turn frame, prompt rules", ["tests/test_g2_kind_by_context.py"], ""),
     ("M3G-VONG-6 plan carries frame — a data plan carries its validated frame, so the inherited display mode reaches the semantic plan even without khung_luot", ["tests/test_plan_carries_frame.py"], ""),
