@@ -1,0 +1,12 @@
+KHOAN-DOI-TUONG-KHO-HOI-LAI-KHOANH (M1) — KHOANH 0$, CHI DOC. Nguon: S2 DO s2-m2-toncuoithang-v5-do-1711 (17/11): phieu LLM {loai_cau du_lieu, cong_cu ton_kho, nha_may TMS, thoi_gian ngay_ten nam 2025 chot cuoi, doi_tuong [{loai: kho, nguyen_van: "kho"}]} -> plan clarify missing [topic] (hoi lai chu de) du cong_cu da ro. Lap 4 lan cung cau: doi_tuong rong -> DAT 4/4. Lop loi: doi_tuong chung chung (tu "kho" la mot phan cua chu de ton kho, khong phai doi tuong cu the) lam rot cong_cu. Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP song + de nay).
+CAU HOI:
+1) Duong tu phieu -> clarify topic: lan theo ticket_adapter (:805 nhanh tool_name rong), ticket_args (:160), tool_selector (:1389/:1393/:1504/:3620/:3697) — cho nao bo/doi cong_cu khi doi_tuong co mat; file:dong + gia tri trung gian (probe phieu tren, voi doi_tuong rong lam doi chung).
+2) Pham vi lop: cac loai doi_tuong (ontology doi_tuong loai) x cong_cu nao bi cung duong (probe bang, 0 LLM): kho/may/line/vat_tu/... voi ton_kho, san_luong, loi, dem_serial. Dem luot that trong /srv/muse/cau_noi/ket_qua/*/luot.jsonl co doi_tuong khac rong + plan clarify topic + llm cong_cu khac rong (chi dem, KHONG chep cau).
+3) Phuong an (khong tu quyet luat): (a) doi_tuong khong khop danh muc that -> bo qua, giu cong_cu; (b) doi_tuong "kho" cho ton_kho = pham vi kho mac dinh; (c) huong dan LLM (ontology mo_ta) — moi phuong an: file so huu, test doi, rui ro. Phuong an cham prompt -> ghi ro (can DUYET PROMPT).
+4) FILE SO HUU + chong lan cho vong SUA (ca file, GS E475): M2/M4/M3 cum thoi gian (ontology/kieu_thoi_gian/ticket_schema/prompt_build), M1 LATEST (tool_selector), M3 dem_serial, M4 semantic_resolver.
+5) Dot bien du kien + test bat duoc.
+BANG CHUNG: probe tam trong ws (khong sua SP), ghi lenh + ket qua.
+XONG.txt: muc 1-5, CAN-S2. <= 8000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
