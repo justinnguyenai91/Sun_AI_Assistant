@@ -4,6 +4,9 @@
 Nguon: _data/bao_cao/MUSE-Q1-tester (cau-sach.csv + cham.csv + cham.py). Phan "Sun offline" duoi day chep
 nguyen logic cham_sun cua cham.py (bo doc thoi gian, khung gio, ten goi) de ket luan giong het tester; khong
 viet lai theo cach khac vi muc dich la giu diem da cham, khong phai cham lai.
+Frame branch (E417): a question with a clock frame is scored through the production gate
+app._ly_do_chan_ca with a deterministic offline ticket built from CSV columns only (see
+offline_ticket); the gate logic is called, never copied.
 
 Cot trang_thai:
   dung            Sun da dung luc cham -> nay sai la LOI (lui).
@@ -15,6 +18,7 @@ Khong goi Groq / MES / DB. Chay:  python tests/test_muse_q1.py      (tu thu muc 
 """
 import csv
 import io
+import json
 import os
 import re
 import sys
@@ -32,6 +36,22 @@ from app.dw import gio_vn  # noqa: E402
 from app.planner import ten_goi_map as tgm  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+
+# The frame branch of cham_sun calls the production gate in app.app, and
+# app.settings requires these variables at import time. Pin the same offline
+# values as test_b70a_ca so importing the gate never reaches a network, a
+# database or an MES endpoint.
+_Q1_ENV = {
+    "BACKEND": "groq", "API_KEYS": "khoa-thu-muse-q1", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tokQ1-DichVu", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://muse_q1:x@127.0.0.1:1/khong_co",
+}
+os.environ.update(_Q1_ENV)
+
+from app import app as appmod  # noqa: E402  (production gate _ly_do_chan_ca, same import as test_b70a_ca)
 
 CSV_PATH = os.path.join(BACKEND, "tests", "fixtures", "muse_q1.csv")
 BAY_GIO = datetime(2026, 10, 15, 3, 30, tzinfo=timezone.utc)   # 10:30 VN thu Nam
@@ -232,6 +252,44 @@ def sun_ten_hoi_lai(r):
     return "KHONG_KIEM_DUOC_OFFLINE", ""
 
 
+def offline_ticket(r):
+    """Deterministic offline ticket for the production gate, built ONLY from
+    columns already in the CSV. The raw question text is never read to pick a
+    tool (no new regex on cau).
+
+    CSV columns -> ticket:
+    - loai_cau == "so_lieu" and gio_tu, gio_den, tu_ngay all filled
+      -> {"kind": "data", "tool": "san_luong",
+          "args": {"time_window": {"start": gio_tu, "end": gio_den, "day": tu_ngay}}}
+      Reason: the row records a metric request whose clock window the tester
+      already scored (gio_tu/gio_den on tu_ngay). In production the only
+      window-served ticket shape is san_luong (app._WINDOW_TOOLS), carrying
+      exactly this time_window. The CSV does not record which metric tool the
+      LLM picked, but for a so_lieu row both gate answers score the same:
+      served -> the point branch in cham_sun still returns SUN_SAI (a
+      whole-day number for a framed question); blocked -> KHUNG_CHUA_HO_TRO
+      and the so_lieu rule in cham_sun still returns SUN_SAI. Measured on
+      this CSV (probe, 17/11): all 19 such rows give gate None with this
+      ticket and "chua_co_cong_cu:khung_gio" with any other non-dem_serial
+      ticket that carries no window.
+    - anything else (in this CSV: the loai_cau == "hoi_lai" frame rows, whose
+      doi_tuong and every window column are empty)
+      -> None
+      Reason: the CSV records no data request to build a ticket from (no
+      object, no window), and loai_cau "hoi_lai" records that the expected
+      behaviour is an ask-back, not a data answer. The production gate still
+      blocks an unserved frame when tool_plan is None (E320), so the gate
+      decides from the question plus this absence. Measured: all 18 such
+      rows block with "chua_co_cong_cu:khung_gio".
+    No frame row in this CSV lacks the columns its rule needs, so no row has
+    to move to trang_thai "eval" for a missing ticket field.
+    """
+    if r["loai_cau"] == "so_lieu" and r["gio_tu"] and r["gio_den"] and r["tu_ngay"]:
+        return {"kind": "data", "tool": "san_luong",
+                "args": {"time_window": {"start": r["gio_tu"], "end": r["gio_den"], "day": r["tu_ngay"]}}}
+    return None
+
+
 def cham_sun(r):
     """-> (ket luan, tang, sun_ra) giong cham.py: SUN_DUNG / SUN_SAI / KHONG_KIEM_DUOC_OFFLINE."""
     cau, loai = r["cau"], r["loai_cau"]
@@ -241,10 +299,18 @@ def cham_sun(r):
     ra = "; ".join("%s %s..%s '%s'" % (x["loai"], x.get("from"), x.get("to"), x["text"]) for x in els
                    if x["loai"] != "chia_nhom") or "khong ra moc"
     if doc_khung(cau):
-        # GS E405: the retired tra_loi_chua_co_cong_cu gate (no production
-        # caller) no longer classifies here; a framed question is scored by
-        # its time points alone.
-        if mocs:
+        # E417: score the frame through the production gate, as the app
+        # does, instead of inferring support locally. The retired
+        # tool_selector.tra_loi_chua_co_cong_cu classification is gone (GS
+        # E405); the live gate is app._ly_do_chan_ca, called directly with
+        # an offline ticket built from CSV columns only (offline_ticket).
+        if appmod._ly_do_chan_ca(cau, offline_ticket(r), {}) == "chua_co_cong_cu:khung_gio":
+            # The gate says Sun cannot serve this clock window yet: a
+            # number question is wrong (the so_lieu rule below), an ask-back
+            # question is right, exactly as the original tester scored
+            # KHUNG_CHUA_HO_TRO.
+            tg = "KHUNG_CHUA_HO_TRO"
+        elif mocs:
             tg = "KHUNG_TRA_SO_CA_NGAY"
         else:
             tg = "KHUNG_KHONG_MOC"
