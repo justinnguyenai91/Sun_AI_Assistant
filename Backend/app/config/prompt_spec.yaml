@@ -70,14 +70,14 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model, station or machine asks about the whole factory, and is not missing an object."
+        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no object at all asks about the whole factory, and is not missing an object."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
         text: "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
-    budget_chars: 2979
+    budget_chars: 3204
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
@@ -94,6 +94,10 @@ sections:
       - id: R3.4
         source: "thiết kế 1B"
         text: "When a follow-up changes one thing, keep the tool, factory and filters of the table on screen. Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+      - id: R3.9
+        source: "GS E484; GS E496"
+        text: "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: the word as typed}, so the server can ask which one; do not drop it or treat the question as factory-wide."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"

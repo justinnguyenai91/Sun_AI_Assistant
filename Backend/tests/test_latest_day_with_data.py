@@ -496,16 +496,16 @@ def phan_b():
         check("B3c 0 so (ngoai 90 cua cau)", re.findall(r"\d+", chat) == ["90"], repr(chat))
         check("B3d bang rong", data == [], str(data))
         # B4: ky N ngay giu nguyen — khong doi thanh latest_day, khong co cau neu ngay
-        # last_n_range(N) cua he thong = (hom nay - N, hom nay); chi can giu nguyen, khong doi thanh latest_day.
+        # GS E472 #2: N ngay qua tinh ca hom nay = (hom nay - (N-1), hom nay); chi can giu nguyen, khong doi thanh latest_day.
         for ten, cau, period, ky in (("3ngay", "kết quả kiểm tra PQC 3 ngày gần nhất",
                                       {"kieu": "gan_day", "nguyen_van": "3 ngày gần nhất",
-                                       "so_nguyen_van": "3 ngày", "don_vi": "ngay"}, ("2026-10-18", "2026-10-21")),
+                                       "so_nguyen_van": "3 ngày", "don_vi": "ngay"}, ("2026-10-19", "2026-10-21")),
                                      ("30days", "PQC results for the last 30 days",
                                       {"kieu": "gan_day", "nguyen_van": "last 30 days",
-                                       "so_nguyen_van": "30 days", "don_vi": "ngay"}, ("2026-09-21", "2026-10-21")),
+                                       "so_nguyen_van": "30 days", "don_vi": "ngay"}, ("2026-09-22", "2026-10-21")),
                                      ("7il", "최근 7일 검사 결과",
                                       {"kieu": "gan_day", "nguyen_van": "최근 7일",
-                                       "so_nguyen_van": "7일", "don_vi": "ngay"}, ("2026-10-14", "2026-10-21"))):
+                                       "so_nguyen_van": "7일", "don_vi": "ngay"}, ("2026-10-15", "2026-10-21"))):
             st, b = ask(cau, P(period), saved={}, rows=rows_day)
             chat = b.get("chat_text") or ""
             gi = _goi_inspection()

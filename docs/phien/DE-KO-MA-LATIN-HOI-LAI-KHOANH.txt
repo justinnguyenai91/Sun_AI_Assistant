@@ -1,0 +1,22 @@
+KHOAN-KO-MA-LATIN-HOI-LAI-KHOANH (M3) — vong KHOANH 0$ (GS E438 (2)). Mot nhom (E84).
+GOC: muse/M3-TICHHOP 83215a66 (da co ban ranh KO-MA-LATIN-SUA) + de nay.
+BOI CANH (DO LLM that 17/11, S2): cand ban ranh 4/8 == goc truoc ban ranh 4/8 -> hoi lai co san, khong do ranh:
+- SAI (hoi_lai): 'CA01라인 오늘 생산량 알려줘', '오늘 CA01라인 생산량 얼마야', '라인CA01 오늘 생산량 보여줘', '오늘 PLASMA1설비를 통과한 시리얼 몇 개야' (moi cau 0-2/3 lan du_lieu, lan khac hoi_lai).
+- DAT 3/3: 'DJVN1공장 오늘 생산량 알려줘', 'DJVN1공장 오늘 라인별 생산량', vi 'Sản lượng line CA01 hôm nay là bao nhiêu?', en "What is today's output for line CA01?".
+- Tuc: cung doi tuong CA01, vi/en ra du_lieu; ko voi ma Latin dinh danh tu Han thi hoi lai mot phan so lan. File bien the: /srv/muse/cau_noi/bien_the/s2_m3_ko_ma_latin_sua.yaml.
+VIEC (CHI KHOANH, KHONG SUA MA SAN PHAM):
+1) Voi tung cau SAI, di het duong chay va chi ra LOP NAO bat hoi lai, co bang chung (file:ham:dong + gia tri trung gian):
+   a) phieu LLM: thieu doi_tuong / doi_tuong.nguyen_van sai (vd 'CA01라인' ca cum, 'PLASMA1설비를') / thoi_gian thieu;
+   b) neo span phieu vao cau (hieu_cau, sau ban ranh): span nao bi bo, vi sao;
+   c) resolve ten doi tuong (thuc_the / knowledge graph): 'CA01라인' hay 'CA01' tra ve gi, co khop line/thiet bi khong;
+   d) lop hoi lai cuoi (kiem_khung / app.py nhanh clarify): dieu kien nao kich hoat.
+   Dung stub LLM 0$: viet tay CAC DANG phieu ma LLM that co the tra (it nhat: nguyen_van 'CA01', 'CA01라인', 'CA01라인 ', thieu doi_tuong; 'PLASMA1', 'PLASMA1설비', 'PLASMA1설비를'), chay qua duong that voi stub MES; doi chung cung phieu cho cau vi/en.
+2) Tach: lop nao tat dinh (moi dang phieu deu hoi lai) va lop nao phu thuoc phieu LLM (chi mot so dang). Neu nguyen nhan la phieu LLM thi ghi dang phieu nao va vi sao lop sau khong do duoc (E312: sua o lop kiem / resolve, KHONG mo rong regex cau tho, KHONG sua prompt trong vong nay).
+3) De xuat vong SUA: lop sua, FILE SO HUU du kien, test du kien (ca + dot bien), doi chung giu nguyen (vi/en, DJVN1공장, cau co tieu tu that '라인은').
+TEST: khong them vao run_all. Script probe: Backend/tests/probe_ko_ma_latin_hoi_lai.py (chay tay, \u escape chu Han — BAI 59).
+FILE SO HUU: Backend/tests/probe_ko_ma_latin_hoi_lai.py (moi). Giao nhau: M1 probe_ton_hien_tai, M4 probe_ko_khoang_gio_chieu -> 0 file chung.
+KHONG: sua prompt / yaml / ontology / fixtures / run_all / ma san pham; goi LLM / MES / DB that; them thu vien.
+CHI PHI: 0$.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: bang (cau | dang phieu | lop bat hoi lai file:dong | gia tri trung gian), tach tat dinh / phu thuoc phieu, ke hoach vong SUA, CAN-S2 (neu co).

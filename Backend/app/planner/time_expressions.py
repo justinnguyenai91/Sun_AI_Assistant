@@ -2001,6 +2001,11 @@ def _nam_co_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int
 _NAM_TUONG_DOI = frozenset({"this_year", "last_year", "next_year", "year_before_last"})  # vong 2: + nam sau / nam kia
 # don vi doi duoc nam: ky lich co dinh trong nam (khong vat nam) -> giu thang/ngay, chi thay nam
 _DOI_NAM_DUOC = {"quarter": "quarter_year", "month": None, "half_year": "half_year"}
+# GS E508: a current month/quarter named with the deictic word ('this month',
+# 'this quarter') plus a last-year phrase is that same period last year, as a
+# whole period. Only the -1 offset qualifies: any other relative year keeps
+# the ask-back path below, and a current week never shifts this way.
+_THIS_UNIT_LAST_YEAR_KEY = {"this_month": "month_last_year", "this_quarter": "quarter_year"}
 # chi khoang trang / dau phay / gioi tu / "'s" giua hai cum ("quy 3, nam nay"); "va", "so voi" = hai ky khac
 # nhau -> khong ghep
 _KT_LOP_SOM = "\\s\u200b-\u200d\u2060\ufeff\u00a0"   # = _KT_LOP (khai bao sau trong file)
@@ -2038,7 +2043,13 @@ def _ky_nam_tuong_doi(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearr
             if _NAM_SO_TRONG.search(x["text"]) or x["key"] in _NAM_TUONG_DOI or x["key"] in ("year", "year_range"):
                 break                          # da co nam rieng: khong chong hai nam
             s, e = a["span"][0] - lead, b["span"][1] - lead
-            if x["loai"] == "moc" and x["key"] in _DOI_NAM_DUOC:
+            if x["loai"] == "moc" and x["key"] in _THIS_UNIT_LAST_YEAR_KEY and y["key"] == "last_year":
+                nam = int(y["from"][:4])
+                f, to = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
+                f2, to2 = date(nam, f.month, 1), _month_range(nam, to.month)[1]
+                z = _phan_tu(t, s, e, lead, key=_THIS_UNIT_LAST_YEAR_KEY[x["key"]], loai="moc", **{
+                    "from": f2.isoformat(), "to": to2.isoformat(), "do_chi_tiet": _do_chi_tiet(f2, to2)})
+            elif x["loai"] == "moc" and x["key"] in _DOI_NAM_DUOC:
                 nam = int(y["from"][:4])
                 f, to = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
                 f2, to2 = date(nam, f.month, 1), _month_range(nam, to.month)[1]

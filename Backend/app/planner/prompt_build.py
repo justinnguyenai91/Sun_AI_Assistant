@@ -224,7 +224,7 @@ def _flat_time_example(frame: Any) -> Any:
     if not isinstance(frame, dict):
         return frame
     out: Dict[str, Any] = {}
-    for key in ("kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van",
+    for key in ("kieu", "nguyen_van", "don_vi", "vi_tri", "ngay_tuan", "so_nguyen_van",
                 "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "chot",
                 "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van",
                 "gio_ket_thuc_nguyen_van", "ca_nguyen_van"):

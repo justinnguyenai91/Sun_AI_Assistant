@@ -300,9 +300,18 @@ def phan_j():
                 check("J nam td truoc thang %r @%s" % (c, d), ft(c, d) == ("%d-%02d-01" % (y, m), "%d-%02d-%d" % (y, m, last)),
                       ft(c, d))
             # don vi tuong doi / so thu tu khong chac + nam tuong doi -> hoi lai
-            for c in ("tuần 3 %s" % rel, "quý này %s" % rel, "tháng này %s" % rel, "tuần trước %s" % rel,
+            for c in ("tuần 3 %s" % rel, "tuần trước %s" % rel,
                       "week 3 %s" % rel, "Q5 %s" % rel, "Q0 %s" % rel, "quý 0 %s" % rel):
                 check("J hoi lai %r @%s" % (c, d), ft(c, d) is None and co_hoi_lai(c, d), gon(c, d))
+            # GS E508: 'thang/quy nay + nam truoc/ngoai' = same period last year, whole (was B65-8 ask back)
+            if dy == -1:
+                check("J E508 'quy nay %s' @%s" % (rel, d), ft("quý này %s" % rel, d) == _quy(y, (d.month - 1) // 3 + 1),
+                      ft("quý này %s" % rel, d))
+                check("J E508 'thang nay %s' @%s" % (rel, d), ft("tháng này %s" % rel, d) == _thang(y, d.month),
+                      ft("tháng này %s" % rel, d))
+            else:
+                for c in ("quý này %s" % rel, "tháng này %s" % rel):
+                    check("J hoi lai %r @%s" % (c, d), ft(c, d) is None and co_hoi_lai(c, d), gon(c, d))
     # nam so van dung; nua nam khong nam -> hoi lai; ma "line H1" khong la ky
     for c, ky in (("quý 3 năm 2026", _quy(2026, 3)), ("H1 2026", _nua(2026, 1)), ("2026 H2", _nua(2026, 2)),
                   ("nửa cuối năm 2025", _nua(2025, 2)), ("first half of 2026", _nua(2026, 1)),
@@ -410,9 +419,19 @@ def phan_k():
                               ("quý 3 và quý 4 %s" % rel, (_quy(y, 3)[0], _quy(y, 4)[1]))):
                     check("K khoang+nam %r @%s" % (c, d), ft(c, d) == ky, ft(c, d))
             # don vi tuong doi / so khong ton tai + nam -> hoi lai (khong doan)
-            for c in ("tuần 3 %s" % rel, "quý này %s" % rel, "tháng này %s" % rel, "Q5 %s" % rel, "quý 0 %s" % rel):
-                if vi or not c.startswith(("tuần", "quý này", "tháng này", "quý 0")):
+            for c in ("tuần 3 %s" % rel, "Q5 %s" % rel, "quý 0 %s" % rel):
+                if vi or not c.startswith(("tuần", "quý 0")):
                     check("K hoi lai %r @%s" % (c, d), co_hoi_lai(c, d), gon(c, d))
+            # GS E508: 'thang/quy nay + nam truoc/ngoai' = same period last year, whole (was B65-8 ask back)
+            if vi:
+                if dy == -1:
+                    check("K E508 'quy nay %s' @%s" % (rel, d), ft("quý này %s" % rel, d) == _quy(y, (d.month - 1) // 3 + 1),
+                          ft("quý này %s" % rel, d))
+                    check("K E508 'thang nay %s' @%s" % (rel, d), ft("tháng này %s" % rel, d) == _thang(y, d.month),
+                          ft("tháng này %s" % rel, d))
+                else:
+                    for c in ("quý này %s" % rel, "tháng này %s" % rel):
+                        check("K hoi lai %r @%s" % (c, d), co_hoi_lai(c, d), gon(c, d))
         # cum nam dung rieng
         for c, dy in (("năm sau", 1), ("next year", 1), ("내년", 1), ("Sang năm", 1), ("năm kia", -2), ("재작년", -2),
                       ("năm trước nữa", -2), ("the year before last", -2), ("năm ngoái", -1), ("작년", -1)):

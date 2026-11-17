@@ -133,15 +133,77 @@ def _bo_v2(ten, cau, tg, cum=None):
 
 
 _ky = {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}
-_bo_v2("v2: ky_lich + ca_nguyen_van -> bo", "loi ca 2 thang truoc", dict(_ky, ca_nguyen_van="ca 2"), "thang truoc")
-_bo_v2("v2: gan_day + ca_nguyen_van -> bo", "loi ca 2 3 ngay gan day",
-        {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay", "so_nguyen_van": "3 ngay", "ca_nguyen_van": "ca 2"}, "3 ngay gan day")
-_bo_v2("v2: ky_lich + ngay=ngay_ten -> bo", "loi ngay 21/10 thang truoc",
-        dict(_ky, ngay={"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}), "thang truoc")
-_bo_v2("v2: khoang + ngay=ngay_ten -> bo", "san luong ngay 21/10",
-        {"kieu": "khoang", "nguyen_van": "ngay 21/10", "ngay": {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21"}}, "ngay 21/10")
-_bo_v2("v2: trong_ngay + ca_nguyen_van -> bo", "san luong ca 2 sang gio",
-        {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio", "ca_nguyen_van": "ca 2"}, "sang gio")
+
+# ------------------------------------------------- SUA-V3 (GS E502): foreign-field classes
+# Hand-written expectations from the rule, not from code output:
+# class (1) verbatim copy (*_nguyen_van) -> drop the field, keep the rest of
+# the frame, period unchanged; class (2) time-value field (ngay in ky_lich /
+# khoang) -> ask back (khong_ro), NEVER the whole month of the named day.
+# Today is fixed explicitly for every doi_moc call below: 2026-11-17.
+import datetime as _dt_v3
+
+from app.planner import kieu_thoi_gian as _kt_v3
+
+_HN_V3 = _dt_v3.date(2026, 11, 17)
+_BG_V3 = _dt_v3.datetime(2026, 11, 17, 10, 0, tzinfo=_dt_v3.timezone.utc)
+
+
+def _giu_v3(ten, cau, tg, cum, kieu, ky=None):
+    r = _kk_v2(cau, tg, cum)
+    fr = r.get("thoi_gian") if r else None
+    ok = isinstance(fr, dict) and fr.get("kieu") == kieu and "ca_nguyen_van" not in fr
+    if ky is not None and isinstance(fr, dict):
+        moc = _kt_v3.doi_moc(fr, _HN_V3, _BG_V3, "san_xuat")
+        ok = ok and isinstance(moc, dict) and (moc.get("from"), moc.get("to")) == ky
+    check(ten, ok, fr)
+
+
+def _hoi_lai_v3(ten, cau, tg, cum):
+    r = _kk_v2(cau, tg, cum)
+    fr = r.get("thoi_gian") if r else None
+    check(ten, isinstance(fr, dict) and fr.get("kieu") == "khong_ro", fr)
+
+
+_giu_v3("v3: ky_lich + ca_nguyen_van loai 1 -> giu ky_lich, ky = thang truoc",
+        "loi ca 2 thang truoc", dict(_ky, ca_nguyen_van="ca 2"), "thang truoc",
+        "ky_lich", ("2026-10-01", "2026-10-31"))
+_giu_v3("v3: gan_day + ca_nguyen_van loai 1 -> giu gan_day, ky = 3 ngay toi hom nay",
+        "loi ca 2 3 ngay gan day",
+        {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay", "so_nguyen_van": "3 ngay", "ca_nguyen_van": "ca 2"},
+        "3 ngay gan day", "gan_day", ("2026-11-15", "2026-11-17"))
+_hoi_lai_v3("v3: ky_lich + ngay=ngay_ten loai 2 -> HoiLai, khong bao gio ca thang 10",
+            "loi ngay 21/10 thang truoc",
+            dict(_ky, ngay={"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}), "thang truoc")
+_hoi_lai_v3("v3: khoang + ngay=ngay_ten loai 2 -> HoiLai, khong bao gio ca thang",
+            "san luong ngay 21/10",
+            {"kieu": "khoang", "nguyen_van": "ngay 21/10", "ngay": {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21"}}, "ngay 21/10")
+_giu_v3("v3: trong_ngay + ca_nguyen_van loai 1 -> giu trong_ngay, ky = hom nay",
+        "san luong ca 2 sang gio",
+        {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio", "ca_nguyen_van": "ca 2"},
+        "sang gio", "trong_ngay", ("2026-11-17", "2026-11-17"))
+_giu_v3("v3 en: ky_lich + ca_nguyen_van loai 1 -> giu, ky = last month",
+        "defects in shift 2 last month",
+        {"kieu": "ky_lich", "nguyen_van": "last month", "don_vi": "thang", "vi_tri": "truoc", "ca_nguyen_van": "shift 2"},
+        "last month", "ky_lich", ("2026-10-01", "2026-10-31"))
+_giu_v3("v3 ko: gan_day + ca_nguyen_van loai 1 -> giu, ky = 3 ngay toi hom nay",
+        "\uad50\ub300 2 3\uc77c \uc804 \ubd88\ub7c9",
+        {"kieu": "gan_day", "nguyen_van": "3\uc77c \uc804", "don_vi": "ngay", "so_nguyen_van": "3\uc77c", "ca_nguyen_van": "\uad50\ub300 2"},
+        "3\uc77c \uc804", "gan_day", ("2026-11-15", "2026-11-17"))
+_hoi_lai_v3("v3 en: ky_lich + ngay=ngay_ten loai 2 -> HoiLai",
+            "output on 21/10 last month",
+            {"kieu": "ky_lich", "nguyen_van": "last month", "don_vi": "thang", "vi_tri": "truoc",
+             "ngay": {"kieu": "ngay_ten", "nguyen_van": "on 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}}, "last month")
+_hoi_lai_v3("v3 ko: ky_lich + ngay=ngay_ten loai 2 -> HoiLai",
+            "10\uc6d4 21\uc77c \uc9c0\ub09c\ub2ec \ubd88\ub7c9",
+            {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang", "vi_tri": "truoc",
+             "ngay": {"kieu": "ngay_ten", "nguyen_van": "10\uc6d4 21\uc77c", "ngay_nguyen_van": "21\uc77c", "thang_nguyen_van": "10\uc6d4"}}, "\uc9c0\ub09c\ub2ec")
+r = _kk_v2("san luong ca 2", {"kieu": "khoang", "nguyen_van": "ca 2", "ca_nguyen_van": "ca 2"}, "ca 2")
+_fr_khoang = r.get("thoi_gian") if r else None
+_moc_khoang = _kt_v3.doi_moc(_fr_khoang, _HN_V3, _BG_V3, "san_xuat") if isinstance(_fr_khoang, dict) else None
+check("v3: khoang thieu tu/den sau khi bo loai 1 -> doi_moc HoiLai khoang_la (duong san co)",
+      isinstance(_fr_khoang, dict) and _fr_khoang.get("kieu") == "khoang"
+      and isinstance(_moc_khoang, _kt_v3.HoiLai) and str(_moc_khoang) == "khoang_la",
+      (_fr_khoang, _moc_khoang))
 r = _kk_v2("san luong ca 2 hom qua", {"kieu": "ca", "nguyen_van": "ca 2 hom qua", "ca_nguyen_van": "ca 2", "ngay": {"vi_tri": "truoc"}}, "ca 2 hom qua")
 check("v2: GIU ca + ca_nguyen_van", r is not None and r.get("thoi_gian", {}).get("kieu") == "ca", r)
 r = _kk_v2("loi ngay 21/10", {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}, "ngay 21/10")

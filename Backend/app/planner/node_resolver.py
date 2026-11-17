@@ -19,7 +19,7 @@ The allowed node types for a frame kind start from ``doi_tuong_loai``; every typ
 its code, name, or alias, as a token tuple, equals the normalized raw
 text, or equals the text left after a leading type name taken from
 ``b`` (a type name may follow other leading words, so the stripped
-prefix only needs to contain one). Exactly one matching node in the
+prefix only needs to contain one). A single token glued at a Latin/digit to Hangul script boundary (classified by the shared hieu_cau helpers) also contributes a bare-code variant when its Hangul side is exactly a type name from ``b``, optionally followed (or, on the left side, preceded) by Korean particles from the shared hieu_cau particle source; the token as written always keeps matching first. Exactly one matching node in the
 requested factory resolves; several matching nodes are reported as
 ambiguous without guessing; no matching node is reported as not
 found, with ``other_factory`` listing the sorted factory codes where
@@ -228,6 +228,82 @@ def _parse_index(index, allowed_rels):
     return nodes, children
 
 
+_PARTICLE_NAMES = None
+
+
+def _particle_names():
+    # Korean particles come from the single shared source: the ontology
+    # particle list, exposed by thuc_the._tro_tu_han_tat_ca (it reads
+    # ontology khung.tro_tu_han and returns every particle in NFC and
+    # folded form, longest first). Each name is normalised here with _norm,
+    # like every other name this module compares, so this module keeps no
+    # second particle list and no regex engine (the AST ratchet forbids
+    # both).
+    global _PARTICLE_NAMES
+    if _PARTICLE_NAMES is None:
+        from app.planner.thuc_the import _tro_tu_han_tat_ca
+        names = set()
+        for part in _tro_tu_han_tat_ca():
+            norm = _norm(part)
+            if norm:
+                names.add(norm)
+        _PARTICLE_NAMES = names
+    return _PARTICLE_NAMES
+
+
+def _particles_only(text, particles):
+    if not text:
+        return True
+    reached = {0}
+    frontier = [0]
+    while frontier:
+        pos = frontier.pop()
+        for part in particles:
+            if text.startswith(part, pos):
+                nxt = pos + len(part)
+                if nxt not in reached:
+                    reached.add(nxt)
+                    frontier.append(nxt)
+    return len(text) in reached
+
+
+def _glued_code(token, type_names):
+    # A token with exactly one Latin/digit | Hangul script boundary (the
+    # shared hieu_cau classification, imported here like the other planner
+    # readers of hieu_cau) may carry a glued Korean type name and/or
+    # particles on its Hangul side. Return the bare code side when the
+    # Hangul side is exactly that; otherwise None, so the token keeps
+    # matching only as written. Two boundaries (Hangul inside a code)
+    # never split, and a Hangul side that is not a type name plus
+    # particles never splits either.
+    from app.planner.hieu_cau import _la_ky_tu_hangul, _la_latin_so
+    bounds = []
+    for i in range(1, len(token)):
+        left, right = token[i - 1], token[i]
+        if (_la_latin_so(left) and _la_ky_tu_hangul(right)) or (
+                _la_ky_tu_hangul(left) and _la_latin_so(right)):
+            bounds.append(i)
+    if len(bounds) != 1:
+        return None
+    cut = bounds[0]
+    particles = _particle_names()
+    if _la_latin_so(token[cut - 1]):
+        hangul = token[cut:]
+        if _particles_only(hangul, particles):
+            return token[:cut]
+        for name in type_names:
+            if hangul.startswith(name) and _particles_only(
+                    hangul[len(name):], particles):
+                return token[:cut]
+        return None
+    hangul = token[:cut]
+    for name in type_names:
+        if hangul.endswith(name) and _particles_only(
+                hangul[:len(hangul) - len(name)], particles):
+            return token[cut:]
+    return None
+
+
 def _variants(query, type_tokens):
     variants = []
     for start in range(len(query)):
@@ -247,6 +323,15 @@ def _variants(query, type_tokens):
                 break
         if found:
             variants.append(query[start:])
+    type_names = {name_tokens[0] for name_tokens in type_tokens
+                  if len(name_tokens) == 1}
+    if type_names:
+        for pos, token in enumerate(query):
+            code = _glued_code(token, type_names)
+            if code:
+                variant = query[:pos] + (code,) + query[pos + 1:]
+                if variant not in variants:
+                    variants.append(variant)
     return variants
 
 

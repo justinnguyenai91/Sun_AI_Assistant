@@ -263,9 +263,10 @@
 
 # ============================================================ gan_day (13: vi 5 / en 4 / ko 4)
 # [bay_gio - n don_vi, bay_gio]; thang tru theo lich, ngay khong co thi lui ve ngay cuoi thang.
+# GS E472 #2: don_vi ngay tinh ca hom nay -> [bay_gio - (n-1) ngay, bay_gio] (vi du 3 ngay: 2026-10-19..2026-10-21).
 - {cau: "sản lượng 3 ngày gần đây", ngon_ngu: vi, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "3 ngày gần đây", don_vi: ngay, so_nguyen_van: "3 ngày"},
-   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
 - {cau: "lỗi 2 tuần gần đây", ngon_ngu: vi, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "2 tuần gần đây", don_vi: tuan, so_nguyen_van: "2 tuần"},
    ket_qua: {from: "2026-10-07", to: "2026-10-21"}}
@@ -282,7 +283,7 @@
    ket_qua: {from: "2026-11-15", to: "2027-01-15"}}
 - {cau: "output last 3 days", ngon_ngu: en, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "last 3 days", don_vi: ngay, so_nguyen_van: "3 days"},
-   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
 - {cau: "defects in the last 2 weeks", ngon_ngu: en, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "the last 2 weeks", don_vi: tuan, so_nguyen_van: "2 weeks"},
    ket_qua: {from: "2026-10-07", to: "2026-10-21"}}
@@ -295,7 +296,7 @@
    ket_qua: {from: "2026-02-28", to: "2026-03-31"}}
 - {cau: "최근 3일 생산량", ngon_ngu: ko, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "최근 3일", don_vi: ngay, so_nguyen_van: "3일"},
-   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
 - {cau: "최근 2주 불량", ngon_ngu: ko, kieu: gan_day,
    thoi_gian: {kieu: gan_day, nguyen_van: "최근 2주", don_vi: tuan, so_nguyen_van: "2주"},
    ket_qua: {from: "2026-10-07", to: "2026-10-21"}}

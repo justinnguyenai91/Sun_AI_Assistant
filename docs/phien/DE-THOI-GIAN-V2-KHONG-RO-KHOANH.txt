@@ -1,0 +1,13 @@
+KHOAN-THOI-GIAN-V2-KHONG-RO-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file (probe tam xoa truoc XONG).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+BOI CANH: KHOANH GUARD-DO-SAN cua ban (muc D cuoi): test_hieu_cau_thoi_gian HONG 9/23 — 4 ca pin van tay prompt cu (A, de rieng) + 5 ca 'v2' (ky_lich / gan_day / khoang / trong_ngay + ca_nguyen_van) ra 'khong_ro'. Hang D: chua biet test cu sai hay san pham hong.
+CAU HOI:
+1) Moi ca v2 (5): dau vao khung tg, ky vong test, ket qua that tren goc, duong ma (kieu_thoi_gian / hieu_cau ham + file:dong) dan toi 'khong_ro'.
+2) Phan loai tung ca: (A) test ghim hinh dang cu (luat da doi — ghi ma luat GS / commit ly do trong GS-QUYET-0411.md hoac docs) -> cap nhat ky vong; (B) san pham hong that (cau ro rang bi hoi lai / ra khong_ro) -> chi ra cho sua (file:dong, FILE SO HUU ca file), huong sua theo nguon chung, khong regex/bang moi trong .py; (D) khong du bang chung -> CAN-S2.
+3) Neu B: co chong voi GAN-DAY-PHU-LUC (M4, _doi_gan_day — luat E483: N don vi lich +1 ngay; so rong = ky tron truoc) khong? Ca gan_day trong v2 co duoc vong GAN-DAY giai quyet luon khong?
+4) Test du kien cho vong sua (vi/en/ko, hom nay co dinh).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang (ca | dau vao | ky vong | thuc te | duong | loai | de xuat), CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -123,7 +123,27 @@ don_vi_gio:
 don_vi_ngay:
   ngay: ['ngày', 'ngay', '일']
   thang: ['tháng', 'thang', '월']
-  nam: ['năm', 'nam', '년']
+  nam: ['năm', 'nam', '년', 'year']
+# English year-unit words, read only by the relative-year helper in
+# kieu_thoi_gian (the counted form 'N years ago'). The vi/ko units stay in
+# don_vi_ngay.nam above; the fixed relative forms stay in layer 1.
+don_vi_nam_en: ['years', 'year']
+# Past markers closing a past-year phrase, per unit language ('nam truoc',
+# 'years ago', 'year before', ko 'before'), read only by the relative-year
+# helper in kieu_thoi_gian. No marker word is written in code.
+dau_quay_lui_nam:
+  vi: ['trước', 'truoc']
+  en: ['ago', 'before']
+  ko: ['전']
+# Number words that can count a past-year phrase ('hai nam truoc', 'two
+# years ago'), per language, read only by the same helper. Only a word
+# from this list makes a word-counted phrase ask back; any other word
+# before the year unit (a preposition, a demonstrative, 'cung ky', 'the')
+# is not a count and the phrase falls through to the fixed layer-1 forms.
+tu_dem_nam:
+  vi: ['một', 'mot', 'hai', 'ba', 'bốn', 'bon', 'năm', 'nam', 'sáu', 'sau', 'bảy', 'bay', 'tám', 'tam', 'chín', 'chin', 'mười', 'muoi']
+  en: ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+  ko: ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열']
 thang_ten: {jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,
   jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
   oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12}

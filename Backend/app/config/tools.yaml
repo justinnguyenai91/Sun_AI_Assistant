@@ -205,7 +205,7 @@ tools:
     entity: mes_screen
     metrics: []
     desc: "So lieu DOC TREN MOT MAN HINH MES: nguoi dung neu man hinh bang ten menu hoac ma man hinh; chi doc dung man hinh do"
-    contract: "It returns values on one MES screen. Use it when a screen is named. Do not use it with no screen, because san_luong reports production instead."
+    contract: "It returns the values shown on one MES screen. Use it when the question names a screen by code (such as PP01010101), by menu name, or as the screen a value is shown on. Do not use it when no screen is named, because san_luong reports production figures from the underlying data instead. Write screen exactly as the user wrote it."
     requires_flag: HOI_MAN_HINH
     extra:
       screen: "the menu name or screen code exactly as the user wrote it"

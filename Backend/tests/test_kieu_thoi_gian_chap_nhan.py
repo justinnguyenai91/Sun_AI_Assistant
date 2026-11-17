@@ -245,9 +245,9 @@ VIET_TAY = [
      {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}),
     # ---- gan_day: tru lui theo lich
     ("gan_day 1 tuan", "gan_day", gan("1 tuần gần đây", "tuan", "1 tuần"), {}, {"from": "2026-10-14", "to": "2026-10-21"}),
-    ("gan_day 30 ngay qua thang", "gan_day", gan("30 ngày qua", "ngay", "30 ngày"), {}, {"from": "2026-09-21", "to": "2026-10-21"}),
+    ("gan_day 30 ngay qua thang", "gan_day", gan("30 ngày qua", "ngay", "30 ngày"), {}, {"from": "2026-09-22", "to": "2026-10-21"}),
     ("gan_day [bien 12->1] 3 ngay", "gan_day", gan("3 ngày gần đây", "ngay", "3 ngày"), {"hom_nay": "2027-01-02"},
-     {"from": "2026-12-30", "to": "2027-01-02"}),
+     {"from": "2026-12-31", "to": "2027-01-02"}),
     ("gan_day [bien qua nua dem] 2 gio luc 01:00", "gan_day", gan("2 giờ qua", "gio", "2 giờ"), {"bay_gio": "01:00"},
      {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "23:00", "gio_den": "01:00"}),
     ("gan_day chua so -> hoi lai", "gan_day", gan("vài ngày gần đây", "ngay", "vài ngày"), {}, {"hoi_lai": True}),

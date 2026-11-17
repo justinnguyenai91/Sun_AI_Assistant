@@ -1,0 +1,18 @@
+KHOAN-LIET-KE-SERIAL-SUA (M3) — vong SUA phan 1 theo KHOANH DAT (S2 17/11). Mot nhom (E84). 0$ (khong DO; S2 DO sau khi phan 2 co tools.yaml).
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP song + de nay).
+PHUONG AN (a) cua vong KHOANH: "liet ke serial da dem" = dem_serial + args.detail=true, KHONG cong cu moi, KHONG arg moi (detail da co trong hieu_cau._KHOA_ARGS va tool_selector._validate chuan hoa), KHONG doi app.py (nhanh dem da chuyen nguyen args + khung vao chay()).
+PHAN 1 (vong nay) — CHI Backend/app/adapters/dem_serial_service.py + test:
+ 1) Ham thuan liet_ke(...) dung CHUNG dieu kien loc voi dem() (trich phan loc ra 1 ham dung chung; dem() giu nguyen ket qua tung byte tren moi test hien co): DISTINCT theo nhan chuan hoa (_nhan), giu gio quet DAU TIEN; dong khong nhan (qty 1) = 1 dong rieng nhan rong; nhanh khong-co-nhan-nao -> moi luot 1 dong. BAT BIEN: len(rows) == so_serial da bao (ca nhanh khong nhan: == so_luot). MANUAL (serialQty>1), ngoai cua so, gio/so luong hong: loai nhu dem(). Cua so theo line (line_windows) nhu dem().
+ 2) Sap xep tang theo gio quet VN (_gio_vn), hoa theo nhan.
+ 3) Cot TRANG (whitelist), khong dump dong tho (commonCodeShift co email): serial, gio quet VN (HH:MM:SS), model (modelCode), PO (prodOrderNo), line (lineCode), tram (workstation, rong thi process). Khoa cot ky thuat tieng Anh; nhan hien thi KHONG them o columns.py (hotfix 4 giu) — ghi CAN-S2 neu thieu nhan.
+ 4) chay(): args.detail is True -> rows = bang chi tiet (cung items da tai cho luot dem, KHONG goi MES them, cung token nguoi hoi); chat_text = cac dong tom tat hien co (soan_tra_loi) KHONG doi. Tran 1.000 dong (GS E466 chot): vuot -> 1.000 dong dau theo gio + co bi_cat_chi_tiet=True trong ket qua (cau cat vi/en/ko de phan 2, KHONG viet cau trong dem_serial_service). Khong detail -> ket qua giong goc tung byte.
+ 5) KHONG log danh sach serial, KHONG log kem email.
+CAM: tools.yaml, khung_tra_loi.py (M2 giu — phan 2 sau M2 ap), app.py, tool_selector.py (M1), ontology/hieu_cau/kieu_thoi_gian, history/columns/response_blocks. Khong regex doc cau tho. Ngoai danh sach -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/adapters/dem_serial_service.py, Backend/tests/test_liet_ke_serial.py (moi), Backend/tests/run_all.py (+1 dong).
+TEST (stub rows viet tay, 0 MES/LLM): DISTINCT giu gio dau; sap xep; dong khong nhan; nhanh khong-nhan (rows==so_luot); MANUAL loai; ngoai cua so/gio hong loai; per-line window; tran 1.000 + co; detail khong co/false -> giong goc; chay() stub _fetch_all: dem 1 lan goi MES (detail khong them luot), token = token nguoi hoi; whitelist cot (khong commonCodeShift / email). /analyze stub phieu dem_serial detail=true (kieu test_b66_noi) -> planner_result.data N dong, chat_text giu so dem.
+Dot bien (ghi so do): bo DISTINCT; bo sap xep; gom MANUAL; loc gio UTC thay VN; dump dong tho; detail goi MES them 1 lan.
+GUARD (goc vs patch, cung lenh .venv): test_b66* , test_koen_serial_window (13/121 do san), test_b98_hour_range_spans, test_b98_synthesis*, test_scan_count*, test_pr_prompt_build. Ca do moi -> giai thich tung ca.
+PHAN 2 (vong sau, sau M2 ap tools.yaml/khung_tra_loi): extra.detail + cau contract dem_serial (+ ranh gioi truy_vet) ~+263 ky tu, khoa ds_chi_tiet_* vi/en/ko, DUYET PROMPT + DO. Khong lam o vong nay.
+XONG.txt: bang file:dong; test goc HONG -> patch DAT; dot bien; guard; dem() khong doi (chung minh); CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

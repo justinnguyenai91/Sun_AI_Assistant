@@ -1,0 +1,2015 @@
+"""B65-5 (tang 1) — lam sach yeu cau co cau truc ma LLM tra ve trong MOT luot bo chon.
+
+LLM chi duoc HIEU cau (loai cau, chu the, cong cu, chi so / chieu dang noi toi, cum ky va nha may nguyen van).
+Moi thu no tra ve deu la de nghi: ham nay giu lai phan kiem duoc tu cau nguoi dung + danh muc san co, con lai bo.
+
+Luat (chu SP H39=c, H41=b, H44=b; CLAUDE.md quy tac 5 "so lieu luon tu du lieu"):
+  - kind ngoai {data, about_result, gop_y, chat}, JSON hong, khong phai dict -> None: noi goi giu DUONG CU
+    (khong doan mot kind thay LLM).
+  - chu_the ngoai {san_xuat, he_thong, xa_giao, khong_ro} hoac sai kieu -> "khong_ro" (= hanh vi cu, khong ep
+    huong nao).
+  - cum_ky_nguyen_van / nha_may_nguyen_van phai la CHUOI CON cua cau (NFC, bo ky tu an, khong phan biet
+    hoa/thuong; so ca ban co dau lan ban bo dau vi nguoi dung hay go khong dau con LLM tra co dau), dai >= 3 ky tu
+    va dung tren ranh tu (dau / cuoi cum la Latin / so thi ky tu ke ben trong cau khong duoc la chu / so: "ang nay"
+    trong "thang nay" khong tinh). Dau / cuoi la chu Han / Han Quoc thi khong xet ranh (tieng Han dinh tro tu,
+    "지난달의"). Khong dat -> bo truong: LLM bia cum ky la nguon sai ky kho thay nhat. Chi mang theo nguyen van; doc ky la viec cua
+    time_expressions / B65-8.
+  - chi_so[] / chieu[]: moi phan tu phai la khoa metrics / dimensions cua ontology.yaml (doc qua domain_registry,
+    khong danh sach cung o day). Ngoai ontology -> bo phan tu.
+  - KHONG NHAN SO NAO TU LLM. Cu the:
+      * args chi giu khoa duoc phep (_KHOA_ARGS); khoa khac (vd "gia_tri": 50153) bo het.
+      * Ma line / model / equipment chi toan chu so (sau khi bo dau cach, dau cham, phay, gach) -> bo: do la
+        mot con so LLM chen vao, khong phai ma.
+      * top va phep_tinh.muc_tieu chi giu khi CHINH so do co trong cau nguoi dung ("top 5", "muc tieu 95%").
+      * from / to tu LLM bo HAN: B65-8 la chu doc ky (tu cau), LLM chi mang cum_ky_nguyen_van.
+      * factory chi giu khi cau neu dung nha may do (ten / ma, co / khong dau — thuc_the.nha_may_trong_cau) hoac
+        trung nha may ngu canh (ctx factory_code); LLM tu dien nha may khac -> bo.
+      * Truong chuoi khac (tool, chu_the...) la ten trong danh muc -> so le khong bao gio khop.
+  - Kieu sai (list thay chuoi, None, bool, so) -> bo truong do, khong nem loi. Truong thua bo qua.
+
+Ket qua (dict): kind, chu_the, args{}, va khi kiem duoc: tool, chi_so[], chieu[], cum_ky_nguyen_van,
+nha_may_nguyen_van, phep_tinh{}, tham_chieu_cau_truoc. Truong bi bo thi VANG MAT (khong de None) de noi goi
+chi can `"x" in kq`.
+
+Chi dung stdlib + module san co. Ham thuan (doc ontology / tools.yaml qua bo nho dem cua module do).
+"""
+import bisect
+import contextvars
+import functools
+import json
+import logging
+import re
+from datetime import datetime
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
+
+from app.dw.mo_hinh_mien import ten_chuan
+from app.planner import chi_so as _cs
+
+logger = logging.getLogger(__name__)
+
+KIND = ("data", "about_result", "gop_y", "chat")
+# B65-5 L2a: cach_dung = hoi cach dung / thao tac ("huong dan tra hang") — khong phai cau du lieu
+CHU_THE = ("san_xuat", "he_thong", "xa_giao", "cach_dung", "khong_ro")
+_KHOA_ARGS = ("factory", "group_by", "line", "model", "equipment", "top", "detail", "chi_so", "list", "parent")
+# Ma that (CAS01-110, STATOR, MD-2201...) ngan hon nhieu; dai hon la van ban rac
+_MA_TOI_DA = 80
+_CUM_TOI_DA = 200
+# Cum 1 ky tu ("t") gan nhu cau nao cung chua -> khong chung minh duoc LLM doc tu cau. B65-5 L2a: 2 ky tu nhan
+# ("T9", "Q4", "어제", ma "G5") — ranh tu van chan "th" trong "thang"
+_CUM_TOI_THIEU = 2
+# Chu Han / kana / Hangul: viet dinh tro tu, khong co ranh tu bang dau cach -> khong xet ranh o dau / cuoi do
+_KHONG_CACH = re.compile("[ᄀ-ᇿ぀-ヿ㄰-㆏㐀-鿿가-힯]")
+# Am tiet Hangul (eojeol tieng Han: goc + tro tu viet dinh)
+_HANGUL = re.compile("[\uac00-\ud7a3]")
+_TOP_TOI_DA = 100
+# Ky tu an hay lot vao cau dan tu Excel / web / Zalo: bo han (ZWSP...) hoac doi thanh dau cach (NBSP...)
+_AN_BO = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"), None)
+_AN_CACH = {ord(c): " " for c in "\u00a0\u202f\u2009\u2007\t\r\n"}
+_KHOANG = re.compile(r"\s+")
+# Ma toan so: chu so cung dau ngan cach / gach, khong co chu cai
+_TOAN_SO = re.compile(r"^[\d\s.,\-_/+%]+$")
+# Cum so trong cau: bat dau bang chu so, toi da 40 ky tu so / ngan cach (co tran -> khong ReDoS)
+_CUM_SO = re.compile(r"\d[\d.,% ]{0,40}")
+# B65-5 L2a: top / muc_tieu chi nhan so DUNG CANH tu khoa (tren cau da bo dau): "top 5", "상위 3", "muc tieu 95",
+# "target: 90", hoac so dinh "%" ("95%") cho muc tieu. So o noi khac trong cau ("thang 5", "line 15") khong tinh.
+_SO_TOP_RE = re.compile(r"(?<!\w)(?:top|bottom|상위|하위)\s{0,3}(\d[\d.,]{0,20})")
+_SO_MUC_TIEU_RE = re.compile(
+    r"(?<!\w)(?:muc\s+tieu|chi\s+tieu|ke\s+hoach|target|goal|kpi|목표)\s{0,3}(?:la|=|:|of|is)?\s{0,3}(\d[\d., ]{0,40})")
+_SO_PHAN_TRAM_RE = re.compile(r"(\d[\d.,]{0,20})\s{0,2}%")
+
+
+# ------------------------------------------------------------------ chuan hoa chuoi
+def _chuan(s: str) -> str:
+    """Dang so khop chuoi con. GS E131: chuan hoa chi o mo_hinh_mien
+    (ten_chuan) — file nay khong tu chuan hoa nua."""
+    return ten_chuan(s)
+
+
+def _bo_dau(s: str) -> str:
+    """Ban bo dau cua _chuan (d gach -> d), qua ten_chuan cua mo_hinh_mien (GS E131)."""
+    return ten_chuan(s, strip_diacritics=True)
+
+
+# Cum ngan hon nguong nay chi khop tren cau CON DAU: "ca" khong duoc khop "cả", "to" khong khop "tổ" (B65-5 tester).
+# Cum dung 2 ky tu phai la nguyen mot tu ke ca chu Han / Nhat: "산량" khong duoc la manh giua "생산량".
+_CUM_NGAN = 3
+# Cau goc da chuan hoa nhung GIU chu hoa (dat o _kiem / kiem_khung): nguyen_van tra ve la DOAN THAT trong cau theo vi
+# tri khop, khong phai chu cua LLM. Lech (cau khac / do dai khac) -> dung ban chuan (chu thuong).
+_CAU_HOA: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("hieu_cau_cau_hoa", default=None)
+
+
+class _Neo(NamedTuple):
+    """BAI 40 SUA 3: nguyen_van NEO vao cau goc — doan that + MOI vi tri (dau, cuoi) cua no tren cau_chuan (cung toa do
+    voi cau_bo_dau khi khop ban bo dau). Moi kiem ngu canh (nguong, cua_toi, ma toan so) doc CAU tai cac vi tri nay,
+    khong xet nv tach roi cau, khong do lai nv khap cau."""
+    nv: str
+    vi_tri: Tuple[Tuple[int, int], ...]
+
+
+def _neo(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[_Neo]:
+    """Gia tri LLM tra la chuoi con cua cau (tren ranh tu) -> _Neo; khong neo duoc -> None (truong bi bo, khong doan)."""
+    if not isinstance(gia_tri, str):
+        return None
+    g = _chuan(gia_tri)
+    if len(g) < _CUM_TOI_THIEU or len(g) > _CUM_TOI_DA:
+        return None
+    ms = _cac_khop_ranh_tu(g, cau_chuan)
+    if not ms and len(g) >= _CUM_NGAN:
+        ms = _cac_khop_ranh_tu(_bo_dau(g), cau_bo_dau)
+    if not ms:
+        return None
+    nv = _doan_that(ms[0], cau_chuan, cau_bo_dau)
+    return _Neo(nv, tuple((m.start(), m.end()) for m in ms)) if nv else None
+
+
+def _la_chuoi_con(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """Gia tri LLM tra la chuoi con cua cau -> doan that trong cau (theo vi tri khop); khong -> None."""
+    neo = _neo(gia_tri, cau_chuan, cau_bo_dau)
+    return neo.nv if neo else None
+
+
+def _joined_phrase_span(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """A period phrase the model joined from words of the question that another word separates (3.1, GS E195 DO).
+
+    '오늘 오후 7시부터 지금까지' out of '오늘 TMS 오후 7시부터 지금까지 생산량': the phrase
+    is not one substring, so the whole period was dropped although every word is
+    the user's own. Each word must anchor on its own (word boundary, as _neo), in
+    order; the tightest window over the question is returned, separating words
+    included, so the kept phrase is still a real span of the question. A
+    separating word carrying a digit refuses the window: it may belong to the
+    period itself, and leaving it out of the phrase would change the period."""
+    if not isinstance(gia_tri, str):
+        return None
+    g = _chuan(gia_tri)
+    words = g.split()
+    if len(words) < 2 or len(g) > _CUM_TOI_DA or any(len(w) < _CUM_TOI_THIEU for w in words):
+        return None
+    for cau, ws in ((cau_chuan, words), (cau_bo_dau, [_bo_dau(w) for w in words])):
+        if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+            break  # positions on the accent-free copy do not map back to the question
+        hits = [_cac_khop_ranh_tu(w, cau) for w in ws]
+        if not all(hits):
+            continue
+        best = None
+        for m0 in hits[0]:
+            spans, pos = [(m0.start(), m0.end())], m0.end()
+            for ms in hits[1:]:
+                nxt = next((m for m in ms if m.start() >= pos), None)
+                if nxt is None:
+                    spans = None
+                    break
+                spans.append((nxt.start(), nxt.end()))
+                pos = nxt.end()
+            if spans is None:
+                continue
+            gaps = [cau[a[1]:b[0]] for a, b in zip(spans, spans[1:])]
+            if any(ch.isdigit() for gap in gaps for ch in gap):
+                continue
+            if best is None or spans[-1][1] - spans[0][0] < best[1] - best[0]:
+                best = (spans[0][0], spans[-1][1])
+        if best is not None:
+            hoa = _CAU_HOA.get()
+            goc = hoa if isinstance(hoa, str) and len(hoa) == len(cau_chuan) and hoa.lower() == cau_chuan else cau_chuan
+            return goc[best[0]:best[1]].strip() or None
+    return None
+
+
+def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+        return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
+    hoa = _CAU_HOA.get()
+    goc = hoa if isinstance(hoa, str) and len(hoa) == len(cau_chuan) and hoa.lower() == cau_chuan else cau_chuan
+    return goc[m.start():m.end()].strip() or None
+
+
+def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
+    """Moi match cua g trong cau tren ranh tu. Mot regex (chuoi da escape + lookaround) -> tuyen tinh.
+    Cum dung 2 ky tu luon can ranh tu hai dau, ke ca chu khong cach. BAI 40 SUA 4 bo sung: cum 2 ky tu ket thuc bang
+    Hangul khop DAU mot eojeol va phan duoi eojeol la chuoi tro tu (ontology.khung.tro_tu_han) cung la ranh phai:
+    "어제는", "오늘은", "어제부터는"; "생산량" (duoi "량" khong la tro tu) van khong cho "생산"."""
+    hai = len(g) == 2
+    trai = "" if _KHONG_CACH.match(g[0]) and not hai else r"(?<!\w)"
+    phai = "" if _KHONG_CACH.match(g[-1]) and not hai else r"(?!\w)"
+    if hai and _HANGUL.match(g[-1]):
+        tro = _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
+        phai = r"(?=%s(?!\w))" % tro if tro else phai
+    elif phai:
+        # E158-B102: a Latin/digit token ending where a Korean particle
+        # attaches ("DJVN은요?") is the same boundary shape as the 2-char
+        # Hangul case above: the particle belongs to the eojeol, so (?!\w)
+        # alone rejects it although the token ends there. A non-particle
+        # Hangul syllable after the token still rejects, as before.
+        tro = tro_tu_han_nhom()
+        phai = r"(?=%s(?!\w))" % tro if tro else phai
+    return list(re.finditer(trai + re.escape(g) + phai, cau))
+
+
+def moc_thoi_gian_them() -> Tuple[str, ...]:
+    """BAI59-dong: tu moc thoi gian tieng Han (nguyen token) tang thoi gian chua giai thanh khoang ngay,
+    doc tu ontology.khung.moc_thoi_gian_them (nguon tu vung Han duy nhat duoc ratchet cho phep)."""
+    return tuple(_chuoi_list(_khung_ontology().get("moc_thoi_gian_them")))
+
+
+def tro_tu_han_nhom() -> str:
+    """BAI 45: MOT nguon tro tu Han cho moi noi (ranh tu o day, dau_hieu_ca "1조는", time_expressions "라인은"):
+    nhom regex chuoi tro tu doc tu ontology.khung.tro_tu_han (bo nho dem theo noi dung danh sach)."""
+    return _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
+
+
+@functools.lru_cache(maxsize=8)
+def _tro_tu_han(tu: Tuple[str, ...]) -> str:
+    """tro_tu_han -> MOT nhom regex "khong co / mot chuoi tro tu" (ghep duoc: "에서는", "까지도"); rong -> ""."""
+    cac = sorted({_chuan(t) for t in tu if _chuan(t)}, key=len, reverse=True)
+    return "(?:%s)*" % "|".join(re.escape(t) for t in cac) if cac else ""
+
+
+def _dat_cau_hoa(cau: Any) -> None:
+    # GS E131: khong tu chuan hoa Unicode o file nay. Cau vao dang tach dau
+    # se lech do dai voi cau_chuan va _doan_that tu lui ve ban chuan.
+    t = (cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
+    _CAU_HOA.set(_KHOANG.sub(" ", t).strip())
+
+
+def _so_trong_cau(cau_chuan: str) -> Set[float]:
+    """Moi con so nguoi dung go: tung manh va moi doan manh lien nhau ("50 153" -> 50, 153, 50153)."""
+    out: Set[float] = set()
+    for m in _CUM_SO.finditer(cau_chuan):
+        manh = [x.strip(".,") for x in m.group(0).split(" ") if x.strip(".,%")]
+        manh = manh[:8]
+        for i in range(len(manh)):
+            for j in range(i + 1, len(manh) + 1):
+                v = _cs.so("".join(manh[i:j]))
+                if v is not None:
+                    out.add(v)
+    return out
+
+
+def _so_canh(cau_bo_dau: str, *mau: "re.Pattern") -> Set[float]:
+    """So nguoi dung go DUNG CANH tu khoa (nhom 1 cua tung mau) — cung cach doc manh nhu _so_trong_cau."""
+    out: Set[float] = set()
+    for m_re in mau:
+        for m in m_re.finditer(cau_bo_dau):
+            out |= _so_trong_cau(m.group(1))
+    return out
+
+
+def _co_so(v: Any, so_cau: Set[float]) -> Optional[float]:
+    if isinstance(v, bool):
+        return None
+    f = _cs.so(v)
+    if f is None:
+        return None
+    return f if any(abs(f - x) < 1e-9 for x in so_cau) else None
+
+
+# ------------------------------------------------------------------ danh muc san co
+def _khoa_ontology(nhom: str) -> Set[str]:
+    """Khoa metrics / dimensions cua ontology.yaml qua registry dang dung (mot nguon voi parse_metrics)."""
+    try:
+        from .domain_registry import get_registry
+
+        doc = getattr(get_registry(), "_doc", None) or {}
+        muc = doc.get(nhom) or {}
+        return {str(k) for k in muc} if isinstance(muc, dict) else set()
+    except Exception:
+        logger.exception("[HieuCau] khong doc duoc ontology.%s", nhom)
+        return set()
+
+
+def _loc_danh_sach(v: Any, cho_phep: Set[str]) -> Optional[List[str]]:
+    """List chuoi -> phan tu co trong danh muc (giu thu tu, bo trung). Khong phai list -> None (bo truong)."""
+    if not isinstance(v, list):
+        return None
+    thap = {k.lower(): k for k in cho_phep}
+    out: List[str] = []
+    for x in v[:20]:
+        if not isinstance(x, str):
+            continue
+        k = thap.get(x.strip().lower())
+        if k and k not in out:
+            out.append(k)
+    return out
+
+
+def _ma(v: Any) -> Optional[str]:
+    if not isinstance(v, str):
+        return None
+    # Bo ky tu an TRUOC khi kiem: "5<ZWSP>0153" van la mot con so LLM chen, khong phai ma
+    s = v.translate(_AN_BO).translate(_AN_CACH).strip()
+    # Ma that luon co chu cai; khong co chu nao ("50153", "(12)", "#5") = so LLM chen
+    if not s or len(s) > _MA_TOI_DA or _TOAN_SO.match(s) or not any(c.isalpha() for c in s):
+        return None
+    return s.upper()
+
+
+def _nha_may_duoc_phep(cau: str) -> Set[str]:
+    """Ma API nha may ma cau neu (ten / ma, co / khong dau). Loi doc -> tap rong.
+    E138-R1 V3: chi ten trong cau; nha may ngu canh di vao ham quyet dinh
+    chung (scope_filters.resolve_turn_factory) dang `known`."""
+    out: Set[str] = set()
+    try:
+        from .thuc_the import nha_may_trong_cau
+
+        out |= {str(x).upper() for x in (nha_may_trong_cau(cau).get("ma") or [])}
+    except Exception:  # noqa: BLE001 — registry hong: khong co bang chung tu cau -> tap rong
+        logger.exception("[HieuCau] khong doc duoc nha may trong cau")
+    return out
+
+
+def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Optional[dict] = None, span: Any = None) -> Dict[str, Any]:
+    from .factory_registry import api_code
+    from .scope_filters import is_factory_code, resolve_turn_factory
+    from .tool_selector import HOI_SAU_CHI_SO
+
+    out: Dict[str, Any] = {}
+    if not isinstance(v, dict):
+        return out
+    fac = v.get("factory")
+    if isinstance(fac, str) and is_factory_code(fac):
+        f = fac.strip().upper()
+        # E138-R1 V3: the ONE factory rule (scope_filters.resolve_turn_factory).
+        # The ticket factory counts when its span is in the question, or the
+        # factory is already known this turn (named in the question / session).
+        _spans = span if isinstance(span, (list, tuple)) else [span]
+        _cau_chuan = _chuan(cau)
+        _cau_bo_dau = _bo_dau(_cau_chuan)
+        _span_ok = any(isinstance(x, str) and x.strip() and _la_chuoi_con(x, _cau_chuan, _cau_bo_dau) is not None for x in _spans)
+        _fc_ctx = (ctx or {}).get("factory_code")
+        _known = [api_code(_fc_ctx).upper()] if isinstance(_fc_ctx, str) and _fc_ctx.strip() else []
+        # The shared rule returns the factory to use (candidate, or the first
+        # known one); _args keeps the ticket factory only when the rule returns
+        # the ticket factory itself — a known session factory must never make
+        # an unrelated ticket factory count (old rule: candidate in mentions
+        # or equal to the context factory).
+        if resolve_turn_factory(api_code(f).upper(), _span_ok or api_code(f).upper() in _nha_may_duoc_phep(cau), _known) == api_code(f).upper():
+            out["factory"] = f
+        else:
+            logger.info("[HieuCau] bo factory %s: cau / ngu canh khong neu", f)
+    # from / to: khong doc (B65-8 doc ky tu cau); co trong v thi roi vao nhanh "bo khoa ngoai danh muc" duoi
+    gb = v.get("group_by")
+    gb = [gb] if isinstance(gb, str) else gb
+    gb = _loc_danh_sach(gb, chieu_ok)
+    if gb:
+        out["group_by"] = gb[:2]   # template chi ho tro toi da 2 chieu (nhu tool_selector._validate)
+    for k in ("line", "model", "equipment"):
+        m = _ma(v.get(k))
+        if m:
+            out[k] = m
+    top = _co_so(v.get("top"), so_cau)
+    if top is not None and top == int(top) and 0 < top <= _TOP_TOI_DA:
+        out["top"] = int(top)
+    det = v.get("detail")
+    if det is True or (isinstance(det, str) and det.strip().lower() in ("true", "1", "yes")):
+        out["detail"] = True
+    cs = v.get("chi_so")
+    if isinstance(cs, str) and cs.strip().lower() in HOI_SAU_CHI_SO:
+        out["chi_so"] = cs.strip().lower()
+    # E138-R3: catalogue listing parameters (danh_muc contract). list is a
+    # fixed level word; parent is the parent-node phrase the model copied
+    # from the question, kept as written (the service resolves it).
+    lv = v.get("list")
+    if isinstance(lv, str) and lv.strip().lower() in ("line", "tram", "may"):
+        out["list"] = lv.strip().lower()
+    cha = v.get("parent")
+    if isinstance(cha, str):
+        cha = cha.translate(_AN_BO).translate(_AN_CACH).strip()
+        if cha and len(cha) <= 120:
+            out["parent"] = cha
+    bo = [k for k in v if k not in _KHOA_ARGS]
+    if bo:
+        logger.info("[HieuCau] bo khoa args ngoai danh muc: %s", ", ".join(str(k)[:40] for k in bo[:10]))
+    return out
+
+
+def _phep_tinh(v: Any, so_cau: Set[float]) -> Optional[dict]:
+    from .tool_selector import _spec_phep_tinh
+
+    if not isinstance(v, dict):
+        return None
+    spec = _spec_phep_tinh(v)
+    if spec and "muc_tieu" in spec and _co_so(spec["muc_tieu"], so_cau) is None:
+        # muc tieu LLM tu dat (khong co trong cau) la so bia -> bo ca spec nhu kiem_spec bo khi sai mot truong
+        logger.info("[HieuCau] bo phep tinh: muc_tieu khong co trong cau")
+        return None
+    return spec
+
+
+# ------------------------------------------------------------------ cua vao
+def kiem_yeu_cau(obj: Any, cau: Any, ctx: Optional[dict] = None) -> Optional[Dict[str, Any]]:
+    """JSON LLM (dict hoac chuoi JSON) + cau nguoi dung -> yeu cau da lam sach, hoac None (giu duong cu).
+
+    ctx: ngu canh phien; chi doc factory_code (nha may ngu canh duoc phep giu trong args.factory). Bu nha may /
+    ky ngu canh van la viec cua tool_selector._validate. Khong bao gio nem loi voi dau vao rac.
+    """
+    try:
+        return _kiem(obj, cau, ctx or {})
+    except Exception:
+        logger.exception("[HieuCau] loi khi lam sach -> giu duong cu")
+        return None
+
+
+def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
+    if isinstance(obj, (str, bytes)):
+        try:
+            obj = json.loads(obj)
+        except (ValueError, TypeError):
+            return None
+    if not isinstance(obj, dict):
+        return None
+    kind = obj.get("kind")
+    if not isinstance(kind, str) or kind.strip().lower() not in KIND:
+        return None
+    kind = kind.strip().lower()
+    ct = obj.get("chu_the")
+    ct = ct.strip().lower() if isinstance(ct, str) else ""
+    out: Dict[str, Any] = {"kind": kind, "chu_the": ct if ct in CHU_THE else "khong_ro"}
+
+    cau_s = cau if isinstance(cau, str) else ""
+    _dat_cau_hoa(cau_s)
+    cau_chuan = _chuan(cau_s)
+    cau_bo_dau = _bo_dau(cau_chuan)
+    # B65-5 L2a: top / muc_tieu chi tu so dung canh tu khoa (khong phai moi so trong cau)
+    so_top = _so_canh(cau_bo_dau, _SO_TOP_RE)
+    so_muc_tieu = _so_canh(cau_bo_dau, _SO_MUC_TIEU_RE, _SO_PHAN_TRAM_RE)
+    metric_ok, chieu_ok = _khoa_ontology("metrics"), _khoa_ontology("dimensions")
+
+    tool = obj.get("tool")
+    if isinstance(tool, str) and tool.strip():
+        from .tool_selector import tool_by_name
+
+        t = tool_by_name(tool)
+        if t:
+            out["tool"] = t["name"]
+    out["args"] = _args(obj.get("args"), so_top, chieu_ok, cau_s, ctx, obj.get("nha_may_nguyen_van"))
+    for k, ok in (("chi_so", metric_ok), ("chieu", chieu_ok)):
+        ds = _loc_danh_sach(obj.get(k), ok)
+        if ds is not None:
+            out[k] = ds
+    for k in ("cum_ky_nguyen_van", "nha_may_nguyen_van"):
+        g = _la_chuoi_con(obj.get(k), cau_chuan, cau_bo_dau)
+        if g:
+            out[k] = g
+        elif obj.get(k) not in (None, ""):
+            logger.info("[HieuCau] bo %s: khong phai chuoi con cua cau", k)
+    if kind != "chat":
+        spec = _phep_tinh(obj.get("phep_tinh"), so_muc_tieu)
+        if spec:
+            out["phep_tinh"] = spec
+    tc = obj.get("tham_chieu_cau_truoc")
+    if isinstance(tc, bool):
+        out["tham_chieu_cau_truoc"] = tc
+    return out
+
+
+# ------------------------------------------------------------------ B65-5 L2a: khung hieu cau
+# LLM tra them object con "khung" trong CUNG luot tool_select (truong cu kind/tool/args/missing/phep_tinh giu nguyen
+# cho _validate). kiem_khung gop tool/args cu voi khung roi goi hop dong cu (_kiem), sau do kiem cac truong moi theo
+# khoi `khung:` cua ontology.yaml. Truong sai -> bo DUNG truong do (khong bo ca khung), tru loai_cau sai -> None.
+_DOI_TUONG_TOI_DA = 5
+# chua_hieu kinds come from ontology.khung.chua_hieu_loai (see _chua_hieu). 
+# B65-5 schema: loai cau chi khung co -> kind dua vao hop dong cu (_kiem) de kiem tool / args / phep_tinh, roi tra
+# lai loai_cau that. Ten phai co ca o day (cach kiem) LAN trong ontology.khung.loai_cau_them (danh muc).
+_KIND_THAY = {"khai_bao": "chat", "lenh_nguong": "data"}
+# So ca dung tron trong khoa danh muc ("ca_2", "ca_2_12h" -> 2; "12h" khong tinh) va trong nguyen_van ("ca 2", "2조";
+# "12h" / "8 tiếng" khong tinh)
+_SO_KHOA = re.compile(r"(?<![a-z0-9])([1-9])(?![0-9h])")
+_SO_LE = re.compile(r"(?<![\d.,])([1-9])(?![\d.,]?\d|\s*(?:h|gio|giờ|tieng|tiếng|시간)(?!\w))")
+# Ma nhan / lo / serial toan so: chu so, co the noi bang gach ("2410-0001"); khong dau cham / phay (do la so luong)
+_MA_SO = re.compile(r"\d+(?:-\d+)*")
+# Nguong "1.500" / "1,500": mot dau cham / phay + dung 3 chu so — nghin VN hay thap phan EN, khong chac (BAI 40 SUA:
+# chi o lenh_nguong, khong doi chi_so.so)
+_SO_MO_HO = re.compile(r"\d{1,3}[.,]\d{3}")
+# Mot cum so cua nguong: "80", "95,5", "1.234.567", "1 500" (nhom nghin bang khoang trang: dung 3 chu so), kem "%"
+_CUM_NGUONG = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)*(?: \d{3}(?![\d.,]))*)(?![\w.,]*\d)(?:\s?%)?")
+# BAI 40 SUA 2: cung cum do nhung KHONG ghep nhom nghin bang khoang trang ("line 3 100%" la "3" va "100%", khong 3100)
+_CUM_DON = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)*)(?![\w.,]*\d)(?:\s?%)?")
+# BAI 40 SUA 4: MOT dinh nghia dau ngan cach ma / so, moi kiem doc tu day (khong viet cung "-" o noi dung).
+# _GACH: gach noi / dau tru / gach dai. Ranh ma toan so = _GACH + "/" + ":" ("12345-6", "12345–6", "12345/6" ->
+# "12345" la manh). Truoc mot nguong, _GACH sat so hoac tach bang khoang trang ("-5", "dưới – 5") -> am hay khoang?
+# -> bo; "/" / ":" truoc nguong khong tinh ("OEE: 80%").
+_GACH = "-−–—"
+_DAU_RANH_MA = _GACH + "/:"
+_RANH_MA = frozenset(_DAU_RANH_MA)
+_LOP_RANH_MA = "[" + re.escape(_DAU_RANH_MA) + "]"
+# Ranh co khoang trang noi sang cum so khac ("24100 - 00012"): sau cum (match tai m.end()) / truoc cum (search toi m.start())
+_RANH_MA_CACH_SAU = re.compile(r"(?:\s+%s\s*|%s\s+)\d" % (_LOP_RANH_MA, _LOP_RANH_MA))
+_RANH_MA_CACH_TRUOC = re.compile(r"\d(?:\s+%s\s*|%s\s+)$" % (_LOP_RANH_MA, _LOP_RANH_MA))
+_GACH_TRUOC = re.compile("[" + re.escape(_GACH) + r"]\s*$")
+# BAI 40 SUA 4: xet lan can mot vi tri chi trong cua so ngan (tu so sanh + tu dem, dau ngan cach, don vi), khong quet
+# ca tien to / hau to cua cau -> moi kiem O(1) theo do dai cau, ca bai tuyen tinh. Cau da chuan hoa (_chuan gop khoang).
+_CUA_SO = 64
+
+
+def _khung_ontology() -> dict:
+    """Khoi `khung:` cua ontology.yaml qua registry dang dung. Thieu / hong -> {} (moi truong moi bi bo, an toan)."""
+    try:
+        from .domain_registry import get_registry
+
+        k = (getattr(get_registry(), "_doc", None) or {}).get("khung")
+        return k if isinstance(k, dict) else {}
+    except Exception:
+        logger.exception("[HieuCau] khong doc duoc ontology.khung")
+        return {}
+
+
+def _chuoi_list(v: Any) -> List[str]:
+    return [str(x) for x in v] if isinstance(v, list) else []
+
+
+def _ma_toan_so(neo: _Neo, loai: str, cfg: Any, cau_chuan: str) -> bool:
+    """Ma nhan / lo / serial toan so: chi khi loai nam trong cfg.loai, >= cfg.so_toi_thieu chu so va TAI MOI vi tri neo
+    nv la TRON mot cum so trong cau (khong la manh cua "1.234.567" / "50153" / "24100 - 00012"). Thieu cfg -> False
+    (luat cu: bo moi ma toan so)."""
+    nv = neo.nv
+    if not isinstance(cfg, dict) or loai not in _chuoi_list(cfg.get("loai")):
+        return False
+    toi_thieu = cfg.get("so_toi_thieu")
+    if isinstance(toi_thieu, bool) or not isinstance(toi_thieu, int) or toi_thieu < 1:
+        return False
+    if not _MA_SO.fullmatch(nv) or sum(c.isdigit() for c in nv) < toi_thieu:
+        return False
+    tron = {m.span(): m for m in re.finditer(r"(?<![\w.,])" + re.escape(nv) + r"(?!\w|[.,]\d)", cau_chuan)}
+    # moi vi tri neo deu phai la tron mot cum (vi tri nao khong qua regex tron -> manh)
+    if not neo.vi_tri or any(vt not in tron for vt in neo.vi_tri):
+        return False
+    for m in (tron[vt] for vt in neo.vi_tri):
+        # Ranh ma sat cum ("24100-00012", "12345-A", "12345–6", "12345/6") hoac cach khoang toi cum so khac
+        # ("24100 - 00012") -> manh. BAI 40 SUA 4: mot tap _RANH_MA; truoc cum chi xet cua so _CUA_SO (khong cat tien to)
+        if cau_chuan[m.start() - 1:m.start()] not in _RANH_MA and cau_chuan[m.end():m.end() + 1] not in _RANH_MA:
+            if not _RANH_MA_CACH_SAU.match(cau_chuan, m.end()) and not _RANH_MA_CACH_TRUOC.search(
+                    cau_chuan, max(0, m.start() - _CUA_SO), m.start()):
+                continue
+        return False
+    return not _la_ngay(nv)
+
+
+def _la_ngay(nv: str) -> bool:
+    """nv tron la mot moc ngay ("2024-10-21") -> khong phai ma lo. Dung bo doc thoi gian chung, khong regex rieng."""
+    try:
+        from app.dw.gio_vn import hom_nay
+        from app.planner.time_expressions import hieu_thoi_gian
+        if any(x.get("loai") == "moc" and tuple((x.get("span") or (0, 0))[:2]) == (0, len(nv))
+               for x in hieu_thoi_gian(nv, hom_nay())):
+            return True
+    except Exception:  # noqa: BLE001 — khong doc duoc thi khong chan
+        pass
+    # BAI 40 SUA 2: bo doc thoi gian chung chua doc "21-10-2024" (dd-mm-yyyy) — ngay that (thang <= 12) thi khong la lo
+    try:
+        datetime.strptime(nv, "%d-%m-%Y")
+        return True
+    except ValueError:
+        return False
+
+
+def _co_tu_toi(nv: str, toi: List[str], cau_co_dau: bool = False) -> bool:
+    """nguyen_van "cua toi" chua mot tu xung ho ngoi thu nhat (ontology.khung.tham_chieu_toi), nguyen tu.
+    BAI 40 SUA: cau CO dau thi so CO dau ("của anh Minh" khong la "mình", "line to nhất" khong la "tớ"). Cau khong dau
+    ("line cua toi") moi so ban bo dau cua tu xung ho, va bo qua ban bo dau chi 2 ky tu ("tớ" -> "to" la tieng Anh)."""
+    c = _chuan(nv)
+    for t in toi:
+        t = _chuan(t)
+        if not t:
+            continue
+        if _khop_ranh_tu2(t, c):
+            return True
+        b = _bo_dau(t)
+        if not cau_co_dau and b != t and len(b) > 2 and _khop_ranh_tu2(b, c):
+            return True
+    return False
+
+
+def _ten_hay_moc(neo: _Neo, toi: List[str], cau_bo_dau: str) -> bool:
+    """BAI 40 SUA 2: cau khong dau, tu xung ho chi khop ban bo dau ma TRONG CAU dung sau danh xung / tu moc
+    (ontology.khung.tham_chieu_toi_khong_truoc): "anh minh" la ten, "ca toi" la "ca tới" -> khong la "cua toi".
+    BAI 40 SUA 3: xet tu dung truoc TAI vi tri cua tu xung ho trong doan neo (khong do khap cau: "line cua toi tuan toi"
+    van la "cua toi"). True khi co vi tri neo ma MOI tu xung ho trong doan deu la ten / moc."""
+    truoc = {_chuan(str(w)) for w in _chuoi_list(_khung_ontology().get("tham_chieu_toi_khong_truoc")) if str(w).strip()}
+    if not truoc:
+        return False
+    bs = [b for b in (_bo_dau(_chuan(t)) for t in toi) if len(b) > 2]
+    for dau, cuoi in neo.vi_tri:
+        cac = [dau + m.start() for b in bs
+               for m in re.finditer(r"(?<!\w)" + re.escape(b) + r"(?!\w)", cau_bo_dau[dau:cuoi])]
+        if cac and all(_tu_truoc(cau_bo_dau, i) in truoc for i in cac):
+            return True
+    return False
+
+
+def _tu_truoc(cau: str, i: int) -> str:
+    """Tu dung ngay truoc vi tri i trong cau, cach i it nhat mot khoang trang ("" neu khong co). BAI 40 SUA 4: lui tu i
+    qua khoang trang roi qua chu cua tu — chi doc dung tu do, khong quet ca tien to cau[:i]."""
+    j = i
+    while j > 0 and cau[j - 1].isspace():
+        j -= 1
+    k = j
+    while k > 0 and (cau[k - 1].isalnum() or cau[k - 1] == "_"):
+        k -= 1
+    return cau[k:j] if j < i else ""
+
+
+def _khop_ranh_tu2(t: str, c: str) -> bool:
+    # Ranh tu ca hai dau KE CA chu Han: "제" khong duoc khop trong "제품"
+    return re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", c) is not None
+
+
+def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_so: Any = None,
+               toi: Optional[List[str]] = None) -> List[dict]:
+    out: List[dict] = []
+    for x in v[:20] if isinstance(v, list) else []:
+        if not isinstance(x, dict):
+            continue
+        loai = x.get("loai")
+        loai = loai.strip().lower() if isinstance(loai, str) else ""
+        neo = _neo(x.get("nguyen_van"), cau_chuan, cau_bo_dau)
+        nv = neo.nv if neo else None
+        # Toan so ("50153") = con so LLM chen, khong phai ten / ma doi tuong (luat "khong nhan so nao tu LLM").
+        # B65-5 schema: tru ma nhan / lo / serial toan so la tron mot cum so nguoi dung go (_ma_toan_so)
+        if neo and loai in loai_ok and _ma_toan_so(neo, loai, toan_so, cau_chuan):
+            pass
+        elif not nv or loai not in loai_ok or _TOAN_SO.match(nv) or not any(c.isalpha() for c in nv):
+            continue
+        if loai == "cua_toi" and not _co_tu_toi(nv, toi or [], cau_chuan != cau_bo_dau):
+            continue
+        if loai == "cua_toi" and cau_chuan == cau_bo_dau and _ten_hay_moc(neo, toi or [], cau_bo_dau):
+            continue
+        if all(d["nguyen_van"].lower() != nv.lower() for d in out):
+            out.append({"nguyen_van": nv, "loai": loai})
+        if len(out) >= _DOI_TUONG_TOI_DA:
+            break
+    return out
+
+
+def _phrase_scope_value(gia_tri: str, phrases: Any, allowed: Any) -> Optional[str]:
+    """A scope value the LLM wrote as a phrase instead of a catalogue code: it resolves to the code of the
+    ONE phrase it equals (after _chuan / _bo_dau normalisation, the same accent handling _la_chuoi_con uses),
+    looking only at the phrases of this key. A phrase of another key, or a phrase shared by two codes of this
+    key, resolves to nothing — the caller drops the value instead of guessing."""
+    if not isinstance(gia_tri, str) or not isinstance(phrases, dict):
+        return None
+    g_chuan = _chuan(gia_tri)
+    if not g_chuan:
+        return None
+    g_bo_dau = _bo_dau(gia_tri)
+    found = {}
+    for ma, cums in phrases.items():
+        if str(ma) not in {str(x) for x in (allowed or {})}:
+            continue
+        for cum in _chuoi_list(cums):
+            if _chuan(cum) == g_chuan or _bo_dau(cum) == g_bo_dau:
+                found.setdefault(str(ma), cum)
+                break
+    if len(found) == 1:
+        return next(iter(found))
+    return None
+
+
+def _warn_scope_value_dropped(khoa: str) -> None:
+    """(B): a scope value that is neither a catalogue code nor a phrase of its own key is dropped. Record it on
+    the planner warning channel the answer already renders (data_notes, as planner.py / scope_filters.py do;
+    app.py renders those notes and puts only truncated pages in the data_warnings field), and log the key only —
+    never the question or the value. No request state makes mark_note a no-op; a failure here never breaks the
+    validation."""
+    logger.info("[HieuCau] scope %s dropped: value is not a catalogue code nor a phrase of the key", khoa)
+    try:
+        from app.adapters import data_notes
+        data_notes.ghi_cau("scope_value_dropped")
+    except Exception:
+        logger.exception("[HieuCau] could not record the dropped-scope note for %s", khoa)
+
+
+def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,
+             cau_bo_dau: str, ca_cfg: Any = None, follow_up: bool = False) -> Dict[str, dict]:
+    """Moi khoa: co trong ontology, cong cu dang chon nam trong cong_cu cua khoa, gia_tri co trong danh muc, va
+    nguyen_van la chuoi con cua cau. Khong co nguyen_van -> chi giu khi khung_truoc co DUNG khoa + gia tri do."""
+    out: Dict[str, dict] = {}
+    if not isinstance(danh_muc, dict):
+        return out
+    truoc = khung_truoc.get("pham_vi") if isinstance(khung_truoc, dict) else None
+    truoc = truoc if isinstance(truoc, dict) else {}
+    # 1B-G6b: a missing pham_vi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    for khoa, gt in list(v.items())[:10] if isinstance(v, dict) else []:
+        muc = danh_muc.get(khoa) if isinstance(khoa, str) else None
+        if not isinstance(muc, dict) or not isinstance(gt, dict):
+            continue
+        if tool not in _chuoi_list(muc.get("cong_cu")):
+            continue
+        g = gt.get("gia_tri")
+        if khoa == "ca":
+            # PR-S2 (E39): the shift key is derived from the verbatim phrase by code (ontology ca_dau_hieu),
+            # not taken from the model ("ca 2" -> ca_2, "ca đêm" -> ca_dem). No derivable key -> no shift.
+            nv_ca = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
+            g = _ca_from_phrase(nv_ca, cau_chuan, ca_cfg, muc.get("gia_tri")) if nv_ca else None
+        if not isinstance(g, str) or g.strip().lower() not in {str(x) for x in (muc.get("gia_tri") or {})}:
+            # KHOAN-PHAMVI-PHRASE-V1 (A): the value is a phrase, not a code ("mua hàng" for mua). Resolve it
+            # against this key's own phrases only; anything else is dropped with a warning (B), never guessed.
+            # The shift key keeps its own branch (C) and is never resolved or warned here.
+            if khoa == "ca" or not isinstance(g, str):
+                continue
+            g = _phrase_scope_value(g, muc.get("phrases"), {str(x) for x in (muc.get("gia_tri") or {})})
+            if g is None:
+                _warn_scope_value_dropped(khoa)
+                continue
+        g = g.strip().lower()
+        nv = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
+        if nv and not _so_khop(g, nv, muc.get("gia_tri")):
+            continue
+        if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):
+            continue
+        # BAI 40 SUA 2 (chuyen vao _ca_from_phrase, PR-S2 E39): kiem tren CA CAU —
+        # "ca 2 12h hôm qua" + nv "ca 2" khong duoc thanh ca_2 (8h): khoa ca o day da do
+        # _ca_from_phrase suy ra (ca_2_12h khi cau noi 12h), nen khong con nhanh kiem rieng.
+        if nv:
+            out[khoa] = {"gia_tri": g, "nguyen_van": nv}
+        elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
+            out[khoa] = {"gia_tri": g}
+    # 1B-G6b (S2): the LLM sometimes drops a scope key the question states (optional field). For a key of this
+    # tool that the frame does not state at all, ontology pham_vi.<key>.phrases {value: [phrases]} is matched on
+    # word boundaries; exactly one matching value is taken, more than one (or none) leaves the key unset.
+    hien_llm = v if isinstance(v, dict) else {}
+    for khoa, muc in danh_muc.items():
+        if not isinstance(khoa, str) or khoa in out or khoa in hien_llm or not isinstance(muc, dict):
+            continue
+        if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
+            continue
+        found = {}
+        for g, cums in muc["phrases"].items():
+            if str(g) not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            for cum in _chuoi_list(cums):
+                nv = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+                if nv:
+                    found.setdefault(str(g), nv)
+                    break
+        if len(found) == 1:
+            g, nv = next(iter(found.items()))
+            out[khoa] = {"gia_tri": g, "nguyen_van": nv}
+    # 1B-G6b follow-up inheritance: when the current frame has no such key at
+    # all, take the previous frame's key/value if this tool is in its cong_cu.
+    # A key the current frame states (even with a different value) always wins.
+    if follow_up:
+        hien = v if isinstance(v, dict) else {}
+        for khoa, muc_truoc in truoc.items():
+            if not isinstance(khoa, str) or khoa in out or khoa in hien:
+                continue
+            muc = danh_muc.get(khoa)
+            if not isinstance(muc, dict) or not isinstance(muc_truoc, dict):
+                continue
+            if tool not in _chuoi_list(muc.get("cong_cu")):
+                continue
+            g_truoc = muc_truoc.get("gia_tri")
+            if not isinstance(g_truoc, str):
+                continue
+            g_truoc = g_truoc.strip().lower()
+            if g_truoc not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            out[khoa] = {"gia_tri": g_truoc}
+    return out
+
+
+def _so_khop(g: str, nv: str, gia_tri: Any) -> bool:
+    """Danh muc danh so (pham_vi.ca: ca_1, ca_2_12h...): so trong khoa phai DUNG la so le trong nguyen_van — LLM khong
+    duoc doi "ca 2" thanh ca_3, khong duoc gan "ca đêm" (khong so) cho ca_2. Danh muc khong khoa nao co so -> khong xet."""
+    if not any(_SO_KHOA.search(str(x)) for x in (gia_tri or {})):
+        return True
+    return set(_SO_KHOA.findall(g)) == set(_SO_LE.findall(_chuan(nv)))
+
+
+def _co_cum(p: Any, c: str) -> bool:
+    """Cum p (ontology) co trong c (_chuan): Latin so nguyen tu; co chu Han / Hangul / ky hieu thi so chuoi con
+    ("2조", "가장 높은 3개", "<80")."""
+    p = _chuan(str(p)) if p is not None else ""
+    if not p:
+        return False
+    if all(ch.isascii() for ch in p) and any(ch.isalnum() for ch in p):
+        return _khop_ranh_tu2(p, c)
+    return p in c
+
+
+def _ca_khop(g: str, nv: str, cfg: Any) -> bool:
+    """BAI 40 SUA: khoa ca dung voi cach noi trong nguyen_van (ontology.khung.ca_dau_hieu). Khoa "rieng" (tang_ca /
+    ca_ngay / ca_dem) can cum cua chinh no; khoa danh so can chu ca, khong co cum rieng nao, va *_12h <=> noi 12 gio.
+    Thieu cfg -> bo (khong chung minh duoc)."""
+    if not isinstance(cfg, dict):
+        return False
+    c = _chuan(nv)
+    rieng = cfg.get("rieng") if isinstance(cfg.get("rieng"), dict) else {}
+    if g in rieng:
+        return any(_co_cum(p, c) for p in _chuoi_list(rieng.get(g)))
+    if not any(_co_cum(p, c) for p in _chuoi_list(cfg.get("tu_ca"))):
+        return False
+    if any(_co_cum(p, c) for k in rieng for p in _chuoi_list(rieng.get(k))):
+        return False
+    noi_12h = any(_co_cum(p, c) for p in _chuoi_list(cfg.get("tu_12h")))
+    return g.endswith("_12h") == noi_12h
+
+
+_SHIFT_NUMBER = re.compile(r"(?<!\d)(\d{1,2})(?!\d)")
+
+
+def _ca_from_phrase(nv: Any, cau: str, cfg: Any, values: Any) -> Optional[str]:
+    """PR-S2 (E39): shift key from the verbatim phrase, the code side of the old prompt line
+    "'ca 2' -> ca_2; 'ca đêm' -> ca_dem". A named-shift phrase (ca_dau_hieu.rieng) gives its own key;
+    otherwise a shift word plus exactly one number N gives ca_N, or ca_N_12h when the phrase or the
+    question says 12 hours (not as a clock time, see _cau_noi_12h). The key must exist in the ontology
+    value list. Two named shifts, no shift word, no number or several numbers -> None (no guess)."""
+    if not isinstance(cfg, dict) or not isinstance(values, dict):
+        return None
+    c = _chuan(str(nv or ""))
+    if not c:
+        return None
+    rieng = cfg.get("rieng") if isinstance(cfg.get("rieng"), dict) else {}
+    named = [k for k in rieng if any(_co_cum(p, c) for p in _chuoi_list(rieng.get(k)))]
+    if len(named) > 1:
+        return None
+    if named:
+        return named[0] if named[0] in values else None
+    if not any(_co_cum(p, c) for p in _chuoi_list(cfg.get("tu_ca"))):
+        return None
+    tu_12h = [_chuan(str(p)) for p in _chuoi_list(cfg.get("tu_12h"))]
+    bare = c
+    for p in tu_12h:
+        if p:
+            bare = bare.replace(p, " ")
+    nums = sorted(set(_SHIFT_NUMBER.findall(bare)))
+    if len(nums) != 1:
+        return None
+    twelve = _cau_noi_12h(c, cfg) or _cau_noi_12h(cau, cfg)
+    key = "ca_%d%s" % (int(nums[0]), "_12h" if twelve else "")
+    return key if key in values else None
+
+
+def _ca_so_8h(g: str, cfg: Any) -> bool:
+    rieng = cfg.get("rieng") if isinstance(cfg, dict) and isinstance(cfg.get("rieng"), dict) else {}
+    return g not in rieng and not g.endswith("_12h")
+
+
+def _vi_tri_cum(p: Any, c: str) -> List[int]:
+    """Vi tri bat dau moi lan cum p xuat hien trong c (cung luat _co_cum)."""
+    p = _chuan(str(p)) if p is not None else ""
+    if not p:
+        return []
+    if all(ch.isascii() for ch in p) and any(ch.isalnum() for ch in p):
+        return [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(p) + r"(?!\w)", c)]
+    return [m.start() for m in re.finditer(re.escape(p), c)]
+
+
+def _cau_noi_12h(cau: str, cfg: Any) -> bool:
+    """Cau co cum 12 gio (tu_12h) khong phai moc gio: "ca 1 đến 12h" / "8h-12h" la gio, khong la ca 12 tieng
+    (ontology.khung.ca_dau_hieu.moc_gio_truoc)."""
+    if not isinstance(cfg, dict):
+        return False
+    moc = [_chuan(str(w)) for w in _chuoi_list(cfg.get("moc_gio_truoc")) if str(w).strip()]
+    for p in _chuoi_list(cfg.get("tu_12h")):
+        for i in _vi_tri_cum(p, cau):
+            truoc = cau[:i]
+            tu = truoc.rstrip().rsplit(" ", 1)[-1]
+            if not any(tu == w or (not w[:1].isalnum() and truoc.endswith(w)) for w in moc):
+                return True
+    return False
+
+
+def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
+    """Huong sap xep (tang = thap -> cao / bottom, giam = cao -> thap / top): chieu trong danh muc VA nguyen_van chuoi
+    con cua cau. BAI 40 SUA: nguyen_van phai chua cum chi huong DUNG chieu (ontology.khung.sap_xep_tu) va khong chua
+    cum chieu nguoc — "line" / "tháng 9" khong noi huong, tang + "cao nhất" la nguoc."""
+    if not isinstance(v, dict):
+        return {}
+    c = v.get("chieu")
+    c = c.strip().lower() if isinstance(c, str) else ""
+    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
+    if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):
+        return {}
+    # BAI 40 SUA 2: nv trung tinh ("top") khong duoc di nguoc cum huong ro cua CA CAU ("top 3 line thấp nhất")
+    if nv and not _cau_dung_huong(c, cau_chuan, _khung_ontology()):
+        return {}
+    if c not in _chuoi_list(danh_muc) or not nv:
+        return {}
+    return {"chieu": c, "nguyen_van": nv}
+
+
+def _bo_cum_khong_huong(n: str) -> str:
+    """Bo cum co tu huong ma khong noi sap xep ("at least", "most recent", "không cao nhất") — ontology
+    khung.sap_xep_khong."""
+    for p in sorted(_chuoi_list(_khung_ontology().get("sap_xep_khong")), key=len, reverse=True):
+        for i in reversed(_vi_tri_cum(p, n)):
+            n = n[:i] + " | " + n[i + len(_chuan(p)):]
+    return n
+
+
+def _cau_dung_huong(c: str, cau: str, kh: dict) -> bool:
+    """Chieu c khop moi cum huong RO trong ca cau (bo cum yeu ontology.khung.sap_xep_yeu: "top"). Cau co cum ro cua
+    chieu khac -> False; khong cum ro nao -> chi can cau con cum cua c sau khi bo cum khong noi huong ("at least")."""
+    tu = kh.get("sap_xep_tu")
+    if not isinstance(tu, dict):
+        return False
+    yeu = {_chuan(str(p)) for p in _chuoi_list(kh.get("sap_xep_yeu"))}
+    n = _bo_cum_khong_huong(cau)
+    co = {k for k in tu for p in _chuoi_list(tu.get(k)) if _co_cum(p, n)}
+    ro = {k for k in tu for p in _chuoi_list(tu.get(k)) if _chuan(p) not in yeu and _co_cum(p, n)}
+    return c in co and (not ro or ro == {c})
+
+
+def _dung_huong(c: str, nv: str, tu: Any) -> bool:
+    if not isinstance(tu, dict):
+        return False
+    n = _bo_cum_khong_huong(_chuan(nv))
+    if not any(_co_cum(p, n) for p in _chuoi_list(tu.get(c))):
+        return False
+    return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))
+
+
+def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
+    """Co ke lai / ra lenh cua cau lenh_nguong. Nguong: moi phan tu la nguyen_van chuoi con CO chu so; gia tri doc tu
+    DOAN THAT trong cau (khong doc so LLM dien, ke ca truong gia_tri LLM gui kem)."""
+    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+        return {}
+    cd = v.get("che_do")
+    cd = cd.strip().lower() if isinstance(cd, str) else ""
+    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
+    if cd not in _chuoi_list(danh_muc.get("che_do")) or not nv:
+        return {}
+    out: Dict[str, Any] = {"che_do": cd, "nguyen_van": nv}
+    nguong: List[dict] = []
+    for x in v.get("nguong")[:10] if isinstance(v.get("nguong"), list) else []:
+        neo = _neo(x.get("nguyen_van") if isinstance(x, dict) else None, cau_chuan, cau_bo_dau)
+        n = neo.nv if neo else None
+        # BAI 40 SUA 3: doc so TAI moi vi tri neo tren ca cau; cac vi tri phai cho cung mot so.
+        # BAI 40 SUA 4: "cung" tinh ca don vi — "dưới 80" khop "dưới 80" va "dưới 80%" la hai nguong khac -> bo
+        doc = {_mot_cum_nguong(cau_chuan, danh_muc.get("so_sanh"), danh_muc, vt) for vt in neo.vi_tri} if neo else {""}
+        t = doc.pop() if len(doc) == 1 else ""
+        t = t[:-1] if t.endswith("%") else t  # dau % chi de doi chieu cac vi tri; gia tri la so
+        # "1.500" / "1,500": nghin VN (1500) hay thap phan EN (1,5)? khong chac -> bo, khong doan (chi_so.so doc kieu EN)
+        so = _cs.so(t) if t and not _SO_MO_HO.fullmatch(t) else None
+        if so is not None and all(d["nguyen_van"] != n for d in nguong):
+            nguong.append({"nguyen_van": n, "gia_tri": so})
+    if nguong:
+        out["nguong"] = nguong[:_DOI_TUONG_TOI_DA]
+    return out
+
+
+def _mot_cum_nguong(n: str, so_sanh: Any, cfg: Any = None, vi_tri: Optional[Tuple[int, int]] = None) -> str:
+    """Mot nguong = DUNG MOT cum so cua CA CAU n (cau chuan) nam trong doan neo vi_tri (dau, cuoi) cua nguyen_van.
+    BAI 40 SUA: chi giu cum ngay sau tu so sanh (vi/en: "dưới 80%", cho phep tu dem "dưới mức 80%") hoac ngay truoc tu
+    so sanh tieng Han ("80% 미만"); khong dung mot -> "" (bo). "80 90" la hai cum, khong ghep thanh 8090.
+    BAI 40 SUA 2: nhom nghin bang khoang trang ("1 500") chi khi cum dung ngay sau / truoc tu so sanh; so kem don vi
+    nhan ("2k", "2 nghìn", "1천") hay dau am ("-5") -> "" (bo, khong ra so sai).
+    BAI 40 SUA 3: cum so tach tren CA CAU roi moi doi chieu voi doan neo — nv cat cut mot cum ("dưới 2" cua
+    "dưới 2 nghìn", "dưới 80" cua "dưới 80.000", "500 미만" cua "1 500 미만") -> ""; tu so sanh xet tai vi tri cum
+    trong cau ke ca khi nv chi co mot cum ("line 2" cua "line 2 dưới 80%" -> "").
+    BAI 40 SUA 4: MOT luat tu so sanh — xet tai vi tri tung cum tren CAU (tu so sanh trong hay ngoai nv nhu nhau):
+    nv co >= 1 cum canh tu so sanh -> nguong la cac cum do, phai dung mot ("80% hoặc trên 95%" cua "dưới 80% hoặc trên
+    95%" la hai -> bo); nv khong cum canh nao ma cau co -> bo; ca cau khong cum canh nao -> nv phai dung mot cum
+    ("80 90" -> bo). Cum canh tu so sanh ma SAT mot cum so khac (chi cach khoang trang: "dưới 80 90", "80 90 미만") la
+    mo ho (80 hay 8090 / 80 hay 90?) -> bo, du nv chua mot hay hai cum (S1 chot "80 90" van bo). Cum, canh tu so
+    sanh tach MOT lan moi cau (_cum_cau), moi vi tri neo dung chung. Tra so kem "%" neu cum co dau % (de doi chieu
+    cac vi tri)."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    cc = _cum_cau(n, _tu_chuan(tuple(_chuoi_list(so_sanh))), _tu_chuan(tuple(_chuoi_list(cfg.get("tu_dem")))))
+    dau, cuoi = vi_tri if vi_tri else (0, len(n))
+    # cum giao doan neo: cac cum khong chong nhau, sap theo vi tri -> hai lan bisect
+    tu, den = bisect.bisect_right(cc.cuoi, dau), bisect.bisect_left(cc.dau, cuoi)
+    chon = list(range(tu, den))
+    if any(cc.dau[i] < dau or cc.cuoi[i] > cuoi for i in chon):
+        return ""  # nv cat cut mot cum so cua cau
+    canh = [i for i in chon if cc.canh[i]]
+    if canh or cc.co_canh:
+        chon = canh
+    if len(chon) == 1 and cc.mo_ho[chon[0]]:
+        return ""
+    cum = [cc.cum[i] for i in chon]
+    if len(cum) == 1 and not _so_tron(cum[0], n, cfg):
+        return ""
+    return _so_cum(cum[0]) if len(cum) == 1 else ""
+
+
+@functools.lru_cache(maxsize=64)
+def _tu_chuan(tu: Tuple[str, ...]) -> Tuple[str, ...]:
+    """Danh sach tu ontology (so_sanh / tu_dem / don_vi_nhan) da _chuan, bo rong — chuan hoa MOT lan, khong moi vi tri."""
+    return tuple(c for c in (_chuan(p) for p in tu if p.strip()) if c)
+
+
+def _so_cum(m: "re.Match") -> str:
+    return m.group(1) + ("%" if m.group(0).endswith("%") else "")
+
+
+class _CumCau(NamedTuple):
+    cum: List["re.Match"]        # moi cum so cua cau, theo vi tri
+    dau: List[int]               # m.start(1) tung cum (bisect)
+    cuoi: List[int]              # m.end(1) tung cum (bisect)
+    canh: List[bool]             # cum dung canh tu so sanh
+    co_canh: bool
+    mo_ho: List[bool]            # cum canh tu so sanh nhung sat mot cum so khac (chi cach khoang trang)
+
+
+@functools.lru_cache(maxsize=32)
+def _cum_cau(n: str, ss: Tuple[str, ...], dem: Tuple[str, ...]) -> _CumCau:
+    """Tach cum so + danh dau canh tu so sanh MOT lan tren cau n (BAI 40 SUA 4). Nhom nghin bang khoang trang ("1 500")
+    chi ghep khi cum dung canh tu so sanh; con lai tach rieng ("line 3 100%" la "3" va "100%")."""
+    ss_truoc = tuple(p for p in ss if not _hau_to(p))
+    ss_sau = tuple(p for p in ss if _hau_to(p))
+    cum = list(_CUM_NGUONG.finditer(n))
+    if any(" " in m.group(1) and not _canh_so_sanh(m, n, ss_truoc, ss_sau, dem) for m in cum):
+        # chi tach nhom nghin KHONG dung canh tu so sanh; "dưới 1 500" o cho khac trong cau van la mot so
+        gop = [m for m in cum if " " in m.group(1) and _canh_so_sanh(m, n, ss_truoc, ss_sau, dem)]
+        cum = list(_CUM_DON.finditer(n))
+        gi = 0
+        giu = []
+        for m in cum:  # cum va gop deu theo vi tri -> mot luot
+            while gi < len(gop) and gop[gi].end() <= m.start():
+                gi += 1
+            if not (gi < len(gop) and gop[gi].start() <= m.start() < gop[gi].end()):
+                giu.append(m)
+        cum = sorted(gop + giu, key=lambda m: m.start())
+    canh = [_canh_so_sanh(m, n, ss_truoc, ss_sau, dem) for m in cum]
+    sat = [i > 0 and n[cum[i - 1].end():m.start()].isspace() for i, m in enumerate(cum)]  # sat cum truoc
+    mo_ho = [c and (sat[i] or (i + 1 < len(cum) and sat[i + 1])) for i, c in enumerate(canh)]
+    return _CumCau(cum, [m.start(1) for m in cum], [m.end(1) for m in cum], canh, any(canh), mo_ho)
+
+
+def _canh_so_sanh(m: "re.Match", n: str, ss_truoc: Tuple[str, ...], ss_sau: Tuple[str, ...],
+                  dem: Tuple[str, ...]) -> bool:
+    """Cum so m (tren cau n) dung ngay sau tu so sanh vi/en (ss_truoc, bo tu dem) hoac ngay truoc tu so sanh tieng Han
+    (ss_sau). Phia truoc: lui qua DUNG chuoi tu dem tren chinh cau (BAI 45 NEN; truoc day cua so _CUA_SO ky tu cat mat
+    tu so sanh khi chuoi tu dem dai hon cua so: "line 2 dưới" + 16 tu dem + " 80%" ra [2.0]), khong cat chuoi con.
+    Phia sau van doc cua so _CUA_SO (tu so sanh tieng Han dung sat sau so)."""
+    j = _lui_tu_dem(n, m.start(), dem)
+    if any(n.endswith(p, 0, j) and _ranh_truoc_vt(n, j - len(p), p) for p in ss_truoc):
+        return True
+    return n[m.end():m.end() + _CUA_SO].lstrip().startswith(ss_sau)
+
+
+def _hau_to(p: str) -> bool:
+    # Tu so sanh tieng Han dung SAU so ("80% 미만"); vi / en / ky hieu dung truoc
+    return bool(_HANGUL.search(p))
+
+
+def _lui_tu_dem(n: str, j: int, dem: Tuple[str, ...]) -> int:
+    """Vi tri j sau khi lui qua khoang trang + chuoi tu dem dung truoc n[j] (doc tai cho, khong cat chuoi con). Moi
+    buoc lui MOT tu dem va dung o tu / cum dau tien khong phai tu dem, nen tren ca cau moi doan tu dem chi bi lui MOT
+    lan (doan giua hai cum so) -> tong tuyen tinh theo do dai cau, khong phu thuoc cua so co dinh."""
+    while True:
+        while j > 0 and n[j - 1].isspace():
+            j -= 1
+        w = next((d for d in dem if n.endswith(d, 0, j) and _ranh_truoc_vt(n, j - len(d), d)), None)
+        if not w:
+            return j
+        j -= len(w)
+
+
+def _so_tron(m: Any, n: str, cfg: dict) -> bool:
+    """Cum so khong kem don vi nhan ngay sau ("2k", "1.5k", "2 nghìn", "1천" — ontology lenh_nguong.don_vi_nhan) va
+    khong mang dau am ("-5")."""
+    if _GACH_TRUOC.search(n, max(0, m.start() - _CUA_SO), m.start()):
+        return False  # "-5" / "dưới – 5" (gach sat so hoac tach bang khoang trang) — am hay khoang? -> bo
+    sau = n[m.end():m.end() + _CUA_SO]
+    if "%" not in m.group(0) and sau[:1].isalpha():
+        return False
+    han, latin = _don_vi_nhan(tuple(_chuoi_list(cfg.get("don_vi_nhan"))))
+    sau = sau.lstrip()
+    return not (sau.startswith(han) or (latin is not None and latin.match(sau)))
+
+
+@functools.lru_cache(maxsize=16)
+def _don_vi_nhan(tu: Tuple[str, ...]) -> Tuple[Tuple[str, ...], Optional["re.Pattern"]]:
+    """don_vi_nhan -> (tu tieng Han: so chuoi con, MOT regex cac tu con lai: nguyen tu) — dung MOT lan moi cau hinh."""
+    cac = _tu_chuan(tu)
+    latin = [d for d in cac if not _hau_to(d)]
+    rx = re.compile("(?:%s)(?!\\w)" % "|".join(re.escape(d) for d in sorted(latin, key=len, reverse=True))) if latin else None
+    return tuple(d for d in cac if _hau_to(d)), rx
+
+
+def _ranh_truoc_vt(n: str, i: int, p: str) -> bool:
+    # p dat tai n[i:]: khong la duoi cua tu khac ("tren" trong "kiemtren"); i <= 0 = dau cau
+    return i <= 0 or not (n[i - 1].isalnum() and p[:1].isalnum())
+
+
+def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str], khung_truoc: Any = None,
+              follow_up: bool = False) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    if not isinstance(danh_muc, dict):
+        return out
+    # 1B-G6b: a missing hien_thi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    if not isinstance(v, dict):
+        v = {}
+    for k in ("ten_ma", "bieu_do"):
+        x = v.get(k)
+        if isinstance(x, str) and x.strip().lower() in _chuoi_list(danh_muc.get(k)):
+            out[k] = x.strip().lower()
+    cot = _loc_danh_sach(v.get("cot"), cot_ok)
+    if cot:
+        out["cot"] = cot
+    # B65-5 schema: cot can AN (cung danh muc voi cot); vua hien vua an = LLM tu mau thuan -> bo phan tu do o an_cot
+    an = [x for x in _loc_danh_sach(v.get("an_cot"), cot_ok) or [] if x not in (cot or [])]
+    if an:
+        out["an_cot"] = an
+    # 1B-G6b follow-up inheritance: ten_ma is inherited when the current
+    # frame does not state it (unlike pham_vi it is not tool-scoped).
+    if follow_up and "ten_ma" not in out:
+        truoc_ht = khung_truoc.get("hien_thi") if isinstance(khung_truoc, dict) else None
+        if isinstance(truoc_ht, dict):
+            tm = truoc_ht.get("ten_ma")
+            if isinstance(tm, str) and tm.strip().lower() in _chuoi_list(danh_muc.get("ten_ma")):
+                out["ten_ma"] = tm.strip().lower()
+    return out
+
+
+def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
+    out: List[dict] = []
+    for x in v[:20] if isinstance(v, list) else []:
+        if not isinstance(x, dict):
+            continue
+        loai = x.get("loai")
+        loai = loai.strip().lower() if isinstance(loai, str) else ""
+        nv = _la_chuoi_con(x.get("nguyen_van"), cau_chuan, cau_bo_dau)
+        loai_ok = _chuoi_list(_khung_ontology().get("chua_hieu_loai"))
+        if nv and loai in loai_ok:
+            out.append({"nguyen_van": nv, "loai": loai})
+        if len(out) >= _DOI_TUONG_TOI_DA:
+            break
+    return out
+
+
+# 3.2-G2: kiem thoi_gian (thiet ke §4). Tap kieu + truong liet ke lay tu ontology.khung.thoi_gian_kieu,
+# khong ghi cung o day. 3.2-G2v2: MOT cong kiem truong duy nhat o dau vong lap: truong phai thuoc tap truong
+# rieng cua kieu do trong ontology (truong liet ke + khung con + nguyen_van_cho_phep), khong thi bo ca
+# thoi_gian (§4.1). Cong nay sua ca hai lo: *_nguyen_van la cua kieu khac va ngay=ngay_ten gan vao kieu
+# khong co truong ngay. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None.
+# cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
+DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0}
+_KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
+_TG_CON = {'khoang': ('tu', 'den'), 'tu_moc_den_nay': ('moc',)}
+
+
+def _known_time_fields(bang: dict) -> Set[str]:
+    """Every key any time kind in ontology.khung.thoi_gian_kieu defines (listed fields, sub-frames, verbatim fields)."""
+    known: Set[str] = {'kieu'}
+    for sub in _TG_CON.values():
+        known.update(sub)
+    for dac in bang.values():
+        if not isinstance(dac, dict):
+            continue
+        known.update(k for k in dac if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples'))
+        nv = dac.get('nguyen_van_cho_phep')
+        known.update(x for x in (nv if isinstance(nv, list) else ['nguyen_van']) if isinstance(x, str))
+    return known
+
+
+def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool:
+    """A key no time kind defines whose string value only repeats the time phrase (e.g. "text": "Sang gio")."""
+    if khoa in known or not isinstance(gia, str):
+        return False
+    if _chuan(gia) not in echoes:
+        return False
+    logger.info("[HieuCau] thoi_gian: bo khoa la %r (lap lai cum thoi gian)", khoa)
+    DEM_THOI_GIAN['khoa_la'] += 1
+    return True
+
+
+def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
+                     kieu_ok: Any = None, echo_ok: bool = False,
+                     trang_thai: bool = False) -> Optional[Dict[str, Any]]:
+    if not isinstance(tg, dict):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(tg):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    bang = dm.get('thoi_gian_kieu') if isinstance(dm, dict) else None
+    if not isinstance(bang, dict) or not bang:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    kieu = tg.get('kieu')
+    if not isinstance(kieu, str) or kieu not in bang or (kieu_ok is not None and kieu not in kieu_ok):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
+    # nguyen_van_cho_phep va khung_con la sieu du lieu, khong phai truong liet ke bat buoc.
+    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples')}
+    nv_cho = dac.get('nguyen_van_cho_phep')
+    nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
+    truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
+    known = _known_time_fields(bang)
+    # Echo keys are tolerated on the root frame (and its plain ngay) only; sub-frames stay strict.
+    echoes = {e for e in (_chuan(x) for x in (tg.get('nguyen_van'), cum) if isinstance(x, str)) if e} if echo_ok else set()
+    out: Dict[str, Any] = {'kieu': kieu}
+    for khoa, gia in tg.items():
+        if khoa == 'kieu':
+            continue
+        if _is_echo_key(khoa, gia, known, echoes):
+            continue
+        if khoa not in truong_cho:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+        if khoa in _TG_CON.get(kieu, ()):
+            # Khung con cho phep lay tu ontology (truong khung_con cua kieu cha); vang thi giu tap cu.
+            _kc = dac.get('khung_con') if isinstance(dac, dict) else None
+            _kc = tuple(x for x in _kc if isinstance(x, str)) if isinstance(_kc, list) and _kc else _KHUNG_CON_KIEU
+            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc) if isinstance(gia, dict) else None
+            if con is None:
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            out[khoa] = con
+            continue
+        if khoa == 'ngay':
+            if not isinstance(gia, dict):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            if 'kieu' in gia:
+                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',))
+                if con is None:
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = con
+                continue
+            dac_ngay = dac.get('ngay')
+            if isinstance(dac_ngay, dict):
+                gia = {sk: sv for sk, sv in gia.items()
+                       if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
+            if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            sub: Dict[str, Any] = {}
+            for sk, sv in gia.items():
+                cho = dac_ngay.get(sk)
+                if not isinstance(cho, list) or not isinstance(sv, str) or sv.strip().lower() not in [str(x) for x in cho]:
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                sub[sk] = sv.strip().lower()
+            out[khoa] = sub
+            continue
+        if khoa.endswith('nguyen_van'):
+            # C1 (KHOAN-LUAT-0811-V4): a bare-number field value (the LLM
+            # sometimes copies a date as ngay_nguyen_van=23, thang_nguyen_van=9).
+            # Keep it only when its digits occur in the question as a digit
+            # token, so the value is turn-local, never inherited. bool and
+            # non-integral floats are not numbers here.
+            if isinstance(gia, bool) or (isinstance(gia, float) and not gia.is_integer()):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            if isinstance(gia, (int, float)):
+                _so = str(int(gia))
+                if not re.search(r"(?<!\d)" + _so + r"(?!\d)", cau_chuan or ""):
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = int(gia)
+                continue
+            # C1 (KHOAN-NHOM-0811 nhom 1): the same bare number may arrive as a
+            # digit string ("9"). _la_chuoi_con rejects a lone digit that follows
+            # "/" as a code fragment ("23/9" -> thang "9" dropped, whole frame
+            # lost), so a named-date field holding only digits takes the same
+            # digit-token rule as the int form; other strings keep the
+            # substring rule.
+            if khoa in ('ngay_nguyen_van', 'thang_nguyen_van', 'nam_nguyen_van') \
+                    and isinstance(gia, str) and gia.strip().isdigit():
+                if not re.search(r"(?<!\d)" + gia.strip() + r"(?!\d)", cau_chuan or ""):
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = gia.strip()
+                continue
+            doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
+            if doan is None and khoa == 'nguyen_van':
+                # Only the frame's whole period phrase may be joined across a
+                # separating word; hour / day / count spans stay one substring.
+                doan = _joined_phrase_span(gia, cau_chuan, cau_bo_dau)
+            if doan is None:
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            out[khoa] = doan
+            continue
+        cho = dac.get(khoa)
+        if not isinstance(cho, list) or not isinstance(gia, str) or gia.strip().lower() not in [str(x) for x in cho]:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+        out[khoa] = gia.strip().lower()
+    if any(k not in out for k in dac_liet):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu != 'khong_co' and 'nguyen_van' not in out:
+        # GS E105 (narrows E82): a verbatim-less trong_ngay frame is kept
+        # only with a basis — the turn is a current-state question (owner
+        # Q2), which the caller certifies from the ticket's own fields
+        # (trang_thai: the frame carries no figure metric). The frame
+        # must still declare today by position (ngay vi_tri=nay) with
+        # both marks present, anchoring its period in its own fields.
+        # A figure question with no period phrase has no basis: the
+        # frame drops and the period ask-back runs (hard rule 6).
+        _today_frame = (trang_thai and kieu == 'trong_ngay'
+                        and (out.get('ngay') or {}).get('vi_tri') == 'nay'
+                        and bool(out.get('bat_dau')) and bool(out.get('ket_thuc')))
+        if not _today_frame:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+    if kieu == 'ngay_ten' and not any(k in out for k in ('ngay_nguyen_van', 'thang_nguyen_van', 'nam_nguyen_van')):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'ca' and 'ca_nguyen_van' not in out:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'gan_day' and 'so_nguyen_van' not in out:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'trong_ngay':
+        if out.get('bat_dau') == 'gio' and 'gio_bat_dau_nguyen_van' not in out:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+        if out.get('ket_thuc') == 'gio' and 'gio_ket_thuc_nguyen_van' not in out:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+    if cum is not None and 'nguyen_van' in out:
+        c, n = _chuan(cum), _chuan(out['nguyen_van'])
+        if c and n and c not in n and n not in c:
+            DEM_THOI_GIAN['khong_khop_cum'] += 1
+            DEM_THOI_GIAN['bo'] += 1
+            logger.info('[HieuCau] bo thoi_gian: nguyen_van khong khop cum_ky')
+            return None
+    DEM_THOI_GIAN['giu'] += 1
+    return out
+
+
+_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
+
+
+def _fold_enum(value: Any) -> Any:
+    """Fold one enum value to its ontology key: strip accents, lower case. Only enum values are folded, never user text."""
+    if not isinstance(value, str):
+        return value
+    return _bo_dau(value.strip().lower())
+
+
+def _fold_frame_enums(frame: Any) -> Any:
+    """Recursively fold enum values in a time frame; *_nguyen_van values are left untouched."""
+    if isinstance(frame, dict):
+        out: Dict[str, Any] = {}
+        for key, val in frame.items():
+            if key in _ENUM_KEYS:
+                out[key] = _fold_enum(val)
+            elif isinstance(val, dict):
+                out[key] = _fold_frame_enums(val)
+            else:
+                out[key] = val
+        return out
+    return frame
+
+
+def _has_stray_digits(frame: Any) -> bool:
+    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5)."""
+    if isinstance(frame, dict):
+        for key, val in frame.items():
+            if key.endswith("nguyen_van"):
+                continue
+            if isinstance(val, str) and any(c.isdigit() for c in val):
+                return True
+            if isinstance(val, dict) and _has_stray_digits(val):
+                return True
+            if not isinstance(val, (str, dict)) and val is not None:
+                return True
+        return False
+    return True
+
+
+def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
+                      trang_thai: bool = False) -> Optional[Dict[str, Any]]:
+    """The one model time-frame check (frame tier and tier-1 time call): enum folding, the strict
+    ontology check (echo keys dropped on the root frame), then no digit outside *_nguyen_van.
+    None = reject the whole frame. trang_thai certifies a current-state
+    turn (no figure metric on the frame) for the E105 verbatim waiver."""
+    if not isinstance(frame, dict):
+        return None
+    cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
+                              trang_thai=trang_thai)
+    if cleaned is None or _has_stray_digits(cleaned):
+        return None
+    return cleaned
+
+
+def _cum_ca_co_so(texts) -> Any:
+    """Numbered shift phrase in a sentence, or None. Found by sliding word
+    windows (shortest first) over the shared shift detector: a window holding
+    exactly one number in 1..4 that dau_hieu_ca.loai_ca itself calls a
+    specific shift. No shift pattern is written here; the detector is the
+    only oracle (round 3, class 9)."""
+    try:
+        from . import dau_hieu_ca as _dc
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return None
+    for t in texts:
+        words = [w for w in str(t).split() if w]
+        for width in (1, 2, 3):
+            for i in range(0, len(words) - width + 1):
+                win = words[i:i + width]
+                nums = [n for w in win for n in _kt._ints(w.strip(',.'))]
+                if len(nums) != 1 or not 1 <= nums[0] <= 4:
+                    continue
+                phrase = ' '.join(win)
+                if _dc.loai_ca(phrase) == _dc.CA_CU_THE:
+                    return phrase
+    return None
+
+
+def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
+    """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
+    sentence (this checker is the only tier that ever sees it). Three shapes
+    a real LLM produces that the frame alone cannot settle:
+    - an empty frame (khong_ro / khong_co) stays empty (ask back); the
+      sentence is never re-read for a deterministic frame (E158).
+    - a calendar-day frame whose position disagrees with the relative-day
+      word in the sentence -> the word in the sentence decides.
+    - a calendar-day frame although the sentence names a day-part -> an
+      intraday frame for the morning part, an ask-back for any other part;
+      and a relative position with no day anchor anywhere -> invented
+      frame, downgraded to khong_ro. Never raises."""
+    try:
+        from . import kieu_thoi_gian as _kt
+        texts = [t for t in (cau_chuan, cau_bo_dau) if t]
+        kieu = cleaned.get('kieu')
+        # The fallback covers an EMPTY verdict: khong_co, or khong_ro with
+        # no phrase kept (the bare {"kieu": "khong_ro"} shape the real model
+        # returns). A khong_ro that still carries its phrase is the model's
+        # explicit cannot-classify verdict on that phrase and stays an
+        # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
+        if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
+            return cleaned
+        if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
+            return cleaned
+        rel = None
+        for t in texts:
+            rel = _kt.relative_day_position(t)
+            if rel:
+                break
+        if rel is None:
+            rel = _kt.relative_day_position(cleaned.get('nguyen_van'))
+        part = None
+        for t in texts:
+            part = _kt.day_part_kind(t)
+            if part:
+                break
+        # Class 9 (round 3): the sentence carries shift or clock evidence
+        # the calendar-day frame dropped, so the frame is poorer than the
+        # sentence and must not answer the whole day silently. Shift signs
+        # come from the shared detector (dau_hieu_ca, the B70a / 3.2-R-c
+        # source): a numbered shift resolves onto the shift path, anything
+        # else shift-like asks back. A certain clock range resolves to that
+        # range; a lone clock time asks back.
+        shift_kind = None
+        try:
+            from . import dau_hieu_ca as _dc
+            for t in texts:
+                shift_kind = _dc.loai_ca(t)
+                if shift_kind:
+                    break
+        except Exception:
+            shift_kind = None
+        if shift_kind is not None:
+            phrase = _cum_ca_co_so(texts) if shift_kind == _dc.CA_CU_THE else None
+            if phrase:
+                vt = rel or cleaned.get('vi_tri') or 'nay'
+                return {'kieu': 'ca', 'nguyen_van': phrase, 'ca_nguyen_van': phrase,
+                        'ngay': {'vi_tri': vt}}
+            return {'kieu': 'khong_ro'}
+        for t in texts:
+            rng = _kt.hour_range_in_text(t)
+            if rng is not None:
+                return rng
+        if _kt.has_clock_hour(texts):
+            return {'kieu': 'khong_ro'}
+        try:
+            from . import dau_hieu_ca as _dc2
+            if any(_dc2.co_khung_gio(t) for t in texts):
+                return {'kieu': 'khong_ro'}
+        except Exception:
+            pass
+        if part == 'sang':
+            vt = rel or cleaned.get('vi_tri') or 'nay'
+            return {'kieu': 'trong_ngay', 'nguyen_van': cleaned.get('nguyen_van'),
+                    'ngay': {'vi_tri': vt}, 'bat_dau': 'dau_ca',
+                    'ket_thuc': 'bay_gio' if vt == 'nay' else 'het_ca'}
+        if part == 'khac':
+            return {'kieu': 'khong_ro'}
+        if rel is not None:
+            out = dict(cleaned)
+            out['vi_tri'] = rel
+            return out
+        if cleaned.get('vi_tri') in ('nay', 'truoc', 'truoc_nua') and not _kt.has_day_anchor(cleaned):
+            return {'kieu': 'khong_ro'}
+        return cleaned
+    except Exception:
+        return cleaned
+
+
+def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
+    """3.2-R tier-1 output check (contract C1): a model time frame -> a cleaned frame, always a dict. Accepts a bare frame or a {"thoi_gian": frame} wrapper. Any bad input, unknown kind or enum value, non-substring *_nguyen_van, stray digit outside *_nguyen_van, or invented field -> {"kieu": "khong_ro"}. Never raises."""
+    try:
+        if isinstance(obj, (str, bytes)):
+            try:
+                obj = json.loads(obj)
+            except (ValueError, TypeError):
+                return {"kieu": "khong_ro"}
+        if not isinstance(obj, dict):
+            return {"kieu": "khong_ro"}
+        frame = obj.get("thoi_gian") if isinstance(obj.get("thoi_gian"), dict) else obj
+        if not isinstance(frame, dict):
+            return {"kieu": "khong_ro"}
+        _dat_cau_hoa(cau)
+        cau_chuan = _chuan(cau if isinstance(cau, str) else "")
+        cau_bo_dau = _bo_dau(cau_chuan)
+        # Any rejected model frame (stray digit, non-verbatim *_nguyen_van such
+        # as a paraphrased 'start of month' or a translated phrase, unknown
+        # value, empty khong_ro/khong_co) is dropped as a whole and replaced by
+        # the deterministic fallback read from the original sentence only;
+        # nothing of the rejected frame is kept. No certain phrase -> ask back.
+        rejected = {"kieu": "khong_co" if frame.get("kieu") == "khong_co" else "khong_ro"}
+        dm = _khung_ontology()
+        bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
+        if not isinstance(bang, dict) or not bang:
+            return {"kieu": "khong_ro"}
+        cleaned = _check_time_frame(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
+        if cleaned is None:
+            return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
+        return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
+    except Exception:
+        logger.exception("[HieuCau] loi khi kiem khung thoi_gian -> khong_ro")
+        return {"kieu": "khong_ro"}
+
+
+def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Optional[dict] = None
+               ) -> Optional[Dict[str, Any]]:
+    """JSON tool_select CO object con "khung" -> khung da lam sach (dang ket qua kiem_yeu_cau + doi_tuong, pham_vi,
+    hien_thi, chua_hieu, sap_xep, lenh_nguong), hoac None (khong co khung / loai_cau sai / JSON hong). Khong bao gio
+    nem loi. loai_cau doc tu cap tren (dang moi, PR-SCHEMA) hoac tu khung.loai_cau (dang cu); loai_cau moi con nhan
+    khai_bao / lenh_nguong / gop_y, hoi_lai khong co khung nen tra None. kiem_yeu_cau van tu choi.
+
+    khung_truoc: khung da kiem cua cau truoc (pham_vi khong nguyen van chi giu khi khung_truoc co dung no)."""
+    try:
+        # SCHEMA-TONG-0611: tickets are converted to the legacy shape ONCE,
+        # at the caller (tool_selector.goi_tool_select); this checker only
+        # validates the legacy shape (M3G-DIEU-PHOI-2, REVIEW-GS-1 item 8).
+        return _kiem_khung(obj, cau, ctx or {}, khung_truoc)
+    except Exception:
+        logger.exception("[HieuCau] loi khi kiem khung -> bo khung")
+        return None
+
+
+# ------------------------------------------------------------------ MUSE-51-G2: factories in the frame
+# Design 5.1 section 3.4: nha_may_nguyen_van may be a string or a list of strings; each element must be
+# a substring of the sentence (the same rule _kiem applies) and is then resolved deterministically: a
+# headquarters name of B (hq ten_vi / ten_en / ten_ko, read through node_filters.headquarters) yields the B
+# headquarters code; any other element goes through thuc_the.nha_may_trong_cau and
+# factory_registry.api_code. An element that resolves to no code is dropped from nha_may and reported
+# in chua_hieu as a doi_tuong item. No headquarters name is ever written in code.
+def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[List[str], List[dict], List[str]]]:
+    """Resolve nha_may_nguyen_van -> (api codes, chua_hieu items, verbatim elements), or None.
+
+    None when the field is absent or holds no string element at all. Codes keep first-appearance
+    order with duplicates dropped; verbatim elements are the actual sentence substrings.
+    """
+    if isinstance(raw, str):
+        elements = [raw]
+    elif isinstance(raw, list):
+        elements = [x for x in raw if isinstance(x, str)]
+    else:
+        return None
+    if not elements:
+        return None
+    from app.planner import node_filters as _nf_hq
+
+    code_hq, names_hq = _nf_hq.headquarters()
+    codes: List[str] = []
+    chua: List[dict] = []
+    verbatim: List[str] = []
+    for el in elements:
+        nv = _la_chuoi_con(el, cau_chuan, cau_bo_dau)
+        if nv is None:
+            continue
+        verbatim.append(nv)
+        if code_hq and _nf_hq.is_headquarters_name(nv, names_hq):
+            found = [code_hq]
+        else:
+            found = []
+            try:
+                from .factory_registry import api_code
+                from .thuc_the import nha_may_trong_cau
+
+                for ma in nha_may_trong_cau(nv).get("ma") or []:
+                    c = api_code(str(ma))
+                    if c:
+                        found.append(c)
+            except Exception:
+                logger.exception("[HieuCau] could not resolve factory element %r", nv)
+                found = []
+        if found:
+            for c in found:
+                if c not in codes:
+                    codes.append(c)
+        else:
+            chua.append({"nguyen_van": nv, "loai": "doi_tuong"})
+    return codes, chua, verbatim
+
+
+def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
+    """1B-G6b-r (GS-QUYET E30): a turn continues the previous scope without the LLM's
+    tham_chieu_cau_truoc flag when (a) its tool reads the same entity as the latest data
+    turn (ctx last_entity) and (c) its frame names no metric and no object of its own.
+    (b), a key the question states itself, is decided per key in _pham_vi / _hien_thi,
+    where a stated key always wins over the inherited one. Structural fields only."""
+    if not isinstance(ctx, dict) or not ctx.get("last_entity"):
+        return False
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return False
+    if out.get("chi_so") or out.get("doi_tuong"):
+        return False
+    try:
+        from .tool_selector import tools
+        entity = next((t.get("entity") for t in tools() if t.get("name") == tool), None)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> not a follow-up
+        return False
+    return bool(entity) and entity == ctx.get("last_entity")
+
+
+def _fold_word(value: Any) -> str:
+    """GS E131: fold via the domain model normalizer (ten_chuan with
+    diacritics stripped), not a pipeline built in this file."""
+    return ten_chuan(str(value or ""), strip_diacritics=True)
+
+
+def _object_type_phrases(loai: str) -> List[tuple]:
+    """GS E118: the surface names of a frame object type, from config only:
+    ontology khung.doi_tuong_loai maps the frame kind to a domain-model
+    type, whose names (vi / en / ko) live in mo_hinh_mien ten_loai. The
+    frame kind itself and the domain type name are phrases too. Returned
+    as folded token tuples, longest first."""
+    phrases = set()
+    kind = _fold_word(loai)
+    if kind:
+        phrases.add(tuple(kind.split()))
+    try:
+        from app.dw.mo_hinh_mien import nap_b
+        model = nap_b() or {}
+    except Exception:  # noqa: BLE001 - no domain model -> kind word only
+        model = {}
+    mapping = _khung_ontology().get("doi_tuong_loai")
+    target = mapping.get(loai) if isinstance(mapping, dict) else None
+    types = [target] if isinstance(target, str) and target else []
+    kg = model.get("kg") if isinstance(model, dict) else None
+    kg_names = kg.get("ten_loai_kg") if isinstance(kg, dict) else None
+    if types and isinstance(kg_names, dict) and kg_names.get(types[0]):
+        types.append(kg_names[types[0]])
+    ten_loai = model.get("ten_loai") if isinstance(model, dict) else None
+    for type_name in types:
+        folded = _fold_word(str(type_name).replace("_", " "))
+        if folded:
+            phrases.add(tuple(folded.split()))
+        names = ten_loai.get(type_name) if isinstance(ten_loai, dict) else None
+        if isinstance(names, dict):
+            for words in names.values():
+                for word in _chuoi_list(words):
+                    folded_word = _fold_word(word)
+                    if folded_word:
+                        phrases.add(tuple(folded_word.split()))
+    return sorted(phrases, key=len, reverse=True)
+
+
+def _reference_words() -> set:
+    """GS E118: determiner / count words per language, read from ontology
+    khung.object_reference_words (config, never hardcoded in code)."""
+    cfg = _khung_ontology().get("object_reference_words")
+    out = set()
+    if isinstance(cfg, dict):
+        for words in cfg.values():
+            for word in _chuoi_list(words):
+                folded = _fold_word(word)
+                if folded:
+                    out.add(folded)
+    return out
+
+
+def _is_generic_object(item: Any) -> bool:
+    """GS E118: a frame object phrase that names NO specific object: every
+    token belongs to a type name for the item's own loai (from config) or
+    is a determiner / count word (from config, or a bare number). Any
+    other token is a proper name, so the phrase keeps the old path (the
+    resolver can suggest a near name or the turn asks back)."""
+    if not isinstance(item, dict):
+        return False
+    loai = str(item.get("loai") or "").strip().lower()
+    tokens = tuple(_fold_word(item.get("nguyen_van")).split())
+    if not loai or not tokens:
+        return False
+    phrases = _object_type_phrases(loai)
+    refs = _reference_words()
+    idx = 0
+    saw_type = False
+    while idx < len(tokens):
+        hit = next((p for p in phrases if tokens[idx:idx + len(p)] == p), None)
+        if hit:
+            saw_type = True
+            idx += len(hit)
+        elif tokens[idx] in refs or tokens[idx].isdigit():
+            idx += 1
+        else:
+            return False
+    return saw_type
+
+
+def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
+    """GS E117 + E118: a follow-up turn inherits the object phrases of the
+    session's latest DATA topic (ctx data_topic, kept separately by
+    context_manager so chat / catalogue / feedback turns never overwrite
+    it) into each of its EMPTY object slots. A slot is empty when the
+    frame names no object at all (E117), or when a phrase is generic for
+    its type — only a type name plus determiner / count words, naming no
+    specific object (E118) — and the topic holds an object OF THE SAME
+    TYPE. The fill happens only when the turn's tool reads the topic's
+    entity: a topic switch (the model picked another tool) carries no old
+    object over. A phrase carrying a proper name is kept unchanged. The
+    phrases are the topic turn's own validated frame items, copied
+    unchanged; the planner resolves them exactly as if the model had
+    named them."""
+    if not isinstance(ctx, dict):
+        return
+    topic = ctx.get("data_topic")
+    if not isinstance(topic, dict):
+        return
+    items = topic.get("doi_tuong")
+    if not isinstance(items, list) or not items:
+        return
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return
+    try:
+        from .tool_selector import tool_by_name
+        t = tool_by_name(tool)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no fill
+        return
+    entity = t.get("entity") if isinstance(t, dict) else None
+    if not entity or entity != topic.get("last_entity"):
+        return
+    clean = [{"nguyen_van": str(i["nguyen_van"]), "loai": str(i["loai"])}
+             for i in items
+             if isinstance(i, dict) and str(i.get("nguyen_van") or "").strip()
+             and str(i.get("loai") or "").strip()]
+    if not clean:
+        return
+    current = out.get("doi_tuong")
+    if not isinstance(current, list) or not current:
+        out["doi_tuong"] = clean[:_DOI_TUONG_TOI_DA]
+        return
+    filled: List[dict] = []
+    changed = False
+    for item in current:
+        loai = str(item.get("loai") or "").strip().lower() if isinstance(item, dict) else ""
+        same_type = [c for c in clean if c["loai"].strip().lower() == loai] if loai else []
+        if same_type and _is_generic_object(item):
+            for candidate in same_type:
+                if candidate not in filled:
+                    filled.append(candidate)
+            changed = True
+        else:
+            filled.append(item)
+    if changed:
+        out["doi_tuong"] = filled[:_DOI_TUONG_TOI_DA]
+
+
+def _object_only_clarify(obj: Any, frame: Any) -> bool:
+    """GS E123: a clarify ticket that is the data shape in disguise: it
+    follows up the previous turn, names a valid tool (kept exactly as the
+    model chose it) and reports the object as its ONLY missing item. Such
+    a ticket is equivalent to the same ticket filed as data with an empty
+    object slot, which the data-topic fill completes; any other clarify
+    keeps the ask-back. The missing list read here is the legacy one
+    ticket_adapter built from the ticket's missing list, so an extra
+    missing factory / topic shows up here and blocks the equivalence."""
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return False
+    missing = obj.get("missing") if isinstance(obj, dict) else None
+    if not isinstance(missing, list) or [str(m).strip() for m in missing] != ["doi_tuong"]:
+        return False
+    tool = obj.get("tool")
+    if not isinstance(tool, str) or not tool.strip():
+        return False
+    try:
+        from .tool_selector import tool_by_name
+
+        return tool_by_name(tool) is not None
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no equivalence
+        return False
+
+
+
+def _drop_generic_object_args(obj: Dict[str, Any], generic: List[Any]) -> None:
+    """Drop every obj arg whose value is one of the generic phrases: the
+    adapter derived those args from the phrases themselves, so keeping
+    one would let a later step run with the phrase as a code, or treat
+    the object as identified. Args holding any other value stay."""
+    args = obj.get("args")
+    if not isinstance(args, dict):
+        return
+    phrases = {_fold_word(item.get("nguyen_van")) for item in generic if isinstance(item, dict)}
+    for key in [k for k, v in args.items() if isinstance(v, str) and _fold_word(v) in phrases]:
+        del args[key]
+
+
+def _ask_back_for_generic_object(obj: Any, frame: Dict[str, Any]) -> bool:
+    """GS E136: a data ticket whose object slot still holds only a generic
+    phrase after the data-topic fill (E117/E118) names no object at all:
+    the phrase is just a type name plus determiner / count words from
+    config (_is_generic_object), and the topic held no same-type object
+    to fill it with. The ticket is rewritten in place as an ask-back
+    missing the object (loai_cau hoi_lai, missing [doi_tuong]) — the
+    shape _kiem_khung already returns no frame for, so the existing
+    clarify path decides the plan and the shared answer source builds
+    the question. A phrase with a proper name is not generic and keeps
+    the old path; a filled phrase is no longer generic either. Only the
+    new ticket shape (top-level loai_cau) is rewritten; the legacy frame
+    shape keeps its contract. The ticket's own args lose every value the
+    adapter derived from a generic phrase (an equipment / line / model
+    arg holding the phrase itself), so no downstream step can run with
+    the phrase as a code; the frame keeps the phrase, which is what the
+    ask-back names. Returns True when the ticket was rewritten."""
+    if not isinstance(obj, dict) or not isinstance(frame, dict):
+        return False
+    if str(obj.get("loai_cau") or "").strip().lower() != "du_lieu":
+        return False
+    items = frame.get("doi_tuong")
+    if not isinstance(items, list):
+        return False
+    generic = [item for item in items if _is_generic_object(item)]
+    if not generic:
+        return False
+    obj["loai_cau"] = "hoi_lai"
+    obj["missing"] = ["doi_tuong"]
+    _drop_generic_object_args(obj, generic)
+    return True
+
+
+def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
+    """GS E136 (V2): an ask-back ticket that reports the object missing
+    (missing holds doi_tuong) but still carries a generic object phrase
+    (_is_generic_object) must keep its ask-back: the phrase names no
+    object, so it must not count as having one at any later step. The
+    adapter has already turned the phrase into an object arg (an
+    equipment / line / model arg holding the phrase itself), and the
+    validator counts the frame phrase itself as a named object: either
+    one makes the validator treat the object as identified, drop the
+    missing entry and upgrade the plan to data (the same ticket with an
+    empty object slot keeps the ask-back). So the generic items are
+    removed from the ticket's frame — from here on the ticket is exactly
+    the empty-object ticket — the derived args are dropped (the V1 rule,
+    shared through _drop_generic_object_args), and the missing entry is
+    kept exactly as the ticket carries it (V3): translating it to the
+    chosen tool's requires_one keys would make the validator's clarify
+    branch treat the slot as already decidable and upgrade the plan to
+    data, while a ticket that was empty from the start keeps doi_tuong
+    and stays an ask-back. Only the paths that cannot fill
+    the slot call this: a same-type data topic filling the slot through
+    the object-only-clarify path in _kiem_khung (E117/E118) never sees
+    it. A phrase with a proper name is not generic and keeps the old
+    path. Returns True when a generic phrase was found."""
+    if not isinstance(obj, dict) or not isinstance(frame, dict):
+        return False
+    if str(obj.get("loai_cau") or "").strip().lower() != "hoi_lai":
+        return False
+    missing = obj.get("missing")
+    if not isinstance(missing, list) or "doi_tuong" not in [str(m).strip() for m in missing]:
+        return False
+    items = frame.get("doi_tuong")
+    if not isinstance(items, list):
+        return False
+    generic = [item for item in items if _is_generic_object(item)]
+    if not generic:
+        return False
+    _drop_generic_object_args(obj, generic)
+    kept = [item for item in items if item not in generic]
+    if kept:
+        frame["doi_tuong"] = kept
+    else:
+        del frame["doi_tuong"]
+    return True
+
+
+def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
+    if isinstance(obj, (str, bytes)):
+        try:
+            obj = json.loads(obj)
+        except (ValueError, TypeError):
+            return None
+    if not isinstance(obj, dict) or not isinstance(obj.get("khung"), dict):
+        return None
+    k = obj["khung"]
+    dm = _khung_ontology()
+    # PR-SCHEMA: the new shape carries one top-level loai_cau; the old shape
+    # carries loai_cau / chu_the inside khung. Both resolve to the same triple
+    # (kind for _kiem, frame kind, chu_the). A new-shape hoi_lai has no old
+    # frame kind, so it carries no frame.
+    clarify_as_data = False
+    if "loai_cau" in obj:
+        from .sentence_kind import resolve_sentence_kind
+
+        entry = resolve_sentence_kind(obj.get("loai_cau"))
+        if entry is None:
+            return None
+        plan_kind, frame_kind, chu_the = entry
+        if frame_kind is None:
+            if not _object_only_clarify(obj, k):
+                _keep_ask_back_for_generic_object(obj, k)
+                return None
+            plan_kind, frame_kind, chu_the = resolve_sentence_kind("du_lieu")
+            clarify_as_data = True
+        gop_kind = frame_kind if frame_kind in KIND else plan_kind
+    else:
+        lc = k.get("loai_cau")
+        lc = lc.strip().lower() if isinstance(lc, str) else None
+        them = lc if lc in _KIND_THAY and lc in _chuoi_list(dm.get("loai_cau_them")) else None
+        gop_kind = _KIND_THAY[them] if them else k.get("loai_cau")
+        frame_kind = them if them else lc
+        chu_the = k.get("chu_the")
+    gop = {"kind": gop_kind, "chu_the": chu_the, "tool": obj.get("tool"),
+           "args": obj.get("args"),
+           "chieu": k.get("chieu"), "cum_ky_nguyen_van": k.get("cum_ky_nguyen_van"),
+           "nha_may_nguyen_van": k.get("nha_may_nguyen_van"), "phep_tinh": obj.get("phep_tinh"),
+           "tham_chieu_cau_truoc": k.get("tham_chieu_cau_truoc")}
+    out = _kiem(gop, cau, ctx)
+    if out is None:
+        return None
+    # E138-R5C V2: the ticket's stated intent rides the validated frame to
+    # the plan (D1 exempts khung.y_dinh == "kiem_tra_ke_hoach"). The ticket
+    # contract already constrains the value; the frame only carries it, so
+    # any non-empty label is kept verbatim, like cum_ky_nguyen_van.
+    _yd = k.get("y_dinh")
+    if isinstance(_yd, str) and _yd.strip():
+        out["y_dinh"] = _yd.strip()
+    out["kind"] = frame_kind
+    _dat_cau_hoa(cau)
+    cau_chuan = _chuan(cau if isinstance(cau, str) else "")
+    cau_bo_dau = _bo_dau(cau_chuan)
+    metric_ok, chieu_ok = _khoa_ontology("metrics"), _khoa_ontology("dimensions")
+    cs = _loc_danh_sach(k.get("chi_so"), metric_ok | set(_chuoi_list(dm.get("chi_so_them"))))
+    if cs is not None:
+        out["chi_so"] = cs
+    loai_dt = dm.get("doi_tuong_loai")
+    out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
+                                  cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
+    follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
+    objects_before = list(out.get("doi_tuong") or []) if clarify_as_data else None
+    if follow_up:
+        generic_before = [item for item in (out.get("doi_tuong") or []) if _is_generic_object(item)]
+        _fill_objects_from_data_topic(out, ctx)
+        if generic_before:
+            # KHOAN-E138-KHE19: a generic slot the topic just filled keeps
+            # no arg the adapter derived from the generic phrase itself —
+            # that arg would name the phrase ("that machine") as the
+            # equipment code while the frame already names the topic's
+            # specific object. Unfilled generic items keep the old path
+            # (_ask_back_for_generic_object drops their args itself).
+            still_generic = {_fold_word(item.get("nguyen_van"))
+                             for item in (out.get("doi_tuong") or []) if _is_generic_object(item)}
+            filled_generic = [item for item in generic_before
+                              if _fold_word(item.get("nguyen_van")) not in still_generic]
+            if filled_generic:
+                _drop_generic_object_args(obj, filled_generic)
+    if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
+        _keep_ask_back_for_generic_object(obj, k)
+        return None
+    if _ask_back_for_generic_object(obj, out):
+        return None
+    out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
+                              dm.get("ca_dau_hieu"), follow_up=follow_up)
+    out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
+                                  khung_truoc=khung_truoc, follow_up=follow_up)
+    out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
+    # a phrase now resolved as a scope value is no longer "not understood"
+    pv_nv = {str(x.get("nguyen_van")).lower() for x in out["pham_vi"].values() if x.get("nguyen_van")}
+    out["chua_hieu"] = [x for x in out["chua_hieu"] if str(x.get("nguyen_van")).lower() not in pv_nv]
+    out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
+    # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
+    out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
+                          if out["kind"] == "lenh_nguong" else {})
+    if k.get("thoi_gian") is not None:
+        tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
+                               trang_thai=not cs and not k.get("tham_chieu_cau_truoc"))
+        if tg is not None:
+            out["thoi_gian"] = tg
+    for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
+        if not out[f]:
+            del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT
+    # MUSE-51-G2 (design 5.1 section 3.4): resolved factory codes of the frame. This only ADDS
+    # out["nha_may"] (and chua_hieu items for unresolved elements); _kiem above and args.factory
+    # keep the old contract byte for byte.
+    nm = _nha_may_khung(k.get("nha_may_nguyen_van"), cau_chuan, cau_bo_dau)
+    if nm is not None:
+        codes, chua, verbatim = nm
+        if codes:
+            out["nha_may"] = codes
+        if isinstance(k.get("nha_may_nguyen_van"), list) and verbatim:
+            out["nha_may_nguyen_van"] = verbatim
+        if chua:
+            co = out.get("chua_hieu") if isinstance(out.get("chua_hieu"), list) else []
+            for item in chua:
+                if item not in co and len(co) < _DOI_TUONG_TOI_DA:
+                    co.append(item)
+            if co:
+                out["chua_hieu"] = co
+    return out

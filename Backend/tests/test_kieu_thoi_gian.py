@@ -117,7 +117,7 @@ check("ca 2 hom qua qua nua dem", isinstance(r, dict) and (r["from"], r["to"], r
 r = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca 2 hom qua", "ca_nguyen_van": "ca 2", "ngay": {"vi_tri": "truoc"}}, HOM_NAY, bg(), "san_xuat")
 check("ca khong lich -> HoiLai", la_hoi_lai(r), r)
 r = KT.doi_moc({"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay", "so_nguyen_van": "3 ngay"}, HOM_NAY, bg(), "san_xuat")
-check("gan_day 3 ngay", isinstance(r, dict) and (r["from"], r["to"]) == ("2026-10-18", "2026-10-21"), r)
+check("gan_day 3 ngay", isinstance(r, dict) and (r["from"], r["to"]) == ("2026-10-19", "2026-10-21"), r)
 r = KT.doi_moc({"kieu": "khoang", "nguyen_van": "tu thang nay den thang truoc", "tu": {"kieu": "ky_lich", "nguyen_van": "thang nay", "don_vi": "thang", "vi_tri": "nay"}, "den": {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}}, HOM_NAY, bg(), "san_xuat")
 check("khoang dao -> khung_dao", la_hoi_lai(r, "khung_dao"), r)
 

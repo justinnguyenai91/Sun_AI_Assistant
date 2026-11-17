@@ -1,0 +1,18 @@
+KHOAN-BO-FIND-DEM-SEMANTIC-KHOANH (M3) — vong KHOANH + THIET KE, GS E470 (buoc B4 + B5 cua ke hoach bo doc gio cau tho, GS-QUYET 17/11 17:01). Mot nhom (E84). 0$ (khong DO, khong LLM/MES that), KHONG SUA FILE SAN PHAM.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP cb993aab + cherry-pick M4 cf450fde a8d974ba 347f3e3d + de nay; 87770d7e da co san trong lan M3 dang _phrase_tokens). ontology/kieu_thoi_gian tren goc = M4-TICHHOP (co BUOI-PHIEU V4).
+BOI CANH: vong KHOANH M1 (doc: /srv/muse/outbox/KHOAN-BO-DOC-GIO-CAU-THO-KHOANH-V1/XONG.txt muc #17 :207, #18 :215, #21 :250, thu tu :273-290; so dong o do la cay khac) do bo tung cho:
+ - #21 Backend/app/adapters/dem_serial_service.py:165 doc_khung_gio(text, args) (def :153): bo find -> HoiLai/crash.
+ - #17 Backend/app/planner/semantic_resolver.py:207 resolve(): time_range tu CAU VIET LAI (raw); #18 :698: time_range tu CAU GOC ghi de (_orig_txt). M1 do: b61 0 -> 0 (khong test nao bat) — tu no la phat hien: can test.
+NGUYEN TAC (E312, GS E458): phieu LLM la nguon ky/gio. Phieu sot -> sua mo_ta/vi du (vong prompt), khong doc cau. Cach IT TRUONG NHAT, khong kieu moi neu kieu hien co mo rong duoc.
+CAU HOI (bang chung file:dong + probe/test tam trong ws):
+1) Moi cho dung find lam gi (3 cho): dau vao, gia tri lay ra (from/to, gio_tu/gio_den, key), ai dung tiep (file:dong). Cho nao chay TRUOC/SAU doi_moc; cho nao chi la duong du phong khi khung vang.
+2) Phieu da du thay chua:
+ - dem_serial: khung trong_ngay sau M4 V4 — doi_moc tra gio_tu/gio_den dang HH:MM (kieu_thoi_gian, file:dong)? chay() da doc plan.khung (dem_serial_service ~:1180-1206) — vay doc_khung_gio(text) con duoc goi tu dau, khi nao (khung vang? goi truc tiep tu test?). Khung vang thi cong cu dem_serial co luat mac dinh DA GHI (tools.yaml/kho-du-lieu-MES) hay phai HOI LAI — trich dong, khong tu quyet.
+ - semantic_resolver: request co mang khung/time_result cua phieu khong (ai goi resolve, truyen gi — file:dong)? Neu co: thay find bang truong do. Neu khong: duong nao dua time_result vao (it truong nhat), hay duong resolver da chet / chi du phong (grep diem goi san pham + luot that trong /srv/muse/cau_noi/ket_qua/*/luot.jsonl chi doc, dem so lan vao nhanh).
+3) Ca/test: chay goc vs ban tam bo find tung cho (chi trong ws, ghi duong dan probe): bo nao do, bao nhieu ca, chia nhom (i) ghim doc cau tho -> sua sang phieu/khung; (ii) phieu sot -> can mo_ta/vi du; (iii) hanh vi that se mat. #17/#18: viet ca probe chung minh co/khong anh huong (vd cau viet lai lech ky voi cau goc).
+4) Phuong an vong SUA: 1 phuong an moi buoc (B4 dem_serial, B5 semantic_resolver) + ly do; tach duoc 2 vong hay phai 1.
+5) FILE SO HUU + thu tu: dem_serial_service.py (M3), semantic_resolver.py (khong lan nao giu). Ghi cho chong: tool_selector.py (M1 dang giu), ontology/kieu_thoi_gian/ticket_schema/prompt_build/hieu_cau (M2 vong TON dang giu), app.py (M2 MAN-HINH sap ap). Test du kien + dot bien du kien (tra find vao -> test moi phai DO).
+CAM SUA: moi file san pham. Chi probe/test tam trong ws (ghi duong dan). Stub LLM/MES; khong khoa that, khong chep du lieu that.
+XONG.txt: bang 1-5 kem file:dong; bang nhom ca do; phuong an + FILE SO HUU + thu tu; CAN-S2 neu thieu du kien (dac biet luat khung vang cua dem_serial).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

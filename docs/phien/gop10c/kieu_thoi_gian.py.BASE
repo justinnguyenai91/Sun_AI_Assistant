@@ -1,0 +1,1492 @@
+# -*- coding: utf-8 -*-
+"""3.2 G1 - tang 2 TAT DINH: doi "kieu thoi gian" (khung da phan loai o tang 1) thanh moc cu the.
+
+Hop dong (test_kieu_thoi_gian_chap_nhan.py):
+  doi_moc(thoi_gian, hom_nay, bay_gio, loai_so, *, lich=None) -> dict
+    {from, to (ngay ISO, gom ca hai dau), gio_tu?, gio_den? ("HH:MM"), do_chi_tiet, nguon}
+    hoac HoiLai(ly_do). Ham thuan, khong I/O, khong goi MES, khong doc dong ho that.
+  lich: dict {date: lich_ca.doan_tu_api(items, date)}; vang / khong co ngay do thi dau_ca
+    mac dinh 06:00 (B99), rieng kieu `ca` thi HoiLai (cho 4.3).
+Kien truc: chi tach chu so + don vi trong cac chuoi `*_nguyen_van`; khong doc cau goc,
+khong mau theo cau, khong danh sach cum tu. Don vi theo ngon ngu va ten thang lay tu
+config/thoi_gian_ghep.yaml (mien ratchet bai59, nen don vi tieng Han nam o do, khong o .py
+nay). Truc ngay theo loai so lay tu ontology khung.truc_ngay_loai_so.
+`giai_khung` la ham cap module dung chung voi dem_serial_service: bat_dau "dau_ca"
+-> dau ca dau tien theo lich (qua moc_tu_sang, lazy-import de tranh vong lap import),
+bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
+ `day_so_far_args` (H-2): a frame that is exactly today with no hours -> {"bat_dau": "dau_ca",
+ "ket_thuc": "bay_gio"}, anything else None; dem_serial_service uses it to count from shift start to now.
+"""
+import re
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.dw import gio_vn
+from . import time_expressions
+
+VN = gio_vn.VN
+_GIO_MAC_DINH = "06:00"
+
+
+class HoiLai(Exception):
+    """Khung khong doi duoc thanh moc -> hoi lai, khong nem ngoai le khac ra ngoai doi_moc."""
+
+    def __init__(self, ly_do: str, khung_sang: Any = None, **tham_so: Any):
+        self.ly_do = ly_do
+        self.khung_sang = khung_sang
+        self.tham_so = tham_so
+        super().__init__(ly_do)
+
+
+# ------------------------------------------------------------------ cau hinh
+_TG_PATH = Path(__file__).resolve().parents[1] / "config" / "thoi_gian_ghep.yaml"
+_ON_PATH = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
+_TG_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
+_ON_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
+
+
+def _doc_yaml(path: Path, cache: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if cache.get("stamp") == stamp and isinstance(cache.get("doc"), dict):
+        return cache["doc"]
+    try:
+        from app.yaml_chat import nap_chat
+
+        with path.open("r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
+    except OSError:
+        doc = {}
+    cache["stamp"], cache["doc"] = stamp, doc if isinstance(doc, dict) else {}
+    return cache["doc"]
+
+
+_CFG_CACHE: Dict[str, Any] = {"stamp": None, "cfg": None}
+
+
+def _cau_hinh_gio() -> Dict[str, Any]:
+    doc = _doc_yaml(_TG_PATH, _TG_CACHE)
+    if _CFG_CACHE.get("cfg") is not None and _CFG_CACHE.get("stamp") == _TG_CACHE.get("stamp"):
+        return _CFG_CACHE["cfg"]
+    hau = doc.get("hau_to_gio") or {}
+    truoc = doc.get("dau_buoi_truoc_gio") or {}
+    hau_buoi = doc.get("hau_to_buoi") or {}
+    don_vi_gio = doc.get("don_vi_gio") or {}
+    don_vi_ngay = doc.get("don_vi_ngay") or {}
+    thang_ten = {}
+    for k, v in (doc.get("thang_ten") or {}).items():
+        try:
+            thang_ten[str(k).strip().lower()] = int(v)
+        except (TypeError, ValueError):
+            continue
+    ten_thu = {}
+    for k, v in (doc.get("ten_thu") or {}).items():
+        try:
+            ten_thu[int(k)] = [str(x).strip().lower() for x in v if str(x).strip()]
+        except (TypeError, ValueError):
+            continue
+    cfg = {"hau": hau, "truoc": truoc, "hau_buoi": hau_buoi, "gio": don_vi_gio, "ngay": don_vi_ngay,
+           "thang_ten": thang_ten, "buoi_sang": doc.get("buoi_sang") or [],
+           "tu_bay_gio": doc.get("tu_bay_gio") or [], "tu_hom_nay": doc.get("tu_hom_nay") or [],
+           "dau_ky": doc.get("dau_ky") or {}, "ten_thu": ten_thu,
+           "dau_truoc_nua": doc.get("dau_truoc_nua") or [], "don_vi_dem": doc.get("don_vi_dem") or {},
+           "ngay_tuong_doi": doc.get("ngay_tuong_doi") or {}, "buoi_khac": doc.get("buoi_khac") or [],
+           "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or [],
+           "dau_khoang_gio": doc.get("dau_khoang_gio") or [],
+           "buoi_khong_doc": doc.get("buoi_khong_doc") or []}
+    _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
+    return cfg
+
+
+def _truc_loai_so() -> Dict[str, Any]:
+    doc = _doc_yaml(_ON_PATH, _ON_CACHE)
+    khung = doc.get("khung") if isinstance(doc, dict) else None
+    truc = khung.get("truc_ngay_loai_so") if isinstance(khung, dict) else None
+    return truc if isinstance(truc, dict) else {}
+
+
+def _ints(s: Any) -> List[int]:
+    if not isinstance(s, str):
+        return []
+    return [int(x) for x in re.findall(r"\d+", s)]
+
+
+def _parse_gio(s: Any) -> Optional[str]:
+    """Chuoi gio chep ("6 gio", "18h30", "6:30", "8 AM", "9pm", gio + phut theo don vi
+    trong config) -> "HH:MM"; khong doc duoc / don vi la -> None. Chi dung chu so + don vi."""
+    if not isinstance(s, str):
+        return None
+    cfg = _cau_hinh_gio()
+    t = s.strip().lower()
+    if not t:
+        return None
+    ap = None
+    # Dau buoi co VI TRI trong cau hinh: got dau dung TRUOC so truoc, roi moi got
+    # hau to dung SAU so; ca hai chi dat bien ap, duong chuyen am/pm o duoi dung chung.
+    truoc = cfg.get("truoc") or {"am": ["am"], "pm": ["pm"]}
+    for kind, vals in (("am", truoc.get("am") or ["am"]), ("pm", truoc.get("pm") or ["pm"])):
+        for v in sorted((str(x).strip().lower() for x in vals if str(x).strip()), key=len, reverse=True):
+            if t.startswith(v) and len(t) > len(v):
+                rest = t[len(v):].strip()
+                if rest and rest[0].isdigit():
+                    ap, t = kind, rest
+                    break
+        if ap:
+            break
+    if ap is None:
+        hau = cfg["hau"] or {"am": ["am"], "pm": ["pm"]}
+        for kind, vals in (("am", hau.get("am") or ["am"]), ("pm", hau.get("pm") or ["pm"])):
+            for v in sorted((str(x).strip().lower() for x in vals if str(x).strip()), key=len, reverse=True):
+                tt = t.rstrip()
+                if tt.endswith(v) and len(tt) > len(v):
+                    ap, t = kind, tt[: -len(v)].strip()
+                    break
+            if ap:
+                break
+    if ap is None:
+        # Day-part suffix after the hour ("6h sang" = 06:00, "8 gio toi" = 20:00):
+        # same am/pm meaning, words come from config hau_to_buoi (3.2-R v4, dirty
+        # real-LLM strings). Only a suffix, and the rest must still parse as an hour.
+        hau_buoi = cfg.get("hau_buoi") or {}
+        for kind in ("am", "pm"):
+            for v in sorted((str(x).strip().lower() for x in (hau_buoi.get(kind) or []) if str(x).strip()), key=len, reverse=True):
+                tt = t.rstrip()
+                if tt.endswith(v) and len(tt) > len(v):
+                    ap, t = kind, tt[: -len(v)].strip()
+                    break
+            if ap:
+                break
+    if ":" in t:
+        phan = t.split(":")
+        if len(phan) != 2 or not phan[0].isdigit() or not phan[1].isdigit():
+            return None
+        gio, phut = int(phan[0]), int(phan[1])
+    else:
+        nums = _ints(t)
+        if not nums or len(nums) > 2:
+            return None
+        gio, phut = nums[0], (nums[1] if len(nums) == 2 else 0)
+    if phut > 59:
+        return None
+    if ap:
+        if gio < 1 or gio > 12:
+            return None
+        if ap == "pm" and gio < 12:
+            gio += 12
+        elif ap == "am" and gio == 12:
+            gio = 0
+    elif gio > 23:
+        return None
+    con = re.sub(r"[0-9:.\s]", "", t)
+    don_vi_gio = cfg.get("gio") or {}
+    for don_vi in sorted(
+            (str(x).strip().lower() for k in ("gio", "phut") for x in (don_vi_gio.get(k) or [])
+             if str(x).strip()), key=len, reverse=True):
+        con = con.replace(don_vi, "")
+    # Don vi gio/phut o config gom ca dang "h"/"gio" va don vi theo ngon ngu khac; phan con
+    # lai sau khi bo chu so + don vi phai rong, neu khong chuoi do khong phai gio (vd "3 ngay").
+    if con.strip():
+        return None
+    return "%02d:%02d" % (gio, phut)
+
+# ------------------------------------------------------------------ ngay / ky
+_DT_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def _doc_dt_vn(v: Any) -> Optional[datetime]:
+    if isinstance(v, datetime):
+        return v.astimezone(VN) if v.tzinfo is not None else v.replace(tzinfo=VN)
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not _DT_RE.match(s):
+        return None
+    try:
+        d = datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+    except ValueError:
+        return None
+    return d.astimezone(VN) if d.tzinfo is not None else d.replace(tzinfo=VN)
+
+
+def _dich_thang(nam: int, thang: int, delta: int) -> Tuple[int, int]:
+    tong = (nam * 12 + (thang - 1)) + delta
+    return tong // 12, tong % 12 + 1
+
+
+def _thang_range(nam: int, thang: int) -> Tuple[date, date]:
+    return time_expressions._month_range(nam, thang)
+
+
+def _cat_mo(frm: date, to: date, hom_nay: date, cat: bool) -> Tuple[date, date]:
+    if cat and frm <= hom_nay and to > hom_nay:
+        return frm, hom_nay
+    return frm, to
+
+
+def _ky_lich_range(don_vi: Any, vi_tri: Any, hom_nay: date) -> Optional[Tuple[date, date]]:
+    buoc = {"nay": 0, "truoc": 1, "truoc_nua": 2}.get(str(vi_tri or "").strip())
+    if buoc is None:
+        return None
+    if don_vi == "ngay":
+        d = hom_nay - timedelta(days=buoc)
+        return d, d
+    if don_vi == "tuan":
+        dau = hom_nay - timedelta(days=hom_nay.weekday()) - timedelta(weeks=buoc)
+        return dau, dau + timedelta(days=6)
+    if don_vi == "thang":
+        nam, thang = _dich_thang(hom_nay.year, hom_nay.month, -buoc)
+        return _thang_range(nam, thang)
+    if don_vi == "quy":
+        thang_dau = ((hom_nay.month - 1) // 3) * 3 + 1
+        nam, thang = _dich_thang(hom_nay.year, thang_dau, -3 * buoc)
+        cuoi_nam, cuoi_thang = _dich_thang(nam, thang, 2)
+        return _thang_range(nam, thang)[0], _thang_range(cuoi_nam, cuoi_thang)[1]
+    if don_vi == "nam":
+        nam = hom_nay.year - buoc
+        return date(nam, 1, 1), date(nam, 12, 31)
+    return None
+
+
+
+def _thang_tu_ten(s: str) -> Optional[int]:
+    cfg = _cau_hinh_gio()
+    for ten in sorted(cfg["thang_ten"], key=len, reverse=True):
+        if re.search(r"\b" + re.escape(ten) + r"\b", s):
+            return cfg["thang_ten"][ten]
+    return None
+
+
+def _so_theo_don_vi(s: str, don_vis: List[str], truoc: bool) -> Optional[int]:
+    for dv in sorted((str(x).strip().lower() for x in don_vis if str(x).strip()), key=len, reverse=True):
+        m = re.search(r"(\d+)\s*" + re.escape(dv) + r"\b", s) if not truoc else re.search(r"\b" + re.escape(dv) + r"\s*(\d+)", s)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
+    # C1 (KHOAN-LUAT-0811-V4): the LLM sometimes copies a date as two bare
+    # numbers (ngay_nguyen_van=23, thang_nguyen_van=9). A bare number is a
+    # valid field value; the role names the field. bool is not a number here.
+    if isinstance(s, bool):
+        return {}
+    if isinstance(s, (int, float)):
+        if isinstance(s, float) and not s.is_integer():
+            return {}
+        n = int(s)
+        if vai_tro == "ngay" and 1 <= n <= 31:
+            return {"ngay": n}
+        if vai_tro == "thang" and 1 <= n <= 12:
+            return {"thang": n}
+        if vai_tro == "nam":
+            return {"nam": n}
+        return {}
+    if not isinstance(s, str) or not s.strip():
+        return {}
+    t = s.strip().lower()
+    # E158 V2 (general rule, no regex): an ISO date 'YYYY-MM-DD' / 'YYYY-MM'
+    # (also 'YYYY/MM/DD' / 'YYYY/MM') is a full absolute date. Before, only
+    # the year was read (the rest fell into the number path), so month/day
+    # were lost and doi_moc returned an empty range, making the app ask for
+    # the period again even though the LLM had given both ends (e.g. the ko
+    # question '2026-10-01 ... 2026-10-05'). Split the whitespace tokens on
+    # the separators and validate with date.fromisoformat; anything that does
+    # not split into digit parts with a 4-digit first part falls through to
+    # the old path below ('9/2026' keeps its month/year slash reading).
+    for _tok in t.split():
+        _tok = _tok.strip(".,;:()[]{}")
+        _parts = _tok.replace("/", "-").split("-")
+        if 2 <= len(_parts) <= 3 and len(_parts[0]) == 4 and all(p.isdigit() for p in _parts):
+            try:
+                _d = date.fromisoformat("-".join(_parts) + ("-01" if len(_parts) == 2 else ""))
+            except ValueError:
+                continue
+            if len(_parts) == 2:
+                return {"nam": _d.year, "thang": _d.month}
+            return {"nam": _d.year, "thang": _d.month, "ngay": _d.day}
+    # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
+    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        # C1: "9/23" cannot be day/month (there is no month 23) -> read it
+        # as month/day. Both parts <= 12 keep the vi default day/month
+        # ("9/10" stays 9 Oct, "23/9" stays 23 Sep).
+        if b > 12 and a <= 12:
+            a, b = b, a
+        out: Dict[str, int] = {"ngay": a, "thang": b}
+        if m.group(3):
+            out["nam"] = int(m.group(3))
+        return out
+    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{4})(?!\d)", t)
+    if m:
+        return {"thang": int(m.group(1)), "nam": int(m.group(2))}
+    cfg = _cau_hinh_gio()
+    don_vi = cfg["ngay"] or {}
+    out = {}
+    thang = _thang_tu_ten(t)
+    if thang is not None:
+        out["thang"] = thang
+    for khoa, vai in (("thang", "thang"), ("ngay", "ngay"), ("nam", "nam")):
+        v = _so_theo_don_vi(t, don_vi.get(vai) or [], False)
+        if v is None:
+            v = _so_theo_don_vi(t, don_vi.get(vai) or [], True)
+        if v is not None:
+            out.setdefault(khoa, v)
+    nums = _ints(t)
+    # A 4-digit number is the year: 'tháng 9 năm 2026' must not read the 9 before 'năm' as the year.
+    years = [n for n in nums if n >= 1000]
+    if years:
+        out["nam"] = years[0]
+    if vai_tro == "ngay" and nums and "ngay" not in out:
+        out["ngay"] = nums[0]
+    if vai_tro == "thang" and nums and "thang" not in out and nums[0] <= 12:
+        out["thang"] = nums[0]
+    if vai_tro == "nam" and nums and "nam" not in out:
+        out["nam"] = nums[0]
+    return out
+
+
+def _khoang_cach(khoang: Tuple[date, date], hom_nay: date) -> int:
+    """Khoang cach (ngay) tu hom_nay toi khoang: 0 neu hom_nay nam trong khoang."""
+    frm, to = khoang
+    if frm <= hom_nay <= to:
+        return 0
+    return (frm - hom_nay).days if frm > hom_nay else (hom_nay - to).days
+
+
+def _suy_nam_thieu(lam_khoang: Any, hom_nay: date, nam_thieu: str) -> Optional[Tuple[date, date]]:
+    """MOT cho suy nam thieu, dung chung cho ngay+thang, thang va 29/2.
+    lam_khoang(nam) -> (from, to) hoac None (nam do khong co ngay do, vd 29/2).
+    qua_khu_gan_nhat: khoang moi nhat co bat dau khong vuot hom_nay (10 nam lui).
+    ke_tiep: khoang dau tien chua qua het (ket thuc khong truoc hom_nay),
+    tim tu nam nay di len; ky da qua het trong nam nay -> ky do nam sau (H60).
+    gan_nhat_hai_phia: so khoang qua khu gan nhat voi khoang tuong lai gan nhat
+    (10 nam toi); cach deu -> HoiLai nam_mo_ho. Che do lay tu ontology
+    khung.truc_ngay_loai_so.<loai_so>.nam_thieu, khong re nhanh theo ten loai so."""
+    if nam_thieu == "ke_tiep":
+        for y in range(hom_nay.year, hom_nay.year + 11):
+            rg = lam_khoang(y)
+            if rg is not None and rg[1] >= hom_nay:
+                return rg
+        return None
+    qua = None
+    for y in range(hom_nay.year, hom_nay.year - 11, -1):
+        rg = lam_khoang(y)
+        if rg is not None and rg[0] <= hom_nay:
+            qua = rg
+            break
+    if nam_thieu != "gan_nhat_hai_phia":
+        return qua
+    tuong = None
+    for y in range(hom_nay.year, hom_nay.year + 11):
+        rg = lam_khoang(y)
+        if rg is not None and rg[0] > hom_nay:
+            tuong = rg
+            break
+    if qua is None:
+        return tuong
+    if tuong is None:
+        return qua
+    kc_qua, kc_tuong = _khoang_cach(qua, hom_nay), _khoang_cach(tuong, hom_nay)
+    if kc_tuong < kc_qua:
+        return tuong
+    if kc_qua < kc_tuong:
+        return qua
+    raise HoiLai("nam_mo_ho")
+
+
+def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
+    if not isinstance(frame, dict):
+        return None
+    gop: Dict[str, int] = {}
+    for truong, vai in (("ngay_nguyen_van", "ngay"), ("thang_nguyen_van", "thang"), ("nam_nguyen_van", "nam")):
+        for k, v in _parse_truong(frame.get(truong), vai).items():
+            gop.setdefault(k, v)
+    for k, v in _parse_truong(frame.get("nguyen_van"), None).items():
+        gop.setdefault(k, v)
+    ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    if nam is not None and thang is not None and ngay is not None:
+        try:
+            d = date(nam, thang, ngay)
+        except ValueError:
+            return None
+        return d, d
+    if nam is not None and thang is not None:
+        frm, to = _thang_range(nam, thang)
+        return _cat_mo(frm, to, hom_nay, cat)
+    if thang is not None and ngay is not None:
+        def _lam_ngay(y: int) -> Optional[Tuple[date, date]]:
+            try:
+                d = date(y, thang, ngay)
+            except ValueError:
+                return None
+            return d, d
+
+        return _suy_nam_thieu(_lam_ngay, hom_nay, nam_thieu)
+    if nam is not None and thang is None and ngay is None:
+        frm, to = date(nam, 1, 1), date(nam, 12, 31)
+        return _cat_mo(frm, to, hom_nay, cat)
+    if thang is not None and nam is None and ngay is None:
+        rg = _suy_nam_thieu(lambda y: _thang_range(y, thang), hom_nay, nam_thieu)
+        if rg is None:
+            return None
+        return _cat_mo(rg[0], rg[1], hom_nay, cat)
+    return None
+
+
+def _ngay_cua(frame_ngay: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[date]:
+    if not isinstance(frame_ngay, dict):
+        return None
+    if frame_ngay.get("kieu") == "ngay_ten" or any(k in frame_ngay for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
+        rg = _ngay_ten_range(frame_ngay, hom_nay, cat, nam_thieu)
+        return rg[0] if rg and rg[0] == rg[1] else None
+    vi_tri = str(frame_ngay.get("vi_tri") or "").strip()
+    if vi_tri == "nay":
+        return hom_nay
+    if vi_tri == "truoc":
+        return hom_nay - timedelta(days=1)
+    if vi_tri == "truoc_nua":
+        return hom_nay - timedelta(days=2)
+    return None
+
+
+
+# ------------------------------------------------------------------ 3.2-R v4: deterministic normalization of real-LLM frames
+# The real LLM oscillates between branches for the same phrase (absolute dates
+# squeezed into ky_lich, period starts marked vi_tri=truoc, counted spans read as
+# ky_lich, morning phrases read as a plain calendar day or as an hour start).
+# doi_moc normalizes those branches here, using only the frame's own *_nguyen_van
+# strings plus the shared parsers above (_parse_truong, _thang_tu_ten, _ints) and
+# the word lists in config/thoi_gian_ghep.yaml. Anything not matched keeps the
+# old path; anything ambiguous still ends in HoiLai, never a guessed mark.
+
+def _van_ban(s: Any) -> str:
+    if not isinstance(s, str):
+        return ""
+    return " ".join(s.strip().lower().split())
+
+
+def _bot_cum(t: str, cums: Any) -> str:
+    """Remove every occurrence of each configured phrase (longest first)."""
+    for v in sorted((str(x).strip().lower() for x in (cums or []) if str(x).strip()), key=len, reverse=True):
+        t = t.replace(v, " ")
+    return " ".join(t.split())
+
+
+def _la_cum_buoi_sang(s: Any) -> bool:
+    """True when the phrase is ONLY a morning day-part plus today/now words
+    (config buoi_sang + tu_hom_nay + tu_bay_gio): 'sang nay', 'this morning',
+    'sang gio', or the Korean word for morning alone. Such a start means
+    shift start (CHO-Q2), not an hour."""
+    t = _van_ban(s)
+    if not t:
+        return False
+    cfg = _cau_hinh_gio()
+    sang = cfg.get("buoi_sang") or []
+    if not any(str(x).strip().lower() in t for x in sang if str(x).strip()):
+        return False
+    con = _bot_cum(t, sang)
+    con = _bot_cum(con, cfg.get("tu_hom_nay"))
+    con = _bot_cum(con, cfg.get("tu_bay_gio"))
+    return con == ""
+
+
+def _don_vi_dau_ky(s: Any) -> Optional[str]:
+    """Unit whose period-start phrase ('dau thang', 'start of the quarter',
+    or its Korean equivalent) appears in the phrase, else None. A period
+    start is the CURRENT
+    period (vi_tri nay), whatever vi_tri the LLM wrote."""
+    t = _van_ban(s)
+    if not t:
+        return None
+    dau_ky = _cau_hinh_gio().get("dau_ky") or {}
+    for don_vi in ("tuan", "thang", "quy", "nam"):
+        for v in (dau_ky.get(don_vi) or []):
+            if str(v).strip().lower() in t:
+                return don_vi
+    return None
+
+
+def _thu_cua_cum(s: Any) -> Optional[int]:
+    """Weekday (Mon=0) named by the phrase ('Monday', 'thu hai', or the Korean
+    weekday name), else None."""
+    t = _van_ban(s)
+    if not t:
+        return None
+    for wd, names in (_cau_hinh_gio().get("ten_thu") or {}).items():
+        for v in names:
+            if any(ord(ch) >= 0xAC00 for ch in v):
+                if v in t:
+                    return wd
+            elif re.search(r"(?<![a-z])" + re.escape(v) + r"(?![a-z])", t):
+                return wd
+    return None
+
+
+def _phan_tuyet_doi(frame: Any) -> Dict[str, int]:
+    """Absolute date parts named inside a ky_lich phrase, read with the shared
+    field parser: 'thang 9 nam 2025' -> {thang, nam}; '1/10' -> {ngay, thang};
+    'November' -> {thang}. Empty when the phrase names no absolute part."""
+    if not isinstance(frame, dict):
+        return {}
+    parts = _parse_truong(frame.get("nguyen_van"), None)
+    if "thang" in parts or "ngay" in parts or int(parts.get("nam") or 0) >= 1000:
+        return parts
+    return {}
+
+
+def _co_dau_truoc_nua(s: Any) -> bool:
+    t = _van_ban(s)
+    return bool(t) and any(str(v).strip().lower() in t for v in (_cau_hinh_gio().get("dau_truoc_nua") or []) if str(v).strip())
+
+
+def _cac_khop(t: str, words: Any) -> List[Tuple[str, int, int]]:
+    """Every occurrence of each configured word in text t, as (word, start, end).
+    Pure-ASCII words match on letter boundaries; other words match as plain
+    substrings (their letters already separate them from neighbours)."""
+    out: List[Tuple[str, int, int]] = []
+    for v in (words or []):
+        w = str(v).strip().lower()
+        if not w:
+            continue
+        if w.isascii():
+            for m in re.finditer(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t):
+                out.append((w, m.start(), m.end()))
+        else:
+            i = t.find(w)
+            while i >= 0:
+                out.append((w, i, i + len(w)))
+                i = t.find(w, i + 1)
+    return out
+
+
+def _tim_tu(t: str, words: Any) -> Optional[Tuple[str, int, int]]:
+    """Best occurrence of a configured word in t: longest word wins, then earliest."""
+    hits = _cac_khop(t, words)
+    if not hits:
+        return None
+    return max(hits, key=lambda h: (len(h[0]), -h[1]))
+
+
+def relative_day_position(text: Any) -> Optional[str]:
+    """Position (nay / truoc / truoc_nua) named by a relative-day word in the
+    text, from the shared ngay_tuong_doi table, else None. The word in the
+    text decides; an LLM-written vi_tri that disagrees is not trusted."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    bang = _cau_hinh_gio().get("ngay_tuong_doi") or {}
+    hits: List[Tuple[int, int, str]] = []
+    for vi_tri in ("nay", "truoc", "truoc_nua"):
+        for w, s, _e in _cac_khop(t, bang.get(vi_tri) or []):
+            hits.append((len(w), -s, vi_tri))
+    if not hits:
+        return None
+    return max(hits)[2]
+
+
+def day_part_kind(text: Any) -> Optional[str]:
+    """'sang' when the text names the morning day-part, 'khac' for another
+    day-part (afternoon / evening), else None. Word lists live in the shared
+    config (buoi_sang / buoi_khac)."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    cfg = _cau_hinh_gio()
+    if _tim_tu(t, cfg.get("buoi_sang") or []):
+        return "sang"
+    if _tim_tu(t, cfg.get("buoi_khac") or []):
+        return "khac"
+    return None
+
+
+def has_day_anchor(frame: Any) -> bool:
+    """True when a calendar-day frame's own phrase carries real day evidence:
+    a weekday name, an absolute date part, a period-start phrase, a counted
+    span, or a morning-only phrase. A frame with none of these but a relative
+    position was invented by the model, not read from the text."""
+    if not isinstance(frame, dict):
+        return False
+    return (_thu_cua_cum(frame.get("nguyen_van")) is not None
+            or bool(_phan_tuyet_doi(frame))
+            or _don_vi_dau_ky(frame.get("nguyen_van")) is not None
+            or _la_khoang_dem(frame)
+            or _la_cum_buoi_sang(frame.get("nguyen_van")))
+
+
+def _span_quanh(t: str, core: Tuple[int, int], before_words: Any, after_words: Any,
+                gap: int = 12) -> Tuple[int, int]:
+    """Widen a (start, end) span to a neighbouring marker word on either side
+    when one sits within `gap` characters, keeping the text between them."""
+    s, e = core
+    for _w, bs, be in _cac_khop(t, before_words):
+        if be <= s and s - be <= gap:
+            s = min(s, bs)
+    for _w, bs, be in _cac_khop(t, after_words):
+        if bs >= e and bs - e <= gap:
+            e = max(e, be)
+    return s, e
+
+
+def _khung_trong_ngay_tu(nguyen_van: str, rel: Optional[str], bat_dau: str = "dau_ca") -> Dict[str, Any]:
+    vt = rel or "nay"
+    return {"kieu": "trong_ngay", "nguyen_van": nguyen_van, "ngay": {"vi_tri": vt},
+            "bat_dau": bat_dau, "ket_thuc": "bay_gio" if vt == "nay" else "het_ca"}
+
+
+def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
+    """Read one clock hour whose number starts at pos: the number, an optional
+    hour unit and minutes (config don_vi_gio), an optional am/pm suffix or
+    day-part suffix (config). Returns (HH:MM, end, marked) where marked says
+    the hour carried a unit / colon / suffix (a bare number is unmarked), or
+    None when the shared hour parser cannot read it with certainty, including
+    an hour standing next to a day-part word it cannot read."""
+    got = _gio_tai_chi_tiet(t, pos)
+    return None if got == _BUOI_KHONG_DOC else got
+
+
+# Marker from _gio_tai_chi_tiet: the hour stands next to a day-part word the
+# parser cannot read (config buoi_khong_doc), so it must not be read without it.
+_BUOI_KHONG_DOC = "buoi_khong_doc"
+
+
+def _ke_buoi_khong_doc(t: str, start: int, end: int) -> bool:
+    """True when a day-part word the parser cannot read (config
+    buoi_khong_doc: '10h dem', '12h trua', Korean evening / night words
+    before the hour) sits right after end or right before start."""
+    words = _cau_hinh_gio().get("buoi_khong_doc") or []
+    for _w, s, e in _cac_khop(t, words):
+        if s >= end and not t[end:s].strip():
+            return True
+        if e <= start and not t[e:start].strip():
+            return True
+    return False
+
+
+def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
+    """_gio_tai, but an hour next to an unreadable day-part word returns
+    _BUOI_KHONG_DOC instead of None, so callers can tell 'ask back' apart
+    from 'no hour here'."""
+    cfg = _cau_hinh_gio()
+    m = re.match(r"\d{1,2}(?::\d{2})?", t[pos:])
+    if not m:
+        return None
+    core = m.group(0)
+    end = pos + len(core)
+    marked = ":" in core
+    if not marked:
+        gio_cfg = cfg.get("gio") or {}
+        units = sorted((str(x).strip().lower() for x in (gio_cfg.get("gio") or []) if str(x).strip()),
+                       key=len, reverse=True)
+        seg = t[end:end + 6]
+        body = seg.lstrip()
+        for u in units:
+            if body.startswith(u):
+                end += (len(seg) - len(body)) + len(u)
+                marked = True
+                break
+        if marked:
+            seg = t[end:end + 6]
+            body = seg.lstrip()
+            m2 = re.match(r"\d{1,2}", body)
+            if m2:
+                end += (len(seg) - len(body)) + len(m2.group(0))
+                seg = t[end:end + 5]
+                body = seg.lstrip()
+                for u in (str(x).strip().lower() for x in (gio_cfg.get("phut") or []) if str(x).strip()):
+                    if body.startswith(u):
+                        end += (len(seg) - len(body)) + len(u)
+                        break
+    seg = t[end:end + 8]
+    body = seg.lstrip()
+    suffixes = [str(x).strip().lower() for grp in ((cfg.get("hau") or {}), (cfg.get("hau_buoi") or {}))
+                for vals in grp.values() for x in (vals or []) if str(x).strip()]
+    for v in sorted(suffixes, key=len, reverse=True):
+        if body.startswith(v):
+            end += (len(seg) - len(body)) + len(v)
+            marked = True
+            break
+    if _ke_buoi_khong_doc(t, pos, end):
+        return _BUOI_KHONG_DOC
+    raw = t[pos:end]
+    for w in sorted((str(x).strip().lower() for x in (cfg.get("dau_moc_keo_dai") or []) if str(x).strip()),
+                    key=len, reverse=True):
+        while raw.rstrip().endswith(w):
+            raw = raw.rstrip()[: -len(w)]
+    gio = _parse_gio(raw.strip())
+    if gio is None:
+        return None
+    return gio, end, marked
+
+
+def _gio_khung(span: Any, cum: Any) -> Optional[str]:
+    """Hour of an intraday frame's start/end span (_parse_gio), or None when
+    the span's hour stands in the frame's own phrase (nguyen_van) next to a
+    day-part word the parser cannot read ('10h' inside '10h dem', '7시' after
+    the Korean evening word): the caller then asks back instead of reading
+    the hour without its word. Readable day-part words are NOT re-read from
+    the phrase: unaccented 'toi' is both 'toi' (evening) and 'toi' (until),
+    and only the model's span tells which one the user meant."""
+    gio = _parse_gio(span)
+    s, t = _van_ban(span), _van_ban(cum)
+    if gio is None or not s or not t:
+        return gio
+    m = re.search(r"\d", s)
+    if not m:
+        return gio
+    i = t.find(s)
+    while i >= 0:
+        pos = i + m.start()
+        if (pos == 0 or not t[pos - 1].isdigit()) and _gio_tai_chi_tiet(t, pos) == _BUOI_KHONG_DOC:
+            return None
+        i = t.find(s, i + 1)
+    return gio
+
+
+def _tien_to_buoi(t: str, pos: int) -> int:
+    """Start of a day-part prefix word (config dau_buoi_truoc_gio) sitting
+    directly before pos, else pos itself."""
+    truoc = _cau_hinh_gio().get("truoc") or {}
+    head = t[:pos].rstrip()
+    for vals in truoc.values():
+        for v in (str(x).strip().lower() for x in (vals or []) if str(x).strip()):
+            if head.endswith(v) and (len(head) == len(v) or head[-len(v) - 1] == " "):
+                return len(head) - len(v)
+    return pos
+
+
+def has_clock_hour(texts: List[str]) -> bool:
+    """True when any text carries a marked clock hour (a number the shared
+    parser reads as an hour because it carries a unit, a colon, or an am/pm
+    or day-part suffix). A bare number is not clock evidence."""
+    num_re = r"(?<![\d/])\d{1,2}(?::\d{2})?(?![\d/])"
+    for text in texts:
+        t = _van_ban(text)
+        if not t:
+            continue
+        for m in re.finditer(num_re, t):
+            got = _gio_tai_chi_tiet(t, m.start())
+            # An hour next to an unreadable day-part word is still a clock
+            # hour (the word marks it); it just cannot be read, so ask back.
+            if got == _BUOI_KHONG_DOC or (got is not None and got[2]):
+                return True
+    return False
+
+
+def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
+    """Intraday frame for a certain clock range in the text (round 3, class
+    5b): two hours joined by a range separator (config dau_khoang_gio, or a
+    dash when both hours are marked). Hours are read with the shared parser
+    (_gio_tai / _parse_gio); a bare hour counts only next to a word
+    separator. A reversed pair, a date part next to a slash, or anything
+    unreadable returns None, so the caller asks back instead of guessing."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    cfg = _cau_hinh_gio()
+    seps = _cac_khop(t, cfg.get("dau_khoang_gio") or [])
+    starts = [str(x).strip().lower() for x in (cfg.get("dau_moc_keo_dai") or []) if str(x).strip()]
+    ends = [str(x).strip().lower() for x in (cfg.get("dau_khoang_gio") or []) if str(x).strip()]
+    num_re = r"(?<![\d/])\d{1,2}(?::\d{2})?(?![\d/])"
+    hours = []
+    for m in re.finditer(num_re, t):
+        got = _gio_tai_chi_tiet(t, m.start())
+        if got == _BUOI_KHONG_DOC:
+            # Never pair the hours around an unreadable one: ask back.
+            return None
+        if got is not None:
+            hours.append((m.start(), got))
+    for (p1, g1), (p2, g2) in zip(hours, hours[1:]):
+        between = t[g1[1]:p2]
+        word_sep = any(g1[1] <= s and e <= p2 for _w, s, e in seps)
+        dash_sep = any(ch in "-\u2013~" for ch in between)
+        # Korean form: the start marker hangs on the first hour and the end
+        # marker on the second one, with nothing but that marker between.
+        ko_form = (g1[2] and between.strip() in starts
+                   and any(t[g2[1]:].lstrip().startswith(w) for w in ends))
+        if not (word_sep or ko_form or (dash_sep and g1[2] and g2[2])):
+            continue
+        if not g1[0] < g2[0]:
+            return None
+        ls = _tien_to_buoi(t, p1)
+        ps, pe = ls, g2[1]
+        # A relative-day word attached to the range phrase (only range-start
+        # markers or spaces between it and the hours) is part of the phrase:
+        # keep it in nguyen_van, so a day the user NAMED stays visible to the
+        # future guard in _doi_trong_ngay. A range with no day word attached
+        # keeps the bare hour span (its frame day then comes from context).
+        bang = cfg.get("ngay_tuong_doi") or {}
+        for vi_tri in ("nay", "truoc", "truoc_nua"):
+            for _w, s, e in _cac_khop(t, bang.get(vi_tri) or []):
+                if e <= ps and not _bot_cum(t[e:ps], starts).strip(" ,"):
+                    ps = s
+                elif s >= pe and not t[pe:s].strip(" ,"):
+                    pe = e
+        return {"kieu": "trong_ngay", "nguyen_van": t[ps:pe],
+                "ngay": {"vi_tri": relative_day_position(t) or "nay"},
+                "bat_dau": "gio", "gio_bat_dau_nguyen_van": t[ls:g1[1]],
+                "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": t[p2:g2[1]]}
+    return None
+
+
+
+# PR-S2 (E40, H60): keys of time_expressions that name one calendar month ("thang 9", "9월", "thang 9 nam 2025").
+_NAMED_MONTH_KEYS = ("month", "month_year", "month_last_year")
+
+
+def _names_calendar_month(frame: Any) -> bool:
+    """True when the deterministic reader classifies the frame's own verbatim phrase as one named month.
+    "Thang 9" holds a count and a unit word, but it names September, never "the last 9 months"; the
+    user's words decide, whatever counted kind the model put on them."""
+    nv = frame.get("nguyen_van") if isinstance(frame, dict) else None
+    if not isinstance(nv, str) or not nv.strip():
+        return False
+    try:
+        hit = time_expressions.find(nv)
+    except Exception:  # noqa: BLE001 - unreadable phrase -> keep the model's kind
+        return False
+    return isinstance(hit, dict) and hit.get("key") in _NAMED_MONTH_KEYS
+
+
+def _la_khoang_dem(frame: Any) -> bool:
+    """True for a counted past span squeezed into ky_lich: the phrase holds a
+    count plus the unit word of its own don_vi ('last 2 weeks', 'last 1 month').
+    Those are gan_day, not the single previous calendar period."""
+    if not isinstance(frame, dict) or str(frame.get("vi_tri") or "").strip() != "truoc":
+        return False
+    don_vi = str(frame.get("don_vi") or "").strip()
+    t = _van_ban(frame.get("nguyen_van"))
+    if not t or not _ints(t):
+        return False
+    words = ((_cau_hinh_gio().get("don_vi_dem") or {}).get(don_vi)) or []
+    return any(re.search(r"(?<![a-z])" + re.escape(str(v).strip().lower()) + r"(?![a-z])", t)
+               if str(v).isascii() else (str(v).strip().lower() in t)
+               for v in words if str(v).strip())
+
+
+def _khung_ngay_ten(frame: Any) -> Dict[str, Any]:
+    """Build the ngay_ten frame for a phrase that names an absolute date/month.
+    A 4-digit year is split into its own nam_nguyen_van first: parsed as one
+    string, 'thang 9 nam 2025' would read the 9 before 'nam' as the year."""
+    nv = frame.get("nguyen_van") if isinstance(frame, dict) else None
+    if not isinstance(nv, str):
+        return {"nguyen_van": nv}
+    y4 = [n for n in _ints(nv) if n >= 1000]
+    if not y4:
+        return {"nguyen_van": nv}
+    text = re.sub(r"(?<!\d)%d(?!\d)" % y4[0], " ", nv, count=1)
+    return {"nguyen_van": text, "nam_nguyen_van": str(y4[0])}
+
+
+def _pham_vi_ky_lich(frame: Dict[str, Any], hom_nay: date, cat: bool, nam_thieu: str) -> Optional[Tuple[date, date]]:
+    """Range of a ky_lich (sub)frame after v4 normalization, in check order:
+    weekday name -> that weekday's most recent date; absolute parts -> the named
+    date/month (ngay_ten path); period-start phrase -> current period; a
+    before-last marker -> vi_tri truoc_nua; otherwise the plain calendar range."""
+    don_vi = frame.get("don_vi")
+    vi_tri = str(frame.get("vi_tri") or "").strip()
+    if don_vi == "ngay":
+        wd = _thu_cua_cum(frame.get("nguyen_van"))
+        if wd is not None:
+            d = hom_nay - timedelta(days=(hom_nay.weekday() - wd) % 7)
+            return d, d
+        rel = relative_day_position(frame.get("nguyen_van"))
+        if rel is not None:
+            vi_tri = rel
+    if _phan_tuyet_doi(frame):
+        return _ngay_ten_range(_khung_ngay_ten(frame), hom_nay, cat, nam_thieu)
+    dv_dau = _don_vi_dau_ky(frame.get("nguyen_van"))
+    if dv_dau is not None and dv_dau == don_vi:
+        rg = _ky_lich_range(don_vi, "nay", hom_nay)
+        return _cat_mo(rg[0], rg[1], hom_nay, cat) if rg else None
+    if vi_tri == "truoc" and _co_dau_truoc_nua(frame.get("nguyen_van")):
+        vi_tri = "truoc_nua"
+    rg = _ky_lich_range(don_vi, vi_tri, hom_nay)
+    return _cat_mo(rg[0], rg[1], hom_nay, cat) if rg else None
+
+
+# ------------------------------------------------------------------ giai_khung dung chung
+def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None, ngay: Any = None, da_kiem_tra: bool = False, day_start: Any = None):
+    """Giai MOT khung thanh (ngay, gio_tu, gio_den, khung_sang). Ham cap module dung chung
+    voi dem_serial_service (ban goc long trong chay()).
+    bat_dau: "dau_ca" | datetime ISO | datetime; ket_thuc: "bay_gio" | trong | ISO | datetime.
+    lich: ket qua lich_ca.doan_tu_api cho ngay do (hoac None / {"_loi": ...}); chi dung khi
+    bat_dau = "dau_ca". ngay: ngay muc tieu (trong_ngay); vang -> ngay cua bay_gio.
+    Loi -> HoiLai(khung_hong | khung_nhieu_ngay | khung_dao | chua_vao_ca)."""
+    bg = bay_gio.astimezone(VN) if isinstance(bay_gio, datetime) and bay_gio.tzinfo is not None else bay_gio
+    if not isinstance(bg, datetime):
+        raise HoiLai("khung_hong", x=str(bay_gio)[:40])
+    if ket_thuc in (None, "") or str(ket_thuc).strip().lower() == "bay_gio":
+        t_den = bg
+    else:
+        t_den = _doc_dt_vn(ket_thuc)
+        if t_den is None:
+            raise HoiLai("khung_hong", x=str(ket_thuc)[:40])
+    khung_sang = None
+    if str(bat_dau or "").strip().lower() == "dau_ca":
+        ngay_out = ngay if isinstance(ngay, date) else bg.date()
+        if not da_kiem_tra and ngay_out != t_den.date():
+            raise HoiLai("khung_nhieu_ngay")
+        try:
+            from app.adapters.dem_serial_service import moc_tu_sang as _moc
+        except Exception:
+            _moc = None
+        if _moc is not None:
+            khung_sang = _moc(lich, ngay_out, bg)
+        else:
+            gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
+            khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _GIO_MAC_DINH,
+                          "ngay": ngay_out, "rang_sang": bg.date() == ngay_out and bg.hour < 6}
+        if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
+            raise HoiLai("chua_vao_ca", khung_sang=khung_sang)
+        gio_tu = khung_sang["gio_tu"]
+    elif str(bat_dau or "").strip().lower() == "current_shift":
+        ngay_out = ngay if isinstance(ngay, date) else bg.date()
+        try:
+            from app.adapters.dem_serial_service import current_shift_start as _moc_current
+        except Exception:
+            _moc_current = None
+        if _moc_current is not None:
+            khung_sang = _moc_current(lich, ngay_out, bg, day_start)
+        else:
+            gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
+            khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _GIO_MAC_DINH,
+                          "ngay": ngay_out, "rang_sang": bg.date() == ngay_out and bg.hour < 6,
+                          "bat_dau_dt": None, "ket_thuc_dt": None}
+        if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
+            raise HoiLai("chua_vao_ca", khung_sang=khung_sang)
+        start_dt = khung_sang.get("bat_dau_dt")
+        if start_dt is None:
+            start_dt = datetime(ngay_out.year, ngay_out.month, ngay_out.day,
+                                int(khung_sang["gio_tu"][:2]), int(khung_sang["gio_tu"][3:5]), tzinfo=VN)
+        _t_den = t_den if t_den.tzinfo is not None else t_den.replace(tzinfo=VN)
+        if _t_den <= start_dt:
+            raise HoiLai("khung_dao")
+        if (_t_den.date() - start_dt.date()).days > 1:
+            raise HoiLai("khung_nhieu_ngay")
+        ngay_out = start_dt.date()
+        gio_tu = khung_sang["gio_tu"]
+    else:
+        t_tu = _doc_dt_vn(bat_dau)
+        if t_tu is None:
+            raise HoiLai("khung_hong", x=str(bat_dau)[:40])
+        ngay_out, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
+    _la_current = str(bat_dau or "").strip().lower() == "current_shift"
+    if not _la_current and not da_kiem_tra and t_den.date() != ngay_out:
+        raise HoiLai("khung_nhieu_ngay")
+    gio_den = t_den.strftime("%H:%M")
+    if khung_sang is not None:
+        khung_sang = dict(khung_sang)
+        khung_sang["gio_den"] = gio_den
+    if not _la_current and gio_den <= gio_tu:
+        raise HoiLai("khung_dao")
+    return ngay_out, gio_tu, gio_den, khung_sang
+
+
+_giai_khung = giai_khung
+
+
+
+# ------------------------------------------------------------------ doi_moc: phan chung
+def _ket_qua(frm: date, to: date, do_chi_tiet: str, nguon: str, gio_tu: Any = None, gio_den: Any = None) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"from": frm.isoformat(), "to": to.isoformat(), "do_chi_tiet": do_chi_tiet, "nguon": nguon}
+    if gio_tu:
+        out["gio_tu"] = gio_tu
+    if gio_den:
+        out["gio_den"] = gio_den
+    return out
+
+
+def _loai_info(loai_so: Any) -> Dict[str, Any]:
+    truc = _truc_loai_so()
+    if not isinstance(loai_so, str) or loai_so not in truc or not isinstance(truc[loai_so], dict):
+        raise HoiLai("loai_so_la")
+    return truc[loai_so]
+
+
+def _lich_ngay(lich: Any, ngay: date) -> Any:
+    if isinstance(lich, dict) and ngay in lich:
+        return lich[ngay]
+    return {"doan": [], "dau_ca_ngay_lich": []}
+
+
+def _het_ca_gio(lich_entry: Any, ngay: date, gio_tu: str) -> Optional[Tuple[str, date]]:
+    doan = lich_entry.get("doan") if isinstance(lich_entry, dict) else None
+    if not isinstance(doan, list):
+        return None
+    for x in doan:
+        if not isinstance(x, dict):
+            continue
+        bd = x.get("bat_dau")
+        kt = x.get("ket_thuc")
+        if isinstance(bd, datetime) and bd.tzinfo is not None and bd.astimezone(VN).date() == ngay and bd.astimezone(VN).strftime("%H:%M") == gio_tu:
+            if isinstance(kt, datetime) and kt.tzinfo is not None:
+                kv = kt.astimezone(VN)
+                return kv.strftime("%H:%M"), kv.date()
+    return None
+
+
+def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: Any, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Dict[str, Any]:
+    # 3.2-R v4: a period-start phrase ('tu dau tuan/thang/nam toi gio') misread as
+    # an intraday frame is a tu_moc_den_nay from the start of the CURRENT period.
+    if str(tg.get("ket_thuc") or "").strip() in ("", "bay_gio"):
+        dv_dau = _don_vi_dau_ky(tg.get("nguyen_van"))
+        if dv_dau is not None:
+            rg = _ky_lich_range(dv_dau, "nay", hom_nay)
+            if rg is not None:
+                frm, _to = _cat_mo(rg[0], rg[1], hom_nay, cat)
+                return _ket_qua(frm, hom_nay, "tu_moc_den_nay", "khung")
+    # 3.2-R v4: an hour start whose string is only a morning day-part ('sang',
+    # 'sang som', or the Korean morning word) carries no hour: shift start.
+    # A string that parses as an hour ('6h sang' -> 06:00) keeps the gio path.
+    if str(tg.get("bat_dau") or "").strip() == "gio" and _parse_gio(tg.get("gio_bat_dau_nguyen_van")) is None \
+            and _la_cum_buoi_sang(tg.get("gio_bat_dau_nguyen_van")):
+        tg = {k: v for k, v in tg.items() if k != "gio_bat_dau_nguyen_van"}
+        tg["bat_dau"] = "dau_ca"
+    ngay = _ngay_cua(tg.get("ngay"), hom_nay, cat, nam_thieu)
+    if ngay is None:
+        raise HoiLai("ngay_la")
+    bd = str(tg.get("bat_dau") or "").strip()
+    kt = str(tg.get("ket_thuc") or "").strip()
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    gio_bay_gio = bg.strftime("%H:%M")
+    if bd in ("dau_ca", "current_shift"):
+        entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else {"doan": [], "dau_ca_ngay_lich": []}
+        if kt == "het_ca":
+            if bd == "current_shift" and ngay == hom_nay:
+                moc = None
+                try:
+                    from app.adapters.dem_serial_service import current_shift_start as _moc_current
+
+                    _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry,
+                                _lich_ngay(lich, ngay + timedelta(days=1))] if isinstance(lich, dict) else [entry]
+                    moc = _moc_current(_entries, ngay, bg)
+                except Exception:
+                    moc = None
+                if moc is None or moc.get("nguon") != "lich" or moc.get("bat_dau_dt") is None or moc.get("ket_thuc_dt") is None:
+                    raise HoiLai("het_ca_la")
+                if moc["ket_thuc_dt"] <= moc["bat_dau_dt"]:
+                    raise HoiLai("khung_dao")
+                return _ket_qua(moc["bat_dau_dt"].date(), moc["ket_thuc_dt"].date(),
+                                "trong_ngay:current_shift-het-ca", moc["nguon"],
+                                moc["bat_dau_dt"].strftime("%H:%M"), moc["ket_thuc_dt"].strftime("%H:%M"))
+            moc = None
+            try:
+                from app.adapters.dem_serial_service import moc_tu_sang as _moc
+
+                moc = _moc(entry, ngay, bg)
+            except Exception:
+                moc = None
+            if moc is None:
+                raise HoiLai("het_ca_la")
+            het = _het_ca_gio(entry, ngay, moc["gio_tu"])
+            if het is None or het[1] != ngay:
+                raise HoiLai("het_ca_la")
+            if het[0] <= moc["gio_tu"]:
+                raise HoiLai("khung_dao")
+            return _ket_qua(ngay, ngay, "trong_ngay:dau_ca-het_ca", moc["nguon"], moc["gio_tu"], het[0])
+        if kt == "gio":
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
+            if gio_den is None:
+                raise HoiLai("gio_la")
+            ket_dt = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
+        elif kt in ("", "bay_gio"):
+            ket_dt = "bay_gio"
+        else:
+            raise HoiLai("ket_thuc_la")
+        if bd == "current_shift":
+            _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry] if isinstance(lich, dict) else [entry]
+            d, gio_tu, gio_den, khung = giai_khung("current_shift", ket_dt, bg, lich=_entries, ngay=ngay)
+            _to = ket_dt.date() if isinstance(ket_dt, datetime) else bg.date()
+            _out = _ket_qua(d, max(d, _to), "trong_ngay:current_shift", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
+            # MUSE-32S round 2: per-line running-shift frames ride along so
+            # callers can count each line from its own shift start.
+            _lf = [{"line": f.get("line"), "gio_tu": f.get("gio_tu"), "gio_den": gio_den}
+                   for f in ((khung or {}).get("per_line") or []) if isinstance(f, dict) and f.get("line")]
+            if _lf:
+                _out["line_frames"] = _lf
+            return _out
+        d, gio_tu, gio_den, khung = giai_khung("dau_ca", ket_dt, bg, lich=entry, ngay=ngay)
+        return _ket_qua(d, d, "trong_ngay:dau_ca", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
+    if bd == "dau_ngay_lam_viec":
+        gio_tu = _GIO_MAC_DINH
+        if kt in ("", "bay_gio"):
+            if ngay != hom_nay:
+                raise HoiLai("khung_nhieu_ngay")
+            gio_den = gio_bay_gio
+            if gio_den <= gio_tu:
+                raise HoiLai("chua_vao_ca")
+        elif kt == "gio":
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
+            if gio_den is None or gio_den <= gio_tu:
+                raise HoiLai("khung_dao" if gio_den else "gio_la")
+        else:
+            raise HoiLai("ket_thuc_la")
+        return _ket_qua(ngay, ngay, "trong_ngay:dau_ngay_lam_viec", "mac_dinh", gio_tu, gio_den)
+    if bd == "gio":
+        gio_tu = _gio_khung(tg.get("gio_bat_dau_nguyen_van"), tg.get("nguyen_van"))
+        if gio_tu is None:
+            raise HoiLai("gio_la")
+        if kt in ("", "bay_gio"):
+            if ngay != hom_nay:
+                raise HoiLai("khung_nhieu_ngay")
+            gio_den = gio_bay_gio
+        elif kt == "gio":
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
+            if gio_den is None:
+                raise HoiLai("gio_la")
+        elif kt == "het_ca":
+            entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else None
+            het = _het_ca_gio(entry, ngay, gio_tu) if entry is not None else None
+            if het is None or het[1] != ngay:
+                raise HoiLai("het_ca_la")
+            gio_den = het[0]
+        else:
+            raise HoiLai("ket_thuc_la")
+        if gio_den <= gio_tu:
+            # End is "now" and the clock hour the user named is still ahead
+            # today. Before the working day starts (same mark as the
+            # dau_ngay_lam_viec branch) the shift has not started yet; once
+            # the day is running, the named hour is simply in the future
+            # (3.1a: "7h toi" asked at 16:40). khung_dao is only for two marks
+            # the user named themselves in the wrong order.
+            if kt in ("", "bay_gio") and ngay == hom_nay:
+                raise HoiLai("chua_vao_ca" if gio_bay_gio <= _GIO_MAC_DINH else "tuong_lai")
+            raise HoiLai("khung_dao")
+        if ngay == hom_nay and gio_tu >= gio_bay_gio:
+            # A window whose BOTH ends the user named (kt == "gio") and
+            # whose phrase names no day stands on the day in context: it
+            # is a complete period, not a future one. The future guard
+            # still covers windows ending now, and named windows on a
+            # day the user explicitly called today.
+            if kt != "gio" or relative_day_position(tg.get("nguyen_van")) == "nay":
+                raise HoiLai("tuong_lai")
+        return _ket_qua(ngay, ngay, "trong_ngay:gio", "khung", gio_tu, gio_den)
+    raise HoiLai("bat_dau_la")
+
+
+
+def _doi_ca(tg: Dict[str, Any], ngay: date, lich_entry: Any, bay_gio: datetime) -> Dict[str, Any]:
+    so = _ints(tg.get("ca_nguyen_van"))
+    if not so:
+        raise HoiLai("ca_la")
+    so_ca = so[0]
+    doan = lich_entry.get("doan") if isinstance(lich_entry, dict) else None
+    if not isinstance(doan, list):
+        raise HoiLai("ca_la")
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    ung = []
+    for x in doan:
+        if not isinstance(x, dict):
+            continue
+        bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+        if not (isinstance(bd, datetime) and bd.tzinfo is not None and isinstance(kt, datetime) and kt.tzinfo is not None):
+            continue
+        bdv, ktv = bd.astimezone(VN), kt.astimezone(VN)
+        if bdv.date() != ngay:
+            continue
+        ung_vien = set(_ints(x.get("ten_ca")))
+        ma = str(x.get("ca") or "")
+        so_cuoi = re.search(r"(\d+)\s*$", ma)
+        if so_cuoi:
+            ung_vien.add(int(so_cuoi.group(1)) % 1000)
+        if so_ca in ung_vien:
+            ung.append((bdv, ktv))
+    if not ung:
+        raise HoiLai("ca_la")
+    bat_dt, ket_dt = min(ung, key=lambda z: z[0])
+    if bg < bat_dt:
+        raise HoiLai("chua_vao_ca")
+    ket_hieu = min(ket_dt, bg)
+    return _ket_qua(bat_dt.date(), ket_hieu.date(), "ca", "lich", bat_dt.strftime("%H:%M"), ket_hieu.strftime("%H:%M"))
+
+
+def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[str, Any]:
+    so = _ints(tg.get("so_nguyen_van"))
+    if not so or so[0] < 1:
+        raise HoiLai("so_la")
+    n = so[0]
+    don_vi = tg.get("don_vi")
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    if don_vi == "gio":
+        # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
+        bat = bg - timedelta(hours=n)
+        return _ket_qua(bat.date(), bg.date(), "gan_day:gio", "khung", bat.strftime("%H:%M"), bg.strftime("%H:%M"))
+    if don_vi == "ngay":
+        return _ket_qua(hom_nay - timedelta(days=n), hom_nay, "gan_day:ngay", "khung")
+    if don_vi == "tuan":
+        return _ket_qua(hom_nay - timedelta(weeks=n), hom_nay, "gan_day:tuan", "khung")
+    if don_vi == "thang":
+        return _ket_qua(time_expressions._shift_months(hom_nay, -n), hom_nay, "gan_day:thang", "khung")
+    raise HoiLai("don_vi_la")
+
+
+def _range_cua_khung(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
+    if not isinstance(frame, dict):
+        return None
+    if frame.get("kieu") == "ky_lich":
+        return _pham_vi_ky_lich(frame, hom_nay, cat, nam_thieu)
+    if frame.get("kieu") == "ngay_ten":
+        return _ngay_ten_range(frame, hom_nay, cat, nam_thieu)
+    return None
+
+
+
+def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: Any = None) -> Any:
+    """Xem docstring dau file. Rac vao -> HoiLai, khong nem ngoai le, khong sua dau vao."""
+    try:
+        if not isinstance(thoi_gian, dict):
+            return HoiLai("khung_la")
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date) or not isinstance(bay_gio, datetime):
+            return HoiLai("khung_la")
+        bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+        info = _loai_info(loai_so)
+        cat = bool(info.get("cat_ky_mo"))
+        # MOT cho doc nam_thieu: truyen xuong moi duong suy nam (ngay_ten, khoang,
+        # tu_moc_den_nay, ngay cua trong_ngay/ca); gia tri la -> che do cu.
+        nam_thieu = info.get("nam_thieu") if isinstance(info.get("nam_thieu"), str) else "qua_khu_gan_nhat"
+        if nam_thieu not in ("qua_khu_gan_nhat", "gan_nhat_hai_phia", "ke_tiep"):
+            nam_thieu = "qua_khu_gan_nhat"
+        truc = info.get("truc")
+        kieu = thoi_gian.get("kieu")
+        if kieu in ("ky_lich", "gan_day") and _names_calendar_month(thoi_gian):
+            # PR-S2 (E40, H60): a named month is an absolute period; a missing year takes the nam_thieu rule
+            rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)
+            if rg is None:
+                return HoiLai("ngay_ten_la")
+            return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
+        if kieu == "ky_lich":
+            # 3.2-R v4 normalization of oscillating real-LLM branches, before the
+            # plain calendar path: a morning-only phrase is an intraday shift
+            # start (CHO-Q2); a counted past span is gan_day; a phrase naming an
+            # absolute date/month is ngay_ten.
+            if (thoi_gian.get("don_vi") == "ngay" and str(thoi_gian.get("vi_tri") or "").strip() == "nay"
+                    and _la_cum_buoi_sang(thoi_gian.get("nguyen_van"))):
+                return _doi_trong_ngay({"kieu": "trong_ngay", "nguyen_van": thoi_gian.get("nguyen_van"),
+                                        "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                                       hom_nay, bg, lich, cat, nam_thieu)
+            if _la_khoang_dem(thoi_gian):
+                return _doi_gan_day({"kieu": "gan_day", "nguyen_van": thoi_gian.get("nguyen_van"),
+                                     "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van")},
+                                    hom_nay, bg)
+            if _phan_tuyet_doi(thoi_gian):
+                rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)
+                if rg is None:
+                    return HoiLai("ngay_ten_la")
+                return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
+            rg = _pham_vi_ky_lich(thoi_gian, hom_nay, cat, nam_thieu)
+            if rg is None:
+                return HoiLai("ky_lich_la")
+            frm, to = rg
+            gio_tu = _GIO_MAC_DINH if (truc == "06:00" and thoi_gian.get("don_vi") == "ngay"
+                                       and str(thoi_gian.get("vi_tri") or "").strip() in ("nay", "truoc", "truoc_nua")) else None
+            return _ket_qua(frm, to, "ky_lich", "khung", gio_tu)
+        if kieu == "ngay_ten":
+            rg = _ngay_ten_range(thoi_gian, hom_nay, cat, nam_thieu)
+            if rg is None:
+                return HoiLai("ngay_ten_la")
+            return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
+        if kieu == "trong_ngay":
+            return _doi_trong_ngay(thoi_gian, hom_nay, bg, lich, cat, nam_thieu)
+        if kieu == "ca":
+            ngay = _ngay_cua(thoi_gian.get("ngay"), hom_nay, cat, nam_thieu)
+            if ngay is None:
+                return HoiLai("ngay_la")
+            if not isinstance(lich, dict) or ngay not in lich:
+                return HoiLai("ca_chua_co_lich")
+            return _doi_ca(thoi_gian, ngay, lich[ngay], bg)
+        if kieu == "gan_day":
+            return _doi_gan_day(thoi_gian, hom_nay, bg)
+        if kieu == "latest_day_with_data":
+            # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
+            # ngay cu the chi biet SAU khi co du lieu (planner loc ve ngay lon nhat co ban ghi),
+            # o day chi tra cua so + danh dau do_chi_tiet de luong sau biet phai loc.
+            # KHOAN-GAN-NHAT-V2 (LOI 1): frame LLM thang duong find (moc_bat) nen chi guard o
+            # find thi chua du: neu chinh cum LLM trich (nguyen_van) la don vi ky + "gan nhat"
+            # ("thang gan nhat", "latest month") thi hoi lai nhu goc thay vi tra cua so 90 ngay.
+            # Tai dung bo doc xac dinh (find) thay vi danh sach don vi thu hai; nguyen_van rong
+            # hoac vang thi khong phan biet duoc, giu hanh vi V1 (ghi ro trong XONG.txt).
+            _quoted = thoi_gian.get("nguyen_van") if isinstance(thoi_gian, dict) else None
+            if isinstance(_quoted, str) and _quoted.strip():
+                _read = time_expressions.find(_quoted, hom_nay)
+                if _read is None:
+                    raise HoiLai("kieu_la")
+                if _read.get("key") != "latest_day_with_data":
+                    # KHOAN-GAN-NHAT-V3 (LOI 3): find() da dat latest_day CUOI nen _read khac
+                    # latest nghia la cau that su co mot ky khac; chi _read None (vd "thang gan
+                    # nhat") moi hoi lai.
+                    # KHOAN-GAN-NHAT-V4 (GS E266): ky ghi ro + "gan nhat" -> NGAY gan nhat co du
+                    # lieu TRONG KY DO, khong lay ca ky. Ket qua mang ca hai: cua so = ky ghi ro
+                    # (cat toi hom nay nhu moi ky mo cua so thuc, _cat_mo), kieu =
+                    # latest_day_with_data de luong sau loc ve ngay lon nhat co ban ghi;
+                    # latest_within giu key cua ky de app.py noi ro ky nao khi trong ky rong.
+                    # Khung gio (time_window) giu nhu V3: khong phai ky lich, khong ap luat nay.
+                    if _read.get("key") == "time_window":
+                        return _ket_qua(date.fromisoformat(str(_read["from"])[:10]),
+                                        date.fromisoformat(str(_read["to"])[:10]),
+                                        str(_read.get("key") or "ky_lich"), "khung",
+                                        _read.get("gio_tu"), _read.get("gio_den"))
+                    _frm, _to = _cat_mo(date.fromisoformat(str(_read["from"])[:10]),
+                                        date.fromisoformat(str(_read["to"])[:10]),
+                                        hom_nay, cat)
+                    _out = _ket_qua(_frm, _to, "latest_day_with_data", "khung",
+                                    _read.get("gio_tu"), _read.get("gio_den"))
+                    _out["latest_within"] = str(_read.get("key") or "ky_lich")
+                    return _out
+            return _ket_qua(*time_expressions.latest_data_lookback_window(hom_nay), "latest_day_with_data", "khung")
+        if kieu == "tu_moc_den_nay":
+            rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)
+            if rg is None:
+                return HoiLai("moc_la")
+            if rg[0] > hom_nay:
+                return HoiLai("khung_dao")
+            return _ket_qua(rg[0], hom_nay, "tu_moc_den_nay", "khung")
+        if kieu == "khoang":
+            rg_tu = _range_cua_khung(thoi_gian.get("tu"), hom_nay, cat, nam_thieu)
+            rg_den = _range_cua_khung(thoi_gian.get("den"), hom_nay, cat, nam_thieu)
+            if rg_tu is None or rg_den is None:
+                return HoiLai("khoang_la")
+            if rg_tu[0] > rg_den[1]:
+                return HoiLai("khung_dao")
+            return _ket_qua(rg_tu[0], rg_den[1], "khoang", "khung")
+        return HoiLai("kieu_la")
+    except HoiLai as e:
+        return e
+    except Exception:
+        return HoiLai("khong_ro")
+
+
+def day_so_far_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """A frame that is exactly today with no hours -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. The actual shift start is
+    computed later by giai_khung "dau_ca" -> moc_tu_sang (shift calendar, else 06:00).
+    Past day / multi-day range / explicit hours / unsure -> None (unchanged behaviour).
+    """
+    try:
+        if not isinstance(thoi_gian, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        kieu = thoi_gian.get("kieu")
+        if kieu == "trong_ngay":
+            if _ngay_cua(thoi_gian.get("ngay"), hom_nay, False) != hom_nay:
+                return None
+            if str(thoi_gian.get("bat_dau") or "").strip() not in ("dau_ca", "dau_ngay_lam_viec"):
+                return None
+            if str(thoi_gian.get("ket_thuc") or "").strip() not in ("", "bay_gio"):
+                return None
+        elif kieu == "ky_lich":
+            rg = _pham_vi_ky_lich(thoi_gian, hom_nay, False, "qua_khu_gan_nhat")
+            if rg is None or rg[0] != hom_nay or rg[1] != hom_nay:
+                return None
+        elif kieu == "ngay_ten":
+            rg = _ngay_ten_range(thoi_gian, hom_nay, False, "qua_khu_gan_nhat")
+            if rg is None or rg[0] != hom_nay or rg[1] != hom_nay:
+                return None
+        else:
+            return None
+        if _parse_gio(thoi_gian.get("gio_bat_dau_nguyen_van")) is not None:
+            return None
+        if _parse_gio(thoi_gian.get("gio_ket_thuc_nguyen_van")) is not None:
+            return None
+        return {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None
+
+def current_shift_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """A trong_ngay frame that is exactly today with no hours and bat_dau
+    'current_shift' -> {"bat_dau": "current_shift", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. The actual shift start
+    is computed later by giai_khung 'current_shift' -> the running shift
+    (shift calendar, else 06:00). Unlike day_so_far_args this is NOT the
+    first shift of the day: a night shift that started yesterday is still
+    the current shift. Other starts / past day / explicit hours / unsure
+    -> None (the caller falls through to its old path).
+    """
+    try:
+        if not isinstance(thoi_gian, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        if thoi_gian.get("kieu") != "trong_ngay":
+            return None
+        if _ngay_cua(thoi_gian.get("ngay"), hom_nay, False) != hom_nay:
+            return None
+        if str(thoi_gian.get("bat_dau") or "").strip() != "current_shift":
+            return None
+        if str(thoi_gian.get("ket_thuc") or "").strip() not in ("", "bay_gio"):
+            return None
+        if _parse_gio(thoi_gian.get("gio_bat_dau_nguyen_van")) is not None:
+            return None
+        if _parse_gio(thoi_gian.get("gio_ket_thuc_nguyen_van")) is not None:
+            return None
+        return {"bat_dau": "current_shift", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None
+
+
+def _date_from_arg(v: Any) -> Optional[date]:
+    """Date from a resolved arg (date / datetime / "YYYY-MM-DD" / "DD/MM/YYYY"), else None."""
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(s[:10], "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def day_so_far_from_args(args: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """E159-B1 (H-2 on RESOLVED args): from = to = today, no hours
+    -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. Used when the ticket's
+    khung.thoi_gian names no day (e.g. a rerun turn: frame missing / khong_co,
+    text is a retry phrase) but the resolved from/to are still present. Past
+    day / multi-day / any hours (gio_tu/gio_den, bat_dau/ket_thuc, time_window,
+    mismatching ngay) -> None (old path unchanged).
+    """
+    try:
+        if not isinstance(args, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        if args.get("gio_tu") or args.get("gio_den"):
+            return None
+        if args.get("bat_dau") or args.get("ket_thuc"):
+            return None
+        if isinstance(args.get("time_window"), dict):
+            return None
+        if args.get("ngay") and _date_from_arg(args.get("ngay")) != hom_nay:
+            return None
+        tu = _date_from_arg(args.get("from"))
+        den = _date_from_arg(args.get("to"))
+        if tu is None or den is None or tu != hom_nay or den != hom_nay:
+            return None
+        return {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None

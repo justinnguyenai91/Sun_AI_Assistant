@@ -1,0 +1,28 @@
+KHOAN-KO-MA-LATIN-LOP-CHAN-KHOANH (M3) — KHOANH nho, GS E445. GOC: muse/M3-TICHHOP 13eb52de (RESOLVE-SUA-V2 da AP) + file de nay.
+
+BOI CANH: DO LAP 1 tren 13eb52de (s2-m3-resolve-v2-do-1711, bien the s2_m3_ko_ma_latin_sua.yaml) = 5/8 (truoc 4/8, khong lui). Con SAI 3 cau, ly do bo cham: "ky vong ['du_lieu'], that hoi_lai":
+  S1 "CA01라인 오늘 생산량 알려줘"   S2 "오늘 CA01라인 생산량 얼마야"   S3 "오늘 PLASMA1설비를 통과한 시리얼 몇 개야"
+Doi chung DAT: "라인CA01 오늘 생산량 보여줘", "DJVN1공장 오늘 생산량 알려줘", "DJVN1공장 오늘 라인별 생산량", canary vi/en line CA01.
+Probe vong RESOLVE (phieu viet tay) da lat CA01+line / PLASMA1+equip -> DATA, nen phieu LLM that KHAC phieu probe hoac bi chan o tang truoc resolve.
+
+PHIEU THAT DA CO (GS E446, S2 DO LAP 1 0,008$): /srv/muse/cau_noi/ket_qua/s2-m3-lopchan-do-1711/luot.jsonl (truong "llm" = JSON tho, "plan", "ra"). Ket qua 1/4, DAO DONG so voi lan truoc:
+  k3 "라인CA01..." llm doi_tuong [{"loai":"line","nguyen_van":"라인CA01"}] -> plan missing ["line"] -> hoi_lai (lan truoc DAT)
+  k2 "오늘 CA01라인..." doi_tuong nguyen_van "CA01라인" -> missing ["line"] -> hoi_lai
+  k1 "CA01라인 오늘..." doi_tuong nguyen_van "CA01" (LLM tu tach) -> DAT, bo_loc line=CA01 (lan truoc SAI)
+  k4 "PLASMA1설비를..." doi_tuong [{"loai":"may","nguyen_van":"PLASMA1설비"}] -> missing ["may"] -> hoi_lai
+  => DAT/SAI chi phu thuoc LLM ghi ma DINH hay TACH. Ban V2 (node_resolver._variants) KHONG co tac dung tren duong that voi nguyen_van dinh: doi_tuong bi bo/khong qua _variants truoc khi plan tinh missing.
+TRONG TAM: dung DUNG 4 phieu "llm" nay (doc tu file, khong viet lai bang tay) lam phieu cho harness muc 1, lan tung lop xem doi_tuong nguyen_van dinh bi bo o dau (kiem_khung/neo span? anh xa loai "may"? resolver goi voi chuoi nao, co qua _variants khong?) va vi sao "CA01" qua. Cac dang (b)-(e) duoi day la phu.
+
+VIEC — chi ra LOP CHAN, KHONG sua:
+1) 0$ TAI HIEN tren duong that POST /analyze (harness nhu tests/probe_ton_hien_tai.py / _fake_selector: 1 luot selector tra phieu viet tay, MES gia, DW tat, 0 LLM/MES/DB that). Moi cau S1-S3 thu cac dang phieu LLM co the ghi (doc prompt/ontology hien co de chon dang hop ly, ghi ly do moi dang):
+   (a) doi_tuong nguyen_van = token dinh nguyen ("CA01라인", "PLASMA1설비를"); (b) = ma tach ("CA01", "PLASMA1"); (c) thieu doi_tuong; (d) loai doi_tuong khac (line vs thiet_bi/cong_doan); (e) khung thoi_gian "오늘" day du vs thieu.
+   Moi dang: in tung lop — kiem_khung (bo/giu doi_tuong, ly do), neo span, node_resolver (resolved/not_found), chon cong cu, hoi_lai do dau (ma loi / nhanh code file:dong).
+2) BANG: cau x dang phieu -> lop chan dau tien (phieu thieu doi_tuong / neo / resolve / chon cong cu / khac) + file:dong. Doi chung "라인CA01 ..." chay cung cac dang de thay vi sao no DAT.
+3) Doc hop dong prompt/ontology cho doi_tuong voi token dinh tieng Han: LLM duoc dan ghi gi (trich dong file:dong). Dang nao LLM DE ghi nhat theo hop dong — do la dang can dung truoc.
+4) PHIEU THAT: S2 da DO (muc PHIEU THAT DA CO). Lan nay KHONG gui DO them; can them phieu -> CAN-S2.
+5) De xuat vong SUA: lop nao, file nao, huong (mot nguon, khong regex/danh sach moi), test + dot bien; KHONG lam.
+
+FILE SO HUU: Backend/tests/probe_ko_ma_latin_lop_chan.py (moi, KHONG dang ky run_all). KHONG sua code/yaml/prompt/test cu.
+XONG.txt: bang lop chan (3 cau + doi chung x dang phieu), trich hop dong doi_tuong, ket luan dang phieu kha nang cao nhat + lop chan, de xuat SUA, CAN-S2.
+Code + comment tieng Anh; khong chu Hangul that trong .py (\u escape). 0$.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.

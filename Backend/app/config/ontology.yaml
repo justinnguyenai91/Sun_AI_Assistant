@@ -1391,6 +1391,7 @@ khung:
       "thoi_gian.nguyen_van": "Period phrase, exactly as typed."
       "thoi_gian.don_vi": "Unit of a counted span."
       "thoi_gian.vi_tri": "Period position relative to now."
+      "thoi_gian.ngay_tuan": "Weekday inside the week (thu2..thu7, chu_nhat); only with don_vi tuan."
       "thoi_gian.so_nguyen_van": "Count number, as typed."
       "thoi_gian.ngay_nguyen_van": "Day span, as typed."
       "thoi_gian.thang_nguyen_van": "Month span, as typed."
@@ -1662,7 +1663,8 @@ khung:
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]
-      vi_tri: [nay, truoc, truoc_nua]
+      vi_tri: [nay, truoc, truoc_nua, sau, sau_nua]
+      ngay_tuan: [thu2, thu3, thu4, thu5, thu6, thu7, chu_nhat]
       nguyen_van_cho_phep: [nguyen_van]
       examples:
         - {text: "sản lượng tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc}}
@@ -1672,6 +1674,9 @@ khung:
         - {text: "output the week before last at the factory", frame: {kieu: ky_lich, nguyen_van: "the week before last", don_vi: tuan, vi_tri: truoc_nua}}
         - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
         - {text: "sản lượng theo ca cùng kỳ năm trước", frame: {kieu: ky_lich, nguyen_van: "cùng kỳ năm trước", don_vi: nam, vi_tri: truoc}, contrast: "vi"}
+        - {text: "sản lượng thứ năm tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "thứ năm tuần trước", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "vi"}
+        - {text: "output for Thursday last week", frame: {kieu: ky_lich, nguyen_van: "Thursday last week", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "en"}
+        - {text: "지난주 목요일 생산 실적", frame: {kieu: ky_lich, nguyen_van: "지난주 목요일", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "ko"}
     ngay_ten:
       # chot: end-of-month marker (optional); the LLM sets cuoi only when the question says the end of month N, and doi_moc reads the closing day for kho only.
       chot: [cuoi]

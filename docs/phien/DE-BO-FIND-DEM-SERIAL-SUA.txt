@@ -1,0 +1,14 @@
+KHOAN-BO-FIND-DEM-SERIAL-SUA (M3) — vong SUA B4 sau KHOANH (XONG: /srv/muse/outbox/KHOAN-BO-FIND-DEM-SEMANTIC-KHOANH-V1/XONG.txt, Bang 1-5, phuong an B4). GS E470. Mot nhom (E84). 0$ (S2 DO sau neu can).
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP song + de nay). So dong KHOANH la cay e89c9eb4 — doc lai tren goc.
+LUAT DA CO (khong can quyet moi): thieu khung -> HOI LAI (tools.yaml:175 desc dem_serial "thieu thi hoi lai", dem_serial_service.py:14 "KHONG doan gio"). CAN-S2 1 cua KHOANH: giu HoiLai cho luot khong phieu (duong luat dem_serial_plan args {}) — KHONG co cua so mac dinh. 06:00 chi la cach giai dau_ca SAU khi co khung.
+VIEC:
+1) dem_serial_service.chay(): them nhanh khung TRUOC doc_khung_gio: plan.khung.thoi_gian co mat (kieu khac khong_co/khong_ro) -> doi_moc(khung.thoi_gian, hom_nay, bay_gio, loai_so cua dem_serial) -> (ngay, gio_tu, gio_den) HH:MM; khung nhieu ngay / dao / thieu gio -> HoiLai theo cac ly do san co (khung_nhieu_ngay, khung_dao, thieu_khung). Dung lai doi_moc nhu nhanh H-2 dang dung; khong truong moi, khong kieu moi.
+2) doc_khung_gio: BO find(text, ...) (KHOANH :165); chi con args (gio_tu/gio_den/ngay) + HoiLai. Giu chu ky ham (test goi thang). _hoi_ngay_khung_chua_toi giu nguyen.
+3) Thu tu duong trong chay() sau sua (ghi vao XONG): kiem_ngay_args -> khung_tu_args (args.time_window) -> H-2 -> giai_khung -> NHANH KHUNG MOI -> doc_khung_gio (chi args) -> HoiLai. Neu thu tu khac la tot hon, ghi ly do + bang chung.
+TEST: Backend/tests/test_bo_find_dem_serial.py moi (0 LLM/MES/DB; stub svc/token; ngay chuan co dinh): khung trong_ngay gio ro -> dung (ngay, gio_tu, gio_den); khung dau_ca/current_shift -> nhu H-2; khung nhieu ngay -> HoiLai khung_nhieu_ngay; khong khung + cau co gio trong text -> HoiLai (find bi CAM bang patch nem loi — chung minh khong con duong find); args du -> giu nguyen. Sua test_b66_tester muc B ca "B ngay ranh gioi 31/12 qua find" sang args/khung (ghi truoc/sau; doi INPUT, OUTPUT giu) — PATCH RIENG (E300).
+DOT BIEN (ghi so do): tra find vao doc_khung_gio -> test moi DO; bo nhanh khung -> ca khung trong_ngay DO; nhanh khung bo qua kiem nhieu ngay -> ca nhieu ngay DO.
+GUARD (goc vs patch): test_b66_tester, test_b66_noi_b*, test_b66_dem_muse*, test_b74*, test_b76*, test_b93*, test_scan_from_prev_day, test_scan_count_llm_tool, test_liet_ke_serial*, test_dinh_tuyen_chung, test_thoi_gian_chung*, test_e138c0*.
+FILE SO HUU (ca file, GS E475): Backend/app/adapters/dem_serial_service.py, test moi, test_b66_tester.py (patch rieng), run_all.py (+1 dong). KHONG tool_selector.py, app.py, kieu_thoi_gian.py, semantic_resolver.py (B5 vong sau). Can file khac -> DUNG, CAN-S2.
+XONG.txt: file:dong; test moi goc HONG -> patch DAT; patch rieng truoc/sau; dot bien; guard; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
