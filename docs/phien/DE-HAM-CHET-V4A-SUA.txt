@@ -1,0 +1,15 @@
+KHOAN-HAM-CHET-V4A-SUA (M3) — vong SUA 0$ (GS E516/E489; tu KHOANH HAM-CHET-V4-KHOANH-V1 cua ban, phan V4a). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= M3-TICHHOP sau V4b + M4-TICHHOP sau AP HAM-CHET-V3A + de nay). V3A da xoa _capability_*, _out_of_scope, _thay_tham_chieu, hoi_so, nhan_dien -> dong so trong KHOANH V4 cua ban da lech: DO LAI file:dong tren goc nay truoc khi sua.
+VIEC:
+(1) app.py: bo _chi_kho (gan 1 lan = False) + moi cho dung no (route_chat_by_ticket stock_only=..., ngu_canh chu_de_chi_kho chi de cho E3, _ly_do_chan_ca tham so chi_kho neu chi nhan False) + nhanh E3 cua _dinh_tuyen_du_phong. GIU chu_de_chi_kho (DR + wrapper + caller _chan_vi_ca app ~:803).
+(2) dinh_tuyen.py: bo dong E3 trong BANG_UU_TIEN + cong E3 trong dinh_tuyen(); bo hoi_thong_tin + _HOI_THONG_TIN_RE (CAN-S2.1 cua M4 V3A) neu grep 0 caller san xuat.
+(3) tool_selector.py: bo tham so/nhanh stock_only cua route_chat_by_ticket neu chi app goi voi False (giu chu ky goi tu cho khac neu co — grep).
+(4) khung_tra_loi.py ~:1010: sua comment nhac app._OUT_OF_SCOPE_RULES (ham da xoa o V3A) cho dung hien trang, chi comment.
+(5) Test: test_dinh_tuyen_chung (A10 BANG, A12-A14, F4b-F4d, muc E trich _dinh_tuyen_du_phong) — xoa dung ca ghim E3/hoi_thong_tin, ca qua duong song giu assertion; test_e138r5a_chi_kho pin dem chu_de_chi_kho==3 -> dem moi dung (ghi ly do trong comment); test_b65_4d phan_c C4 (goi dt.hoi_thong_tin) -> xoa dung ca do. Comment 'HAM-CHET V4a (GS E516): <fn> removed, no production caller'.
+GUARD (goc vs patch, ten SAI giong het tru ca da xoa): test_dinh_tuyen_chung, test_e138r5a_chi_kho, test_b65_4d, test_b65_4c, test_b65_4e, test_b70a_ca, test_b70a_tester3, test_b10s2b2g_luot_quet, test_b10s2b2g_tester, test_muse_q1, test_ruleonly_dem_serial, test_e4_phieu, test_g2_kind_by_context, test_select_schema, test_pr_prompt_build, test_32r_acceptance, test_b65_4_tester. Van tay prompt truoc = sau (spec 23830, sha fa6dd5a5...).
+DOT BIEN: gan lai _chi_kho=True tam / goi lai dt.hoi_thong_tin tu app tam -> loi bi bat; hoan nguyen.
+FILE SO HUU (ca file): Backend/app/app.py, Backend/app/planner/dinh_tuyen.py, Backend/app/planner/tool_selector.py, Backend/app/ai/khung_tra_loi.py, Backend/tests/test_dinh_tuyen_chung.py, Backend/tests/test_e138r5a_chi_kho.py, Backend/tests/test_b65_4d.py. KHONG: domain_registry.py, ontology.yaml, tools.yaml, prompt_*, test_b53b2_* (M4), tai lieu M2. Ngoai danh sach -> DUNG, CAN-S2. Tran 7 file da duyet (S2).
+XONG.txt <= 5000 ky tu: bang ham xoa | dong | caller kiem | test doi; guard; dot bien; van tay; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
