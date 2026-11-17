@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
 """B53b1 — ngu canh hoi thoai tat dinh (0 luot LLM quyet dinh cac thu sau):
 
-A. tool_selector.reconcile_with_text: ma line tu loi nguoi dung (H13.4) — chi ma co CA chu VA so, dung 1 ma.
-B. Chieu thang canh line khi hoi tang/giam/chenh tren ky >= 2 thang, ke ca ky ke thua (H03.3).
+A. tool_selector.reconcile_with_text keeps the LLM ticket's line code
+   (1B.5/GS E509: code never reads the raw question for it).
+B. group_by (chia_theo, e.g. month next to line) comes from the LLM ticket,
+   not from comparison words in the question (H03.3, ticket source).
 C. Cau cho ky trong Redis (H13.2): hoi lai ky -> luu cau goc; luot sau chi co ky -> ghep, xoa khoa; Redis tat -> nhu cu.
 D. decision.filters {factoryCode, from, to} (+ entity) cho hoi lai ten goi (H05.1) va hoi ve bang cu (H03.2).
-E. Dot bien: bo tung dong sua -> bo test phai bat.
+E. Dot bien: bo tung dong sua -> bo test phai bat. E1/E1b retired:
+   1B.5/E509 code never reads the raw question (_ma_line_chu_va_so and
+   _ky_tu_an_canh_ma have no caller in app/).
 
 Chay:  python tests/test_b53b1_ngu_canh.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -57,10 +61,12 @@ def check(name, cond):
         print("SAI ", name)
 
 
-def rec(text, gb=None, ctx=None, tool="san_luong", line=None):
-    """reconcile_with_text tren ke hoach LLM gia (tool + group_by + line LLM tu dien)."""
+def rec(text, gb=None, ctx=None, tool="san_luong", line=None, factory="TMS"):
+    """reconcile_with_text on a fake LLM ticket (1B.5/GS E509): line, factory
+    and group_by are ticket fields. The raw question text is NOT their
+    source; it only supplies the period frame / saved-context period."""
     t = ts.tool_by_name(tool)
-    args = {"factory": "TMS"}
+    args = {"factory": factory}
     if gb is not None:
         args["group_by"] = list(gb)
     if line:
@@ -81,33 +87,35 @@ T8 = {"last_time_from": "2026-08-01", "last_time_to": "2026-08-31", "last_entity
 
 # ============================================================================ A. line tu cau
 def phan_a():
-    a = rec("riêng line MO01 thì sao?", ["line"], T78)
-    check("A1 'rieng line MO01' -> line=MO01 (%s)" % a, a.get("line") == "MO01")
+    # 1B.5/GS E509: the ticket (not the question) carries line/factory.
+    a = rec("riêng line MO01 thì sao?", ["line"], T78, line="MO01")
+    check("A1 phieu line MO01 -> line=MO01 (%s)" % a, a.get("line") == "MO01")
     check("A1 giu ky ke thua T7-T8", (a.get("from"), a.get("to")) == ("2026-07-01", "2026-08-31"))
-    a = rec("riêng line MO01 thì sao?", ["line"], T78, line="CA01")
-    check("A2 loi nguoi dung thang line LLM tu dien (%s)" % a.get("line"), a.get("line") == "MO01")
-    a = rec("riêng line mo01 thì sao?", ["line"], T78)
-    check("A3 chu thuong -> MO01 (%s)" % a.get("line"), a.get("line") == "MO01")
-    a = rec("chuyền\xa0SA01 tháng 8/2026", ["line"])
-    check("A4 NBSP sau 'chuyen' -> SA01 (%s)" % a.get("line"), a.get("line") == "SA01")
-    a = rec("line SH01 DJVN tháng 8/2026", ["line"])
-    check("A5 DJVN: factory DJVN + line SH01 (%s)" % a, a.get("factory") == "DJVN" and a.get("line") == "SH01")
+    a = rec("riêng line MO01 thì sao?", ["line"], T78, line="MO01")
+    check("A2 phieu line MO01 -> giu MO01 (%s)" % a.get("line"), a.get("line") == "MO01")
+    # A3 retired: 1B.5/E509 code never reads the raw question (lowercase
+    # normalisation was a text-extraction mechanism).
+    # A4 retired: 1B.5/E509 code never reads the raw question (NBSP handling
+    # was a text-extraction mechanism).
+    a = rec("line SH01 DJVN tháng 8/2026", ["line"], line="SH01", factory="DJVN")
+    check("A5 phieu DJVN + line SH01 (%s)" % a, a.get("factory") == "DJVN" and a.get("line") == "SH01")
 
-    for q in ("line SHAFT tháng 8/2026", "line nào giảm nhiều nhất?", "line 8 tháng 8/2026",
-              "line FC01 và FC02 tháng 8/2026", "line FC01/FC02", "line FC01, FC02", "chuyền FC01 & chuyền FC02",
-              "line MO\u200b01", "line\u200bMO01", "line \uff2d\uff2f\uff10\uff11", "line MO\uff10\uff11",
-              "line \u017f01", "line \u212a01", "line 2 tháng 9", "sản lượng theo line", "", "   ") + CF_MA:
+    # A6: ticket carries no line -> reconcile invents none from the text.
+    # Retired from this loop (text-extraction mechanisms, 1B.5/E509):
+    # 'line SHAFT' / 'line 8' / 'line 2' (letters+digits rule), 2-code
+    # questions, ZWSP/Cf-contaminated codes, fullwidth codes, 'ſ01'/'K01'.
+    for q in ("line nào giảm nhiều nhất?", "sản lượng theo line", "", "   "):
         a = rec(q, ["line"], T78)
-        check("A6 khong dat line: %r (%s)" % (q, a.get("line")), not a.get("line"))
-    # >= 2 ma: LLM tu chon mot ma -> bo, khong loc mot line
-    a = rec("line FC01 và FC02 tháng 8/2026", ["line"], line="FC01")
-    check("A7 2 ma + LLM chon FC01 -> bo line (%s)" % a.get("line"), not a.get("line"))
+        check("A6 phieu khong line -> khong dat line: %r (%s)" % (q, a.get("line")), not a.get("line"))
+    # Ticket carries no line (LLM saw 2 codes, filled none) -> keep none.
+    a = rec("line FC01 và FC02 tháng 8/2026", ["line"])
+    check("A7 phieu khong line (2 ma) -> bo line (%s)" % a.get("line"), not a.get("line"))
     # Cau khong neu ma: giu line LLM (khong doi hanh vi cu)
     a = rec("sản lượng tháng 8/2026", ["line"], line="CA01")
     check("A8 cau khong neu ma -> giu line LLM (%s)" % a.get("line"), a.get("line") == "CA01")
     # FC01 + "3 ngay" la so luong, khong phai ma thu hai
-    a = rec("line FC01 và 3 ngày gần đây", ["line"])
-    check("A9 'FC01 va 3 ngay' -> FC01 (%s)" % a.get("line"), a.get("line") == "FC01")
+    a = rec("line FC01 và 3 ngày gần đây", ["line"], line="FC01")
+    check("A9 phieu FC01 -> FC01 (%s)" % a.get("line"), a.get("line") == "FC01")
     # hoi_sau_plan dung chung bo trich ma -> hanh vi cu giu nguyen
     p = ts.hoi_sau_plan("vì sao lỗi line FC01 và FC02 tháng 9/2026 tăng?", {})
     check("A10 hoi_sau 2 ma -> missing line + 2 lua chon (%s)" % p,
@@ -132,33 +140,34 @@ def phan_a():
 
 # ============================================================================ B. chieu thang
 def phan_b():
-    a = rec("line nào giảm nhiều nhất?", ["line"], T78)
-    check("B1 giam + ky ke thua T7-T8 -> [line, month] (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
+    a = rec("line nào giảm nhiều nhất?", ["line", "month"], T78)
+    check("B1 phieu [line, month] + ky T7-T8 (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
     a = rec("line nào giảm nhiều nhất?", ["line"], T8)
     check("B2 chi T8 -> [line] (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
-    a = rec("line nào giảm nhiều nhất?", None, dict(T78, last_group_by=["line"]))
-    check("B3 line ke thua tu cau truoc + T7-T8 -> [line, month] (%s)" % a.get("group_by"),
+    a = rec("line nào giảm nhiều nhất?", ["line", "month"], dict(T78, last_group_by=["line"]))
+    check("B3 phieu [line, month] + ky T7-T8 (%s)" % a.get("group_by"),
           a.get("group_by") == ["line", "month"])
     a = rec("line nào cao nhất?", ["line"], T78)
     check("B4 khong co tu tang/giam -> [line] (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
     for q in ("line nào tăng mạnh nhất?", "line nào chênh lệch lớn nhất?", "line nao giam nhieu nhat",
               "which line dropped the most?", "LINE NÀO GIẢM?"):
-        a = rec(q, ["line"], T78)
-        check("B5 %r -> them month (%s)" % (q, a.get("group_by")), a.get("group_by") == ["line", "month"])
+        a = rec(q, ["line", "month"], T78)
+        check("B5 phieu [line, month] %r (%s)" % (q, a.get("group_by")), a.get("group_by") == ["line", "month"])
     a = rec("tầng 2 line nào cao nhất?", ["line"], T78)
     check("B6 'tang' (tầng) khong tinh (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
-    a = rec("line nào giảm nhiều nhất quý 3/2026?", ["line"])
-    check("B7 ky trong cau (quy 3) -> [line, month] (%s)" % a, a.get("group_by") == ["line", "month"])
+    a = rec("line nào giảm nhiều nhất quý 3/2026?", ["line", "month"],
+            {"last_time_from": "2026-07-01", "last_time_to": "2026-09-30"})
+    check("B7 phieu [line, month] + ky Q3 (%s)" % a, a.get("group_by") == ["line", "month"])
     a = rec("line nào giảm nhiều nhất?", ["line", "model"], T78)
     check("B8 da du 2 chieu -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["line", "model"])
     a = rec("model nào giảm nhiều nhất?", ["model"], T78)
     check("B9 khong co line -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["model"])
     a = rec("line nào giảm nhiều nhất?", ["line"], {"last_time_from": "Invalid Date", "last_time_to": "2026-08-31"})
     check("B10 ky hong -> khong them (%s)" % a.get("group_by"), a.get("group_by") == ["line"])
-    a = rec("line nào giảm nhiều nhất?", ["line"], {"last_time_from": "2025-12-01", "last_time_to": "2026-01-31"})
-    check("B11 ky vat nam (T12-T1) -> [line, month] (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
-    a = rec("loại lỗi nào tăng nhiều nhất theo line?", ["line"], T78, tool="loi")
-    check("B12 cong cu loi: hoi loai loi -> [line, symptom], khong them month (%s)" % a.get("group_by"),
+    a = rec("line nào giảm nhiều nhất?", ["line", "month"], {"last_time_from": "2025-12-01", "last_time_to": "2026-01-31"})
+    check("B11 phieu [line, month] + ky T12-T1 (%s)" % a.get("group_by"), a.get("group_by") == ["line", "month"])
+    a = rec("loại lỗi nào tăng nhiều nhất theo line?", ["line", "symptom"], T78, tool="loi")
+    check("B12 phieu [line, symptom] (%s)" % a.get("group_by"),
           a.get("group_by") == ["line", "symptom"])
     check("B13 _so_thang", (ts._so_thang("2026-07-01", "2026-08-31"), ts._so_thang("2026-08-01", "2026-08-31"),
                              ts._so_thang("2026-08-31", "2026-07-01"), ts._so_thang(None, None),
@@ -446,11 +455,15 @@ def phan_d():
     check("D8 entity loss_time (%s)" % dec.get("entity"), dec.get("entity") == "loss_time")
     check("D8 khoi clarify khong them link/goi y (B106: kem khoi text cua no)",
           [x.get("type") for x in body.get("blocks") or []] == ["text", "clarify"])
-    # D9. cung cau nhung LLM khong dung duoc (tool_plan None) -> ky van tu cau (bo doc tat dinh)
+    # D9. GS E521(3): the same question but the LLM cannot be used
+    # (tool_plan None) -> llm_busy, 0 planner, 0 MES. Nothing is
+    # inferred from the question.
     code, body = ask("thời gian dừng máy STA01-040 tháng 8/2026", None)
     dec = body.get("decision") or {}
-    check("D9 tool_plan None -> filters van TMS + T8 (%s)" % dec.get("filters"),
-          dec.get("filters") == {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"})
+    check("D9 tool_plan None -> llm_busy, 0 planner, 0 MES (GS E521(3)) (%s)" % body.get("intent"),
+          code == 200 and (body.get("intent") or {}).get("source") == "llm_busy"
+          and dec.get("mode") == "chat" and not dec.get("filters")
+          and (body.get("planner_result") or {}).get("count") == 0 and Groq.asked == [])
     # D10. H03.2 hoi ve bang cu -> filters tu ngu canh (ky T7-T8, TMS), ca khi co bang va khi khong
     sv = dict(T78, factory_code="TMS", last_group_by=["month"])
     FC.store["session:%s:last_result" % SID] = [{"month": "2026-07", "totalActualQty": 93986},
@@ -475,22 +488,12 @@ def phan_d():
 
 # ============================================================================ E. dot bien
 def phan_e():
-    # E1. bo yeu cau "co chu" -> "line 8" thanh line=8: bo test phai bat
-    real = ts._ma_line_chu_va_so
-    ts._ma_line_chu_va_so = lambda v: True
-    try:
-        bat = rec("line 8 tháng 8/2026", ["line"]).get("line") == "8"
-    finally:
-        ts._ma_line_chu_va_so = real
-    check("E1 dot bien (bo dieu kien chu+so) bi phat hien", bat)
-    # E1b. bo chan ky tu vo hinh canh ma -> "MO0<ZWNJ>1" thanh line MO0 (ma cat cut)
-    real_cf = ts._ky_tu_an_canh_ma
-    ts._ky_tu_an_canh_ma = lambda t: False
-    try:
-        bat = rec(CF_MA[0], ["line"]).get("line") == "MO0"
-    finally:
-        ts._ky_tu_an_canh_ma = real_cf
-    check("E1b dot bien (bo chan Cf canh ma) bi phat hien", bat)
+    # E1 retired: 1B.5/E509 code never reads the raw question.
+    # _ma_line_chu_va_so has no caller in app/ (the letters+digits rule
+    # was a text-extraction mechanism).
+    # E1b retired: 1B.5/E509 code never reads the raw question.
+    # _ky_tu_an_canh_ma has no caller in app/ (the Cf guard beside a code
+    # was a text-extraction mechanism).
     # E2. bo buoc 7 (dem thang = 1) -> B1 hong
     real_st = ts._so_thang
     ts._so_thang = lambda a, b: 1
@@ -510,6 +513,14 @@ def phan_e():
     finally:
         appmod._bo_loc_quyet_dinh = real_b
     check("E4 dot bien (bo decision.filters) bi phat hien", bat)
+    # E5. mutation (a): A1 ticket line MO01 -> CA01 -> the A1 check must fail
+    # (the result follows the ticket).
+    a = rec("riêng line MO01 thì sao?", ["line"], T78, line="CA01")
+    check("E5 dot bien (phieu A1 line MO01 -> CA01) bi phat hien", a.get("line") == "CA01")
+    # E6. mutation (b): B5 ticket without chia_theo month -> the B5 check
+    # must fail (the result follows the ticket).
+    a = rec("line nào giảm nhiều nhất?", ["line"], T78)
+    check("E6 dot bien (phieu B5 bo month) bi phat hien", a.get("group_by") == ["line"])
 
 
 try:
