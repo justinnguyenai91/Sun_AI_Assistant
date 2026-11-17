@@ -181,12 +181,25 @@ def phan_d():
 
 
 def phan_e():
+    # GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin).
+    # E4 picks data here, not about_result: the ticket states the month split
+    # (group_by/chieu month) and a metric the table holds
+    # (actual_production_qty via totalActualQty), so E4's split_with_metric
+    # rule re-queries san_luong by month (period from context 2026-07-01..2026-08-31).
+    # The bare ticket below is the control: with no ticket fields E4 proves no
+    # difference and keeps about_result.
+    e1_ticket = {"kind": "about_result", "args": {"factory": "TMS", "group_by": ["month"]},
+                 "khung": {"chi_so": ["actual_production_qty"], "tham_chieu_cau_truoc": True}}
     c = TestClient(appmod.app, raise_server_exceptions=False)
-    code, b = ask(c, "giảm bao nhiêu?", AB, "4e1", saved=NC_H03, bang=BANG_H03)
+    code, b = ask(c, "giảm bao nhiêu?", e1_ticket, "4e1", saved=NC_H03, bang=BANG_H03)
     req = json.dumps(Planner.requests, ensure_ascii=False, default=str)
-    check("E1 H03.2 -> planner theo month, 0 about_result (%s %s)" % (code, b.get("intent")),
+    check("E1 H03.2 -> planner by month, 0 about_result (%s %s)" % (code, b.get("intent")),
           code == 200 and len(Planner.requests) >= 1 and "month" in req and Dem.about == 0
           and (b.get("intent") or {}).get("tuyen") != "about_result")
+    code, b = ask(c, "giảm bao nhiêu?", AB, "4e1ctl", saved=NC_H03, bang=BANG_H03)
+    check("E1ctl bare about_result ticket -> stays about_result, 0 planner (%s %s)" % (code, b.get("intent")),
+          code == 200 and not Planner.requests and Dem.about == 1
+          and (b.get("intent") or {}).get("tuyen") == "about_result")
     code, b = ask(c, "giảm bao nhiêu?", AB, "4e2", saved=NC_H03, bang=BANG_2KY)
     check("E2 bang 2 ky khong ke hoach -> bang cu, 0 planner (%s %s)" % (code, b.get("intent")),
           code == 200 and not Planner.requests and Dem.about == 1)
