@@ -56,6 +56,7 @@ def ticket(**over):
 
 
 from app.planner import ticket_adapter as ta  # noqa: E402
+from app.planner.query_builder import QueryBuilder as _QueryBuilder  # noqa: E402
 
 # ---------------------------------------------------------------- adapter
 t1 = ticket(cong_cu="san_luong", nha_may="TMS", nha_may_nguyen_van="TMS",
@@ -71,9 +72,19 @@ out1 = ta.to_legacy_obj(t1)
 check("tool carried", out1.get("tool") == "san_luong", out1.get("tool"))
 check("args factory", (out1.get("args") or {}).get("factory") == "TMS", out1.get("args"))
 check("args line from object", (out1.get("args") or {}).get("line") == "CA01", out1.get("args"))
-check("group_by filtered to the tool", (out1.get("args") or {}).get("group_by") == ["line"],
+# GS E158-D-V2: adapter keeps all dimensions; unsupported ones reported downstream.
+check("group_by keeps all ticket dimensions", (out1.get("args") or {}).get("group_by") == ["line", "symptom"],
       out1.get("args"))
 check("args top parsed", (out1.get("args") or {}).get("top") == 5, out1.get("args"))
+# GS E158-D-V2 downstream: the kept [line, symptom] reaches QueryBuilder,
+# which reports the unsupported dimension instead of silently dropping it.
+_qb = _QueryBuilder()
+check("downstream diagnose reports unsupported dimension",
+      _qb.diagnose("production", ["statistic"], ["line", "symptom"],
+                    ["actual_production_qty"]) == ["dimension"])
+check("downstream diagnose accepts supported dimension",
+      _qb.diagnose("production", ["statistic"], ["line"],
+                    ["actual_production_qty"]) == [])
 check("frame chi_so", (out1.get("khung") or {}).get("chi_so") == ["actual_production_qty"])
 check("frame sap_xep", ((out1.get("khung") or {}).get("sap_xep") or {}).get("chieu") == "giam")
 
