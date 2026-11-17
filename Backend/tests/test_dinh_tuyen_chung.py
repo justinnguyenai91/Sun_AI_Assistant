@@ -123,8 +123,7 @@ def phan_a():
               "có 3 line thôi à", "tổng là bao nhiêu"):
         check("A7 hoi so khong phai gop y: %s" % c, dt.dinh_tuyen(c, {"kind": "about_result"})["gop_y"] is False)
     check("A8 chat khong gop y", dt.dinh_tuyen(TIN_2, {"kind": "chat"})["gop_y"] is False)
-    check("A9 hoi_so cau rong / None -> True (khong ghi)", dt.hoi_so("") and dt.hoi_so(None))
-    # ReDoS: regex hoi so / tro bang cu tren chuoi ~2000-20000 ky tu
+    # ReDoS: regex tro bang cu tren chuoi ~2000-20000 ky tu
     import time as _time
     for xau in ("bao " * 3000, "may " * 3000, "ty " * 3000 + "!", "bảng " * 2000 + "vừa", "a​" * 5000,
                 "tinh" * 4000, " " * 20000 + "x"):

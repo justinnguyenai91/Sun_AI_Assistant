@@ -66,8 +66,17 @@ def check(name, cond):
         print("SAI ", name)
 
 
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; hoi() now looks
+# the spec up from this table (the same expectation the old nhan_dien returned).
+_SPEC = {
+    "line nào đạt kế hoạch thấp nhất?": {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"},
+}
+
+
 def hoi(cau, rows, loc="vi", ky=None):
-    return crt.tra_loi(crt.nhan_dien(cau), copy.deepcopy(rows), loc, ky=ky)
+    if cau not in _SPEC:
+        raise AssertionError("spec chua co trong bang: %r" % cau)
+    return crt.tra_loi(dict(_SPEC[cau]), copy.deepcopy(rows), loc, ky=ky)
 
 
 # ============================================================================ T1-T3: ten cu hong "che" ten moi

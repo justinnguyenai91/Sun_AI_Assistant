@@ -122,12 +122,11 @@ def dot_bien():
     """Doi hanh vi trong bo nho: bo test cua coder phai bat. Tra so dot bien bi bat."""
     import copy
     bat = 0
+    # HAM-CHET V3A (GS E516): M2/M3 (hoi_so mutations) removed with hoi_so.
     muts = {
         "M1 _kind luon None (bo chon khong con quyet)": lambda: setattr(dt, "_kind", lambda chon: None),
-        "M2 hoi_so luon False (moi about_result la gop y)": lambda: setattr(dt, "hoi_so", lambda cau: False),
-        "M3 hoi_so luon True": lambda: setattr(dt, "hoi_so", lambda cau: True),
     }
-    saved = {"_kind": dt._kind, "hoi_so": dt.hoi_so}
+    saved = {"_kind": dt._kind}
     out = {}
     for ten, f in muts.items():
         f()

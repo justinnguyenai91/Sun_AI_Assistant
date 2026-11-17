@@ -116,9 +116,25 @@ def chi_mot(text, top, ma):
     return top in t and not any(k in t for k in ma if k != top)
 
 
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; hoi() now looks
+# the spec up from this table (the same expectations the old nhan_dien returned).
+_SPEC = {
+    "line nào thấp nhất so với kế hoạch?": {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"},
+    "line nào đạt kế hoạch thấp nhất?": {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"},
+    "which line has the lowest plan achievement?": {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"},
+    "line nào đạt kế hoạch cao nhất?": {"kind": "line", "order": "desc", "metric": "dat_ke_hoach"},
+    "which line has the highest plan achievement?": {"kind": "line", "order": "desc", "metric": "dat_ke_hoach"},
+    "line nào có sản lượng cao nhất?": {"kind": "line", "order": "desc", "metric": "san_luong"},
+    "line nào sản lượng thấp nhất?": {"kind": "line", "order": "asc", "metric": "san_luong"},
+    "line nào giảm nhiều nhất?": {"kind": "line", "order": "desc", "metric": "giam"},
+}
+
+
 def hoi(cau, rows, loc="vi", mod=None, ky=None):
     m = mod or crt
-    return m.tra_loi(m.nhan_dien(cau), copy.deepcopy(rows), loc, ky=ky)
+    if cau not in _SPEC:
+        raise AssertionError("spec chua co trong bang: %r" % cau)
+    return m.tra_loi(dict(_SPEC[cau]), copy.deepcopy(rows), loc, ky=ky)
 
 
 # ============================================================================ A. so dap an tren rows that
@@ -248,11 +264,7 @@ def phan_c():
 
 # ============================================================================ D. giu hanh vi cu
 def phan_d():
-    for cau in ("top 3 line đạt kế hoạch thấp nhất", "line nào oee thấp nhất?", "line nào lỗi cao nhất?",
-                "line nào yield thấp nhất?", "which line has the highest yield?",
-                "line nào có tỷ lệ lỗi thấp nhất?", "line nào chưa đạt kế hoạch nhiều nhất?",
-                "which line missed the plan the most?", "which line has the lowest oee?"):
-        check("D1 nhan_dien None: %s" % cau, crt.nhan_dien(cau) is None)
+    # HAM-CHET V3A (GS E516): D1 (nhan_dien None) removed with nhan_dien.
     # BAI56 vong 2: moi cau o khung_tra_loi (vi/en/ko); locale la -> en (C24L). Khong con None theo locale.
     for loc in ("ko", "ko-KR", "ja"):
         t = hoi("line nào đạt kế hoạch thấp nhất?", H05, loc) or ""

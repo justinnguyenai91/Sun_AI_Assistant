@@ -85,13 +85,7 @@ BANG_UU_TIEN = (
     },
 )
 
-# Cau hoi SO tren bang cu ("bao nhieu", "ty trong", "line nao nhat"). Khong khop = phan ung /
-# gop y / phan bien -> ghi log [GopY] (H44 phuong an tam b). Chi de ghi log, khong doi tuyen.
-_HOI_SO_RE = re.compile(
-    r"\b(bao\s*nhieu|may\s+(?:line|may|ca|dong|lan|phan|%)|ty\s*(?:le|trong)|phan\s*tram|tinh\b|tong\b|"
-    r"trung\s*binh|nhat\b|chiem|so\s*sanh|chenh|how\s+(?:many|much)|percent|ratio|share|total|average|"
-    r"sum\b|highest|lowest|most|least)|%|\d")
-
+# HAM-CHET V3A (GS E516): _HOI_SO_RE removed with hoi_so, no production caller.
 
 def _bo_dau(s: str) -> str:
     try:
@@ -102,15 +96,7 @@ def _bo_dau(s: str) -> str:
     return s.replace("đ", "d").replace("Đ", "D").lower()
 
 
-def hoi_so(cau: Any) -> bool:
-    """Cau co hoi mot con so / phep tinh tren bang khong? Khong chac -> True (khong ghi gop y)."""
-    try:
-        t = _bo_dau(str(cau or ""))
-    except Exception:  # noqa: BLE001
-        return True
-    if not t.strip():
-        return True
-    return bool(_HOI_SO_RE.search(t))
+# HAM-CHET V3A (GS E516): hoi_so removed, no production caller.
 
 
 # B65-4d: cau HOI THONG TIN tren bang ("chi tiet la loi gi?", "line nao", "what/which", "liet ke") khong phai gop y /

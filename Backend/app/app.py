@@ -395,82 +395,19 @@ def _keep_user_factory(original: str, rewritten: str) -> str:
     return f"{rewritten}, nhà máy {orig_fc}"
 
 
-# Danh muc loai du lieu Sun tra cuu duoc: khung_tra_loi._KHA_NANG (BAI56: mot noi, vi/en/ko).
-_CAPABILITY_RE = re.compile(
-    r"("
-    r"(b\u1ea1n|sun|em|h\u1ec7 th\u1ed1ng|chatbot|tr\u1ee3 l\u00fd)\s*(c\u00f2n\s*)?(c\u00f3 th\u1ec3|c\u00f3|\u0111\u01b0\u1ee3c|l\u00e0m \u0111\u01b0\u1ee3c|bi\u1ebft)\s*.{0,30}?"
-    r"(cung c\u1ea5p|h\u1ed7 tr\u1ee3|tra c\u1ee9u|xem|tr\u1ea3 l\u1eddi|l\u00e0m)\s*.{0,25}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec|n\u00e0o|ch\u1ee9c n\u0103ng|module)"
-    r"|(nh\u1eefng|c\u00e1c)\s*(th\u00f4ng tin|d\u1eef li\u1ec7u|lo\u1ea1i d\u1eef li\u1ec7u|lo\u1ea1i th\u00f4ng tin|ch\u1ee9c n\u0103ng|module)\s*(n\u00e0o|g\u00ec)"
-    r"|ngo\u00e0i\s.{1,50}?(th\u00f4ng tin|d\u1eef li\u1ec7u)\s*(n\u00e0o|g\u00ec|kh\u00e1c)"
-    r"|ngo\u00e0i\s.{1,50}?(c\u00f2n|ra)\s.{0,30}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec)"
-    r"|(bao nhi\u00eau|m\u1ea5y)\s*(module|ch\u1ee9c n\u0103ng|lo\u1ea1i d\u1eef li\u1ec7u)"
-    r"|what\s+(else\s+)?(can|could|do)\s+you\s+(do|provide|offer|support|show)"
-    r"|what\s+(data|information|info)\s+(can|do)\s+you"
-    r")",
-    re.IGNORECASE,
-)
+# HAM-CHET V3A (GS E516): _CAPABILITY_RE removed, no production caller.
 
 
-def _is_capability_question(text: str) -> bool:
-    """Hoi Sun lam duoc gi — khong phai hoi so lieu cu the.
-
-    Co ma nha may / moc thoi gian / ma line thi van la hoi du lieu, de planner xu ly.
-    """
-    t = str(text or "")
-    if not _CAPABILITY_RE.search(t):
-        return False
-    from app.planner.scope_filters import extract_scope_filters as _sf
-
-    if _first_factory_code(t):
-        return False
-    if _has_time_phrase(t) or _sf(t):
-        return False
-    return True
+# HAM-CHET V3A (GS E516): _is_capability_question removed, no production caller.
 
 
-def _capability_answer(text: str, locale: str) -> str:
-    """Liet ke loai du lieu that; loai nguoi dung noi 'ngoai ... ra' thi dua xuong cuoi."""
-    low = str(text or "").lower()
-    seen = set()
-    m_out = re.search(r"ngo\u00e0i\s(.{1,80}?)(\sra\b|\sc\u00f2n\b|$|\?)", low)
-    if m_out:
-        try:
-            from app.planner.domain_registry import get_registry
-
-            frag = m_out.group(1)
-            for mt in get_registry()._entity_matchers:
-                if mt.pattern.search(frag):
-                    seen.add(mt.canonical)
-        except Exception:
-            pass
-        if re.search(r"ch\u1ea5t\s*l\u01b0\u1ee3ng|l\u1ed7i", m_out.group(1)):
-            seen.add("defect")
-    return ktl.cau_kha_nang(seen, locale)
+# HAM-CHET V3A (GS E516): _capability_answer removed, no production caller.
 
 
 from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
 
 
-# Nhung thu MES KHONG co du lieu, hoac Sun co chu khong lam (PRD v1 muc 6).
-# Tra ve (ma, cau tra loi vi, cau tra loi en) — dung de tu choi va de GHI LOG,
-# log nay la nguyen lieu chon pham vi v2.
-_OUT_OF_SCOPE_RULES = [
-    ("hr_data",
-     r"(l\u01b0\u01a1ng|ti\u1ec1n\s*c\u00f4ng|thu\s*nh\u1eadp|th\u01b0\u1edfng|nh\u00e2n\s*s\u1ef1|ch\u1ea5m\s*c\u00f4ng|ngh\u1ec9\s*ph\u00e9p|"
-     r"b\u1ea3o\s*hi\u1ec3m|salary|payroll|headcount)",),
-    ("forecast",
-     r"(d\u1ef1\s*b\u00e1o|d\u1ef1\s*\u0111o\u00e1n|\u01b0\u1edbc\s*t\u00ednh\s*s\u1ea3n\s*l\u01b0\u1ee3ng|forecast|predict|projection)",),
-    ("write_action",
-     r"((t\u1ea1o|th\u00eam|s\u1eeda|xo\u00e1|x\u00f3a|c\u1eadp\s*nh\u1eadt|duy\u1ec7t|hu\u1ef7|h\u1ee7y|\u0111\u00f3ng)\s+"
-     # cho phep vai chu dem giua dong tu va danh tu: "tao giup minh lenh san xuat"
-     r"(?:[\w\u00c0-\u1ef9]+\s+){0,3}?(l\u1ec7nh|\u0111\u01a1n|phi\u1ebfu|k\u1ebf\s*ho\u1ea1ch|b\u1ea3n\s*ghi|d\u1eef\s*li\u1ec7u)"
-     r"|\b(create|update|delete|approve|cancel)\s+(a\s+)?(order|plan|record|entry))",),
-    ("sop",
-     r"(quy\s*tr\u00ecnh\s*(an\s*to\u00e0n|v\u1eadn\s*h\u00e0nh|x\u1eed\s*l\u00fd)|h\u01b0\u1edbng\s*d\u1eabn\s*s\u1eed\s*d\u1ee5ng|"
-     r"t\u00e0i\s*li\u1ec7u\s*k\u1ef9\s*thu\u1eadt|th\u00f4ng\s*s\u1ed1\s*k\u1ef9\s*thu\u1eadt|\bsop\b)",),
-    ("cost",
-     r"(gi\u00e1\s*v\u1ed1n|gi\u00e1\s*th\u00e0nh|chi\s*ph\u00ed\s*s\u1ea3n\s*xu\u1ea5t|\u0111\u01a1n\s*gi\u00e1\s*b\u00e1n|doanh\s*thu|l\u1ee3i\s*nhu\u1eadn|cost\s*of\s*goods)",),
-]
+# HAM-CHET V3A (GS E516): _OUT_OF_SCOPE_RULES removed, no production caller.
 
 
 def _du_bao_ca_trong_pham_vi(text: str) -> bool:
@@ -483,15 +420,7 @@ def _du_bao_ca_trong_pham_vi(text: str) -> bool:
         return False
 
 
-def _out_of_scope(text: str):
-    """Ma luat (khoa khung_tra_loi: oos_<ma>) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
-    t = str(text or "").lower()
-    for code, patt in _OUT_OF_SCOPE_RULES:
-        if re.search(patt, t, re.IGNORECASE):
-            if code == "forecast" and _du_bao_ca_trong_pham_vi(text):
-                continue
-            return code
-    return None
+# HAM-CHET V3A (GS E516): _out_of_scope removed, no production caller.
 
 
 def _unknown_factory_in_text(text: str):
@@ -1476,13 +1405,7 @@ def _cho_ky_ttl() -> int:
 #   top    — doi tuong Sun vua chi ra bang tra loi tat dinh: "may do" luot sau = may nay (H10.3/H10.4).
 # Redis tat / loi / gia tri la -> {} va moi thu chay nhu cu.
 NGU_CANH_PREFIX = "ngu_canh:"
-# Tham chieu = danh tu + chi thi. "do" / "nay" / "ay" khong dau chi nhan khi CA cau khong dau: cau co dau ma viet
-# "may do" la "may đo" (thiet bi do), khong phai "may đó".
-_THAM_CHIEU_CO_DAU = re.compile(r"(?<!\w)(máy|thiết\s+bị|line|chuyền|dây\s+chuyền)\s+(?:đó|này|ấy)(?!\w)",
-                                re.IGNORECASE)
-_THAM_CHIEU_KHONG_DAU = re.compile(r"(?<!\w)(may|thiet\s+bi|line|chuyen|day\s+chuyen)\s+(?:do|nay|ay)(?!\w)",
-                                   re.IGNORECASE)
-_THAM_CHIEU_EN = re.compile(r"(?<!\w)(?:that|this)\s+(machine|equipment|line)(?!\w)", re.IGNORECASE)
+# HAM-CHET V3A (GS E516): _THAM_CHIEU_* removed with _thay_tham_chieu, no production caller.
 
 
 def _ngu_canh_key(session_id, user_id=None) -> str | None:
@@ -1548,37 +1471,7 @@ def _top_hop_le(top) -> dict | None:
     return out
 
 
-def _thay_tham_chieu(text, top) -> str:
-    """'may do dung bao nhieu lan' -> 'may TMS-022-0001 dung bao nhieu lan' khi top la may. Danh tu may giu nguyen
-    (bo loc ma may can tu 'may' dung truoc); line luon viet 'line <ma>' (bo loc line nhan 'line', khong nhan 'chuyen')."""
-    top = _top_hop_le(top)
-    s = str(text or "")
-    if not top or not s.strip() or len(s) > _CHO_KY_LUU_TOI_DA:
-        return text
-    t = unicodedata.normalize("NFC", s)
-    ma = top["ma"]
-
-    def _loai(noun: str) -> str:
-        n = noun.lower()
-        return "equipment" if n[:1] in ("m", "t", "e") else "line"
-
-    def _vi(m):
-        if _loai(m.group(1)) != top["loai"]:
-            return m.group(0)
-        return ("%s %s" % (m.group(1), ma)) if top["loai"] == "equipment" else "line " + ma
-
-    def _en(m):
-        if _loai(m.group(1)) != top["loai"]:
-            return m.group(0)
-        return "%s %s" % (m.group(1), ma)
-
-    from app.locale_detect import _VI_MARK_RE
-
-    moi = _THAM_CHIEU_CO_DAU.sub(_vi, t)
-    if not _VI_MARK_RE.search(t):
-        moi = _THAM_CHIEU_KHONG_DAU.sub(_vi, moi)
-    moi = _THAM_CHIEU_EN.sub(_en, moi)
-    return moi if moi != t else text
+# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller.
 
 
 def _top_sau_luot_du_lieu(top_cu, top_moi, filters) -> dict | None:
@@ -4771,7 +4664,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1.3️⃣ Dinh tuyen (B65-4): data / about_result / chat — MOT cho quyet dinh
         # -----------------------
         # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
-        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0/E1/E2,
+        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E3, E4, E5,
         # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
@@ -5014,7 +4907,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
                     qa_answer = None
             elif last_rows and not _bang_cat:
-                # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_chi_so)
+                # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_tu_phieu)
                 try:
                     from app.ai import chi_ra_top as _crt
                     _top_spec = _crt.nhan_dien_tu_phieu(tool_plan, (_src or {}).get("entity"))
