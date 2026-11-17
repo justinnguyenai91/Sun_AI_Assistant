@@ -1,0 +1,27 @@
+KHOAN-C4-HOI-LAI-PHIEU-THAT (M4) — vong do + test, code 0$, DO do S2 gui. GS E422 (bai hoc E420: bo regex phai DO phieu that). Mot nhom (E84): lượt tra loi cau hoi lai co duoc ghep dung vao cau dang cho khi phieu la phieu LLM THAT.
+GOC: cay AP M4-B ab7025cb (cho_bo_sung.apply_ticket) + de nay, tren muse/M4-TICHHOP (S2 ghi commit luc giao).
+SU KIEN:
+- M4-B (DAT ky thuat, CHUA vao dot 10 toi khi vong nay dat — GS E422): app.py sau _selector_turn goi cho_bo_sung.apply_ticket(muc_cho, phieu, ...). Ghep CHI khi: thieu == khung_gio; con han + cung nha may; kind data + cung tool; khung.tham_chieu_cau_truoc is True; phieu co khung gio; khong doi tuong khac.
+- Cac so do cua M4-B (test stub 0/28, guard, phat lai 0$ KHAC 0) deu dung phieu viet tay / dong lanh. Chua ai do LLM that co dat tham_chieu_cau_truoc o luot tra loi hoi lai hay khong. Neu LLM khong dat co -> moi loi dap ngan thanh cau moi (mat duong ghep B100); neu dat bua -> cau moi bi ep vao cau cu (luat 5).
+- Ca C4 (S2 khoanh 17/11, chua co trong bo do nao): dang cho khung gio cho "Đếm số serial đi qua máy EOLE 1", nguoi dung hoi "오늘 8시부터 9시30분까지 시리얼 몇 개". Truoc M4-B: thu_ghep ep cau moi vao may EOLE 1. Ky vong (GS E423, KHONG ep mot dap an): DAT = (a) ghep EOLE 1 VA cau tra loi neu ro may + khung ('EOLE 1, 08:00-09:30 hom nay'), hoac (b) hoi lai may. SAI = tra so may khac, hoac tra so ma khong neu may + khung. Ghi ket qua tung lan.
+VIEC:
+1) File bien the DO (yaml, dinh dang gs_chay_bien_the.sh: moi hoi thoai mot hoi_thoai rieng, cac luot chung hoi_thoai la ngu canh; luot dau ghi context_only: true; id cham bat dau v_; thoi_diem_vn trong gio san xuat de khung gio hop le). 7 hoi thoai, moi cai 2 luot:
+   G-vi/en/ko (ghep): L1 cau dem serial mot may KHONG co khung gio -> Sun hoi lai khung gio; L2 loi dap ngan chi co khung gio (vd "từ 8h đến 9h30 hôm nay" / "8:00 to 9:30 today" / "오늘 8시부터 9시30분까지"). Ky vong L2: du_lieu, dem_serial, cung may L1, khung tu L2.
+   N-vi/en/ko (cau moi): L1 nhu tren; L2 cau moi khac han (vd ton kho / san luong mot nha may mot ngay). Ky vong L2: cong cu + tham so cua cau moi, khong ghep.
+   C4-ko: L1 "Đếm số serial đi qua máy EOLE 1" (hoac ban tuong duong); L2 "오늘 8시부터 9시30분까지 시리얼 몇 개". Ky vong theo muc C4 o tren (a hoac b); neu bo cham chi nhan 1 ky_vong thi ghi ky_vong (a) va S2 cham tay (b) tu chi_tiet.
+   Cau phai tu viet, khong chep chat that, khong trung / gan trung fixture_duyet, CT-*, kho_cht. Ten may lay tu fixture/catalog gia da co trong repo.
+2) Test offline moi test_ask_back_real_flag.py (tieng Anh, 0 LLM / MES / DB): voi phieu kich ban cho tung luot L2 o tren, hai bien: co tham_chieu_cau_truoc True / vang. Ghi bang ket qua apply_ticket + duong app (ghep / cau moi / hoi lai) cho 7 x 2 phieu. Muc dich: biet truoc ket qua cua tung gia tri co de doc ket qua DO. KHONG sua cho_bo_sung.py / app.py; neu thay apply_ticket sai voi C4 khi co True -> ghi CAN-S2 kem de xuat, khong sua.
+3) Doc gs_chay_bien_the.sh / bo cham: ky_vong cham duoc nhung khoa nao; co the doc phieu that tung luot (co tham_chieu_cau_truoc) tu dau ra khong. Khong doc duoc co -> ghi cach suy co tu ket qua (ghep / khong) va CAN-S2; KHONG sua cong cu GS / cau noi.
+DO (S2 gui sau khi S2 duyet file bien the; Muse KHONG tu gui): commit ab7025cb, LAP 3, 7 hoi thoai x 2 luot = 42 luot LLM, uoc 0,06-0,08$, tran 0,10$ (GS E423), khong bot ca nao.
+XONG.txt can co (GS E422): bang co tham_chieu_cau_truoc THAT vi/en/ko x3 (G: ghep dung? N: cau moi?), ca C4 ket qua, bang du doan tu test (muc 2) doi chieu. Phan co that do S2 dien sau DO; Muse de san bang.
+KET LUAN DUOC CHO TRUOC: G 9/9 ghep, N 9/9 khong ghep, C4 3/3 dat (a hoac b, tung lan) -> M4-B vao dot 10. Co sai -> M4-B chua vao dot 10; S2 + GS chon huong (sua apply_ticket theo truong co cau truc khac / DUYET PROMPT cho co).
+E371: grep test_32r*/CT-*/fixture_duyet + tests/*cho_bo_sung* *mhm_p5* cac cap hoi lai -> tra loi: ghi ca nao trung kich ban G/N/C4 va ky vong cua chung (khong sua).
+GUARD (python Muse + stub; S2 chay lai .venv): test_one_brain_ask_back_reply, test_cho_bo_sung*, test_rv_MHM_P5_CHO (sau E300 M4-B), test_pr_prompt_build (van tay KHONG doi), test moi.
+KHONG: sua app.py, cho_bo_sung.py, tool_selector.py, prompt, tools.yaml (M2), truy_vet_service / khung_tra_loi (M1), test_muse_q1 (M3), run_all.py (S2 dang ky khi ap), cong cu ~/giam_sat va cau noi; them thu vien; goi LLM / DO / MES / DB.
+CHI PHI (E372): code 0$; DO S2 gui uoc 0,06-0,08$ tran 0,10$.
+FILE SO HUU: Backend/tests/test_ask_back_real_flag.py (moi) + file bien the trong outbox (S2 chep vao bien_the). Giao M1 (truy_vet_service, khung_tra_loi, test_trace_two_factories_parallel) = 0; M2 (tools.yaml, test_scan_count_llm_tool) = 0; M3 (test_muse_q1) = 0; ung vien dot 9/10 = 0.
+Code + chu thich + commit 100% tieng Anh (luat 10); cau ko trong .py dung \u escape (BAI 59).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2, khong muon quyen user khac.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M4. Khong AP_PATCH truoc khi S2 cham va DO xong.
+XONG.txt: file bien the, bang du doan 7 x 2, bang co that (de trong cho S2), khoa ky_vong cham duoc, grep E371, guard, chi phi.
+GS E423: DUYET. C4 dat = (a) ghep EOLE 1 + neu ro may va khung, hoac (b) hoi lai may; tran DO 0,10$, giu du 7 hoi thoai.
