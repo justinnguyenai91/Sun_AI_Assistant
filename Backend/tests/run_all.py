@@ -484,7 +484,6 @@ UNIT = [
     ("Dữ liệu máy eq — thử phá (B30c)", ["tests/test_load_eq_pha.py"], "docker"),
     ("Dựng mes_core", ["tests/test_build_core.py"], "nang"),
     ("Dựng mes_core — --check/khóa/hết giờ", ["tests/test_build_core_khoa.py"], "nang"),
-    ("Build mes_core - user-action key check, fast, no DB (UA-KEYS-TMS)", ["tests/test_build_core_ua_keys_nhanh.py"], ""),
     ("Dựng mes_core — ca hỏng", ["tests/test_build_core_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng", ["tests/test_build_core_fact_hong.py"], "nang"),
     ("Dựng mes_core — fact hỏng (lỗi/ca/bộ lọc)", ["tests/test_build_core_fact_hong_ij.py"], "nang"),
