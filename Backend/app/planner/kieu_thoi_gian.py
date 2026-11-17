@@ -342,10 +342,18 @@ def _thang_tu_ten(s: str) -> Optional[int]:
 
 
 def _so_theo_don_vi(s: str, don_vis: List[str], truoc: bool) -> Optional[int]:
+    r = _number_by_unit_span(s, don_vis, truoc)
+    return r[0] if r is not None else None
+
+
+def _number_by_unit_span(s: str, don_vis: List[str], truoc: bool):
+    # Like _so_theo_don_vi, but also returns the digit span and the unit
+    # word that matched, so a caller can tell whether two units read the
+    # SAME digit token or two different ones.
     for dv in sorted((str(x).strip().lower() for x in don_vis if str(x).strip()), key=len, reverse=True):
         m = re.search(r"(\d+)\s*" + re.escape(dv) + r"\b", s) if not truoc else re.search(r"\b" + re.escape(dv) + r"\s*(\d+)", s)
         if m:
-            return int(m.group(1))
+            return int(m.group(1)), m.start(1), m.end(1), dv
     return None
 
 
@@ -411,12 +419,30 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     thang = _thang_tu_ten(t)
     if thang is not None:
         out["thang"] = thang
-    for khoa, vai in (("thang", "thang"), ("ngay", "ngay"), ("nam", "nam")):
-        v = _so_theo_don_vi(t, don_vi.get(vai) or [], False)
-        if v is None:
-            v = _so_theo_don_vi(t, don_vi.get(vai) or [], True)
-        if v is not None:
-            out.setdefault(khoa, v)
+    # A digit token belongs to ONE unit only. The unit-before-digit form
+    # ('thang 3', 'nam 2025') names its owner directly, so it is read
+    # first; the digit-before-unit form ('3 thang') only claims a digit
+    # no other unit already took. Before, the year loop re-read the month
+    # digit in 'thang 3 nam ngoai' as year 3 (and the day digit in
+    # 'ngay 5 thang 3' as month 5). A digit standing before a vi/en year
+    # word is a month, day or count ('3 nam truoc'), never the year: the
+    # year follows its word ('nam 2025') in those languages, while the
+    # Korean unit follows its year digit, so it keeps the old reading.
+    used_spans = set()
+    for truoc in (True, False):
+        for khoa, vai in (("thang", "thang"), ("ngay", "ngay"), ("nam", "nam")):
+            if khoa in out:
+                continue
+            r = _number_by_unit_span(t, don_vi.get(vai) or [], truoc)
+            if r is None:
+                continue
+            v, ds, de, dv = r
+            if (ds, de) in used_spans:
+                continue
+            if khoa == "nam" and not truoc and v < 1000 and not _la_don_vi_han(dv):
+                continue
+            out[khoa] = v
+            used_spans.add((ds, de))
     nums = _ints(t)
     # A 4-digit number is the year: 'tháng 9 năm 2026' must not read the 9 before 'năm' as the year.
     years = [n for n in nums if n >= 1000]
@@ -622,15 +648,15 @@ def _nam_truoc_thuan(t: str) -> bool:
     return False
 
 
-def _nam_td_tu_find(t: str, hom_nay: date) -> Optional[int]:
-    """Year layer 1 reads from a relative-year phrase, else None.
+_RELATIVE_YEAR_PERIOD_KEYS = ("month_last_year", "month_year", "quarter_year")
 
-    Accepts only keys that carry a relative year: the fixed year keys
-    (_NAM_TUONG_DOI, the single source next to _nam_tu_nhom) and the
-    month keys layer 1 builds from them. 'month_year' is reached only
-    when the phrase holds no 4-digit year (the caller checks that
-    first), so its year is the relative one, never an absolute year.
-    """
+
+def _relative_year_hit(t: str, hom_nay: date) -> Optional[Dict[str, Any]]:
+    """Layer-1 hit carrying a relative year, else None: the fixed year
+    keys (_NAM_TUONG_DOI, the single source next to _nam_tu_nhom) and the
+    period keys layer 1 builds from them (a numbered or deictic month /
+    quarter shifted by a relative year). This is the one reader of such
+    hits; the year and period helpers below both go through it."""
     try:
         hit = time_expressions.find(t, hom_nay)
     except Exception:  # noqa: BLE001 - unreadable phrase -> no relative year
@@ -638,12 +664,43 @@ def _nam_td_tu_find(t: str, hom_nay: date) -> Optional[int]:
     if not isinstance(hit, dict) or hit.get("loai") not in (None, "moc"):
         return None
     if (hit.get("key") not in time_expressions._NAM_TUONG_DOI
-            and hit.get("key") not in ("month_last_year", "month_year")):
+            and hit.get("key") not in _RELATIVE_YEAR_PERIOD_KEYS):
+        return None
+    return hit
+
+
+def _nam_td_tu_find(t: str, hom_nay: date) -> Optional[int]:
+    """Year layer 1 reads from a relative-year phrase, else None.
+    'month_year' is reached only when the phrase holds no 4-digit year
+    (the caller checks that first), so its year is the relative one,
+    never an absolute year."""
+    hit = _relative_year_hit(t, hom_nay)
+    if hit is None:
         return None
     frm = hit.get("from")
     if isinstance(frm, str) and len(frm) >= 4 and frm[:4].isdigit():
         return int(frm[:4])
     return None
+
+
+def _relative_period_range(t: Any, hom_nay: date) -> Optional[Tuple[date, date]]:
+    """Whole period a phrase names through a relative year, else None.
+
+    Only when the layer-1 period hit covers the WHOLE phrase (its text
+    equals the phrase): a longer phrase keeps the field path, so a day
+    or a second period named beside it is never dropped. The range is
+    the hit's own, read through _relative_year_hit, the single mechanism."""
+    if not isinstance(t, str) or not t.strip():
+        return None
+    hit = _relative_year_hit(" ".join(t.strip().lower().split()), hom_nay)
+    if hit is None or hit.get("key") not in _RELATIVE_YEAR_PERIOD_KEYS:
+        return None
+    if " ".join(str(hit.get("text") or "").strip().lower().split()) != " ".join(t.strip().lower().split()):
+        return None
+    try:
+        return date.fromisoformat(str(hit.get("from"))), date.fromisoformat(str(hit.get("to")))
+    except ValueError:
+        return None
 
 
 def _nam_tuong_doi(frame: Any, hom_nay: date) -> Optional[int]:
@@ -747,6 +804,15 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_
         return None
     gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    if ngay is None:
+        # GS E508: the whole phrase is one period shifted by a relative
+        # year ('thang nay nam truoc', 'quy 4 nam truoc'): layer 1 has
+        # already resolved it through _relative_year_hit. A numbered month
+        # inside the period keeps it; one outside contradicts the hit
+        # and the field path below decides instead.
+        pr = _relative_period_range(frame.get("nguyen_van"), hom_nay)
+        if pr is not None and (thang is None or pr[0].month <= thang <= pr[1].month):
+            return _cat_mo(pr[0], pr[1], hom_nay, cat)
     if nam is not None and thang is not None and ngay is not None:
         try:
             d = date(nam, thang, ngay)
@@ -1187,8 +1253,29 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
 
 
 
+def _whole_phrase_week_ask_back(frame: Any, hom_nay: date) -> bool:
+    """True when the frame's whole phrase is one week entry layer 1 marks
+    ask-back (a deictic or numbered week combined with a relative year).
+    The entry must cover the whole phrase: a week named beside another
+    period keeps the normal paths."""
+    nv = frame.get("nguyen_van") if isinstance(frame, dict) else None
+    if not isinstance(nv, str) or not nv.strip():
+        return False
+    try:
+        hs = time_expressions.hieu_thoi_gian(nv, hom_nay)
+    except Exception:  # noqa: BLE001 - unreadable phrase -> keep the normal paths
+        return False
+    if not isinstance(hs, list) or len(hs) != 1:
+        return False
+    x = hs[0]
+    return (isinstance(x, dict) and x.get("loai") == "hoi_lai"
+            and x.get("key") in ("this_week", "week")
+            and " ".join(str(x.get("text") or "").strip().lower().split())
+            == " ".join(nv.strip().lower().split()))
+
+
 # PR-S2 (E40, H60): keys of time_expressions that name one calendar month ("thang 9", "9월", "thang 9 nam 2025").
-_NAMED_MONTH_KEYS = ("month", "month_year", "month_last_year")
+_NAMED_MONTH_KEYS = ("month", "month_year", "month_last_year", "quarter_year")
 
 
 def _names_calendar_month(frame: Any) -> bool:
@@ -1242,6 +1329,12 @@ def _pham_vi_ky_lich(frame: Dict[str, Any], hom_nay: date, cat: bool, nam_thieu:
     before-last marker -> vi_tri truoc_nua; otherwise the plain calendar range."""
     don_vi = frame.get("don_vi")
     vi_tri = str(frame.get("vi_tri") or "").strip()
+    pr = _relative_period_range(frame.get("nguyen_van"), hom_nay)
+    if pr is not None:
+        # GS E508: the whole phrase is one period shifted by a relative
+        # year; the frame's own don_vi/vi_tri (read from the deictic word
+        # alone) must not pull it back to the current period.
+        return _cat_mo(pr[0], pr[1], hom_nay, cat)
     if don_vi == "ngay":
         wd = _thu_cua_cum(frame.get("nguyen_van"))
         if wd is not None:
@@ -1611,6 +1704,11 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             nam_thieu = "qua_khu_gan_nhat"
         truc = info.get("truc")
         kieu = thoi_gian.get("kieu")
+        if kieu in ("ky_lich", "ngay_ten") and _whole_phrase_week_ask_back(thoi_gian, hom_nay):
+            # GS E508: a week named with a relative year ('tuan nay nam
+            # ngoai', 'tuan 3 nam ngoai') has no law yet: ask back with
+            # 'khong_ro', never the current week.
+            return HoiLai("khong_ro")
         if kieu in ("ky_lich", "gan_day") and _names_calendar_month(thoi_gian):
             # PR-S2 (E40, H60): a named month is an absolute period; a missing year takes the nam_thieu rule
             rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)

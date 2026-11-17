@@ -106,6 +106,8 @@ UNIT = [
      ["tests/test_ngay_tuan.py"], ""),
     ("KHOAN-NAM-TUONG-DOI-SUA-V1: nam tuong doi trong doi_moc (vi/en/ko ngoai/nay/sau/kia, dem so N nam truoc) - so thang/so dem khong bi lay lam nam; dem bang chu / nam khong doc duoc hoi lai nam_tuong_doi_la (GS E488)",
      ["tests/test_nam_tuong_doi_doi_moc.py"], ""),
+    ("KHOAN-THANG-NAY-NAM-TRUOC-M3-SUA-V1: thang/quy nay + nam truoc = cung ky nam truoc tron ky (GS E508); lech khac -1 hoi lai; tuan + nam tuong doi hoi lai khong_ro; _parse_truong khong doc lai so thang/ngay lam nam 000N",
+     ["tests/test_thang_nay_nam_truoc_doi_moc.py"], ""),
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),

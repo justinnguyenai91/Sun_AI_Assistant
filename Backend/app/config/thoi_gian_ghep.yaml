@@ -123,7 +123,7 @@ don_vi_gio:
 don_vi_ngay:
   ngay: ['ngày', 'ngay', '일']
   thang: ['tháng', 'thang', '월']
-  nam: ['năm', 'nam', '년']
+  nam: ['năm', 'nam', '년', 'year']
 # English year-unit words, read only by the relative-year helper in
 # kieu_thoi_gian (the counted form 'N years ago'). The vi/ko units stay in
 # don_vi_ngay.nam above; the fixed relative forms stay in layer 1.
