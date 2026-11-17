@@ -1,0 +1,14 @@
+KHOAN-LIET-KE-SERIAL-KHOANH (M3) — vong KHOANH + THIET KE, GS E461 (S2 de xuat tu RA-SOAT 17/11 chieu). Mot nhom (E84). 0$ (khong DO, khong LLM/MES that), KHONG SUA FILE SAN PHAM.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP song + de nay).
+SU KIEN (chat that 17/11 10:29, ma ca, khong chep chat): sau khi Sun dem "250 serial tren may TMS-022-0001 tu 06:00 den 10:28", nguoi dung hoi "show me detail 250 serials?" -> Sun tra chat "chua ho tro liet ke tung serial" (trung thuc, nhung la nhu cau that, chua co trong KE-HOACH/BACKLOG). Adapter dem da gom TAP nhan serial khac nhau (Backend/app/adapters/dem_serial_service.py: TRUONG_NHAN :37, tap nhan ~:763) roi chi tra so.
+CAU HOI (bang chung file:dong + test stub):
+1) Du lieu: dem_serial_service lay dong quet tu API nao (path, tham so), moi dong co nhung truong gi dung cho bang chi tiet (nhan serial, gio quet VN, may/tram, model, PO, ket qua OK/NG neu co)? Truong nao co the vang (fixture B08d cat serialNo) -> xu ly the nao.
+2) Cach it truong nhat (E440/E312): (a) them 1 gia tri vao hop dong dem_serial (vd che do chi_tiet) hay (b) cong cu moi; LLM nhan "show detail / liet ke / chi tiet cac serial" la cau tiep noi cua luot dem (cung may + cua so tu khung luot truoc, khong doc cau tho). So dong prompt them (do bang tool_contract_block, tran khoi 11400 E432), cho chen nhanh (app.py / adapter).
+3) Gioi han + hien thi: 250 dong -> bang day du hay N dong dau + tong + loi nhan; co cot sap xep theo gio; khong lap luot quet (DISTINCT nhu luc dem: so dong bang = so da bao). Nguon chu (vi/en/ko) dat o dau; ghi neu can khung_tra_loi (M2 dang giu).
+4) Quyen + bao mat: goi MES bang token nguoi hoi (nhu luc dem); khong log danh sach serial kem email; serial co phai du lieu nhay cam can gioi han khong (grep docs/kho-du-lieu-MES.md, quyet dinh chu SP neu co; chua co -> CAN-S2).
+5) Phan biet cau: "dem serial ..." (so), "chi tiet serial X" / "truy vet serial X" (trace 1 serial — da co cong cu khac? chi ra), "show detail N serials" (liet ke). Ghi ca nao vao nhanh moi.
+6) De xuat vong SUA: 1 phuong an + ly do, FILE SO HUU, test du kien (ca + dot bien), guard can chay (test_b66*, dem_serial*, koen_serial_window, b98). Ghi cho chong voi lan dang chay: tool_selector.py (M4 V4 -> M1), ontology/hieu_cau/kieu_thoi_gian (M4), tools.yaml/screen_service/app.py/khung_tra_loi (M2), history/columns (hotfix 4) -> neu vong SUA can file nao trong do, ghi ro "cho lan X ap".
+CAM SUA: moi file san pham (vong chi doc). Chi probe/test tam trong ws (ghi duong dan). Stub MES; khong khoa that, khong chep du lieu that.
+XONG.txt: bang 1-6 kem file:dong; so ky tu prompt truoc/sau cho (a)/(b); khuyen nghi; FILE SO HUU + thu tu; CAN-S2 neu thieu du kien.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
