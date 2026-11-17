@@ -215,6 +215,25 @@ def phan_e():
     check("E5 ma la tien to cua ma dai hon -> khong loc", "equipmentCode" not in sp["params"])
     p = _rec("thời gian dừng máy theo máy")
     check("E6 khong ma -> khong equipment", "equipment" not in p["args"])
+    # B-3 (GS E521): the ticket code is not in the question, but the saved top / prior table proves it.
+    p = _rec("may do dung bao nhieu lan?", args={"equipment": "TMS-022-0001"})
+    sp = ts.to_semantic_plan(p, "may do dung bao nhieu lan?", {"doi_tuong_top": TOP_MAY})
+    check("E7 ma phieu khop top da luu -> equipmentCode (%s)" % sp["params"],
+          sp["params"].get("equipmentCode") == "TMS-022-0001")
+    sp = ts.to_semantic_plan(p, "may do dung bao nhieu lan?", {"prior_rows": LOSS})
+    check("E7 ma phieu co trong cot equipment bang truoc -> equipmentCode (%s)" % sp["params"],
+          sp["params"].get("equipmentCode") == "TMS-022-0001")
+    # A code in neither the question nor the prior table / top stays unfiltered (invented code).
+    p = _rec("may do dung bao nhieu lan?", args={"equipment": "TMS-999-0001"})
+    sp = ts.to_semantic_plan(p, "may do dung bao nhieu lan?", {"doi_tuong_top": TOP_MAY, "prior_rows": LOSS})
+    check("E8 ma phieu khong trong cau va khong trong bang truoc -> KHONG equipmentCode (%s)" % sp["params"],
+          "equipmentCode" not in sp["params"])
+    # A name phrase never becomes the exact row filter (KHOAN-PLASMA-MA holds).
+    p = _rec("may plasma 1 dung bao nhieu lan?", args={"equipment": "MAY PLASMA 1"})
+    sp = ts.to_semantic_plan(p, "may plasma 1 dung bao nhieu lan?",
+                             {"doi_tuong_top": {"loai": "equipment", "ma": "MAY PLASMA 1"}})
+    check("E9 cum ten 'MAY PLASMA 1' -> khong equipmentCode (%s)" % sp["params"],
+          "equipmentCode" not in sp["params"])
 
 
 # ============================================================================ F. hoi_sau_plan + top
@@ -448,7 +467,8 @@ def phan_h():
     # verbatim question and resolves the reference itself, so the fake ticket stands in for that resolved
     # LLM output and carries the machine code. The three checks below pin the current mechanism, not the
     # removed rewrite: prompt keeps the verbatim question and the planner gets the code from the ticket.
-    # B-3 product bug: after 1B.5 the ticket equipment code is no longer promoted to the equipmentCode row filter when the code is not in the question text; fix belongs to tool_selector.to_semantic_plan (code from ticket matching the previous table / saved top), not to this test.
+    # B-3 (GS E521): to_semantic_plan promotes the ticket code to the equipmentCode row filter when the
+    # prior table / saved top proves it (the code select recorded on the plan), not from the question text.
     code, body = ask(client, "máy đó dừng bao nhiêu lần?",
                      {"kind": "data", "tool": "dung_may",
                       "args": {"group_by": ["equipment"], "equipment": "TMS-022-0001"}},
