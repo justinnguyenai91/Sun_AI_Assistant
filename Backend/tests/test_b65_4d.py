@@ -298,7 +298,7 @@ def phan_f():
 
 
 def phan_g():
-    """Luot 4: cau can cong cu CHUA CO -> "chua ho tro" + goi y, 0 Groq, 0 planner, 0 MES; cau co cong cu giu nguyen."""
+    """Luot 4: cau can cong cu CHUA CO -> abstain chua_co_cong_cu + cau template, Groq <= 1 (select chay truoc gate), 0 planner, 0 MES; cau co cong cu giu nguyen."""
     from app.planner import domain_registry as DR
     from app.ai import synthesis as S
     # GS E405: pre-LLM no-tool gate retired; ts.tra_loi_chua_co_cong_cu was deleted (see the note in
@@ -362,12 +362,15 @@ def phan_g():
     for ten in ("SYSTEM_PROMPT_EN", "QA_SYSTEM_PROMPT_EN"):
         check("G11 %s co cau cam" % ten, "provide data" in getattr(S, ten))
 
-    # Qua /analyze (live B70a gate): 0 planner, 0 MES; luu dung 1 cau nguoi dung; khong co bang.
-    # GS E405 migration: the old G12 asserted the deleted pre-LLM gate's fixed text and 0 Groq calls.
-    # The live gate sits after the selector (it reads the LLM ticket, E326), so the selector runs first,
-    # and the blocked reply is the B70a fixed time-window text (khung_tra_loi dh_khung_gio, no number,
-    # never asks the user for data). The thong_so_may entry of the old loop is retired: no live gate
-    # blocks a machine-parameter question any more, it reaches the planner like the G13 case below.
+    # Qua /analyze (live B70a gate): abstain chua_co_cong_cu:khung_gio, 0 planner, 0 MES; luu dung 1 cau
+    # nguoi dung; khong co bang.
+    # GS E300 (G12a/b): one-brain select runs before the gate (E320); reply from cau_khung_gio template.
+    # The selector runs first, so exactly one Groq call (the select) is the correct design, not 0.
+    # The expected text is rendered from the shared template, never a hardcoded string: the live gate
+    # prepends the B76 "khung chua toi" prefix (dau_hieu_ca.cau_khung_chua_toi) when the window has
+    # not arrived yet, so the expectation renders that prefix plus the template, as the gate does.
+    # The thong_so_may entry of the old loop is retired: no live gate blocks a machine-parameter
+    # question any more, it reaches the planner like the G13 case below.
     client = TestClient(appmod.app, raise_server_exceptions=False)
     ctx = appmod.context_manager
     goc_luu = ctx.save_message
@@ -379,19 +382,23 @@ def phan_g():
 
     ctx.save_message = dem_luu
     try:
+        from app.planner import dau_hieu_ca
         KG = "sản lượng line CA01 từ 8:00 - 17:30 hôm nay"
         for cau, nc in ((KG, {}), (KG, NC_SX)):
             DemLuu.user = 0
             NS["Groq"].goi = 0
+            _ct = dau_hieu_ca.cau_khung_chua_toi(cau, "vi")
+            _mau = (_ct + "\n" + dau_hieu_ca.cau_khung_gio("vi")) if _ct else dau_hieu_ca.cau_khung_gio("vi")
             code, b = ask(client, cau, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "4g", saved=nc)
             txt = str(b.get("chat_text") or "")
-            check("G12 /analyze %r: B70a chan khung gio, 0 planner/MES, 0 dong, luu 1 cau (%s %s %d %d %d)"
+            check("G12 /analyze %r: B70a chan khung gio, abstain chua_co_cong_cu:khung_gio, Groq <= 1, 0 planner/MES, 0 dong, luu 1 cau (%s %s %d %d %d)"
                   % (cau[:25], code, (b.get("abstain") or {}).get("reason"), NS["Groq"].goi, len(Planner.requests),
                      DemLuu.user),
-                  code == 200 and "không trả số cả ngày" in txt and "cung cấp dữ liệu" not in txt
+                  code == 200 and txt == _mau
+                  and (b.get("abstain") or {}).get("reason") == "chua_co_cong_cu:khung_gio"
+                  and NS["Groq"].goi <= 1
                   and not Planner.requests and Dem.mes == 0
-                  and not (b.get("planner_result") or {}).get("data") and DemLuu.user == 1
-                  and str((b.get("abstain") or {}).get("reason", "")).startswith("chua_co_cong_cu:"))
+                  and not (b.get("planner_result") or {}).get("data") and DemLuu.user == 1)
         # am qua /analyze: cau co cong cu van toi planner
         code, b = ask(client, "sản lượng hôm nay TMS", {"kind": "data", "tool": "san_luong",
                                                          "args": {"factory": "TMS"}}, "4g2")
