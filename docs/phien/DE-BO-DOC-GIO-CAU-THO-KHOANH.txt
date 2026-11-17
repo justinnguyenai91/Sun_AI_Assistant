@@ -1,0 +1,19 @@
+KHOAN-BO-DOC-GIO-CAU-THO-KHOANH (M1) — vong KHOANH, GS E454 (3) + E455 DUYET 17 cho. Mot nhom (E84). 0$ (khong DO, khong LLM that), KHONG SUA FILE SAN PHAM.
+GOC: muse/M1-TICHHOP song (9c6f2157 luc viet de) + de nay.
+NGUYEN TAC (E312, E138-R5C): moc thoi gian lay tu PHIEU LLM (khung.thoi_gian -> doi_moc), khong doc lai cau tho. Muc tieu cuoi: go cac cho goi time_expressions.find tren cau tho.
+PHAM VI (S2 dem tren goc 9c6f2157 — GS E454 neu 4 cho, so dong lech; thuc te 17 loi goi):
+ - tool_selector.py: 470 (che do bong, chi log), 1717, 1740, 1823, 2325, 2329, 2342, 2671, 3443, 4096
+ - app.py: 545, 578 + 918 (qua _time_expressions_find :1620-1624), 3558, 3587
+ - planner/semantic_resolver.py: 207, 698
+ (4 cho GS neu — tool_selector 213/269, app.py 567, semantic_resolver 243 — la cac cho tren o ban cu; Muse xac nhan bang grep tren goc, liet ke DU, ke ca cho goi gian tiep qua ham boc.)
+VIEC — moi loi goi, mot dong bang:
+ a) Ham + file:dong; lam gi (ky cho phieu? cong hoi ky? che do bong? cau tiep noi / cho_ky? cau goc khi chay lai?).
+ b) Ca nao DANG dua vao: chi ra test ghim (ten test + ca) va/hoac luot that; bo cho do thi test nao do (chay tren ban sao tam trong ws: thay find bang lambda tra None CHO RIENG cho do, ghi so do tung bo).
+    CHONG LANG PHI (GS E455): moi cho CHI chay bo test LIEN QUAN (grep test goi ham/module do + cac bo ratchet thoi gian: test_kieu_thoi_gian*, thoi_gian_chung*, multi_metric_ratchet), KHONG chay run_all 17 lan. Cho chi-log (tool_selector 470 che do bong) ghi thang GIU/GO, khong can chay.
+ c) Phieu LLM da co truong thay the chua (khung.thoi_gian kieu nao, cum_ky_nguyen_van, time_result, trong_ngay...) — co thi ghi truong; chua thi ghi "thieu truong X" (KHONG de xuat truong moi trong vong nay, chi ghi).
+ d) Phan loai: GO NGAY (da co truong thay, 0 test that do ngoai ghim cu) / GO SAU KHI (can truong/vong khac) / GIU (khong doc ky: vd chi log, hoac doc cau nguoi dung cho muc dich khac — giai thich).
+DE XUAT: thu tu go theo buoc nho (moi buoc 1 module, test + dot bien), FILE SO HUU tung buoc, va buoc nao cham file dang bi giu: tool_selector.py (M3), ontology.yaml / hieu_cau.py / kieu_thoi_gian.py (M4), history.py / columns.py (hotfix 4). Uu tien buoc khong cham file dang giu.
+CAM SUA: moi file san pham. Thay the tam (lambda) chi tren ban sao trong ws, khong commit vao patch. Patch neu co chi gom probe/test tam (ghi duong dan) — S2 khong ap.
+XONG.txt: bang 17 dong (a-d) + bang so test do khi bo tung cho; thu tu go; FILE SO HUU tung buoc; CAN-S2 neu thieu du kien.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
