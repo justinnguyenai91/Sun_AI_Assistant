@@ -1,0 +1,15 @@
+KHOAN-DO-SAN-TEST-SUA (M2) — vong SUA 0$, CHI FILE TEST (GS E489; tu KHOANH DO-SAN-KHOANH-V1 cua ban). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+S2 TRA CAN-S2: (1) CO — 1B.5 (docstring tool_selector.py ~:285-298 va ~:2602-2605) bo regex ghi de trong reconcile (E1/E2) va bo doc HIEU_CAU_* (tat/bong) -> nhom H-a, H-c la H. (2) H11/T8: VIET LAI theo E4 (GS E509/E510): phieu gia mang chieu model (chia_nhom/group_by=model) khac bang -> ha ve data/planner; them 1 ca doi chung phieu khong du truong -> giu about_result. KHONG xoa. (3) T9n (B-1) va (4) ratchet Hangul (B-2): CAN GS, vong nay KHONG dong — giu do nguyen.
+VIEC:
+- test_b53e234_ngu_canh.py: E1a/E1b/E1c/E2 (H-a) -> phieu gia LLM dien equipment (dung hop dong phieu: LLM giu nguyen ma may) roi kiem args/params/loc nhu cu; neu khong viet duoc qua duong song thi xoa dung ca + comment ly do 1B.5. H1a/H1b/H2a-d (L-a): sua fake_about/ticket gia mang khung day du nhu LLM that (one-brain) de _top_spec co gia tri; giu assertion. H11a/b: viet lai theo (2).
+- test_b65_4_tester.py: T5 (L-b) ticket chat gia mang khung.nha_may_nguyen_van=TMS -> kiem planner; T8a/b viet lai theo (2); T9n GIU NGUYEN (do).
+- test_hieu_cau_thoi_gian.py: ca tat-a/b/c, bong-a/b (H-c) -> xoa dung ca + comment 'retired: 1B.5 removed HIEU_CAU_* flags'; neu co ca tuong duong cho che do duy nhat hien tai (prompt luon co MOT khoi thoi_gian dung nguon) thi them 1 ca kiem hien trang.
+- Comment moi tieng Anh: 'DO-SAN (GS E489, 1B.5/E509): <ly do>'.
+KET QUA CAN: b53e234_ngu_canh 12 -> 0, b65_4_tester 4 -> 1 (chi T9n), hieu_cau_thoi_gian 5 -> 0. Moi ca viet lai phai DO tren goc neu dao assertion (dot bien: dao 1 ky vong moi nhom -> HONG).
+GUARD (goc vs patch, khong them SAI): test_dinh_tuyen_chung, test_e4_phieu, test_b65_4c, test_b65_4e, test_select_schema, test_pr_prompt_build, test_kieu_thoi_gian_chap_nhan, test_ngay_tuan. Van tay prompt khong doi (khong cham file san pham).
+FILE SO HUU (ca file): Backend/tests/test_b53e234_ngu_canh.py, Backend/tests/test_b65_4_tester.py, Backend/tests/test_hieu_cau_thoi_gian.py. KHONG file san pham nao (app.py/tool_selector.py dang M3 V4a giu); KHONG test_b53b2_* (M4), test_dinh_tuyen_chung/test_b65_4d/test_e138r5a (M3). Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 5000 ky tu: bang ca | truoc | sau | cach sua; dot bien; guard; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
