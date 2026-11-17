@@ -1,0 +1,12 @@
+KHOAN-B53B1-SAI-KHOANH (M4) — KHOANH 0$, CHI DOC (GS E489/E519: trong luc don dia chi giao vong doc). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP sau AP E12-CHI-CO-MOC + de nay).
+NGUON: CAN-S2 cua ban o KHOAN-E12-CHI-CO-MOC-SUA-V1 (/srv/muse/outbox/KHOAN-E12-CHI-CO-MOC-SUA-V1/XONG.txt).
+CAU HOI:
+A) test_b53b1_ngu_canh.py phan_c_don_vi C8/C9 (_chi_co_moc_thoi_gian) + C11/C12 (_cho_ky_ghep/_cho_ky_luu): xac nhan crash tren goc; tung ca: ghim truc tiep ham xoa 1B.5 (xoa) hay kiem hanh vi song (viet lai qua duong nao, file:dong). Danh sach ca + so ca du kien truoc/sau.
+B) 6 SAI con lai (b53b2_chi_ra_top G1 x2, G3, I1; b53b2_tester2 C1b, C3b): 'dap an tat dinh top-1/about_result roi ve LLM'. Voi tung ca: cau, ky vong, thuc te, duong ma that (app/chi_ra_top/tool_selector file:dong) toi diem roi ve LLM. Phan loai: (L) fake ticket/LLM gia thieu truong (one-brain: LLM that dien phieu) ; (H) co che da xoa co duyet (ma GS/tombstone); (B) san pham hong that. Voi B: huong sua theo nguon chung (khong regex/bang moi trong .py, KHONG doc cau tho — luat E509), FILE SO HUU du kien.
+C) Chong file: M3 V4A giu app.py, dinh_tuyen.py, tool_selector.py, khung_tra_loi.py, test_dinh_tuyen_chung, test_e138r5a, test_b65_4d, test_e5_phieu, test_b70a_tester2; M2 giu test_b53e234_ngu_canh, test_b65_4_tester, test_hieu_cau_thoi_gian.
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 5000 ky tu: bang A, bang B (ca | dau vao | ky vong | thuc te | duong | loai | de xuat), CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
