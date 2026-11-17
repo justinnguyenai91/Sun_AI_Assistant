@@ -57,6 +57,7 @@ CASES_ASK = [
     ("vi tram", "tr\u1ea1m", "tram"),
     ("en station", "station", "tram"),
     ("ko seolbi", "\uc124\ube44", "may"),
+    ("ko gigye", "\uae30\uacc4", "may"),
 ]
 for _name, _phrase, _loai in CASES_ASK:
     _p = _plan("dem_serial", _phrase, _loai, ["may"])
@@ -69,6 +70,8 @@ _p = _plan("dem_serial", "m\u00e1y TMS-022-0001", "may", ["may"])
 check("code TMS-022-0001: data, no missing may", "may" not in (_p.get("missing") or []), _p)
 _p = _plan("dem_serial", "tr\u1ea1m FINAL INSPECTION MOTOR", "tram", ["may"])
 check("named station: data, no missing may", "may" not in (_p.get("missing") or []), _p)
+_p = _plan("dem_serial", "TMS-022-0001 \uae30\uacc4", "may", ["may"])
+check("code + ko gigye: data, no missing may", "may" not in (_p.get("missing") or []), _p)
 
 # --- 3. E484 (a): generic object, tool with no requires_one -> whole factory -
 for _name, _phrase, _loai in [("kho", "kho", "kho"), ("line", "line", "line")]:
@@ -117,6 +120,12 @@ for _word in ["may", "tram", "machine", "machines", "station", "stations",
 for _phrase in ["thiet bi", "cong doan"]:
     check("old vi/en type phrase still generic: %s" % _phrase,
           ts._phrase_has_name(_phrase) is False)
+
+# --- 6. KHOAN-KO-GIGYE: gigye is a generic Korean machine word -------------
+_gigye = "\uae30\uacc4"
+check("ko gigye in shared ontology set", (_gigye,) in _shared, sorted(_shared))
+check("ko gigye in generic set", (_gigye,) in _got, sorted(_got))
+check("ko gigye is generic (no name)", ts._phrase_has_name(_gigye) is False)
 
 print("TU_LOAI_NGUON_CHUNG: %d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
