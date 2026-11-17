@@ -1,0 +1,17 @@
+KHOAN-TON-CUOI-THANG-SUA vong 5 (M2) — GS E476: DUYET PROMPT V4 TU CHOI lan 1 CHI vi vi du. Phan con lai V4 (chot=cuoi, required, legacy 12398/12400, DO 5/5, guard) DAT, GIU NGUYEN.
+GOC: <S2 dien luc giao> (= M2-TICHHOP + patch V4 da ap + de nay).
+LY DO: vi du "tồn kho cuối tháng 7 của nhà máy" gan trung fixture/bien the "Tồn kho cuối tháng 10 TMS" / "cuối tháng 12 TMS" (cung khuon, chi doi so).
+VIEC:
+1) ontology.yaml (muc ngay_ten, 3 vi du chot vi/en/ko): doi vi du vi sang ĐUNG cau nay:
+   text "vật tư còn lại trong kho vào cuối tháng 3 năm 2025", frame {kieu: ngay_ten, nguyen_van: "cuối tháng 3 năm 2025", thang_nguyen_van: "tháng 3", nam_nguyen_van: "năm 2025", chot: cuoi}
+   en/ko: doi cung y (cuoi thang 3 nam 2025, "remaining materials in stock at the end of March 2025" / ko tuong duong \u trong .py, UTF-8 trong yaml), khong dung khuon "ton kho cuoi thang N <nha may>".
+   S2 da do: hieu_cau giu nguyen khung tren voi cau vi; doi_moc(kho) -> 2025-03-31; grep "tháng 3 năm 2025"/"vật tư còn lại"/"còn lại trong kho vào" trong Backend/tests + bien_the + kho-du-lieu-MES.md = 0.
+   KHONG dung nam tuong doi ("năm ngoái"/"last year"/"năm trước"): S2 do doi_moc ngay_ten voi nam_nguyen_van tuong doi ra NAM 0003/0008 (vi) va 2026 (en) — loi rieng, GS quyet vong khac; vi du khong duoc day LLM vao duong loi.
+2) Cap nhat test dang ghim text/frame vi du cu (test_cuoi_thang_n, test_pr_prompt_build, ... — grep "cuối tháng 7"): doi sang vi du moi; them 1 ca: frame vi du moi qua hieu_cau + doi_moc(kho) = 2025-03-31.
+3) Do lai bang HAM TEST GHIM (E472 #8): legacy (scan_count, phai <= 12400 — vi du KHONG vao legacy, ky vong khong doi 12398; neu doi -> giai thich), time_examples (<= 4000), spec, schema chars, DESC. Ghi truoc/sau.
+4) Dot bien: tra vi du cu -> test moi/ghim HONG; bo nam_nguyen_van khoi frame vi du -> ca doi_moc HONG (2026-03-31).
+GUARD (goc vs patch): test_cuoi_thang_n, test_ticket_schema, test_pr_prompt_build, test_scan_count_llm_tool, test_select_schema, test_kieu_thoi_gian*, test_hieu_cau_thoi_gian*, test_b93_tester.
+FILE SO HUU (ca file): Backend/app/config/ontology.yaml, test da liet ke + test ghim vi du. KHONG ticket_schema/prompt_build/kieu_thoi_gian (V4 da xong) tru khi test chung minh can -> DUNG, CAN-S2.
+XONG.txt: diff vi du, so do truoc/sau, test, dot bien, CAN-S2. S2 DO 5 ca + 1 ca vi du moi + DUYET PROMPT lai.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
