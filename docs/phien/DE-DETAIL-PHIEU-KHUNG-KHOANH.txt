@@ -1,0 +1,13 @@
+KHOAN-DETAIL-PHIEU-KHUNG-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + patch P2-SUA cua ban 729d9b67 (CHUA AP) + de nay).
+BOI CANH (S2 DO 17/11 s2-m2-lietkep2sua-sua-1711 va -goc-1711): 3 cau 'Liệt kê các serial của máy TMS-022-0001 hôm qua' / 'List the serials recorded on machine TMS-022-0001 yesterday' / ko 'mok-rok' -> phieu khung LLM (prompt_spec, loai_cau/cong_cu/chi_so/thoi_gian/doi_tuong/.../hien_thi) KHONG co truong detail -> plan.args.detail = None ca patch lan goc. hieu_cau.py ~:476 doc v.get('detail') va tool_selector ~:1657 doc args.detail, nhung phieu khung khong sinh. extra.detail cua tools.yaml chi vao select_schema (duong cu). Tuc liet ke serial khong toi duoc nguoi dung that.
+CAU HOI:
+1) Duong phieu khung that: phieu LLM -> hieu_cau (kiem_khung / chuyen khung -> args) -> tool_selector._validate -> plan.args: file:dong. Phieu khung co truong nao mang y 'liet ke / danh sach / chi tiet' (hien_thi.*, chi_so, phep_tinh, tham_chieu...)? san_luong detail (tools.yaml :53) toi duoc qua phieu khung khong — neu co thi bang duong nao (dung lai cho dem_serial); neu khong thi ghi ro ca san_luong cung hong.
+2) query_rewriter.py ~:78 giu dong tu 'liệt kê/list/detail' — co dua vao phieu khong, hay chi cho duong cu?
+3) Phuong an (chi neu): (a) them truong khung (vd hien_thi.chi_tiet bool) + ontology/prompt_spec + map hieu_cau -> args.detail (doi prompt -> DUYET PROMPT; do do dai + tran test_pr_tool_contracts 11400 / test_scan_count (f) 12400 — goc 12398); (b) dung truong khung SAN CO (neu muc 1 tim thay) — 0 hoac it doi prompt; (c) khac. Moi phuong an: FILE SO HUU ca file, anh huong prompt (so ky tu truoc/sau bang ham ghim), ca hoi quy, va gop voi P2-SUA (contract dem_serial +157 ky tu dang vuot tran) the nao de chi xin DUYET PROMPT MOT lan.
+4) Test du kien (phieu khung tay, 0 LLM) vi/en/ko + doi chung 'bao nhieu serial' -> khong detail.
+BANG CHUNG: probe tam 0 LLM trong ws, ghi lenh + ket qua.
+XONG.txt: muc 1-4, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
