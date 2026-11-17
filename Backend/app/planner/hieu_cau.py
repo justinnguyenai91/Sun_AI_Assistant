@@ -523,7 +523,16 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
     if isinstance(cha, str):
         cha = cha.translate(_AN_BO).translate(_AN_CACH).strip()
         if cha and len(cha) <= 120:
-            out["parent"] = cha
+            # Law 5 (E138-R3): values in the ticket must come from the data /
+            # the user's own words, never from the model alone. Keep parent
+            # only when it anchors in the question via the existing substring
+            # helper (same rule as the factory span, E138-R1 V3), and keep the
+            # span as it appears in the question, not the model's string.
+            _q = cau if isinstance(cau, str) else ""
+            _q_chuan = _chuan(_q)
+            kept = _la_chuoi_con(cha, _q_chuan, _bo_dau(_q_chuan))
+            if kept is not None:
+                out["parent"] = kept
     bo = [k for k in v if k not in _KHOA_ARGS]
     if bo:
         logger.info("[HieuCau] bo khoa args ngoai danh muc: %s", ", ".join(str(k)[:40] for k in bo[:10]))
@@ -551,7 +560,7 @@ def kiem_yeu_cau(obj: Any, cau: Any, ctx: Optional[dict] = None) -> Optional[Dic
     ky ngu canh van la viec cua tool_selector._validate. Khong bao gio nem loi voi dau vao rac.
     """
     try:
-        return _kiem(obj, cau, ctx or {})
+        return _kiem(obj, cau, ctx if isinstance(ctx, dict) else {})
     except Exception:
         logger.exception("[HieuCau] loi khi lam sach -> giu duong cu")
         return None
