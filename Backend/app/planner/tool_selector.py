@@ -882,12 +882,111 @@ def _named_lines(frame, args):
             out.add(str(code).upper())
     return out
 
-# Words that point at an object without naming it: object nouns, counts, determiners (accent-stripped, lower case)
+# Grammar words that point at an object without naming it: counts,
+# determiners and quantifiers only (accent-stripped, lower case). The
+# object-type words themselves are NOT listed here: they come from the
+# shared ontology source via _generic_object_type_phrases() below, the
+# same source hieu_cau._object_type_phrases reads, so a type name the
+# ontology adds (or drops) is picked up here with no second list.
 _GENERIC_OBJECT_WORD_RE = re.compile(
-    r"(?<!\w)(?:may|tram|thiet\s*bi|cong\s*doan|machines?|stations?|nodes?|equipment|process|mot|cai|chiec|do|nay|"
-    r"nao|kia|ay|the|a|an|one|that|this|which|some|any|\d+)(?!\w)", re.IGNORECASE)
+    r"(?<!\w)(?:mot|cai|chiec|do|nay|nao|kia|ay|the|a|an|one|that|this|which|some|any|\d+)(?!\w)", re.IGNORECASE)
+# Korean grammar words only (counts / determiners / quantifiers, written
+# as code points so no Hangul literal lives in this file): han, eoneu,
+# geu, dae. The Korean type words are NOT listed here: they come from
+# the shared source below.
 _GENERIC_OBJECT_WORD_KO = tuple("".join(map(chr, w)) for w in (
-    (0xC124, 0xBE44), (0xAE30, 0xACC4), (0xC7A5, 0xBE44), (0xD55C,), (0xC5B4, 0xB290), (0xADF8,), (0xB300,)))
+    (0xD55C,), (0xC5B4, 0xB290), (0xADF8,), (0xB300,)))
+
+_MO_HINH_MIEN_PATH = Path(__file__).resolve().parents[1] / "config" / "mo_hinh_mien.yaml"
+_TYPE_PHRASES_CACHE_KEY = None
+_TYPE_PHRASES_CACHE: Tuple[Tuple[str, ...], ...] = ()
+
+
+def _plural_type_phrase(phrase):
+    """Regular English plural of one Latin-script type phrase, if any:
+    the last token takes s, or es after s/x/ch/sh. Non-Latin tokens
+    (Vietnamese, Korean) have no such plural."""
+    if not phrase:
+        return None
+    last = phrase[-1]
+    if not last or not last.isascii() or not last.isalpha():
+        return None
+    plural = last + ("es" if last.endswith(("s", "x", "ch", "sh")) else "s")
+    return phrase[:-1] + (plural,)
+
+
+def _generic_object_type_phrases():
+    """All object-type phrases from the shared ontology source, longest
+    first, plus their regular English plurals.
+
+    The source is hieu_cau._object_type_phrases, called once per frame
+    kind in ontology khung.doi_tuong_loai (the same mapping that function
+    reads): the ontology maps the kind to a domain-model type, whose
+    vi/en/ko names live in mo_hinh_mien ten_loai. No type word is listed
+    here, so the set can only change with the config. A type word the
+    config does not hold (old 'node'/'nodes', and Korean gigye) is
+    therefore NOT re-added here; see CAN-S2.
+    The result is cached by the stamps of both config files and by the
+    identity of the shared function, so a config change or a replaced
+    function is picked up, while the loader calls are not repeated for
+    every phrase (about 0.4s uncached for all kinds). An unreadable
+    source yields no phrases: a bare type word is then treated as a
+    name, which is the observable failure the shared-source test guards.
+    """
+    global _TYPE_PHRASES_CACHE_KEY, _TYPE_PHRASES_CACHE
+    try:
+        from .hieu_cau import _object_type_phrases as _shared_phrases
+    except Exception:  # noqa: BLE001 - no shared source -> no type phrases
+        return ()
+    try:
+        stamp = (
+            _ONTOLOGY.stat().st_mtime_ns, _ONTOLOGY.stat().st_size,
+            _MO_HINH_MIEN_PATH.stat().st_mtime_ns, _MO_HINH_MIEN_PATH.stat().st_size,
+        )
+    except OSError:
+        stamp = None
+    key = (stamp, id(_shared_phrases))
+    if stamp is not None and _TYPE_PHRASES_CACHE and _TYPE_PHRASES_CACHE_KEY == key:
+        return _TYPE_PHRASES_CACHE
+    phrases = set()
+    try:
+        mapping = _ontology_khung().get("doi_tuong_loai")
+    except Exception:  # noqa: BLE001 - no config -> no type phrases
+        mapping = None
+    if isinstance(mapping, dict):
+        for loai in mapping:
+            try:
+                phrases.update(_shared_phrases(loai))
+            except Exception:  # noqa: BLE001 - one kind unreadable -> skip it
+                continue
+    for phrase in list(phrases):
+        plural = _plural_type_phrase(phrase)
+        if plural is not None:
+            phrases.add(plural)
+    result = tuple(sorted(phrases, key=len, reverse=True))
+    if stamp is not None:
+        _TYPE_PHRASES_CACHE_KEY = key
+        _TYPE_PHRASES_CACHE = result
+    return result
+
+
+def _strip_type_phrases(tokens):
+    """Tokens with every shared-source type phrase removed, longest
+    first, in one left-to-right pass. A phrase that is only type words
+    (plus the grammar words removed before this step) leaves nothing."""
+    phrases = _generic_object_type_phrases()
+    if not phrases:
+        return list(tokens)
+    kept = []
+    i = 0
+    while i < len(tokens):
+        hit = next((p for p in phrases if tuple(tokens[i:i + len(p)]) == p), None)
+        if hit is not None:
+            i += len(hit)
+        else:
+            kept.append(tokens[i])
+            i += 1
+    return kept
 
 def _line_rows(factory):
     """Catalogue rows of kind line for a factory, else []."""
@@ -995,7 +1094,9 @@ def _strip_line_segments(tokens, patterns):
 def _phrase_has_name(phrase, frame=None, args=None):
     """True when the phrase keeps a word after resolved line segments, a
     connector right before one, and the generic object words, counts
-    and determiners are removed. Without a frame/args context no line
+    and determiners are removed. The object-type words are the shared
+    ontology phrases (_generic_object_type_phrases); the grammar words
+    are the built-in lists above. Without a frame/args context no line
     segment is known, so the old behaviour is kept."""
     from .ten_goi_map import chuan
     text = chuan(phrase)
@@ -1011,6 +1112,15 @@ def _phrase_has_name(phrase, frame=None, args=None):
     rest = unicodedata.normalize("NFC", rest)
     for w in _GENERIC_OBJECT_WORD_KO:
         rest = rest.replace(w, " ")
+    # Type words from the shared source. A Korean type word is glued to
+    # its particle, so single-token Korean phrases are removed as a
+    # substring first, exactly as the old Korean list did; every other
+    # type phrase is removed as whole tokens below, so a type word inside
+    # a longer Latin/Vietnamese word never strips it.
+    for _phrase in _generic_object_type_phrases():
+        if len(_phrase) == 1 and not _phrase[0].isascii():
+            rest = rest.replace(_phrase[0], " ")
+    rest = " ".join(_strip_type_phrases(rest.split()))
     # Determiner words from the shared config (ontology khung.
     # object_reference_words, GS E118) name no object either; the short
     # built-in Korean list above misses some of them, so whole tokens
