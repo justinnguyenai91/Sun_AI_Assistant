@@ -33,7 +33,7 @@ def r1():
         check("R1 truy vet 'ca nao' khong chan ca_chua_tach %r (%s)" % (c, _mo_ta(code, body)),
               code == 200 and src(body) != "ca_chua_tach")
         check("R1b cong ly do khong chan %r" % c,
-              appmod._ly_do_chan_ca([c, c, None], P("san_luong"), {}, None, False) in (None,))
+              appmod._ly_do_chan_ca([c, c, None], P("san_luong"), {}, None) in (None,))
     # doi chung: so sanh giua cac ca van phai chan khi ke hoach khong co chieu shift
     for c in ("ca nào sản lượng cao nhất hôm qua", "ca nào lỗi nhiều nhất tháng 9"):
         code, body = ask(c, P("san_luong", ["line"]))
