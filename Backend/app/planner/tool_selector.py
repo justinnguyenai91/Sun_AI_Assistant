@@ -2351,6 +2351,16 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                        "do_chi_tiet": "latest_day_with_data", "nguon": "moc",
                        "latest_within": str(_p_ro["key"])}
             time_result = dict(moc_bat)
+    # SUA 2 (C): a ticket that stated hours the engine could not anchor or
+    # read (time_result carries hoi_lai) must ask back, never silently take
+    # the deterministic text period for the whole day: find() reads 'today'
+    # while the hour window is lost (en3: args from/to today, tw null). A
+    # certain hour window from the text is not a whole-day downgrade, so
+    # it still applies; the rule names no sentence and adds no connector.
+    if (isinstance(time_result, dict) and time_result.get("hoi_lai") and period
+            and not period.get("gio_tu") and not period.get("gio_den")
+            and period.get("key") != "time_window"):
+        period = None
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
