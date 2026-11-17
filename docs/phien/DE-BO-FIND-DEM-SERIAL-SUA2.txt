@@ -1,0 +1,17 @@
+KHOAN-BO-FIND-DEM-SERIAL-SUA vong 2 (M3) — S2 cham V1: SUA. Phan bo find + nhanh khung phieu + test moi 20 ca + dot bien: DUNG, giu nguyen. Loi: trai luat chu SP H-2.
+GOC: <S2 dien luc giao> (= goc V1 aece2aacceea + 2 commit V1 cua ban (0001 chinh + 0002 rieng E300) + de nay).
+LOI (S2 chay lai .venv): test_e138h2_dem_serial muc 3 HONG 4/37 — phieu {thoi_gian: ky_lich 'hom qua', don_vi ngay, vi_tri truoc}, khong gio -> V1 tra HoiLai thieu_khung. Luat chu SP (docs/kho-du-lieu-MES.md H-2, dong cuoi): "Ngay da qua ma khong noi gio: giu nhu cu (khong mo rong quyet dinh nay)". "Nhu cu" = ca ngay 00:00-23:59 cua ngay do (docstring test_e138h2 dong 5-6, ca muc 3 :166-172). Day KHONG phai "thieu khung" (CAN-S2 4 cua V1 de doi ky vong sang HoiLai = SAI, khong lam).
+LUAT (khong quyet moi):
+ - Khung phieu MOT ngay DA QUA, khong gio -> (ngay, 00:00, 23:59), ket qua giong duong cu (so serial, cau tra loi neu khung).
+ - Hom nay khong gio -> H-2 (giu nguyen, da dung). Ngay tuong lai -> khung_tuong_lai (giu). Nhieu ngay -> khung_nhieu_ngay (giu). Khong phieu / kieu khong_co|khong_ro -> HoiLai thieu_khung (GS E477, giu).
+VIEC:
+1) dem_serial_service.khung_tu_phieu: nhanh ngay da qua khong gio nhu luat tren. Ghi file:dong.
+2) test_bo_find_dem_serial.py: doi ca "khung ngay khong gio -> thieu_khung" thanh 2 ca: ngay da qua -> 00:00-23:59 + so dung; hom nay khong gio -> H-2 (khong phai thieu_khung). Them ca en/ko 'yesterday'/어제.
+3) CAN-S2 1/2/3/5 cua V1 (test cu chi dua cua so qua TEXT, khong args/khung): BAN lam, PATCH RIENG (E300, commit rieng, doi INPUT sang args gio_tu/gio_den/ngay hoac khung phieu, OUTPUT giu nguyen, ghi truoc/sau tung bo): test_b66_noi_b (11), test_b74_tester muc 1 (36), test_b76 (6), test_b76_tester (8), test_b66_tester C1/C2, test_b66_dem_serial muc 1 + sua harness rows[0] khi loai == hoi_lai, test_liet_ke_serial (bat HoiLai / doi sang args). Ca trung y voi test moi -> xoa duoc, ghi ten. Sau sua 1) nhieu ca 'ngay da qua khong gio' co the tu xanh — dem lai truoc khi doi input.
+4) test_e138h2_dem_serial: KHONG doi; phai DAT 37/37 sau sua.
+DOT BIEN (ghi so do): bo nhanh ngay da qua -> e138h2 muc 3 + ca moi DO; nhanh ngay da qua ap cho hom nay -> ca H-2 DO; ap cho nhieu ngay -> ca khung_nhieu_ngay DO.
+GUARD (goc V1 vs patch, .venv neu doc duoc, khong thi python ws + stub ghi ro): nhu V1 + test_e138h2_dem_serial 37/37; moi bo trong muc 3 phai ve so ca do cua goc aece2aacceea (khong them do).
+FILE SO HUU (ca file, GS E475): dem_serial_service.py, test_bo_find_dem_serial.py, run_all.py, va (patch rieng) test_b66_tester.py, test_b66_noi_b.py, test_b74_tester.py, test_b76.py, test_b76_tester.py, test_b66_dem_serial.py, test_liet_ke_serial.py. KHONG tool_selector.py, app.py, kieu_thoi_gian.py, semantic_resolver.py, test_e138h2_dem_serial.py. Can file khac -> DUNG, CAN-S2.
+XONG.txt: file:dong; e138h2 truoc/sau; patch rieng truoc/sau tung bo; dot bien; guard; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
