@@ -1,0 +1,14 @@
+KHOAN-B53B1-CON-SUA (M4) — vong SUA test tiep (CAN-S2 cua KHOAN-B53B1-SAI-SUA-V1). 0$. Mot nhom (E84). Khong DO/LLM/MES that. KHONG sua file san pham.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP d462d322 (da AP vong truoc) + de nay).
+S2 CHAM vong truoc: DAT + AP (b53b1 het crash, b53b2 x2 DAT, guard sach). S2 TRA CAN-S2:
+(1) A1-A9 + B1-B12 (17 SAI) + E1/E1b: ghim tool_selector.reconcile_with_text TRICH TU CAU THO (ma line tu loi nguoi dung, tu them chieu month khi cau so sanh / ky nhieu thang). Luat 1B.5 + GS E509 (CUNG): code KHONG doc cau tho; ma line, chieu chia (chia_theo month/symptom), ky deu do LLM dien trong PHIEU (one-brain). -> Moi ca: (a) neu ca kiem KET QUA cho nguoi dung (args cuoi: line, factory, group_by, ky) -> VIET LAI: phieu LLM gia day du truong (doi_tuong line, chia_theo, nha_may, thoi_gian) -> args cuoi DUNG nhu ky vong cu; (b) neu ca chi ghim co che trich tu cau (chu thuong, NBSP, 'chu+so', chan Cf canh ma, dot bien E1/E1b) -> retire 'retired: 1B.5/E509 code never reads the raw question' + ten ham. KHONG xoa ky vong ve SO / PHAM VI (line, nha may, ky) — chi doi NGUON (tu phieu thay vi tu cau). Neu reconcile_with_text con duong song lam SAI ket qua khi phieu da day du -> GIU HONG + CAN-S2 (file:dong), khong sua app.
+(2) D9 (tool_plan None -> filters TMS+T8): luat moi GS E521(3): bo chon None -> llm_busy, KHONG suy tu cau. Doi ky vong D9 = 'None -> llm_busy, 0 planner, 0 MES' (comment 'GS E521(3)'). D9 co the HONG tren goc cho toi khi vong T9N-B3 cua M3 vao — GHI RO, khong sua app.
+(3) Cua so history rong vs khong doc duoc (D10-D12): S2 ghi B-4 san pham (app.py, M3 sau), ban giu fake hien tai, khong doi.
+(4) kiem_khung loai sap_xep mau thuan nguyen_van: dung (khong doan), giu.
+DOT BIEN: (a) phieu A1 doi line MO01 -> CA01 -> A1 HONG; (b) bo chia_theo month khoi phieu B5 -> B5 HONG.
+GUARD (goc vs patch, khong SAI moi): test_b53b2_chi_ra_top, test_b53b2_tester2, test_b53e234_ngu_canh, test_b65_4c, test_b65_4e, test_e4_phieu, test_dinh_tuyen_chung, test_reconcile, test_pr_prompt_build.
+FILE SO HUU (ca file, GS E475): Backend/tests/test_b53b1_ngu_canh.py. Ngoai -> DUNG, CAN-S2.
+XONG.txt <= 6000 ky tu: bang ca | truoc | sau | viet lai/retire + luat; dot bien; guard; CAN-S2. Nop 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
