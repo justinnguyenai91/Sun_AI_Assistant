@@ -14,7 +14,14 @@ ago') and an unreadable year phrase ('nam do') ask back with the new
 reason 'nam_tuong_doi_la' instead of guessing. '29/2 last year' asks
 back 'ngay_ten_la' (2025 is not a leap year), never year 0003. A future
 calendar year frame (ky_lich don_vi=nam, vi_tri sau) uses the existing
-HoiLai 'tuong_lai' mechanism. An open period ('thang 11 nam nay') is
+HoiLai 'tuong_lai' mechanism. V2: a word before the year unit is a
+ count only when it is a number word from the shared list (tu_dem_nam
+ in thoi_gian_ghep.yaml, past markers likewise from dau_quay_lui_nam);
+ a preposition or demonstrative ('cua', 'nay', 'ky', 'the') is not a
+ count and the phrase falls through to the fixed forms (group H).
+ 'thang nay nam truoc' resolves its year (2025) on the year-frame
+ path, like the 'thang nay nam nay' control: the ngay_ten path does
+ not month-resolve 'thang nay'. An open period ('thang 11 nam nay') is
 cut at today under cat_ky_mo; a future month of this year is not cut.
 
 Today is fixed at 2026-11-17; loai_so 'san_xuat' (cat_ky_mo True).
@@ -139,6 +146,8 @@ def main():
     check_range("E", "control ky_lich year truoc", {"kieu": "ky_lich", "nguyen_van": "n\u0103m tr\u01b0\u1edbc", "don_vi": "nam", "vi_tri": "truoc"}, ("2025-01-01", "2025-12-31"))
     check_range("E", "control ky_lich year truoc nua", {"kieu": "ky_lich", "nguyen_van": "n\u0103m kia", "don_vi": "nam", "vi_tri": "truoc_nua"}, ("2024-01-01", "2024-12-31"))
 
+    check_range("E", "abs only in nguyen_van", nt("th\u00e1ng 3 n\u0103m 2027 n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "n\u0103m tr\u01b0\u1edbc"), m(2027, 3))
+
     # ---- F: ask-back cases ----
     check_hoilai("F", "nam do", nt("th\u00e1ng 3 n\u0103m \u0111\u00f3", "th\u00e1ng 3", "n\u0103m \u0111\u00f3"), "nam_tuong_doi_la")
     check_hoilai("F", "word count vi", nt("th\u00e1ng 3 hai n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "hai n\u0103m tr\u01b0\u1edbc"), "nam_tuong_doi_la")
@@ -151,6 +160,15 @@ def main():
     check_range("G", "phrase only en next", nt("March next year"), m(2027, 3))
     check_range("G", "phrase only ko last", nt(KO_LAST + " 3" + KO_MONTH), m(2025, 3))
     check_range("G", "phrase only vi counted", nt("th\u00e1ng 8 2 n\u0103m tr\u01b0\u1edbc"), m(2024, 8))
+
+    # ---- H: a non-count word before the year unit is not a count (V2) ----
+    check_range("H", "vi cua", nt("th\u00e1ng 3 c\u1ee7a n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "n\u0103m tr\u01b0\u1edbc"), m(2025, 3))
+    check_range("H", "vi thang nay", nt("th\u00e1ng n\u00e0y n\u0103m tr\u01b0\u1edbc", "th\u00e1ng n\u00e0y", "n\u0103m tr\u01b0\u1edbc"), ("2025-01-01", "2025-12-31"))
+    check_range("H", "vi cung ky (ngay_ten path)", nt("c\u00f9ng k\u1ef3 n\u0103m tr\u01b0\u1edbc"), ("2025-01-01", "2025-12-31"))
+    check_range("H", "en the year before", nt("March of the year before", "March", "the year before"), m(2025, 3))
+    check_hoilai("H", "control hai", nt("th\u00e1ng 3 hai n\u0103m tr\u01b0\u1edbc", "th\u00e1ng 3", "hai n\u0103m tr\u01b0\u1edbc"), "nam_tuong_doi_la")
+    check_hoilai("H", "control two", nt("March two years ago", "March", "two years ago"), "nam_tuong_doi_la")
+    check_hoilai("H", "control ko", nt("\ub450 \ud574 \uc804 3\uc6d4", "3\uc6d4", "\ub450 \ud574 \uc804"), "nam_tuong_doi_la")
 
     total_ok = sum(v[0] for v in COUNTS.values())
     total = sum(v[1] for v in COUNTS.values())

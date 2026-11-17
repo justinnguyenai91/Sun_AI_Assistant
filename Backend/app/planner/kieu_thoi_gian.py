@@ -105,7 +105,9 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "buoi_khong_doc": doc.get("buoi_khong_doc") or [],
            "buoi_trua_12": doc.get("buoi_trua_12") or [],
             "nam_en": [str(x).strip().lower() for x in (doc.get("don_vi_nam_en") or [])
-                       if str(x).strip()]}
+                       if str(x).strip()],
+             "dau_ql_nam": doc.get("dau_quay_lui_nam") or {},
+             "tu_dem_nam": doc.get("tu_dem_nam") or {}}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -518,13 +520,40 @@ def _la_don_vi_han(u: str) -> bool:
     return any("\uac00" <= c <= "\ud7a3" for c in u)
 
 
-def _dau_quay_lui(u: str) -> str:
-    # Past marker closing a counted year phrase, per unit language: the
-    # ko 'before' word (U+C804) for a Hangul unit, the vi 'before' word
-    # otherwise.
+def _ngon_ngu_don_vi_nam(u: str) -> str:
     if _la_don_vi_han(u):
-        return "\uc804"
-    return r"(?:tr\u01b0\u1edbc|truoc)"
+        return "ko"
+    if u in _don_vi_nam_en():
+        return "en"
+    return "vi"
+
+
+def _dau_ql_nam() -> Dict[str, List[str]]:
+    raw = _cau_hinh_gio().get("dau_ql_nam") or {}
+    out: Dict[str, List[str]] = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if isinstance(v, list):
+                out[str(k).strip().lower()] = [str(x).strip().lower() for x in v if str(x).strip()]
+    return out
+
+
+def _tu_dem_nam(lang: str) -> List[str]:
+    raw = _cau_hinh_gio().get("tu_dem_nam") or {}
+    v = raw.get(lang) if isinstance(raw, dict) else None
+    if not isinstance(v, list):
+        return []
+    return [str(x).strip().lower() for x in v if str(x).strip()]
+
+
+def _dau_quay_lui(u: str) -> str:
+    # Past markers closing a past-year phrase for the unit's language,
+    # from the shared config (dau_quay_lui_nam); no marker word lives
+    # here. An empty marker list never matches.
+    markers = _dau_ql_nam().get(_ngon_ngu_don_vi_nam(u)) or []
+    if not markers:
+        return r"(?!)"
+    return "(?:" + "|".join(re.escape(x) for x in sorted(markers, key=len, reverse=True)) + ")"
 
 
 def _dem_nam_bang_so(t: str) -> Optional[int]:
@@ -540,23 +569,55 @@ def _dem_nam_bang_so(t: str) -> Optional[int]:
         if m:
             return int(m.group(1))
     for u in _don_vi_nam_en():
-        m = re.search(r"(?<!\d)(\d{1,3})\s+" + re.escape(u) + r"\s+ago\b", t)
+        m = re.search(r"(?<!\d)(\d{1,3})\s+" + re.escape(u) + r"\s+"
+                      + _dau_quay_lui(u) + r"(?![^\W\d_])", t)
         if m:
             return int(m.group(1))
     return None
 
 
 def _dem_nam_bang_chu(t: str) -> bool:
-    """True for a counted past-year phrase whose count is written as a
-    word ('<word> <unit> before', '<word> years ago'): no digit to read,
-    and layer 1 has no number-word table for years, so never guess."""
+    """True only for a counted past-year phrase whose count is a number
+    word from the shared list (tu_dem_nam in the config): no digit to
+    read, and layer 1 has no number-word table for years, so never
+    guess. Any other word before the unit (a preposition, a
+    demonstrative, 'the') is not a count: the phrase is not counted and
+    falls through to the fixed layer-1 forms."""
     for u in _don_vi_nam():
         gap = r"\s*" if _la_don_vi_han(u) else r"\s+"
-        if re.search(r"([^\W\d_]+)" + gap + re.escape(u) + r"\s*"
-                     + _dau_quay_lui(u) + r"(?![^\W\d_])", t):
-            return True
+        nums = _tu_dem_nam(_ngon_ngu_don_vi_nam(u))
+        for m in re.finditer(r"([^\W\d_]+)" + gap + re.escape(u) + r"\s*"
+                             + _dau_quay_lui(u) + r"(?![^\W\d_])", t):
+            if m.group(1) in nums:
+                return True
     for u in _don_vi_nam_en():
-        if re.search(r"\b[^\W\d_]+\s+" + re.escape(u) + r"\s+ago\b", t):
+        nums = _tu_dem_nam("en")
+        for m in re.finditer(r"\b([^\W\d_]+)\s+" + re.escape(u) + r"\s+"
+                             + _dau_quay_lui(u) + r"(?![^\W\d_])", t):
+            if m.group(1) in nums:
+                return True
+    return False
+
+
+def _nam_truoc_thuan(t: str) -> bool:
+    """True when t is exactly a plain past-year phrase: optional
+    non-count words, a year unit and a past marker, nothing else (the
+    en shape 'the year before'). Layer 1 reads the vi shape itself, so
+    this only fires for a year FIELD layer 1 left unread; a leading
+    number word is a count, never a plain phrase."""
+    for u in _don_vi_nam() + _don_vi_nam_en():
+        lang = _ngon_ngu_don_vi_nam(u)
+        markers = _dau_ql_nam().get(lang) or []
+        if not markers:
+            continue
+        gap = r"\s*" if _la_don_vi_han(u) else r"\s+"
+        if not re.fullmatch(r"(?:[^\W\d_]+" + gap + r")*" + re.escape(u) + gap
+                            + _dau_quay_lui(u), t):
+            continue
+        nums = _tu_dem_nam(lang)
+        rest = [w for w in re.findall(r"[^\W\d_]+", t)
+                if w != u and w not in markers]
+        if not any(w in nums for w in rest):
             return True
     return False
 
@@ -625,6 +686,8 @@ def _nam_tuong_doi(frame: Any, hom_nay: date) -> Optional[int]:
         if time_expressions._NAM_SAU_KHONG_DAU.fullmatch(
                 " ".join(nam_txt.strip().lower().split())):
             return hom_nay.year + 1
+        if _nam_truoc_thuan(" ".join(nam_txt.strip().lower().split())):
+            return hom_nay.year - 1
         if (any(c.isalpha() for c in nam_txt)
                 and "nam" not in _parse_truong(nam_txt, "nam")):
             raise HoiLai("nam_tuong_doi_la")
