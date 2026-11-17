@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 
 from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402  # E302: dat khung_luot cho ca by-machine
 
 fails = total = 0
 
@@ -77,7 +78,11 @@ p = plan_for("tỷ lệ lỗi theo tháng và công đoạn TMS tháng 3/2026")
 check("explicit month+process keeps both", set(p.get("group_by") or []) == {"month", "processType"}, p.get("group_by"))
 
 # By machine: equipment only (the month stays a filter).
+# E302/B5: the resolver reads its period from the frame now; pass the
+# March-2026 frame (no chieu) so the single-bucket month cut can fire.
+ts._khung_luot.set({"thoi_gian": {"kieu": "ngay_ten", "thang_nguyen_van": "3", "nam_nguyen_van": "2026"}})
 p = plan_for("tỷ lệ lỗi theo máy TMS tháng 3/2026")
+ts._khung_luot.set(None)
 check("defect by machine keeps equipment only", (p.get("group_by") or []) == ["equipment"], p.get("group_by"))
 
 # Frame verdict: defect_count only -> no defect_percent override.
