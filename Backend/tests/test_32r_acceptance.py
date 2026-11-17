@@ -83,6 +83,10 @@ logging.disable(logging.CRITICAL)
 
 # New modules / keys may not exist yet: import in try, every dependent case turns red with a clear name.
 try:
+    from app.planner import time_understanding as TU
+except Exception as _e:  # noqa: BLE001
+    TU, TU_ERR = None, "%s: %s" % (type(_e).__name__, _e)
+try:
     from app.adapters import production_intraday as PI
 except Exception as _e:  # noqa: BLE001
     PI, PI_ERR = None, "%s: %s" % (type(_e).__name__, _e)
@@ -277,9 +281,60 @@ def g1():
             if r.get("kieu") != (fr or {}).get("kieu"):
                 bad.append(e.get("text"))
         check("G1-6 example frames pass hieu_cau.kiem_khung_thoi_gian", exs and not bad, bad or "no examples")
-    # G1-7..G1-11 checked the prompt of time_understanding.understand_time, removed
-    # as dead code (KHOAN-DON-THOIGIAN-CHET, GS E363); the live prompt-from-ontology checks are in
-    # test_pr_prompt_build (time_examples_text).
+    # prompt follows the ontology
+    if TU is None:
+        for n in ("G1-7 prompt contains every ontology example", "G1-8 adding an example changes the prompt",
+                  "G1-9 removing an example removes it from the prompt", "G1-10 no example / 120-set sentence is written in time_understanding.py",
+                  "G1-11 call parameters: temperature 0, max_tokens 400, json_object, reasoning low"):
+            check(n, False, "module app.planner.time_understanding missing: " + TU_ERR)
+        return
+    c, saved = install_llm_cache()
+    Clock.on()
+    try:
+        def prompt_for(text):
+            LLM.reset(time_reply=lambda p: jtxt(FRAME_SANG_GIO))
+            c.store.clear()
+            run(TU.understand_time(text, "vi"))
+            p = LLM.time_calls[-1] if LLM.time_calls else {}
+            return p, "\n".join(str(m.get("content")) for m in p.get("messages") or [])
+
+        p, full = prompt_for("sáng giờ sản lượng")
+        check("G1-7 prompt contains every ontology example", exs and all(str(e.get("text")) in full for _, e in exs),
+              [e.get("text") for _, e in exs if str(e.get("text")) not in full][:3])
+        check("G1-11 call parameters: temperature 0, max_tokens 400, json_object, reasoning low",
+              p.get("temperature") == 0 and p.get("max_tokens") == 400
+              and p.get("response_format") == {"type": "json_object"} and p.get("reasoning_effort") == "low", p)
+        doc = getattr(domain_registry.get_registry(), "_doc", None) or {}
+        tab = ((doc.get("khung") or {}).get("thoi_gian_kieu")) or {}
+        if "ky_lich" in tab and isinstance(tab["ky_lich"], dict):
+            marker = "xx-sentinel-example-32r"
+            old = copy.deepcopy(tab["ky_lich"].get("examples"))
+            try:
+                tab["ky_lich"]["examples"] = list(old or []) + [{"text": marker, "frame": {"kieu": "ky_lich", "nguyen_van": marker,
+                                                                                         "don_vi": "ngay", "vi_tri": "nay"}}]
+                _, full2 = prompt_for("sáng giờ sản lượng")
+                check("G1-8 adding an example changes the prompt", marker in full2 and marker not in full)
+                if old:
+                    tab["ky_lich"]["examples"] = [x for x in old][1:]
+                    gone = str(old[0].get("text"))
+                    _, full3 = prompt_for("sáng giờ sản lượng")
+                    check("G1-9 removing an example removes it from the prompt", gone in full and gone not in full3, gone)
+                else:
+                    check("G1-9 removing an example removes it from the prompt", False, "ky_lich has no examples")
+            finally:
+                if old is None:
+                    tab["ky_lich"].pop("examples", None)
+                else:
+                    tab["ky_lich"]["examples"] = old
+        else:
+            check("G1-8 adding an example changes the prompt", False, "ontology registry doc has no ky_lich")
+            check("G1-9 removing an example removes it from the prompt", False, "ontology registry doc has no ky_lich")
+        src = open(TU.__file__, encoding="utf-8").read()
+        hard = [e.get("text") for _, e in exs if str(e.get("text")) in src] + [s for s in SET120 if len(s) > 12 and s in src.lower()]
+        check("G1-10 no example / 120-set sentence is written in time_understanding.py", not hard, hard[:2])
+    finally:
+        Clock.off()
+        restore_llm_cache(saved)
 
 
 guarded("G1", g1)
@@ -333,9 +388,60 @@ def g2():
             check(name, False, "raised %s: %s" % (type(e).__name__, e))
             continue
         check(name, ok(r), r)
-    # G2-15..G2-23 ran time_understanding.understand_time, removed as dead code
-    # (KHOAN-DON-THOIGIAN-CHET, GS E363). Output normalisation stays covered on the live checker
-    # by G2-1/2/3/6/8 above; call errors and the timeu: cache belonged to the dead call.
+    # --- understand_time end to end with the fake LLM
+    TCASES = [
+        ("G2-15 understand_time: bare model output", lambda p: jtxt(FRAME_SANG_GIO), SENT1,
+         lambda r: frame_of(r).get("kieu") == "trong_ngay" and frame_of(r).get("bat_dau") == "dau_ca"),
+        ("G2-16 understand_time: wrapped model output", lambda p: jtxt({"thoi_gian": FRAME_SANG_GIO}), SENT1,
+         lambda r: frame_of(r).get("kieu") == "trong_ngay"),
+        ("G2-17 understand_time: accented enum folded", lambda p: jtxt(dict(FRAME_SANG_GIO, kieu="trong_ngày", ket_thuc="bay_giờ")), SENT1,
+         lambda r: frame_of(r).get("kieu") == "trong_ngay" and frame_of(r).get("ket_thuc") == "bay_gio"),
+        ("G2-18 understand_time: invented enum -> khong_ro", lambda p: jtxt(dict(FRAME_SANG_GIO, bat_dau="luc_nao")), SENT1,
+         lambda r: frame_of(r) == E1),
+        ("G2-19 understand_time: model copies a phrase not in the sentence -> khong_ro",
+         lambda p: jtxt(dict(FRAME_SANG_GIO, nguyen_van="chieu qua")), SENT1,
+         lambda r: frame_of(r) == E1 and "chieu qua" not in json.dumps(frame_of(r), ensure_ascii=False)),
+        ("G2-20 understand_time: 429 -> {'loi': code}, no raise", lambda p: RuntimeError("HTTP 429 Too Many Requests"), SENT1,
+         lambda r: isinstance(r, dict) and bool(r.get("loi"))),
+        ("G2-21 understand_time: broken JSON -> {'loi': code}", lambda p: "{not json", SENT1,
+         lambda r: isinstance(r, dict) and bool(r.get("loi"))),
+    ]
+    for name, reply, cau, ok in TCASES:
+        if TU is None:
+            check(name, False, "module app.planner.time_understanding missing: " + TU_ERR)
+            continue
+        c, saved = install_llm_cache()
+        Clock.on()
+        try:
+            LLM.reset(time_reply=reply)
+            check(name, ok(run(TU.understand_time(cau, "vi"))))
+        except Exception as e:  # noqa: BLE001
+            check(name, False, "raised %s: %s" % (type(e).__name__, e))
+        finally:
+            Clock.off()
+            restore_llm_cache(saved)
+    # --- cache: success cached under timeu:, errors never cached
+    if TU is None:
+        for n in ("G2-22 success cached under timeu: (second call, 0 LLM)", "G2-23 error is not cached (next call asks the LLM again)"):
+            check(n, False, "module app.planner.time_understanding missing")
+        return
+    c, saved = install_llm_cache()
+    Clock.on()
+    try:
+        LLM.reset(time_reply=lambda p: jtxt(FRAME_SANG_GIO))
+        run(TU.understand_time(SENT1, "vi"))
+        run(TU.understand_time(SENT1, "vi"))
+        check("G2-22 success cached under timeu: (second call, 0 LLM)",
+              len(LLM.time_calls) == 1 and any(str(k).startswith("timeu:") for k in c.store), (len(LLM.time_calls), list(c.store)))
+        c.store.clear()
+        LLM.reset(time_reply=lambda p: RuntimeError("timeout"))
+        run(TU.understand_time(SENT2, "vi"))
+        run(TU.understand_time(SENT2, "vi"))
+        check("G2-23 error is not cached (next call asks the LLM again)",
+              len(LLM.time_calls) == 2 and not any(str(k).startswith("timeu:") for k in c.store), (len(LLM.time_calls), list(c.store)))
+    finally:
+        Clock.off()
+        restore_llm_cache(saved)
 
 
 guarded("G2", g2)
@@ -400,7 +506,11 @@ def g3():
         LLM.reset(tool_reply=lambda p: jtxt({"kind": "data", "tool": "san_luong", "args": {}}),
                   time_reply=lambda p: jtxt(FRAME_SANG_GIO))
         c.store.clear()
-        # G3-8 counted time_understanding.understand_time calls; removed with the dead module (KHOAN-DON-THOIGIAN-CHET, GS E363).
+        if TU is None:
+            check("G3-8 time flag on: exactly one understand_time call per data question", False, "module missing: " + TU_ERR)
+        else:
+            run(TU.understand_time(SENT1, "vi"))
+            check("G3-8 time flag on: exactly one understand_time call per data question", len(LLM.time_calls) == 1, len(LLM.time_calls))
         # the old cache key suffix must not leak into flags-off behaviour
         with_flags()
         c.store.clear()
@@ -743,9 +853,9 @@ MUTATIONS = {
     "M5 drop the flag split (time block returns to the tool_select prompt under both flags)": ["G3-6"],
     "M6 treat finalYn=N as final (drop finalYn=Y param and filter)": ["G6-10"],
     "M7 close the end edge (include scans at 'now')": ["G6-8", "G6-21"],
-    "M8 drop the checker's accent folding": ["G2-3", "G2-4"],
-    "M9 drop the substring check on nguyen_van": ["G2-8", "G2-9"],
-    # M10 (cache errors from understand_time) went with the dead module (KHOAN-DON-THOIGIAN-CHET, GS E363).
+    "M8 drop the checker's accent folding": ["G2-3", "G2-4", "G2-17"],
+    "M9 drop the substring check on nguyen_van": ["G2-8", "G2-9", "G2-19"],
+    "M10 cache errors from understand_time": ["G2-23"],
     "M11 flags off but prompt / cache key changed": ["G3-1", "G3-2", "G3-3"],
 }
 
@@ -789,8 +899,19 @@ def g8():
     }
     for sent, (reply, st, en) in expect.items():
         tag = sent[:12]
-        # The per-sentence understand_time frame check went with the dead module (KHOAN-DON-THOIGIAN-CHET, GS E363);
-        # the live reconcile -> time_window check below stays.
+        if TU is None:
+            check("G8 [%s] understand_time frame trong_ngay" % tag, False, "module app.planner.time_understanding missing")
+        else:
+            c, saved = install_llm_cache()
+            Clock.on()
+            try:
+                LLM.reset(time_reply=lambda p, r=reply: r)
+                fr = frame_of(run(TU.understand_time(sent, "vi")))
+                check("G8 [%s] understand_time frame trong_ngay" % tag, fr.get("kieu") == "trong_ngay", fr)
+            finally:
+                Clock.off()
+                restore_llm_cache(saved)
+            fr = fr if fr.get("kieu") == "trong_ngay" else {}
         tw = (reconcile(sent, json.loads(reply).get("thoi_gian", json.loads(reply)) if sent != SENT2 else FRAME_SANG_SOM).get("args") or {}).get("time_window") or {}
         check("G8 [%s] time_window start -> end = %s -> %s" % (tag, st, en), (tw.get("start"), tw.get("end")) == (st, en), tw)
 

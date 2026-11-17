@@ -115,8 +115,7 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # (group_by line/work_station/equipment), fingerprint 05642b2306a5.
 _PROMPT_HASH = "bb1f7eb8957a321d2e2e656a90601d79c247e564ffc9869f2117342c7a5bf774"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
-# Re-pinned KHOAN-411A V2 (GS E228, thiet ke 4.8): new man_hinh tool behind HOI_MAN_HINH (tool count 20 -> 21); flag-off prompt unchanged (fingerprint 5b1b495875b4).
-check("tools.yaml lists 21 tools", len(_TOOLS) == 21, "%d tools" % len(_TOOLS))
+check("tools.yaml lists 20 tools", len(_TOOLS) == 20, "%d tools" % len(_TOOLS))
 for _name in sorted(NAMES):
     _t = _BY_NAME[_name]
     _c = _t.get("contract")

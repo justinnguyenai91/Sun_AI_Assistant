@@ -184,16 +184,3 @@ tools:
     desc: "So lieu KY DA DONG (thang truoc tro ve) chi kho ban sao co: so LUOT QUET / so lan quet tem (dem lan quet, khac san luong), ton cuoi ky tung thang da qua, loi theo linh kien / input_type, dung may theo tram / hop le, lenh theo ngay ke hoach + trang thai; hoac so ky da dong ma cong cu tren khong tra loi duoc. Sun tu viet truy van tren kho, tu chia theo ca / ngay / thang / line trong truy van (khong can group_by). KHONG dung cho so hom nay / thang dang chay"
     contract: "It returns rows from the replica warehouse for closed periods, such as scan counts, month-end stock, defects by part or input type, machine stops by station, and orders by planned date and state. Use it only when the question asks for a closed period (a month already ended) that no other tool describes, such as month-end stock, defects by part or input type, or machine stops by station. Do not use it for today or the running month, because san_luong reports the current production figures instead."
     group_by: []
-
-  # KHOAN-411A: one MES screen read as a tool. Listed only while HOI_MAN_HINH is on
-  # (tool_selector.tools() drops every requires_flag tool whose flag is off, so with the
-  # flag off the prompt, the schemas and the registry stay byte-identical to before).
-  - name: man_hinh
-    entity: mes_screen
-    metrics: []
-    desc: "So lieu DOC TREN MOT MAN HINH MES: nguoi dung neu man hinh bang ten menu hoac ma man hinh; chi doc dung man hinh do"
-    contract: "It returns the values shown on one MES screen. Use it when the question names a screen by code (such as PP01010101), by menu name, or as the screen a value is shown on. Do not use it when no screen is named, because san_luong reports production figures from the underlying data instead. Write screen exactly as the user wrote it."
-    requires_flag: HOI_MAN_HINH
-    extra:
-      screen: "the menu name or screen code exactly as the user wrote it"
-    group_by: []

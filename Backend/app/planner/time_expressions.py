@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import calendar
 from functools import lru_cache
-import hashlib
 import logging
 import re
 import unicodedata
@@ -1402,21 +1401,10 @@ def mentions_time(text: str) -> bool:
     return any(p.search(t) for p in _load()["hints"])
 
 
-def safe_log_text(text: Any) -> str:
-    """Safe log form of a raw user question: length plus short hash, no content.
-
-    Two log lines for the same question share the hash, so occurrences can
-    still be correlated, but no character of the question ever reaches a log.
-    """
-    raw = str(text or "")
-    digest = hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:8]
-    return "len=%d sha256=%s" % (len(raw), digest)
-
-
 def log_if_unmatched(text: str) -> None:
     """Co dau hieu noi ve thoi gian ma khong khop muc nao -> ghi lai de bo sung YAML."""
     if find(text) is None and mentions_time(text):
-        logger.info("[ThoiGian] cach noi chua co trong time_expressions.yaml: %s", safe_log_text(text))
+        logger.info("[ThoiGian] cach noi chua co trong time_expressions.yaml: %s", str(text)[:160])
 
 
 def anchors(today: Optional[date] = None) -> List[Dict[str, str]]:

@@ -87,12 +87,6 @@ ngay_tuong_doi:
 # buoi_khac: tu chi buoi khong phai sang (buoi sang dung buoi_sang o tren). Cau goc
 # co tu buoi ma khung chi la ky_lich ca ngay -> khong tra ca ngay lang le (lop 8).
 buoi_khac: ['chiều', 'chieu', 'afternoon', '오후', 'tối', 'evening', '저녁']
-# buoi_pm_bo_sung (B65-KO-BUOI V2): extra PM/evening markers for the
-# one-digit-hour anchor refusal in hieu_cau._neo_gio_mot_chu_so, not covered
-# by the shared lists (dau_buoi_truoc_gio.pm, hau_to_buoi.pm, buoi_khac).
-# A question carrying one of these has no SP meridiem rule yet, so the
-# single-digit hour is not anchored and the turn asks back instead.
-buoi_pm_bo_sung: ['đêm', 'dem', 'tonight', 'p.m.', '밤']
 # dau_moc_keo_dai: tu mo dau mot khoang keo dai toi bay gio (since/from/tu...),
 # dung de nhan cum doc chac cho du phong tat dinh cua khung khong_ro (lop 5).
 dau_moc_keo_dai: ['since', 'from', 'từ', 'tu', '부터']
@@ -118,11 +112,6 @@ b58_future_ko:
 don_vi_gio:
   gio: ['h', 'giờ', 'gio', '시']
   phut: ['phút', 'phut', '분']
-# don_vi_thoi_luong (B65-KO-BUOI V2): duration units standing right after an
-# hour range ('1-3 시간', '1-3 hours'): the range is a length, not clock
-# hours, so the single-digit hour is not anchored. Minutes vi/ko come from
-# the shared don_vi_gio.phut above; this key holds the rest.
-don_vi_thoi_luong: ['시간', 'tiếng', 'tieng', 'hour', 'hours', 'hr', 'hrs', 'min', 'mins', 'minute', 'minutes']
 don_vi_ngay:
   ngay: ['ngày', 'ngay', '일']
   thang: ['tháng', 'thang', '월']

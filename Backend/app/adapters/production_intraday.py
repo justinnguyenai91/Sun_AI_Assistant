@@ -28,7 +28,6 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.ai import khung_tra_loi as ktl
-from app.ai import lich_ca
 from app.dw import gio_vn
 
 from . import auth_plan, dem_serial_service as dss
@@ -138,14 +137,9 @@ def _calendar_rows(items: Any, day: date, factory: str) -> List[Dict[str, Any]]:
     dropped, so its line falls back to the K1 rule. E201: a segment with
     no line code is kept as a FACTORY-level row (line_id None) instead of
     being dropped — it opens the factory shift for lines without their
-    own calendar. The reply records are unwrapped by the ONE shared
-    unwrapper (lich_ca._cac_doan_tho, the same one the dau_ca path reads
-    through doan_tu_api): summary records carrying their segments in
-    'workCalendarSummaryItem', flat segment records and a {'data': [...]}
-    body all yield the same segment list here, so this path and the
-    dau_ca path can no longer read the same reply differently."""
+    own calendar."""
     rows: List[Dict[str, Any]] = []
-    for item in lich_ca._cac_doan_tho(items):
+    for item in items or []:
         if not isinstance(item, dict):
             continue
         if str(item.get("state") or "").strip().upper() == "DELETED":

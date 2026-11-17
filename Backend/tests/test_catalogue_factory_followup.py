@@ -146,7 +146,7 @@ class Ctx:
 
     async def save_message(self, *a, **kw):
         return None
-    async def recent_messages(self, session_id, user_id=None, limit=12, exclude_request_id=None, with_number_check=False):
+    async def recent_messages(self, session_id, user_id=None, limit=12, exclude_request_id=None):
         return []
     async def recent_turns(self, session_id, user_id=None, limit=3, exclude_request_id=None):
         return []

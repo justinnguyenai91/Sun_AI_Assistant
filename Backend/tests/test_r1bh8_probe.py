@@ -36,6 +36,7 @@ for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "
           "TOOL_SCHEMA_CACHE_TTL"):
     os.environ.pop(k, None)
 
+from app.planner import time_understanding as tu  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner.domain_registry import get_registry  # noqa: E402
 from app.planner.hieu_cau import kiem_khung  # noqa: E402
@@ -84,8 +85,12 @@ for kieu, dac in bang.items():
     check("P1_fields_real_%s" % kieu, rendered <= real_fields,
           "rendered=%s real=%s" % (sorted(rendered), sorted(real_fields)))
 
-# ---- Q1 (second renderer, time_understanding.build_prompt) removed with the
-# dead module: KHOAN-DON-THOIGIAN-CHET, GS E363.
+# ---- Q1: the second renderer of the same ontology table -----------------
+dead_prompt = tu.build_prompt("san luong tuan truoc")
+check("P1_time_understanding_prompt_has_no_metadata_field",
+      "nguyen_van_cho_phep" not in dead_prompt, dead_prompt[:400])
+print("NOTE time_understanding.build_prompt renders metadata as field: %s"
+      % ("nguyen_van_cho_phep=" in dead_prompt))
 
 # ---- Q2: cache key / TTL / size -----------------------------------------
 key_before = ts._khoa_cache("cau hoi thu", {}, "vi")
