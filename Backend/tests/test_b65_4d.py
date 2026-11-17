@@ -201,7 +201,24 @@ def phan_d():
     client = TestClient(appmod.app, raise_server_exceptions=False)
     bang_loi = [{"lineCode": "L1", "defect_count": 3, "defect_percent": 1.2},
                 {"lineCode": "L2", "defect_count": 1, "defect_percent": 0.4}]
-    code, b = ask(client, "thế còn TMS ?", CHAT, "4d1", saved=NC_DJ, bang=bang_loi)
+    # E300: the real ticket carries the frame (kiem_khung keeps it); the
+    # shared fake drops every chat frame field, so D1 alone rebuilds the
+    # ticket with the E5 fields the plan states.
+    _original_ticket = NS["_phieu"]
+
+    def _d1_ticket(text, plan):
+        t = _original_ticket(text, plan)
+        if isinstance(plan, dict) and plan.get("kind") == "chat":
+            t = NS["_tp"].to_ticket({"kind": "chat", "khung": {"chu_the": "khong_ro",
+                "nha_may_nguyen_van": "TMS", "tham_chieu_cau_truoc": True}})
+            t["loai_cau"] = NS["_loai_chat"](text)
+        return t
+
+    NS["_phieu"] = _d1_ticket
+    try:
+        code, b = ask(client, "thế còn TMS ?", CHAT, "4d1", saved=NC_DJ, bang=bang_loi)
+    finally:
+        NS["_phieu"] = _original_ticket
     check("D1 E5 -> planner (%s %s)" % (code, b.get("intent")), code == 200 and len(Planner.requests) >= 1)
     code, b = ask(client, "cảm ơn nhé", CHAT, "4d2", saved=NC_DJ, bang=bang_loi)
     check("D2 cam on -> chat (%s)" % b.get("intent"), code == 200 and not Planner.requests)
