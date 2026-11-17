@@ -176,7 +176,10 @@ def ts_reg():
 
 
 def phan_c():
-    check("C1 tin 2 H-437 about_result -> van gop_y", dt.dinh_tuyen(TIN_2, AB).get("gop_y") is True)
+    # E509/E312: gop_y label comes only from the LLM frame (was text cue)
+    check("C1 tin 2 H-437 about_result -> van gop_y; cung cau khong khung -> khong gop_y",
+          dt.dinh_tuyen(TIN_2, AB, {"loai_cau": "gop_y"}).get("gop_y") is True
+          and dt.dinh_tuyen(TIN_2, AB).get("gop_y") is False)
     for cau in ("chi tiết là lỗi gì thế ?", "lỗi nào nhiều", "what defects?", "liệt kê giúp mình", "line này đẹp"):
         nc = {"chieu_cau": ts_reg().parse_group_by(cau)}
         check("C2 %r -> khong gop_y" % cau, dt.dinh_tuyen(cau, AB, nc).get("gop_y") is False)
@@ -207,9 +210,13 @@ def phan_d():
     check("D3 E4 -> planner co symptom, khong gop_y (%s %s)" % (code, b.get("intent")),
           code == 200 and len(Planner.requests) >= 1 and "symptom" in req
           and (b.get("intent") or {}).get("gop_y") is not True and Dem.about == 0)
-    code, b = ask(client, TIN_2, AB, "4d4", saved=NC_SX, bang=[{"lineCode": "L1", "qty": 5}])
-    check("D4 tin 2 H-437 -> van gop_y, 0 planner (%s)" % b.get("intent"),
-          code == 200 and not Planner.requests and (b.get("intent") or {}).get("gop_y") is True)
+    # E509/E312: gop_y label comes only from the LLM frame (was text cue)
+    _, b_ctl = ask(client, TIN_2, AB, "4d4ctl", saved=NC_SX, bang=[{"lineCode": "L1", "qty": 5}])
+    code, b = ask(client, TIN_2, {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}, "4d4",
+                  saved=NC_SX, bang=[{"lineCode": "L1", "qty": 5}])
+    check("D4 tin 2 H-437 -> van gop_y, 0 planner; cung cau khong khung -> khong gop_y (%s)" % b.get("intent"),
+          code == 200 and not Planner.requests and (b.get("intent") or {}).get("gop_y") is True
+          and (b_ctl.get("intent") or {}).get("gop_y") is not True)
 
     # Luu tin: moi luot DUNG 1 cau nguoi dung
     ctx = appmod.context_manager
