@@ -149,8 +149,11 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # ontology-sourced gia_tri enum; the section measures 2544 chars.
 # GS E372 (E300): 2544 -> 2979, delta +435, R3.8 back-reference period rule
 # (CT1411-L3 same period); the section measures 2979 chars.
-check("parameters budget is 2979 (GS E372 (E300), supersedes 2544)",
-      stats["parameters"]["budget_chars"] == 2979, str(stats["parameters"]))
+# GS E496/E498 (E300): 2979 -> 3204, delta +225, raised ahead of the R3.9
+# bare object-type rule (GS E484; GS E496); the section measures 3204 chars
+# once that rule is added in the following commit.
+check("parameters budget is 3204 (GS E496/E498 (E300), supersedes 2979)",
+      stats["parameters"]["budget_chars"] == 3204, str(stats["parameters"]))
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.
