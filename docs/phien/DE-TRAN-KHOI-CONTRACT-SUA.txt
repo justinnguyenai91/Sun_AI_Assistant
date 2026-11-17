@@ -1,0 +1,12 @@
+KHOAN-TRAN-KHOI-CONTRACT-SUA (M4) — vong SUA 0$ (GS E514/E516; ban nhap muc 3 KHOANH TRAN-KHOI-CONTRACT-KHOANH-V1 cua ban). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + AP G2-M2-DO-SUA (scan_count metrics [so_luot_quet]) + de nay).
+VIEC: ap dung dung 3 muc cat cua ban vao Backend/app/config/tools.yaml: bo cau 'The group_by splits ...' trong contract loi, dung_may, nhap_kho (nghia giu: hau to ' | group_by:' cung dong van liet ke du chieu). Khong doi chu nao khac.
+TEST: test_pr_tool_contracts — giu tran 11400 (KHONG nang), ca 'contract block is within budget' phai DAT; ghi so khoi day du / mac dinh moi. _PROMPT_HASH legacy KHONG doi (legacy khong render contract — ban da chung minh). test_pr_prompt_build: spec moi (du kien 23830) <= 24100, KHONG ha tran o vong nay (S2 ghim lai sau DUYET PROMPT). Neu test nao ghim hash/do dai prompt spec doi -> ghi so truoc/sau, cap nhat ghim do + comment 'GS E516: contract cut -248 (loi/dung_may/nhap_kho group_by sentence), pending DUYET PROMPT dot 10'.
+GUARD (goc vs patch, ghi so): test_pr_tool_contracts, test_pr_prompt_build, test_prompt_lint, test_select_schema, test_b10s2b2e_mo_ta, test_1b_ask_back_unclear, test_g2_kind_by_context, test_multi_metric_acceptance, test_dung_may* va test_nhap_kho* / test_loi* neu co (ls tests).
+VAN TAY: ghi sha256 + do dai build_system_prompt() truoc/sau (PROMPT_BUILD=spec) cho S2 trinh DUYET PROMPT.
+DOT BIEN: tra 1 cau vao -> ca budget HONG (khoi > 11400); hoan nguyen.
+FILE SO HUU (ca file): Backend/app/config/tools.yaml (chi 3 cau contract tren), Backend/tests/test_pr_tool_contracts.py, cac test ghim van tay/do dai spec bi doi (liet ke). Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 4000 ky tu: diff truoc/sau nguyen van 3 cau, so khoi, van tay, guard, dot bien, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh.
