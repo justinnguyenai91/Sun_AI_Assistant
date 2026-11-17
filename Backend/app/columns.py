@@ -57,6 +57,12 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "processTypeLabel": ("Loại công đoạn", "Process type", "공정 유형"),
     "shift": ("Ca", "Shift", "근무조"),
     "model": ("Model", "Model", "모델"),
+    # dem_serial detail listing (KHOAN-LIET-KE-SERIAL-P2-SUA-V1): the six
+    # detail columns share these labels; no per-table override exists.
+    "serial": ("Serial", "Serial", "\uC2DC\uB9AC\uC5BC"),
+    "scan_time": ("Giờ quét", "Scan time", "\uC2A4\uCE94 \uC2DC\uAC04"),
+    "po": ("PO", "PO", "PO"),
+    "station": ("Trạm", "Station", "\uC2A4\uD14C\uC774\uC158"),
     "modelCode": ("Mã model", "Model code", "모델 코드"),
     "modelName": ("Tên model", "Model name", "모델명"),
     "process": ("Công đoạn", "Process", "공정"),

@@ -184,9 +184,11 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SO SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
-    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials were recorded for one machine or station in a time window. Do not use it for scan counts at a named node, because scan_count counts scans at a node instead. Do not use loi, oee or dung_may for serial counts, and not for total production quantity (san_luong); there is no grouping."
+    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials were recorded for one machine or station in a time window. Do not use it for scan counts at a named node, because scan_count counts scans at a node instead. Do not use loi, oee or dung_may for serial counts, and not for total production quantity (san_luong); there is no grouping, but when the question asks to list the serials behind the count, set detail to true: at most 1000 rows first by scan time, with the count summary unchanged."
     requires_one: [may]
     group_by: []
+    extra:
+      detail: "true when the user asks to list the serials behind the count"
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.

@@ -878,6 +878,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         dong.append(ktl.cau("ds_manual", L, d=kq["manual_dong"], q=kq["manual_qty"]))
     if cat:
         dong.append(ktl.cau("ds_cat", L))
+    if kq.get("bi_cat_chi_tiet"):
+        dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
     if kq.get("so_may", 1) > 1:
         dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
     if kq.get("chua_het_khung"):
@@ -1298,16 +1300,23 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
+    chi_tiet = None
+    bi_cat_chi_tiet = False
+    if args.get("detail") is True:
+        # Detail listing reuses the SAME items already fetched for the count (no extra MES
+        # call, same asker token). The listing is built before the answer text so
+        # soan_tra_loi can add the existing tk_bi_cat sentence when it is cut;
+        # otherwise chat_text stays the count summary unchanged. The detail
+        # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
+        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
+        bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
+        kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
     chat = soan_tra_loi(kq, locale)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
-        # Detail listing reuses the SAME items already fetched for the count (no extra MES
-        # call, same asker token); chat_text stays the count summary unchanged. The detail
-        # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
-        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
-        bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
-        return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet}
+        return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
+                "ngay": ngay.isoformat()}
     return {"chat_text": chat,
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
