@@ -133,6 +133,9 @@ UNIT = [
     ("B64-1: 'N tháng/năm gần nhất' theo tháng lịch (cuối tháng, 29/02) ở resolver/query_builder/2 đường adapter, "
      "'N tháng/năm' trơn → hỏi lại kể cả có kỳ cũ, 'line 2 tháng 9' / '2 năm 2025' không đọc nhầm, hết 30/365 ngày",
      ["tests/test_b64_1_thang_lich.py"], ""),
+    ("BO-FIND-SEMANTIC B5: resolver đọc kỳ từ khung_luot qua doi_moc (B1 Aug, B2 Aug + 'hôm nay' viết lại, B3 Sep), "
+     "không khung/khung khong_co/khong_ro → hỏi lại, passthrough/kế thừa giữ nguyên, find bị cấm, group_by theo chieu của phiếu",
+     ["tests/test_bo_find_semantic.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
