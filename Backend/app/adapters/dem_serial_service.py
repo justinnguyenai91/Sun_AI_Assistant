@@ -1192,12 +1192,28 @@ _KHUNG_PHIEU_LY_DO = {"khung_nhieu_ngay": "khung_nhieu_ngay", "khung_dao": "khun
                       "qua_nua_dem": "khung_qua_nua_dem"}
 
 
+def _phieu_co_gio_ro(tg: Dict[str, Any]) -> bool:
+    """True when the frame itself names an explicit hour (an hour start/end
+    marker or a raw hour string), as opposed to a bare day. The resolver may
+    synthesise a start hour for a bare calendar day; that is not an hour the
+    asker named."""
+    if str(tg.get("bat_dau") or "").strip() == "gio" or str(tg.get("ket_thuc") or "").strip() == "gio":
+        return True
+    return bool(str(tg.get("gio_bat_dau_nguyen_van") or "").strip()
+                or str(tg.get("gio_ket_thuc_nguyen_van") or "").strip())
+
+
 def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
     """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from the ticket frame, or None when
     the frame carries no time at all (missing / khong_co / khong_ro). A frame
     that is present but cannot serve a one-day serial count raises HoiLai:
     several days -> khung_nhieu_ngay, reversed -> khung_dao, no hours ->
-    thieu_khung; a resolver ask-back keeps its matching reason here."""
+    thieu_khung; a resolver ask-back keeps its matching reason here.
+    One exception (owner law H-2, last line: a past day with no hours keeps
+    the old behaviour, this decision is not widened): a single PAST day with
+    no explicit hour counts the whole day 00:00-23:59. Today is not covered
+    here (the H-2 day-so-far branch runs first in chay); a future day and a
+    multi-day frame keep their ask-back reasons above."""
     tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
     if not isinstance(tg, dict):
         return None
@@ -1205,7 +1221,8 @@ def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
         return None
     from app.planner import kieu_thoi_gian as _kt
 
-    moc = _kt.doi_moc(tg, gio_vn.hom_nay(), gio_vn.bay_gio(), "san_xuat")
+    hom_nay = gio_vn.hom_nay()
+    moc = _kt.doi_moc(tg, hom_nay, gio_vn.bay_gio(), "san_xuat")
     if not isinstance(moc, dict):
         raise HoiLai(_KHUNG_PHIEU_LY_DO.get(str(getattr(moc, "ly_do", "") or ""), "thieu_khung"))
     d1, d2 = _ngay(moc.get("from")), _ngay(moc.get("to"))
@@ -1215,6 +1232,8 @@ def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
         raise HoiLai("khung_nhieu_ngay")
     tu, den = _chuan_gio(moc.get("gio_tu")), _chuan_gio(moc.get("gio_den"))
     if not (tu and den):
+        if d1 < hom_nay and not _phieu_co_gio_ro(tg):
+            return d1, "00:00", "23:59"
         raise _hoi_khung()
     if den <= tu:
         raise HoiLai("khung_dao")

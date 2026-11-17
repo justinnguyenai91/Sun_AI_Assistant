@@ -13,8 +13,10 @@ is pinned to 2026-10-19 21:00 VN):
   * frame dau_ca / current_shift -> like the H-2 path: first shift start
     (calendar unreadable in the stub -> the 06:00 default) to now;
   * frame spanning several days -> HoiLai khung_nhieu_ngay, 0 MES calls;
-  * frame reversed -> HoiLai khung_dao; frame with a day but no hours ->
-    HoiLai thieu_khung;
+  * frame reversed -> HoiLai khung_dao; a single PAST day with no hours ->
+    the whole day 00:00-23:59 (owner law H-2, last line), in vi/en/ko
+    wordings; today with no hours -> the H-2 day-so-far window, not
+    thieu_khung;
   * no frame + hours only in the question text -> HoiLai thieu_khung, with
     time_expressions.find patched to raise (proves no find path remains);
   * full args -> unchanged, also with find patched to raise;
@@ -82,8 +84,16 @@ KHUNG_DAO = {"thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "tu 20h04 den 19h
                            "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
                            "gio_bat_dau_nguyen_van": "20h04", "ket_thuc": "gio",
                            "gio_ket_thuc_nguyen_van": "19h04"}}
-KHUNG_THIEU_GIO = {"thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "18/10/2026",
+KHUNG_NGAY_QUA = {"thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "18/10/2026",
                                  "ngay": 18, "thang": 10, "nam": 2026}}
+KHUNG_QUA_KY_LICH = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hom qua",
+                                   "don_vi": "ngay", "vi_tri": "truoc"}}
+KHUNG_QUA_EN = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "yesterday",
+                              "don_vi": "ngay", "vi_tri": "truoc"}}
+KHUNG_QUA_KO = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "\uc5b4\uc81c",
+                              "don_vi": "ngay", "vi_tri": "truoc"}}
+KHUNG_HOM_NAY = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hom nay",
+                               "don_vi": "ngay", "vi_tri": "nay"}}
 KHUNG_KHONG_CO = {"thoi_gian": {"kieu": "khong_co"}}
 
 
@@ -182,9 +192,21 @@ r = e.run(khung=KHUNG_NHIEU_NGAY)
 check("3 khung nhieu ngay -> HoiLai khung_nhieu_ngay", r.get("loi") == "khung_nhieu_ngay", r)
 check("3 khung nhieu ngay -> 0 luot quet", e.so_luot_quet() == 0, e.calls)
 
-# 4. Reversed frame -> khung_dao; day frame without hours -> thieu_khung.
+# 4. Reversed frame -> khung_dao. A single past day with no hours -> the
+# whole day 00:00-23:59 (H-2 last line; every stub scan falls on 2026-10-19
+# VN, so the past-day count is 0). Today with no hours -> H-2, not thieu_khung.
 check("4 khung dao -> HoiLai khung_dao", Env(DATA).run(khung=KHUNG_DAO).get("loi") == "khung_dao")
-check("4 khung co ngay khong gio -> HoiLai thieu_khung", Env(DATA).run(khung=KHUNG_THIEU_GIO).get("loi") == "thieu_khung")
+for ten, kh in (("ngay_ten 18/10", KHUNG_NGAY_QUA), ("ky_lich hom qua", KHUNG_QUA_KY_LICH),
+                ("en yesterday", KHUNG_QUA_EN), ("ko yesterday", KHUNG_QUA_KO)):
+    r = Env(DATA).run(khung=kh)
+    check("4 ngay da qua khong gio (%s) -> (2026-10-18, 00:00, 23:59)" % ten,
+          cua_so(r) == ("2026-10-18", "00:00", "23:59"), r)
+    check("4 ngay da qua khong gio (%s) -> dem 0 serial (scan deu o 19/10)" % ten,
+          r.get("rows") and r["rows"][0]["so_serial"] == 0, r.get("rows"))
+r = Env(DATA).run(khung=KHUNG_HOM_NAY)
+check("4 hom nay khong gio -> H-2 (2026-10-19, 06:00, 21:00), khong phai thieu_khung",
+      cua_so(r) == ("2026-10-19", "06:00", "21:00"), r)
+check("4 hom nay khong gio -> dem 4 serial nhu H-2", r.get("rows") and r["rows"][0]["so_serial"] == 4, r.get("rows"))
 
 # 5. No frame (or khong_co) + hours only in the text + find banned -> thieu_khung, 0 scans.
 for ten, kh in (("khong khung", None), ("khong_co", KHUNG_KHONG_CO)):
@@ -222,6 +244,32 @@ try:
 except D.HoiLai as ex:
     r7b = ex.ly_do
 check("7 doc_khung_gio args dao -> khung_dao", r7b == "khung_dao", r7b)
+
+# 8. khung_tu_phieu directly (clock pinned like Env): the past-day branch is
+# bounded -- today and a future day with no hours still ask back, a multi-day
+# frame still raises khung_nhieu_ngay. (Through chay() a today frame is
+# claimed by the H-2 branch first, so this boundary is only visible here.)
+_sv_bg = gio_vn.bay_gio
+gio_vn.bay_gio = lambda now=None: BAY_GIO if now is None else _sv_bg(now)
+
+
+def _phieu(kh):
+    try:
+        return D.khung_tu_phieu(kh)
+    except D.HoiLai as ex:
+        return ex.ly_do
+
+
+try:
+    check("8 phieu ngay da qua khong gio -> (2026-10-18, 00:00, 23:59) truc tiep",
+          _phieu(KHUNG_QUA_KY_LICH) == (date(2026, 10, 18), "00:00", "23:59"), _phieu(KHUNG_QUA_KY_LICH))
+    check("8 phieu hom nay khong gio -> thieu_khung (nhanh ngay qua khong ap hom nay)",
+          _phieu(KHUNG_HOM_NAY) == "thieu_khung", _phieu(KHUNG_HOM_NAY))
+    check("8 phieu ngay tuong lai khong gio -> thieu_khung", _phieu(
+        {"thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "20/10/2026", "ngay": 20, "thang": 10, "nam": 2026}}) == "thieu_khung")
+    check("8 phieu nhieu ngay -> khung_nhieu_ngay truc tiep", _phieu(KHUNG_NHIEU_NGAY) == "khung_nhieu_ngay", _phieu(KHUNG_NHIEU_NGAY))
+finally:
+    gio_vn.bay_gio = _sv_bg
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
