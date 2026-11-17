@@ -2479,6 +2479,79 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
     logger.info("[E4] prior table insufficient (%s) -> re-query", reason)
     return requery, reason
 
+
+def route_chat_by_ticket(plan, ctx, stock_only=False, frame=None):
+    """Route a chat ticket against the prior table (E5, GS E509/E510).
+
+    plan: the selector's ticket (kind/khung). ctx: the saved session
+    context (factory_code, last_time_from/to, last_group_by,
+    last_entity). stock_only: the warehouse-scan topic flag app.py
+    already computed (E3); a scan topic stays chat. frame: the turn
+    frame (khung_luot) when the ticket itself carries no frame; a
+    chat ticket validated by _validate carries none, so the caller
+    passes the turn frame. When frame is not a dict, the ticket's
+    own frame is used.
+
+    Returns (demote, reason): demote True means a ticket field
+    names something the prior table does not hold, so the turn must
+    go to the planner backup instead of chat. reason None means the
+    route stands (keep chat). This function returns no plan, so its
+    result can never fall through to llm_busy: the caller keeps the
+    chat ticket and passes chon=None to dinh_tuyen instead.
+
+    Only ticket fields are read; the question itself is never
+    consulted, so this function takes no question parameter.
+
+    A field proves a difference only when the ticket states it: a
+    missing field keeps chat. The metric / dimension fields prove a
+    difference only when the frame refers to the previous question
+    (khung.tham_chieu_cau_truoc is True).
+    """
+    if not isinstance(plan, dict):
+        return False, None
+    if str(plan.get("kind") or "").strip().lower() != "chat":
+        return False, None
+    if stock_only is True:
+        return False, "stock_only"
+    c = ctx if isinstance(ctx, dict) else {}
+    eff_frame = frame if isinstance(frame, dict) else (
+        plan.get("khung") if isinstance(plan.get("khung"), dict) else {})
+    src = {"kind": "chat", "khung": eff_frame}
+    if isinstance(plan.get("args"), dict):
+        src["args"] = plan["args"]
+    table_entity = str(c.get("last_entity") or "").strip()
+    table_period = (_e4_iso_date(c.get("last_time_from")), _e4_iso_date(c.get("last_time_to")))
+    table_group_by = c.get("last_group_by") or []
+    table_group_by = [table_group_by] if isinstance(table_group_by, str) else (
+        [str(x) for x in table_group_by] if isinstance(table_group_by, list) else [])
+    if not (table_entity or table_period[0] or table_group_by):
+        return False, "no_prior_table"
+    ticket_factory = _e4_ticket_factory(src)
+    table_factory = _e4_factory_code(c.get("factory_code"))
+    if ticket_factory and table_factory and ticket_factory != table_factory:
+        return True, "factory_differs"
+    ticket_period = _e4_ticket_period(src)
+    if ticket_period[0] and ticket_period[1] and table_period[0] and table_period[1] \
+            and ticket_period != table_period:
+        return True, "period_differs"
+    if eff_frame.get("tham_chieu_cau_truoc") is True:
+        try:
+            from .domain_registry import get_registry as _greg
+            _reg = _greg()
+        except Exception:  # noqa: BLE001 - registry unreadable -> no metric verdict
+            _reg = None
+        for metric in _e4_ticket_metrics(src):
+            owner = _reg.metric_entity(metric) if _reg is not None else None
+            if owner and table_entity and owner != table_entity:
+                return True, "metric_not_in_table:" + metric
+        ctx_tool = next((x for x in tools() if x.get("entity") == table_entity), None) if table_entity else None
+        allowed = [str(x) for x in ((ctx_tool or {}).get("group_by") or [])]
+        for dim in _e4_ticket_dimensions(src, allowed):
+            if dim not in table_group_by:
+                return True, "dimension_not_in_table:" + dim
+    return False, None
+
+
 _ONTOLOGY = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
 _ONT_DOC: Optional[dict] = None
 _ONT_STAMP = None

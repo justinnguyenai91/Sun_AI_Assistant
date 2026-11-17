@@ -315,6 +315,9 @@ UNIT = [
     ("E4-phieu — E4 theo phieu (GS E509/E510): phieu du truong khop bang -> about_result, "
      "thieu truong / khac nha may / ky / chieu -> truy van lai, bang ky mo cu >10 phut khong lap",
      ["tests/test_e4_phieu.py"], ""),
+    ("E5-phieu — E5 theo phieu (GS E509/E510): phieu chat neu nha may / ky / chi so / chieu khac bang cu "
+     "-> du phong (planner), thieu truong / chi kho / khong bang -> giu chat, khong doc cau hoi",
+     ["tests/test_e5_phieu.py"], ""),
     # ~1 s, ham thuan (khong TestClient)
     ("B65-3 lượt 1 — phép tính bằng mã (Σtử/Σmẫu, không cộng %, bảng cắt, ca biên) + lịch ca TMS (UTC/VN, "
      "ca qua đêm, nghỉ, OVERTIME, process cuối) + dự báo chỉ TMS có chữ 'dự báo', đột biến",

@@ -72,12 +72,16 @@ BANG_UU_TIEN = (
     },
     {
         "ma": "E5",
-        "ten": "ep_khoi_chat",
-        "o_dau": "tool_selector.ep_khoi_chat, goi ngay sau ep_doi_chieu (truoc E4)",
-        "ly_do": "bo chon noi chat, phien CO bang, ma cau nhac nha may khac (ten tu env + factory_registry), moc "
-                 "thoi gian khac ky bang, hoac loai du lieu / chi so khac kem dang hoi -> None = du phong (cong tu khoa "
-                 "cu). Cau nhac lai dung bang dang xem / xa giao giu chat",
-        "viec_goc": "B65-4d (H1859: 'thế còn TMS ?' bi hieu la Transportation Management System)",
+        "ten": "route_chat_by_ticket",
+        "o_dau": "tool_selector.route_chat_by_ticket, called right after E4 (app.py, only when kind==chat); "
+                 "a demotion lends tool_plan as None for the dinh_tuyen call only (restored right after), "
+                 "never tool_plan=None into the busy branch",
+        "ly_do": "the selector said chat, the session HAS a table, but the ticket names a different factory, "
+                 "a different period, or (only when khung.tham_chieu_cau_truoc is True) a metric / dimension "
+                 "the table does not hold -> the keyword backup runs instead of chat. A ticket that repeats "
+                 "the table / a greeting stays chat",
+        "viec_goc": "B65-4d (H1859: 'the con TMS ?' read as Transportation Management System); E5 by ticket "
+                     "(GS E509/E510)",
     },
 )
 

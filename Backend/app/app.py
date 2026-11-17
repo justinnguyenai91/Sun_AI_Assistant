@@ -4371,6 +4371,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         saved_ctx = None
         _da_tao_hoi_thoai = False
         _bang_cu_khong_du = False
+        _e5_demoted = False
+        _chi_kho = False  # E3 flag; E5 reads it below, dinh_tuyen gets it at 1.3
         if tool_selector.ENABLED:
             try:
                 # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
@@ -4446,6 +4448,29 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     raise
                 except Exception as _e_e4:  # noqa: BLE001 - E4 never breaks the turn; the ticket stands
                     logger.warning("[E4] skipped: %s", type(_e_e4).__name__)
+                # E5 (GS E509/E510): a chat ticket that names a factory /
+                # period / metric / dimension the prior table does not
+                # hold must not be answered as chat: route it to the
+                # planner backup. Only ticket fields are read, never the
+                # question. tool_plan stays a chat plan here: setting it
+                # to None would fall through to the 1B.6 busy reply.
+                # _e5_demoted makes the dinh_tuyen call below pass
+                # chon=None so the keyword backup runs instead.
+                try:
+                    _has_table_e5 = bool(isinstance(saved_ctx, dict) and (saved_ctx.get("last_entity")
+                         or saved_ctx.get("last_time_from") or saved_ctx.get("last_group_by")))
+                    _kind_e5 = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
+                    if _has_table_e5 and _kind_e5 == "chat":
+                        _e5_demoted, _e5_reason = tool_selector.route_chat_by_ticket(
+                            tool_plan, saved_ctx, stock_only=_chi_kho,
+                            frame=tool_selector.khung_luot())
+                        if _e5_demoted:
+                            logger.info("[E5] chat ticket differs from prior table (%s) -> backup", _e5_reason)
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_e5:  # noqa: BLE001 - E5 never breaks the turn; the ticket stands
+                    logger.warning("[E5] skipped: %s", type(_e_e5).__name__)
+                    _e5_demoted = False
                 # MUSE-B108 / E138-R1: note decided HERE, after the selector. It fires
                 # when the ticket refers to the previous question (khung.tham_chieu_cau_truoc)
                 # or, as a fallback until proven equivalent (CAN-S2), when the turn is a retry
@@ -4513,8 +4538,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
         # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho
-        _chi_kho = False
-
         if tool_selector.ENABLED and _kind_chon == "clarify":
             # 1B-G1: a clarify plan is a decision, not a selector failure.
             # Checked straight from the plan kind: the failure default
@@ -4764,12 +4787,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # "loai_cau". A missing frame labels nothing, never errors.
         _khung_dt = tool_selector.khung_luot() if tool_selector.ENABLED else None
         _loai_cau_dt = (_khung_dt.get("loai_cau") or _khung_dt.get("kind")) if isinstance(_khung_dt, dict) else None
-        _dt = _dinh_tuyen(user_input, tool_plan,
-                          {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
-                           "strength": _strength, "chu_de_chi_kho": _chi_kho,
-                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
-                           "loai_cau": _loai_cau_dt},
-                          _dinh_tuyen_du_phong)
+        # E5: a demoted chat ticket reaches dinh_tuyen as chon=None so the
+        # keyword backup runs. tool_plan is only lent as None for this one
+        # call and is restored right after: the rest of the turn still
+        # reads the original chat ticket. (The E7 guard pins the exact
+        # call text, so this block must not repeat it.)
+        _tool_plan_goc_e5 = tool_plan
+        if _e5_demoted:
+            tool_plan = None
+        try:
+            _dt = _dinh_tuyen(user_input, tool_plan,
+                              {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
+                               "strength": _strength, "chu_de_chi_kho": _chi_kho,
+                               "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
+                               "loai_cau": _loai_cau_dt},
+                              _dinh_tuyen_du_phong)
+        finally:
+            tool_plan = _tool_plan_goc_e5
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
         if _dt.get("gop_y"):
