@@ -98,6 +98,8 @@ UNIT = [
      ["tests/test_koen_serial_window.py"], ""),
     ("KHOAN-KO-CHONCAP-V2: choice labels vi/en/ko at 6 sites from shared ontology labels, no parallel source",
      ["tests/test_ko_choncap.py"], ""),
+    ("KHOAN-KO-KHOANG-GIO-KIEM-PHIEU-SUA-V1: lop kiem phieu trong_ngay - khoang gio < 12 tran ma span neo buoi khong-phai-sang -> hoi lai (GS E439)",
+     ["tests/test_ko_khoang_gio_kiem_phieu.py"], ""),
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
