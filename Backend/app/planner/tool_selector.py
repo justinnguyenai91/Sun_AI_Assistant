@@ -1899,11 +1899,8 @@ _SYMPTOM_ASK_NOI = re.compile(
 # bang theo trieu chung), CHI SO moi, NHA MAY khac ("the con DJVN?") -> Sun doc lai bang cu roi tu choi / tra chu
 # thuan. Truoc B65-4 cong regex phia sau van keo cac cau nay ve truy van. Nay so cau voi CHINH bang vua xem (cot,
 # chieu nhom, nha may, ky) theo lop dau vao — khong theo cau chu. Khong chac -> truy van lai (an toan hon tu choi).
-# Cau tach chieu ("tung line", "theo model", "per line", "라인별") kem chi so / loai du lieu = xin mot BANG moi.
-_TACH_CHIEU_KO_RE = re.compile(r"([가-힣]{1,8})별")
-# "nha may kia / con lai / khac", "the other factory": cau doi nha may ma khong neu ten (doc tren cau da bo dau)
-_NHA_MAY_KHAC_RE = re.compile(
-    r"\b(?:nha\s*may|xuong)\s+(?:kia|con\s+lai|khac|ben\s+kia)\b|\bother\s+(?:factory|plant|site)\b|다른\s*공장")
+# HAM-CHET V4b (GS E516): _TACH_CHIEU_KO_RE removed, no production caller
+# HAM-CHET V4b (GS E516): _NHA_MAY_KHAC_RE removed, no production caller
 
 def _ten_nha_may_trong(text: Any) -> List[str]:
     """MOI ten nha may da biet trong cau (khoa env + khoa / ma API factory_registry, cho phep cach / gach giua ky tu
@@ -4368,7 +4365,4 @@ def khoa_cong_cu_da_co() -> set:
             out.add(str(k))
     return out
 
-# GS E405: tra_loi_chua_co_cong_cu was deleted here. The pre-LLM
-# "not supported yet" gate had no production caller left (the live B70a
-# gate in app.py reads the LLM ticket, E326); only tests called it
-# directly, and those cases were removed with it.
+# GS E405: tra_loi_chua_co_cong_cu was deleted here; no production caller.

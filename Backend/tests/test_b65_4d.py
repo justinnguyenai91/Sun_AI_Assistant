@@ -299,7 +299,6 @@ def phan_f():
 
 def phan_g():
     """Luot 4: cau can cong cu CHUA CO -> abstain chua_co_cong_cu + cau template, Groq <= 1 (select chay truoc gate), 0 planner, 0 MES; cau co cong cu giu nguyen."""
-    from app.planner import domain_registry as DR
     from app.ai import synthesis as S
     # GS E405: pre-LLM no-tool gate retired; ts.tra_loi_chua_co_cong_cu was deleted (see the note in
     # tool_selector.py) because the live B70a gate in app.py reads the LLM ticket instead (E326).
@@ -325,17 +324,7 @@ def phan_g():
         "dừng máy từ 13h đến 15h hôm qua", None, {}) == "chua_co_cong_cu:khung_gio")
     check("G1f B70a: san luong ca ngay -> khong chan",
           appmod._ly_do_chan_ca("sản lượng hôm nay TMS", None, {}) is None)
-    # G4 kept on the live registry classifier the deleted gate was built on: garbage input must not raise.
-    for rac in (None, "", "   ", 123, ["serial"], "\ud800 bao nhiêu serial", "a" * 30000,
-                "bao nhiêu serial " + "1h-" * 3000):
-        try:
-            r = DR.chua_co_cong_cu(rac)
-            check("G4 rac %r khong nem (%s)" % (str(rac)[:12], (r or {}).get("khoa") if isinstance(r, dict) else r), True)
-        except Exception as e:  # noqa: BLE001
-            check("G4 rac %r khong nem: %s" % (str(rac)[:12], e), False)
-    # Theo lop, khong theo danh sach: cong cu ghi khoa trong ho_tro / group_by -> muc tu tat
-    check("G6 da_co chua khoa -> None", DR.chua_co_cong_cu(H1860, {"dem_serial", "khung_gio"}) is None
-          and DR.chua_co_cong_cu(H1860, {"dem_serial"})["khoa"] == "khung_gio")
+    # HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller (G4/G6/G9 direct cases removed with it)
     # G7 / G7b kept on the live key registry: khoa_cong_cu_da_co reads tools(), so a tool that supports
     # dem_serial and groups by khung_gio adds both keys (the deleted gate consulted the same set).
     goc = ts.tools
@@ -348,11 +337,6 @@ def phan_g():
         ts.tools = goc
     check("G8 khoa_cong_cu_da_co hien tai khong co 3 khoa lop",
           not ({"dem_serial", "khung_gio", "thong_so_may"} & ts.khoa_cong_cu_da_co()))
-    # ReDoS: chuoi dai 2000 ky tu toan so / h, do tren bo phan loai registry con song (cung dau vao cong da xoa dung)
-    import time as _t
-    t0 = _t.time()
-    DR.chua_co_cong_cu("19h" * 160 + " " + "1:" * 400 + " bao nhieu " * 30, ts.khoa_cong_cu_da_co())
-    check("G9 ReDoS < 1 s (%.2f)" % (_t.time() - t0), _t.time() - t0 < 1.0)
     # Luat tang 6: cam "cung cap du lieu" trong ca 5 prompt (VI + EN) va prompt chat
     check("G10 luat tang 6 VI cam cung cap du lieu", "KHÔNG BAO GIỜ đề nghị người dùng cung cấp dữ liệu"
           in S._LUAT_TANG_6_VI and "chưa hỗ trợ" in S._LUAT_TANG_6_VI)

@@ -18,7 +18,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(_HERE, "test_b70a_ca.py"), encoding="utf-8").read().split("\nphan_a()\ninstall()")[0]
 exec(compile(_src, "test_b70a_ca_head", "exec"))   # noqa: S102 — chi doc file test cung thu muc
 
-from app.planner.domain_registry import chua_co_cong_cu  # noqa: E402
+# HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller
 
 
 def src(body):
@@ -65,10 +65,7 @@ def s2():
         check("S2 la khung gio %r" % q, dau_hieu_ca.co_khung_gio(q))
         code, body = ask("sản lượng line MO01 " + q, P("san_luong"))
         check("S2 khong ra so ca ngay %r (%s)" % (q, _mo_ta(code, body)), code == 200 and not MES)
-    # ontology khong lech python o cau thuong gap (ontology chi la bo loc som)
-    for q in ("sản lượng 7-9h hôm qua", "từ 7 đến 9 giờ sáng nay", "7:30~9 hôm nay", "from 7 to 9am"):
-        o = chua_co_cong_cu(q, (), ())
-        check("S2b ontology cung nhan khung gio %r" % q, bool(o and o.get("khoa") == "khung_gio"))
+    # HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller (S2b case removed with it)
 
 
 def s3():
@@ -80,7 +77,7 @@ def s3():
         dau_hieu_ca.co_khung_gio(s)
         dau_hieu_ca.hoi_ca_truy_vet(s)
         dau_hieu_ca.loai_ca(s)
-        chua_co_cong_cu(s, (), ())
+        # HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller (S3 wrapper call removed)
         dt = time.process_time() - t
         check("S3 ReDoS %r... %.2fs" % (s[:12], dt), dt < 0.5)
 
