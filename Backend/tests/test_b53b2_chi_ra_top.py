@@ -467,10 +467,16 @@ def ask(client, text, plan, sid, saved=None):
 
 P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
 
+# B53b2: the fake ticket carries the frame (khung) a real LLM ticket would
+# carry (one-brain, 1B.5): sort direction + the single ontology metric key.
+KHUNG_TANG = {"loai_cau": "data", "chu_the": "san_xuat",
+              "sap_xep": {"chieu": "tang", "nguyen_van": "thấp nhất"},
+              "chi_so": ["plan_attainment_percent"]}
+
 
 def phan_g():
     client = TestClient(appmod.app, raise_server_exceptions=False)
-    code, body = ask(client, "line nào thấp nhất so với kế hoạch tháng 8/2026?", P_SL_LINE, "b53b2-g1")
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch tháng 8/2026?", dict(P_SL_LINE, khung=KHUNG_TANG), "b53b2-g1")
     txt = str(body.get("chat_text") or "")
     check("G1 /analyze top-1 -> 200, co bang (%s, %d dong)" % (code, len((body.get("planner_result") or {})
                                                                          .get("data") or [])),
@@ -485,7 +491,7 @@ def phan_g():
     sid = "b53b2-g3"
     GFC.store["session:%s:last_result" % sid] = rows_line(H05_T8, TMS_TEN)
     GFC.store["session:%s:last_result_cat" % sid] = False
-    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid,
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result", "khung": KHUNG_TANG}, sid,
                      saved={"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                             "last_entity": "production"})
     txt = str(body.get("chat_text") or "")
@@ -602,7 +608,7 @@ def phan_i():
     ask(client, "sản lượng tháng 8/2026 theo line", P_SL_LINE, sid)
     check("I1 co bang du = False (%s)" % GFC.store.get("session:%s:last_result_cat" % sid),
           GFC.store.get("session:%s:last_result_cat" % sid) is False)
-    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result"}, sid, saved=saved)
+    code, body = ask(client, "line nào thấp nhất so với kế hoạch?", {"kind": "about_result", "khung": KHUNG_TANG}, sid, saved=saved)
     txt = str(body.get("chat_text") or "")
     check("I1 luot 2 tat dinh CA01 (%s | %s)" % (txt[:120], LLM_GOI), "CA01" in txt and "about" not in LLM_GOI)
     # I2. top 2 (limit) -> co = True -> luot 2 di LLM
