@@ -40,6 +40,7 @@ import json
 import logging
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
 from app.dw.mo_hinh_mien import ten_chuan
@@ -110,12 +111,124 @@ class _Neo(NamedTuple):
 # option A): '<n>-<m>' with a range dash the time layer already treats
 # as one ('-', U+2013, '~'; kieu_thoi_gian.hour_range_in_text), optional
 # spaces around the dash, and an optional hour marker attached to either
-# endpoint ('h', 'gio'/'giờ', '시', '시간', ':MM'). The token starts on
-# a word boundary and is not preceded by a digit or a dash, so a date
-# range ('1-31/08', '2026-1-3') never counts as an hour range.
-_KHOANG_GIO_MOT_CHU_SO_RE = re.compile(
-    r"(?<![\w-])(\d{1,2})(?:h|gio|giờ|시|시간|:\d{2})?\s*[-–~]\s*"
-    r"(\d{1,2})(?:h|gio|giờ|시|시간|:\d{2})?(?!\w)")
+# endpoint (a clock-hour unit from config/thoi_gian_ghep.yaml, or
+# ':MM'). The token starts on a word boundary and is not preceded by
+# a digit or a dash, so a date range ('1-31/08', '2026-1-3') never
+# counts as an hour range. No word list lives here (BAI 59 ratchet):
+# every unit and marker comes from thoi_gian_ghep.yaml, loaded below.
+_TG_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
+_NEO_GIO_CACHE: Dict[str, Any] = {"key": None, "range_re": None, "pm": (), "duration": ()}
+
+
+def _doc_thoi_gian_ghep() -> Dict[str, Any]:
+    """thoi_gian_ghep.yaml as a dict (stamp cache); unreadable -> {} (safe: no anchor).
+
+    The yaml path is resolved here, not at module level: a mutation
+    harness execs this module source without __file__ in its namespace,
+    so a module-level __file__ lookup would crash that harness.
+    """
+    try:
+        path = Path(__file__).resolve().parents[1] / "config" / "thoi_gian_ghep.yaml"
+        st = path.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except (OSError, NameError):
+        return {}
+    if _TG_CACHE.get("stamp") == stamp and isinstance(_TG_CACHE.get("doc"), dict):
+        return _TG_CACHE["doc"]
+    try:
+        from app.yaml_chat import nap_chat
+
+        with path.open("r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
+    except OSError:
+        doc = {}
+    _TG_CACHE["stamp"], _TG_CACHE["doc"] = stamp, doc if isinstance(doc, dict) else {}
+    return _TG_CACHE["doc"]
+
+
+def _words(doc: Any, *path: str) -> Tuple[str, ...]:
+    """Lowercased non-empty strings at doc[path...] (dict keys, then a list)."""
+    cur: Any = doc
+    for key in path:
+        if not isinstance(cur, dict):
+            return ()
+        cur = cur.get(key)
+    if isinstance(cur, str):
+        cur = [cur]
+    if not isinstance(cur, list):
+        return ()
+    out: List[str] = []
+    for v in cur:
+        s = str(v).strip().lower()
+        if s and s not in out:
+            out.append(s)
+    return tuple(out)
+
+
+def _neo_gio_cau_hinh() -> Tuple[Any, Tuple[str, ...], Tuple[str, ...]]:
+    """(hour-range regex, PM/evening words, duration words) from yaml, cached.
+
+    Clock-hour units come from the shared don_vi_gio.gio; PM/evening
+    words from the shared dau_buoi_truoc_gio.pm, hau_to_buoi.pm and
+    buoi_khac plus the supplementary buoi_pm_bo_sung; duration words
+    from the shared don_vi_gio.phut plus don_vi_thoi_luong.
+    """
+    doc = _doc_thoi_gian_ghep()
+    gio_units = _words(doc, "don_vi_gio", "gio")
+    pm = tuple(dict.fromkeys(
+        _words(doc, "dau_buoi_truoc_gio", "pm") + _words(doc, "hau_to_buoi", "pm")
+        + _words(doc, "buoi_khac") + _words(doc, "buoi_pm_bo_sung")))
+    duration = tuple(dict.fromkeys(
+        _words(doc, "don_vi_gio", "phut") + _words(doc, "don_vi_thoi_luong")))
+    key = (gio_units, pm, duration)
+    if _NEO_GIO_CACHE.get("key") == key:
+        return _NEO_GIO_CACHE["range_re"], _NEO_GIO_CACHE["pm"], _NEO_GIO_CACHE["duration"]
+    range_re = None
+    if gio_units:
+        units = "|".join(re.escape(u) for u in sorted(gio_units, key=len, reverse=True))
+        range_re = re.compile(
+            r"(?<![\w-])(\d{1,2})(?:" + units + r"|:\d{2})?\s*[-–~]\s*"
+            r"(\d{1,2})(?:" + units + r"|:\d{2})?(?!\w)")
+    _NEO_GIO_CACHE.update({"key": key, "range_re": range_re, "pm": pm, "duration": duration})
+    return range_re, pm, duration
+
+
+def _co_tu(cau: str, tu: str) -> bool:
+    """Word `tu` occurs in `cau` (both already casefolded, single-spaced).
+
+    Hangul words match as substrings (Korean joins a word and its
+    particle with no space); Latin words need a non-letter on both
+    sides, so a digit may touch ('9pm') but a letter may not
+    ('demand' holds no 'dem').
+    """
+    if _HANGUL.search(tu):
+        return tu in cau
+    parts = [re.escape(p) for p in tu.split(" ")]
+    pat = r"(?<![^\W\d_])" + r"\s+".join(parts) + r"(?![^\W\d_])"
+    return re.search(pat, cau) is not None
+
+
+def _co_dau_buoi_pm(cau_chuan: str, cau_bo_dau: str, pm: Tuple[str, ...]) -> bool:
+    """Any PM/evening marker occurs anywhere in the question."""
+    return any(_co_tu(cau_chuan, tu) or _co_tu(cau_bo_dau, tu) for tu in pm)
+
+
+def _sau_khoang_la_thoi_luong(cau: str, end: int, duration: Tuple[str, ...]) -> bool:
+    """A duration unit stands right after position `end` (spaces skipped)."""
+    pos = end
+    while pos < len(cau) and cau[pos] == " ":
+        pos += 1
+    rest = cau[pos:]
+    for tu in sorted(duration, key=len, reverse=True):
+        if not rest.startswith(tu):
+            continue
+        after = rest[len(tu):]
+        if _HANGUL.search(tu):
+            if not after or not _HANGUL.search(after[0]):
+                return True
+        elif not after or not after[0].isalpha():
+            return True
+    return False
 
 
 def _neo_gio_mot_chu_so(chu_so: str, cau_chuan: str, cau_bo_dau: str) -> Optional[_Neo]:
@@ -126,14 +239,29 @@ def _neo_gio_mot_chu_so(chu_so: str, cau_chuan: str, cau_bo_dau: str) -> Optiona
     both endpoints must be plausible hours (0-23, increasing), so a
     date range never anchors a lone digit. A lone digit outside such
     a token ('7 cai', 'line 3', '3') stays unanchored (None).
+
+    Two refusals keep a safe ask-back from turning into a wrong
+    answer (no SP rule covers them yet, so the turn asks back):
+    (a) the question carries a PM/evening marker anywhere — the
+    hour could be PM, and guessing AM would answer another frame;
+    (b) a duration unit stands right after the range token — the
+    range is a length, not clock hours. Units and markers come
+    from config/thoi_gian_ghep.yaml, never from a list here.
     """
+    range_re, pm, duration = _neo_gio_cau_hinh()
+    if range_re is None:
+        return None
+    if _co_dau_buoi_pm(cau_chuan, cau_bo_dau, pm):
+        return None
     for cau in (cau_chuan, cau_bo_dau):
         if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
             break  # positions on the accent-free copy do not map back
         vi_tri = []
-        for m in _KHOANG_GIO_MOT_CHU_SO_RE.finditer(cau):
+        for m in range_re.finditer(cau):
             dau, cuoi = int(m.group(1)), int(m.group(2))
             if not 0 <= dau <= 23 or not 0 <= cuoi <= 23 or dau >= cuoi:
+                continue
+            if _sau_khoang_la_thoi_luong(cau, m.end(), duration):
                 continue
             if m.group(1) == chu_so:
                 vi_tri.append((m.start(1), m.end(1)))
