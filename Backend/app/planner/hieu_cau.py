@@ -1347,7 +1347,7 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
 # thoi_gian (§4.1). Cong nay sua ca hai lo: *_nguyen_van la cua kieu khac va ngay=ngay_ten gan vao kieu
 # khong co truong ngay. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None.
 # cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
-DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0, 'truong_la_bo': 0}
+DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0, 'foreign_dropped': 0}
 _KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
 _TG_CON = {'khoang': ('tu', 'den'), 'tu_moc_den_nay': ('moc',)}
 
@@ -1377,14 +1377,14 @@ def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool
     return True
 
 
-def _truong_la_loai_1(khoa: Any) -> bool:
+def _is_verbatim_copy_field(khoa: Any) -> bool:
     """Foreign-field class (1) (GS E502): a verbatim-copy field, i.e. its name
     ends in _nguyen_van. No kind reads such a span as a period value, so
     dropping the field cannot widen the period beyond what the asker said."""
     return isinstance(khoa, str) and khoa.endswith('_nguyen_van')
 
 
-def _truong_la_loai_2(khoa: Any, known: Set[str]) -> bool:
+def _is_time_value_field(khoa: Any, known: Set[str]) -> bool:
     """Foreign-field class (2) (GS E502): a field another time kind defines
     in ontology.khung.thoi_gian_kieu (ngay / tu / den / moc / don_vi / ...),
     so it carries a time value; dropping it would widen the period."""
@@ -1431,14 +1431,14 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             # and any other foreign field reject the whole frame; the reason
             # is reported through ly_do so _khong_ro_giu_lai can tell a
             # class-(1)-only rejection from any other rejection.
-            if _truong_la_loai_1(khoa):
+            if _is_verbatim_copy_field(khoa):
                 logger.info('[HieuCau] thoi_gian: bo truong la loai 1 %r (kieu %s)', khoa, kieu)
-                DEM_THOI_GIAN['truong_la_bo'] += 1
+                DEM_THOI_GIAN['foreign_dropped'] += 1
                 if ly_do is not None:
-                    ly_do.append('truong_la_loai_1')
+                    ly_do.append('foreign_verbatim')
                 continue
             if ly_do is not None:
-                ly_do.append('truong_la_loai_2' if _truong_la_loai_2(khoa, known) else 'truong_la_khac')
+                ly_do.append('foreign_time_value' if _is_time_value_field(khoa, known) else 'foreign_other')
             DEM_THOI_GIAN['bo'] += 1
             return None
         if khoa in _TG_CON.get(kieu, ()):
@@ -1468,7 +1468,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                        if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
                 # GS E502 class (1) inside the plain day dict: drop verbatim
                 # copies the kind does not list, keep the listed fields.
-                gia = {sk: sv for sk, sv in gia.items() if sk in dac_ngay or not _truong_la_loai_1(sk)}
+                gia = {sk: sv for sk, sv in gia.items() if sk in dac_ngay or not _is_verbatim_copy_field(sk)}
             if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1651,14 +1651,14 @@ def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum
     None = reject the whole frame. trang_thai certifies a current-state
     turn (no figure metric on the frame) for the E105 verbatim waiver.
     ly_do, when a list is passed, collects the rejection reasons _kiem_thoi_gian
-    reports (GS E502), plus a final 'bac_bo' marker on any rejection here."""
+    reports (GS E502), plus a final 'rejected' marker on any rejection here."""
     if not isinstance(frame, dict):
         return None
     cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
                               trang_thai=trang_thai, ly_do=ly_do)
     if cleaned is None or _has_stray_digits(cleaned):
         if ly_do is not None:
-            ly_do.append('bac_bo')
+            ly_do.append('rejected')
         return None
     return cleaned
 
@@ -2285,8 +2285,8 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     # rest of the frame / the text period can still answer). Any other
     # reason (class (2), an unanchored allowed field as in SUA 3, ...) keeps
     # the ask-back below.
-    _ly = [x for x in (ly_do or []) if x != 'bac_bo']
-    if _ly and all(x == 'truong_la_loai_1' for x in _ly):
+    _ly = [x for x in (ly_do or []) if x != 'rejected']
+    if _ly and all(x == 'foreign_verbatim' for x in _ly):
         return None
     kieu = frame.get("kieu")
     if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
