@@ -4,12 +4,14 @@
 Slice A of design 4.8/4.11: tools.yaml gains a generic requires_flag key and one
 man_hinh entry; tool_selector.tools() is the single live filter, so with the flag
 off every prompt / schema / enum build is byte-identical to a build from the
-original tools.yaml (the same document minus the new entry — chosen over a git
+original tools.yaml (the same document minus the new entries — chosen over a git
 snapshot so the test is self-contained in any tree), and _validate accepts
 man_hinh only while the flag is on, with screen checked as a verbatim span of
-the question. Slice B (the executor) is out of scope: with the flag on, a
-man_hinh turn must land on the existing unsupported path (mes_chua_co_api),
-never on a 500. Questions are synthetic. Run from Backend:
+the question. KHOAN-MAN-HINH-DUOC-XEM-SUA-V1 adds danh_sach_man_hinh behind the
+same flag, so 'original' here means minus both screen entries. Slice B (the
+executor) is out of scope: with the flag on, a man_hinh turn must land on the
+existing unsupported path (mes_chua_co_api), never on a 500. Questions are
+synthetic. Run from Backend:
 python3 tests/test_411a_screen_tool_flag.py — no Groq / MES / DW / Redis / DB.
 """
 import io
@@ -64,7 +66,7 @@ def set_flag(value):
 
 REAL_DOC = ts._doc()
 STRIPPED = dict(REAL_DOC, tools=[t for t in (REAL_DOC.get("tools") or [])
-                                 if not (isinstance(t, dict) and t.get("name") == "man_hinh")])
+                                 if not (isinstance(t, dict) and t.get("name") in ("man_hinh", "danh_sach_man_hinh"))])
 BASE_NAMES = [str(t["name"]) for t in STRIPPED["tools"] if isinstance(t, dict) and t.get("name")]
 Q_EN = "how many orders are on screen KX42 today at the TMS factory"
 Q_VI = "cho toi so lenh tren man hinh tong hop hom nay o nha may TMS"
@@ -100,12 +102,17 @@ try:
     base_validate = validate_all()
 finally:
     ts._doc = lambda: REAL_DOC
-check("tools.yaml carries the man_hinh entry", len(REAL_DOC.get("tools") or []) == len(STRIPPED["tools"]) + 1)
+check("tools.yaml carries both screen entries", len(REAL_DOC.get("tools") or []) == len(STRIPPED["tools"]) + 2)
 _mh = next((t for t in REAL_DOC["tools"] if isinstance(t, dict) and t.get("name") == "man_hinh"), {})
 check("man_hinh entry shape (entity / flag / metrics / group_by / one extra)",
       _mh.get("entity") == "mes_screen" and _mh.get("requires_flag") == FLAG
       and _mh.get("metrics") == [] and _mh.get("group_by") == []
       and list((_mh.get("extra") or {}).keys()) == ["screen"], _mh)
+_ds = next((t for t in REAL_DOC["tools"] if isinstance(t, dict) and t.get("name") == "danh_sach_man_hinh"), {})
+check("danh_sach_man_hinh entry shape (entity / flag / metrics / group_by / one extra)",
+      _ds.get("entity") == "mes_screen" and _ds.get("requires_flag") == FLAG
+      and _ds.get("metrics") == [] and _ds.get("group_by") == []
+      and list((_ds.get("extra") or {}).keys()) == ["screen"], _ds)
 
 for value in (None, "", "0", "false", "False", "off", "2", "bat"):
     set_flag(value)
@@ -127,8 +134,9 @@ for value in (None, "", "0", "false", "False", "off", "2", "bat"):
 # the pre-existing tra_kho gate is untouched by the new filter
 set_flag(None)
 os.environ["TRA_KHO_CHAT"] = "1"
-check("TRA_KHO_CHAT on + HOI_MAN_HINH off: tra_kho listed, man_hinh not",
-      "tra_kho" in [t["name"] for t in ts.tools()] and ts.tool_by_name("man_hinh") is None)
+check("TRA_KHO_CHAT on + HOI_MAN_HINH off: tra_kho listed, neither screen tool",
+      "tra_kho" in [t["name"] for t in ts.tools()] and ts.tool_by_name("man_hinh") is None
+      and ts.tool_by_name("danh_sach_man_hinh") is None)
 os.environ.pop("TRA_KHO_CHAT", None)
 
 # ---------------------------------------------------------------- flag on
@@ -136,9 +144,9 @@ LIVE_NAMES = [t["name"] for t in base_builds["tools"]]
 for value in ("1", "true", "On", " yes "):
     set_flag(value)
     names = [t["name"] for t in ts.tools()]
-    check("flag %r: tools() = original tools + man_hinh, order kept" % (value,),
-          names == LIVE_NAMES + ["man_hinh"], names)
-    others = [t for t in ts.tools() if t["name"] != "man_hinh"]
+    check("flag %r: tools() = original tools + the two screen tools, order kept" % (value,),
+          names == LIVE_NAMES + ["man_hinh", "danh_sach_man_hinh"], names)
+    others = [t for t in ts.tools() if t["name"] not in ("man_hinh", "danh_sach_man_hinh")]
     check("flag %r: every other tool entry unchanged" % (value,), others == base_builds["tools"])
     check("flag %r: tool_by_name + supported_entities see man_hinh" % (value,),
           (ts.tool_by_name("man_hinh") or {}).get("entity") == "mes_screen"
@@ -184,7 +192,8 @@ seq.append([t["name"] for t in ts.tools()])
 set_flag("on")
 seq.append([t["name"] for t in ts.tools()])
 check("flag toggles apply at once in the same process (no import latch)",
-      seq == [LIVE_NAMES, LIVE_NAMES + ["man_hinh"], LIVE_NAMES, LIVE_NAMES + ["man_hinh"]], seq)
+      seq == [LIVE_NAMES, LIVE_NAMES + ["man_hinh", "danh_sach_man_hinh"],
+              LIVE_NAMES, LIVE_NAMES + ["man_hinh", "danh_sach_man_hinh"]], seq)
 set_flag(None)
 
 # ------------------------------------------- requires_flag is generic (any tool)

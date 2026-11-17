@@ -1694,6 +1694,20 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             logger.info("[Schema] man_hinh screen is not a verbatim span of the question -> drop tool")
             return None
         out["args"]["screen"] = _screen
+    # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: the list tool's only own argument is
+    # screen, the span of the question that names one screen (menu name or
+    # code), copied verbatim with the same rule as man_hinh. Unlike
+    # man_hinh, a missing or non-verbatim screen does NOT drop the tool:
+    # the ticket still answers as the list (the safe fallback), it just
+    # loses the one-screen check. Without this branch _validate drops the
+    # arg, so the check path is unreachable from the real selector.
+    if t.get("name") == "danh_sach_man_hinh":
+        from .hieu_cau import _bo_dau as _hc_bo_dau, _chuan as _hc_chuan, _dat_cau_hoa as _hc_case, _la_chuoi_con as _hc_span
+        _hc_case(question)
+        _q = _hc_chuan(str(question or ""))
+        _screen = _hc_span(args.get("screen"), _q, _hc_bo_dau(_q))
+        if _screen:
+            out["args"]["screen"] = _screen
     if spec:
         out["phep_tinh"] = spec
     return out
