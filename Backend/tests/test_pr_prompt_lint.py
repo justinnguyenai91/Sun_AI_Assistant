@@ -263,9 +263,11 @@ def main():
     # ontology-sourced gia_tri enum; the section measures 2544 chars.
     # GS E395 (E300): 2544 -> 2979, same number GS approved for
     # test_pr_prompt_build in E372 (L3-CUNGKY); number only.
+    # GS E496/E498 (E300): 2979 -> 3204, same number as test_pr_prompt_build;
+    # number only, for the R3.9 bare object-type rule.
     _par_lint = [s for s in spec_doc["sections"] if s.get("name") == "parameters"][0]
-    check("parameters budget is 2979 (GS E395 (E300), supersedes 2544)",
-          _par_lint.get("budget_chars") == 2979, str(_par_lint.get("budget_chars")))
+    check("parameters budget is 3204 (GS E496/E498 (E300), supersedes 2979)",
+          _par_lint.get("budget_chars") == 3204, str(_par_lint.get("budget_chars")))
     # Self-tests: each planted violation must be caught (hand-written data).
     fake_q = ["san luong thang nay cua line mot la bao nhieu"]
     e1, _ = lint_prompt(prompt + "\nSan luong thang nay cua line mot la bao nhieu?", spec_doc, fake_q, allowlist)
