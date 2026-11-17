@@ -1,0 +1,12 @@
+KHOAN-B65-4D-PHAN-G-SUA (M3) — vong SUA nho CHI FILE TEST, E300 (mau 'retired 1B' da dung o test_b66_noi.py ~:178, test_b66_noi_b.py ~:107, test_ko_unsupported_reply.py ~:4-35). Mot nhom (E84). 0$. Khong doi prompt.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+NGUON: KHOANH cua ban E4-NOI-DAY (CAN-S2.4): test_b65_4d.py phan_g (~:356) goi ts.tra_loi_chua_co_cong_cu — ham da xoa theo GS E405 (comment tool_selector.py ~:4278) -> AttributeError lam sap ca bo tren goc.
+VIEC (chi Backend/tests/test_b65_4d.py): phan_g bo goi ham da xoa theo dung mau 'retired 1B' (comment tieng Anh 'GS E405: pre-LLM no-tool gate retired; ...'). Neu mot ca trong phan_g kiem hanh vi van con trong san pham qua duong khac (vd cong B70a / khung tra loi 'chua ho tro' qua planner/test_ko_unsupported_reply) -> chuyen ca do sang goi duong hien hanh do (doc ma, KHONG sua san pham); khong co duong tuong ung -> retired + ghi ly do. Them 1 ca kiem 'not hasattr(ts, "tra_loi_chua_co_cong_cu")' nhu test_ko_unsupported_reply ~:34. KHONG xoa phan khac, khong doi ky vong D1-D4.
+TEST: test_b65_4d goc sap AttributeError -> patch chay het; ghi so SAI truoc/sau tung phan (cac SAI D* co san giu nguyen, liet ke).
+DOT BIEN: tam them lai ham gia tra_loi_chua_co_cong_cu vao ts trong ws (khoi phuc) -> ca not-hasattr HONG.
+GUARD (goc vs patch, giong het): test_b65_4c, test_b65_4e, test_b66_noi, test_b66_noi_b, test_ko_unsupported_reply, test_dinh_tuyen_chung. Van tay prompt truoc = sau.
+FILE SO HUU (ca file, GS E475): Backend/tests/test_b65_4d.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: bang ca truoc/sau; dot bien; guard; CAN-S2. <= 3500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
