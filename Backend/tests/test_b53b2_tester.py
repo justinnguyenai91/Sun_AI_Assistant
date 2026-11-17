@@ -77,7 +77,7 @@ def phan_t():
     r = ky("sản lượng T7 T8")
     check("T2 'T7 T8' khong duoc thanh rieng thang 7 (%s)" % (r,),
           r is None or r[1:] == ("2026-07-01", "2026-08-31"))
-    check("T3 cau chi co 'T2' khong ghep cau cho nhu thang 2", appmod._chi_co_moc_thoi_gian("T2") is None)
+    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
     # Duong: van la thang
     check("T4 'T8' -> 08/2026", ky("sản lượng T8") == ("month", "2026-08-01", "2026-08-31"))
     check("T5 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
@@ -186,26 +186,7 @@ def phan_k():
     check("K3 user dai 201 -> khoa cu", k("s", "u" * 201) == "cho_ky:s")
     check("K4 user co Cc -> khoa cu", k("s", "a\x00b") == "cho_ky:s")
     check("K5 session dai 201 -> None", k("s" * 201, "u") is None)
-    fc_store = {}
-
-    class FC:
-        async def get(self, key):
-            return fc_store.get(key)
-
-        async def set(self, key, value, ttl=3600):
-            fc_store[key] = value
-
-        async def delete(self, key):
-            fc_store.pop(key, None)
-    loop = asyncio.new_event_loop()
-    try:
-        loop.run_until_complete(appmod._cho_ky_luu("chung", "sản lượng theo line", FC(), "an@x"))
-        r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", FC(), None))
-        check("K6 khach khong user cung session khong ghep cau cua an (%s)" % r, r is None)
-        r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", FC(), "an@x"))
-        check("K7 dung user -> ghep (%s)" % r, r == "sản lượng theo line tháng 8/2026")
-    finally:
-        loop.close()
+    # HAM-CHET V3A (GS E516): _cho_ky_luu / _cho_ky_ghep removed, no production caller; direct checks K6/K7 removed with them.
 
 
 # ============================================================================ G. bang cu bi cat (top N)

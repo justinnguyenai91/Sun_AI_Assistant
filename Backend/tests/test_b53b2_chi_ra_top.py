@@ -299,7 +299,7 @@ def phan_e():
     check("E10 'T7 tuần này' khong thanh thang 7 (%s)" % r, not r or r["key"] != "month")
     r = te.find("T2 rồi", hn)
     check("E11 'T2 rồi' khong thanh thang 2 (%s)" % r, not r or r["key"] != "month")
-    check("E12 cau chi co ky 'T8/2026' (ghep cau cho)", appmod._chi_co_moc_thoi_gian("T8/2026") is not None)
+    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
     import time as _time
     t0 = _time.process_time()
     for s in ("T" * 2000, "T7 " * 700, "t1/" * 700, "T7 và " * 400 + "x", "line nào " * 300):
@@ -332,16 +332,7 @@ def phan_f():
           and k("s1", "u" * 300) == "cho_ky:s1")
     check("F4 session la -> None ke ca co user", k("a\nb", "u") is None and k("", "u") is None)
     check("F5 user_id so", k("s1", 42) == "cho_ky:42:s1")
-    fc = FakeCache()
-    loop = asyncio.new_event_loop()
-    try:
-        loop.run_until_complete(appmod._cho_ky_luu("chung", "sản lượng theo line", fc, "an@x"))
-        r_khac = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", fc, "binh@x"))
-        check("F6 user khac cung session -> khong ghep", r_khac is None and "cho_ky:an%40x:chung" in fc.store)
-        r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "T8/2026", fc, "an@x"))
-        check("F7 dung user -> ghep 'T8/2026' (%s)" % r, r == "sản lượng theo line T8/2026" and not fc.store)
-    finally:
-        loop.close()
+    # HAM-CHET V3A (GS E516): _cho_ky_luu / _cho_ky_ghep removed, no production caller; direct checks F6/F7 removed with them.
 
 
 # ============================================================================ G. qua /analyze
@@ -536,7 +527,7 @@ def phan_h():
     for s in ("sản lượng T2", "T7", "T6 hôm qua", "T7 qua", "san luong t5", "T4."):
         r = ky(s)
         check("H1 %r khong thanh thang (%s)" % (s, r), not r or r[0] != "month")
-    check("H2 cau chi 'T7' khong ghep cau cho", appmod._chi_co_moc_thoi_gian("T7") is None)
+    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
     # Van la thang: T1, T8..T12, co so 0, kem nam, trong cap thang
     check("H3 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
     check("H3 'T9' -> 09/2026", ky("T9") == ("month", "2026-09-01", "2026-09-30"))
@@ -547,7 +538,7 @@ def phan_h():
     for s in ("T7-T8", "T7 và T8", "T7 T8", "sản lượng T7  T8 theo line"):
         r = ky(s)
         check("H5 cap thang %r lay ca hai (%s)" % (s, r), r is not None and r[1:] == ("2026-07-01", "2026-08-31"))
-    check("H5 'T7 T8' ghep cau cho", appmod._chi_co_moc_thoi_gian("T7 T8") is not None)
+    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
     # Vong 2: cap ma ca hai dau T2..T7, khong nam = co the la thu -> hoi lai (None)
     for s in ("T3 đến T5", "T2-T6", "từ T2 đến T6", "T2 và T3", "T6 T7", "T2,T3", "T9-T7", "sản lượng T8 T3"):
         r = ky(s)
@@ -588,6 +579,8 @@ def phan_h():
     rows = [{"lineCode": "AA01", "totalPlanQty": "1.234", "totalActualQty": 10},
             {"lineCode": "BB01", "totalPlanQty": 100, "totalActualQty": 50},
             {"lineCode": "CC01", "totalPlanQty": "1,000", "totalActualQty": 900}]
+    # HAM-CHET V3A (GS E516): H8 input was the spec from removed nhan_dien; rewritten to a literal spec.
+    want = {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}
     t = crt.tra_loi(want, rows, "vi") or ""
     check("H8 '1.234' bo dong, dem bo qua (%s)" % t, "BB01" in t and "AA01" not in t and "Bỏ qua 1 dòng" in t)
     check("H8 '1.5' van la so le", crt._so("1.5") == 1.5 and crt._so("1.234") is None
