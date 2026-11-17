@@ -1,0 +1,9 @@
+KHOAN-THONG-SO-PHIEU-KHOANH (M2) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489; tiep G12-THONG-SO cua ban). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+NGUON: /srv/muse/outbox/KHOAN-G12-THONG-SO-KHOANH-V1/XONG.txt. G12c 'thong so may ep 3 hom nay' -> Sun tra SO SAN LUONG (sai chu de, so gay hieu lam) vi khong co cong cu thong_so_may va gate _ly_do_chan_ca khong biet khoa nay.
+LUAT CUNG (GS E509/E312): duong moi KHONG doc cau tho (khong goi DR.chua_co_cong_cu tren text, khong regex). Chi truong phieu LLM + saved_ctx + ontology.
+CAU HOI: 1) Phieu LLM hien co truong nao mang duoc 'chu de khong co cong cu' (khung.chi_so voi khoa ontology lop measure? khung.chu_the? kind=khong_ho_tro? ticket_schema / ontology khung.*): file:dong, gia tri hop le. 2) Ontology/mo_hinh_mien da co khoa thong_so_may (va 2 khoa lop khac registry phat hien) chua; prompt hien co cho LLM chon khoa do khong (van tay — chi doc). 3) Hinh dang sua theo phieu: neu phieu mang khoa measure khong co cong cu -> abstain chua_co_cong_cu:<khoa> + render template cccc (khung_tra_loi ~:1508), khong goi planner; can doi prompt khong (neu co -> ghi ro, gom DUYET PROMPT dot 10). 4) Ca G1 nao doi ky vong; test du kien vong sua (vi/en/ko).
+FILE SO HUU: khong. XONG.txt <= 4500 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.
