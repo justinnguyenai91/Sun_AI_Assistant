@@ -296,6 +296,12 @@ def ask(client, text, plan, sid):
 
 
 P_DU = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+
+# B53b2: the fake ticket carries the frame (khung) a real LLM ticket would
+# carry (one-brain, 1B.5): sort direction + the single ontology metric key.
+KHUNG_GIAM = {"loai_cau": "data", "chu_the": "san_xuat",
+              "sap_xep": {"chieu": "giam", "nguyen_van": "cao nhất"},
+              "chi_so": ["plan_attainment_percent"]}
 SAU = {"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
        "last_entity": "production"}
 HOI = "line nào đạt kế hoạch cao nhất?"
@@ -316,6 +322,12 @@ def luot2(client, sid):
     return code, str(body.get("chat_text") or ""), list(LLM)
 
 
+def luot2_khung(client, sid, khung):
+    Ctx.saved = dict(SAU)
+    code, body = ask(client, HOI, {"kind": "about_result", "khung": khung}, sid)
+    return code, str(body.get("chat_text") or ""), list(LLM)
+
+
 def tat_dinh(txt, llm):
     return "SA01" in txt and "about" not in llm
 
@@ -330,7 +342,7 @@ def phan_c():
     sid = "t2-c1"
     luot1(client, sid)
     check("C1 bang du -> co False (%r)" % cat(sid), cat(sid) is False)
-    code, txt, llm = luot2(client, sid)
+    code, txt, llm = luot2_khung(client, sid, KHUNG_GIAM)
     check("C1b luot 2 tat dinh SA01 (%s | %s)" % (txt[:100], llm), code == 200 and tat_dinh(txt, llm))
     # C2 limit N = so dong (top 5 tren 5 line): khong biet con line thu 6 -> coi la cat
     sid = "t2-c2"
@@ -343,7 +355,7 @@ def phan_c():
     sid = "t2-c3"
     luot1(client, sid, top(6), "top 6 line sản lượng cao nhất tháng 8/2026")
     check("C3 top 6 > 5 dong -> co False (%r)" % cat(sid), cat(sid) is False)
-    code, txt, llm = luot2(client, sid)
+    code, txt, llm = luot2_khung(client, sid, KHUNG_GIAM)
     check("C3b luot 2 tat dinh (%s | %s)" % (txt[:100], llm), code == 200 and tat_dinh(txt, llm))
     # C4 MES thieu trang -> co True
     sid = "t2-c4"
