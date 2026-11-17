@@ -1,0 +1,16 @@
+KHOAN-B53B1-SAI-SUA (M4) — vong SUA test theo KHOANH cua ban (KHOAN-B53B1-SAI-KHOANH-V1-L2). 0$. Mot nhom (E84). Khong DO/LLM/MES that. KHONG sua file san pham.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + de nay).
+S2 TRA CAN-S2 cua ban:
+(1) M4 lam test_b53b1_ngu_canh.py (giao trong vong nay, khong lan nao giu).
+(2) Huong B DUYET: them "khung" {sap_xep:{chieu}, chi_so:[1 khoa ontology]} vao plan gia cua test_b53b2_chi_ra_top.py + test_b53b2_tester2.py (phieu LLM that mang khung — one-brain, 1B.5). KHONG sua app, KHONG DO that.
+(3) phan_c C1/C2/C4/C5 (ghep cau cho cu): tung ca — neu hanh vi nay nay do selector HISTORY lam (1B.5) thi viet lai bang phieu gia day du truong (ket qua cuoi giong ky vong cu) hoac retire voi comment 'retired: 1B.5 removed <helper>' + dong luat; neu ket qua cuoi cho nguoi dung (so / cau hoi lai) phai giu ma test chua lam duoc -> GIU HONG + CAN-S2. KHONG xoa ky vong ve SO hay PHAM VI chi de xanh.
+VIEC:
+A) test_b53b1_ngu_canh.py: xoa 17 check ghim helper da xoa (C8, C9, C11, C12, C13, C14) + E3 (ghim _cho_ky_ghep), comment 'retired: 1B.5 removed <ten helper>'; C10 viet lai qua _cho_ky_ttl song (7 check). Sau do chay het phan_d/phan_e (truoc day khong toi luot) va bao cao tung SAI moi lo ra (phan loai L/G/B, chi sua neu cung loai 'ghim helper da xoa'; loai khac -> CAN-S2).
+B) 2 file b53b2: them khung vao plan gia nhu (2); G1x2, G3, I1, C1b, C3b phai DAT voi cau tra loi tat dinh dung so (CA01 82,24% / SA01 ...), 0 goi LLM.
+DOT BIEN: (a) bo khung khoi plan gia G1 -> G1 HONG; (b) doi chieu sap_xep tang->giam -> G1 HONG (ra line cao nhat).
+GUARD (goc vs patch, khong SAI moi): test_b53e234_ngu_canh, test_b65_4c, test_b65_4e, test_e4_phieu, test_dinh_tuyen_chung, test_pr_prompt_build.
+FILE SO HUU (ca file, GS E475): Backend/tests/test_b53b1_ngu_canh.py, Backend/tests/test_b53b2_chi_ra_top.py, Backend/tests/test_b53b2_tester2.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 6000 ky tu: bang ca truoc/sau, dot bien, guard, SAI moi lo o phan_d/e, CAN-S2. Nop 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
