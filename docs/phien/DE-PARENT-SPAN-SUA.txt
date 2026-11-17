@@ -1,0 +1,12 @@
+KHOAN-PARENT-SPAN-SUA (M3) — vong SUA hang B nho (no B tu HIEU-CAU-CTX-SUA, huong da chot GS-QUYET-0411.md:6281 luat 5 E138-R3). Mot nhom (E84). 0$. Khong doi prompt.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+LOI: hieu_cau.py ~:517-526 (_args, E138-R3) giu args.parent la chuoi bat ky <=120 ky tu, KHONG kiem cum co trong cau -> so LLM chen ('50153') lot ra (luat 5: so luon tu du lieu, khong tu LLM). test_hieu_cau_chung fuzz bat: HONG 1/229 tren goc (ca _co_so_50153 ~:54).
+VIEC: parent chi giu khi la chuoi con cua cau nguoi dung, dung helper SAN CO _la_chuoi_con(gia_tri, cau_chuan, cau_bo_dau) (~:125, cung cach luat factory E138-R1 V3) — tra ve ban trong cau thi giu ban do; khong khop -> bo truong parent (khong nem loi, khong doan). KHONG regex moi, KHONG bang moi, KHONG doc lai cau de suy nghia moi (E312).
+TEST: test_hieu_cau_chung goc HONG 1/229 -> patch DAT. Them ca (file test_hieu_cau_chung.py, comment tieng Anh): parent co trong cau (vi 'line CA01', en, ko 라인 ...) -> giu; parent so khong co trong cau -> bo; parent co dau/khong dau khop cau_bo_dau -> giu.
+DOT BIEN: bo kiem _la_chuoi_con -> ca '50153' HONG; kiem nham bang cau_chuan only -> ca khong dau HONG.
+GUARD (goc vs patch, giong het): test_hieu_cau_tester, test_hieu_cau_thoi_gian, test_ko_buoi_phieu_sua, test_e138c0_loi_line, test_e138h2, test_ticket_args, test_select_schema, test_1b_ask_back_unclear, test_liet_ke_serial, test_b66*, test_pr_prompt_build. Van tay prompt truoc = sau.
+FILE SO HUU (ca file, GS E475): Backend/app/planner/hieu_cau.py, Backend/tests/test_hieu_cau_chung.py. KHONG: kieu_thoi_gian.py, time_expressions.py, tool_selector.py, prompt_*, ontology. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: file:dong, test truoc/sau, dot bien, guard, van tay, CAN-S2. <= 3500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh (ten ham/bien/token MOI cung tieng Anh), Hangul trong .py viet \u.
