@@ -1,0 +1,12 @@
+KHOAN-TICKET-ADAPTER-KY-VONG-SUA (M1) — vong SUA nho, CHI FILE TEST (mau GS E500). Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay).
+LUAT: E158-D-V2 (ticket_adapter.py ~:608-641 comment): adapter KHONG loc chia_theo theo group_by cua cong cu, de QueryBuilder.diagnose bao chieu khong ho tro. Ca do san test_ticket_adapter 'group_by filtered to the tool' (san_luong chia_theo [line, symptom] ky vong [line]) la ky vong co che cu (KHOANH GUARD-DO-SAN muc A; M1 RECONCILE-KY-VONG xac nhan do san tren goc).
+VIEC: doi ky vong ca do thanh 'adapter giu [line, symptom]' + kiem diagnose/validate (duong san co phia sau) bao/loc chieu khong ho tro neu test hien co cach kiem 0 LLM; comment 'GS E158-D-V2: adapter keeps all dimensions; unsupported ones reported downstream'. KHONG xoa ca, KHONG sua code san pham.
+TEST: test_ticket_adapter goc HONG 1/74 -> patch DAT; ghi truoc/sau.
+DOT BIEN: tam them loc trong _build_args (chi ws, khoi phuc) -> ca moi HONG.
+GUARD (goc vs patch): test_ticket_adapter, test_ticket_args, test_select_schema, test_reconcile.
+FILE SO HUU: Backend/tests/test_ticket_adapter.py. KHONG file khac. Can -> DUNG, CAN-S2.
+XONG.txt: truoc/sau; dot bien; guard; CAN-S2. <= 4000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
