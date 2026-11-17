@@ -126,6 +126,14 @@ _out = ts._llm_hoi_sau_plan(_llm_plan(_KY_KHONG), "vì sao lỗi cao vậy", _CT
 _a = _out.get("args") or {}
 check("b10 llm hoi_sau khung khong ky + ctx -> ky ctx",
       (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31"), _a)
+try:
+    ts._khung_luot.set(None)
+    _out = ts._llm_hoi_sau_plan(_llm_plan(None), "vì sao lỗi tháng 9 năm 2026 cao", {})
+    _a = _out.get("args") or {}
+    check("b11 llm hoi_sau khong khung + khong ctx, cau co ky -> khong tu bia ky",
+          "from" not in _a and "to" not in _a, _a)
+finally:
+    ts._khung_luot.set(None)
 
 # ==================================================================== (c) #4
 check("c1 import khong co _names_data", not hasattr(ts, "_names_data"))
