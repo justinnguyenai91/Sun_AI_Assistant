@@ -4,15 +4,16 @@
 A. locale_detect.effective_locale(locale_truoc): "why?" / "ok?" / "Hi" giu ngon ngu luot truoc; khong co / la -> nhu cu;
    cau ro ngon ngu (co dau, tieng Han, >= 3 tu tieng Anh) van theo cau.
 B. chi_ra_top.doi_tuong_top: cung luat tra_loi / tra_loi_chi_so; hoa, NaN, 0 dong, hai nha may, may tren 2 line, ma la.
-C. HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section C called it directly
-   and was removed with it.
+C. app._thay_tham_chieu: may/line do/nay/ay, that/this machine|line, khong dau, viet hoa; loai khong khop, khong top,
+   "do" dung mot minh, "may đo" (co dau), top hong.
 D. app._top_sau_luot_du_lieu: top moi thang; top cu chi giu khi luot loc dung ma; doi chu de / nha may -> xoa.
-E. tool_selector: reconcile buoc 1c (ma may tu cau) + to_semantic_plan -> equipmentCode (bo loc dong) dau-cuoi;
-   ma LLM tu bia khong loc; 2 ma -> khong doan; bang khong co chieu may -> khong dat.
+E. tool_selector: the fake LLM ticket fills equipment (ticket contract: the LLM keeps the machine code);
+   reconcile keeps it and to_semantic_plan -> equipmentCode (row filter) end to end;
+   a code the LLM invents is not filtered; 2 codes -> no guess; a table with no machine dimension -> not set.
 F. hoi_sau_plan dung line cua may top (H10.4); khong top / top khong line / khac nha may / cau khong nhac ma -> hoi line.
 G. HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller; section G called it directly and was removed with it.
-H. Qua /analyze (Groq / planner / Redis gia): chuoi H10 (top -> "may do" -> hoi sau khong hoi line -> doi chu de xoa
-   top), H08 "why?" giu en, H07.4 ep chieu; Redis tat / Redis loi -> nhu cu.
+H. Via /analyze (fake Groq / planner / Redis): chain H10 (top -> "may do" -> follow-up asks no line -> topic change clears
+   top), H08 "why?" keeps en, H11 E4 demotion by ticket dimension; Redis off / Redis error -> as before.
 
 Chay:  python tests/test_b53e234_ngu_canh.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -135,13 +136,13 @@ def phan_b():
     # ma la (khoang trang / ky tu la) -> khong nho (se bi chen vao cau nguoi dung)
     check("B9 ma la -> None", crt.doi_tuong_top(SP_MAY, [dict(LOSS[0], equipment="TMS 022; DROP")]) is None)
     # line (tra_loi san luong) va OEE
-    sp_line = {"kind": "line", "order": "desc", "metric": "san_luong"}
+    sp_line = crt.nhan_dien("line nào có sản lượng thực tế cao nhất?")
     rows_sl = [{"lineCode": "CA01", "totalActualQty": 100}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line san luong cao nhat (%s)" % sp_line,
           crt.doi_tuong_top(sp_line, rows_sl) == {"loai": "line", "ma": "MO01"})
     rows_hoa = [{"lineCode": "CA01", "totalActualQty": 300}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line hoa -> None", crt.doi_tuong_top(sp_line, rows_hoa) is None)
-    sp_giam = {"kind": "line", "order": "desc", "metric": "giam"}
+    sp_giam = crt.nhan_dien("line nào giảm sản lượng nhiều nhất?")
     rows_g = [{"lineCode": "CA01", "month": "2026-07", "totalActualQty": 100},
               {"lineCode": "CA01", "month": "2026-08", "totalActualQty": 10},
               {"lineCode": "MO01", "month": "2026-07", "totalActualQty": 100},
@@ -161,7 +162,61 @@ TOP_MAY = {"loai": "equipment", "ma": "TMS-022-0001", "line": "MO01", "nha_may":
 TOP_LINE = {"loai": "line", "ma": "MO01"}
 
 
-# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section C called it directly and was removed with it.
+def phan_c():
+    t = appmod._thay_tham_chieu
+    ca = [
+        ("máy đó dừng bao nhiêu lần?", TOP_MAY, "máy TMS-022-0001 dừng bao nhiêu lần?"),
+        ("tại sao máy đó dừng nhiều vậy?", TOP_MAY, "tại sao máy TMS-022-0001 dừng nhiều vậy?"),
+        ("máy này thì sao", TOP_MAY, "máy TMS-022-0001 thì sao"),
+        ("máy ấy dừng mấy lần", TOP_MAY, "máy TMS-022-0001 dừng mấy lần"),
+        ("Máy Đó dừng bao nhiêu lần?", TOP_MAY, "Máy TMS-022-0001 dừng bao nhiêu lần?"),
+        ("MÁY ĐÓ dừng bao nhiêu lần?", TOP_MAY, "MÁY TMS-022-0001 dừng bao nhiêu lần?"),
+        ("thiết bị đó dừng bao lâu", TOP_MAY, "thiết bị TMS-022-0001 dừng bao lâu"),
+        ("may do dung bao nhieu lan", TOP_MAY, "may TMS-022-0001 dung bao nhieu lan"),
+        ("how many stops did that machine have?", TOP_MAY, "how many stops did machine TMS-022-0001 have?"),
+        ("why did This Machine stop?", TOP_MAY, "why did Machine TMS-022-0001 stop?"),
+        ("line đó lỗi gì?", TOP_LINE, "line MO01 lỗi gì?"),
+        ("dây chuyền này sản lượng bao nhiêu", TOP_LINE, "line MO01 sản lượng bao nhiêu"),
+        ("chuyền đó thì sao", TOP_LINE, "line MO01 thì sao"),
+        ("line nay san luong bao nhieu", TOP_LINE, "line MO01 san luong bao nhieu"),
+        ("what about that line?", TOP_LINE, "what about line MO01?"),
+        # loai khong khop -> giu nguyen
+        ("line đó lỗi gì?", TOP_MAY, "line đó lỗi gì?"),
+        ("máy đó dừng bao nhiêu lần?", TOP_LINE, "máy đó dừng bao nhiêu lần?"),
+        ("that machine?", TOP_LINE, "that machine?"),
+        # khong top / top hong -> giu nguyen
+        ("máy đó dừng bao nhiêu lần?", None, "máy đó dừng bao nhiêu lần?"),
+        ("máy đó dừng bao nhiêu lần?", {"loai": "equipment", "ma": "a b"}, "máy đó dừng bao nhiêu lần?"),
+        ("máy đó dừng bao nhiêu lần?", {"loai": "may", "ma": "X1"}, "máy đó dừng bao nhiêu lần?"),
+        ("máy đó dừng bao nhiêu lần?", "TMS-022-0001", "máy đó dừng bao nhiêu lần?"),
+        # "do" dung mot minh / khong theo sau danh tu -> khong phai tham chieu
+        ("đó là máy nào?", TOP_MAY, "đó là máy nào?"),
+        ("do đó dừng nhiều", TOP_MAY, "do đó dừng nhiều"),
+        ("máy nào nhiều nhất?", TOP_MAY, "máy nào nhiều nhất?"),
+        ("máy đóng gói dừng bao lâu", TOP_MAY, "máy đóng gói dừng bao lâu"),
+        # cau co dau ma "may do" = "máy đo"? khong dau mot phan -> khong thay
+        ("máy đo dừng bao lâu", TOP_MAY, "máy đo dừng bao lâu"),
+        ("tháng này máy do dừng bao lâu", TOP_MAY, "tháng này máy do dừng bao lâu"),
+        ("hom nay may chay tot", TOP_MAY, "hom nay may chay tot"),
+        ("", TOP_MAY, ""),
+    ]
+    for cau, top, mong in ca:
+        got = t(cau, top)
+        check("C %r top=%s -> %r (duoc %r)" % (cau, (top or {}).get("ma") if isinstance(top, dict) else top, mong, got),
+              got == mong)
+    # NFD (go tu ban phim Mac) van nhan
+    import unicodedata
+    nfd = unicodedata.normalize("NFD", "máy đó dừng bao nhiêu lần?")
+    check("C NFD -> thay", "TMS-022-0001" in t(nfd, TOP_MAY))
+    check("C cau qua dai -> giu nguyen", t("máy đó " + "x" * 3000, TOP_MAY).startswith("máy đó"))
+    check("C NBSP giua danh tu va chi thi -> thay", "TMS-022-0001" in t("máy\xa0đó dừng bao lâu", TOP_MAY))
+    check("C ZWSP dinh lien -> khong chac, giu nguyen", t("máy​đó dừng", TOP_MAY) == "máy​đó dừng")
+    import time
+    dai = "máy " * 495 + "đó"
+    t0 = time.time()
+    out = t(dai, TOP_MAY)
+    check("C ~2000 ky tu 'may may ...' chay nhanh (%.3fs)" % (time.time() - t0), time.time() - t0 < 1.0
+          and out.endswith("máy TMS-022-0001"))
 
 
 # ============================================================================ D. top sau luot du lieu
@@ -191,8 +246,9 @@ def _rec(text, tool="dung_may", args=None, ctx=None):
 
 
 def phan_e():
-    p = _rec("máy TMS-022-0001 dừng bao nhiêu lần?")
-    check("E1 ma may tu cau -> args.equipment (%s)" % p["args"], p["args"].get("equipment") == "TMS-022-0001")
+    # DO-SAN (GS E489, 1B.5/E509): reconcile no longer extracts equipment from the question text; the fake LLM ticket fills it, as the ticket contract requires the LLM to keep the machine code.
+    p = _rec("máy TMS-022-0001 dừng bao nhiêu lần?", args={"equipment": "TMS-022-0001"})
+    check("E1 phieu dien ma may -> args.equipment (%s)" % p["args"], p["args"].get("equipment") == "TMS-022-0001")
     sp = ts.to_semantic_plan(p, "máy TMS-022-0001 dừng bao nhiêu lần?")
     check("E1 dau-cuoi: params.equipmentCode cho bo loc dong (%s)" % sp["params"],
           sp["params"].get("equipmentCode") == "TMS-022-0001")
@@ -201,7 +257,7 @@ def phan_e():
     rows = apply_scope_filters(copy.deepcopy(LOSS), dict(sp["params"]))
     check("E1 bo loc dong con dung 1 may (%s)" % [r.get("equipment") for r in rows],
           [r.get("equipment") for r in rows] == ["TMS-022-0001"])
-    p = _rec("how many stops did machine tms-022-0001 have?")
+    p = _rec("how many stops did machine tms-022-0001 have?", args={"equipment": "TMS-022-0001"})
     check("E2 tieng Anh + viet thuong -> UPPER", p["args"].get("equipment") == "TMS-022-0001")
     p = _rec("máy TMS-022-0001 và máy TMS-024-0001 dừng bao lâu")
     check("E3 hai ma may -> khong doan (%s)" % p["args"], "equipment" not in p["args"])
@@ -436,7 +492,26 @@ def phan_h():
     sid = "b53e234-h10"
     FC.store["session:%s:last_result" % sid] = copy.deepcopy(LOSS)
     FC.store["session:%s:last_result_cat" % sid] = False
-    code, body = ask(client, "máy nào nhiều nhất?", {"kind": "about_result"}, sid, saved=SAVED_LOSS)
+    # DO-SAN (GS E489, 1B.5/E509): the fake ticket carries the full frame a real one-brain LLM returns
+    # (metric + dimension + sort direction, the sort phrase verbatim from the question). E4 demotes such a
+    # split ticket (dimension + metric) to a data re-query; the data branch's ChiRaTop then answers
+    # definitively from the re-queried rows and stores the top, so _top_spec has a value.
+    Planner.rows = copy.deepcopy(LOSS)
+    Planner.decision = _dec("loss_time", ["equipment"])
+    _ticket_h1 = {"loai_cau": "ve_ket_qua", "cong_cu": "", "chi_so": ["loss_minutes"], "y_dinh": "",
+                  "nha_may": "", "nha_may_nguyen_van": "",
+                  "thoi_gian": {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "",
+                                 "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "",
+                                 "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+                                 "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+                                 "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""},
+                  "doi_tuong": [], "pham_vi": [], "chia_theo": ["equipment"],
+                  "sap_xep": {"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"},
+                  "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+                  "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+                  "tham_chieu": "cau_truoc", "thieu": [],
+                  "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    code, body = ask(client, "máy nào nhiều nhất?", _ticket_h1, sid, saved=SAVED_LOSS)
     txt = str(body.get("chat_text") or "")
     check("H1 tra loi tat dinh TMS-022-0001 (%s %s)" % (code, txt[:120]), code == 200 and "TMS-022-0001" in txt)
     check("H1 nho top kem line + nha may (%s)" % _top(sid),
@@ -444,15 +519,24 @@ def phan_h():
     # ---- luot 3 "may do" -> ma may, bo loc may, lich su giu cau goc, top con
     Planner.rows = [dict(LOSS[0])]
     Planner.decision = _dec("loss_time", ["equipment"], equipmentCode="TMS-022-0001")
-    code, body = ask(client, "máy đó dừng bao nhiêu lần?", P_LOSS, sid, saved=SAVED_LOSS)
-    check("H2 LLM chon cong cu nhan cau da thay (%s)" % Groq.asked,
-          Groq.asked and Groq.asked[0].endswith("CAU HOI: máy TMS-022-0001 dừng bao nhiêu lần?"))
+    # DO-SAN (GS E489, 1B.5/E509): 1B.5 removed the question rewrite ("may do" -> code); the selector sees the
+    # verbatim question and resolves the reference itself, so the fake ticket stands in for that resolved
+    # LLM output and carries the machine code. The three checks below pin the current mechanism, not the
+    # removed rewrite: prompt keeps the verbatim question and the planner gets the code from the ticket.
+    # B-3 product bug: after 1B.5 the ticket equipment code is no longer promoted to the equipmentCode row filter when the code is not in the question text; fix belongs to tool_selector.to_semantic_plan (code from ticket matching the previous table / saved top), not to this test.
+    code, body = ask(client, "máy đó dừng bao nhiêu lần?",
+                     {"kind": "data", "tool": "dung_may",
+                      "args": {"group_by": ["equipment"], "equipment": "TMS-022-0001"}},
+                     sid, saved=SAVED_LOSS)
+    check("H2 LLM nhan cau goc, khong viet lai (%s)" % Groq.asked,
+          Groq.asked and Groq.asked[0].endswith("CAU HOI: máy đó dừng bao nhiêu lần?"))
     rq = Planner.requests[-1] if Planner.requests else {}
-    check("H2 planner nhan ma may (%s)" % (rq.get("_tool_plan") or {}).get("args"),
+    check("H2 planner nhan ma may tu phieu (%s)" % (rq.get("_tool_plan") or {}).get("args"),
           ((rq.get("_tool_plan") or {}).get("args") or {}).get("equipment") == "TMS-022-0001"
-          and rq.get("original_input") == "máy TMS-022-0001 dừng bao nhiêu lần?")
+          and rq.get("original_input") == "máy đó dừng bao nhiêu lần?")
     sp = ts.to_semantic_plan(rq.get("_tool_plan") or {}, rq.get("original_input") or "")
-    check("H2 ke hoach schema -> equipmentCode", sp["params"].get("equipmentCode") == "TMS-022-0001")
+    check("H2 semantic plan schema -> equipmentCode row filter for the ticket machine",
+          sp["params"].get("equipmentCode") == "TMS-022-0001")
     check("H2 lich su luu cau go that (%s)" % Ctx.users, Ctx.users[:1] == ["máy đó dừng bao nhiêu lần?"])
     check("H2 loc dung may top -> top con (%s)" % _top(sid), (_top(sid) or {}).get("ma") == "TMS-022-0001")
     # ---- luot 4 hoi sau: khong hoi lai "line nao"
@@ -503,16 +587,36 @@ def phan_h():
     check("H10 cau co dau -> vi (%s)" % Groq.asked, Groq.asked and "NGON NGU: vi" in Groq.asked[0])
     check("H10 doi locale luu vi", (FC.store.get("ngu_canh:" + sid) or {}).get("locale") == "vi")
 
-    # ---- H07.4: theo model sau khi doi DJVN -> ep truy van du lieu
+    # ---- H11: E4 (GS E509/E510): an about_result ticket naming a new dimension (model) the prior table lacks is demoted to data/planner; a ticket with no such field stays about_result.
     sid = "b53e234-h07"
     Planner.rows = [{"modelCode": "M1", "totalActualQty": 5}, {"modelCode": "M2", "totalActualQty": 7}]
     Planner.decision = _dec("production", ["model"], factory="DJVN", frm="2026-07-01", to="2026-07-31")
-    code, body = ask(client, "theo model thì sao?", {"kind": "about_result"}, sid, saved=CTX_DJ)
+    # DO-SAN (GS E489, 1B.5/E509): the fake ticket carries the full frame a real one-brain LLM returns;
+    # an old-shape dict plan loses its frame in _validate, so only a ticket reaches E4 with the dimension.
+    _ticket_h11 = {"loai_cau": "ve_ket_qua", "cong_cu": "", "chi_so": ["actual_production_qty"],
+                   "y_dinh": "", "nha_may": "", "nha_may_nguyen_van": "",
+                   "thoi_gian": {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "",
+                                  "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "",
+                                  "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+                                  "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+                                  "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""},
+                   "doi_tuong": [], "pham_vi": [], "chia_theo": ["model"],
+                   "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+                   "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+                   "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+                   "tham_chieu": "cau_truoc", "thieu": [],
+                   "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    code, body = ask(client, "theo model thì sao?", _ticket_h11, sid, saved=CTX_DJ)
     tp = (Planner.requests[-1] if Planner.requests else {}).get("_tool_plan") or {}
-    check("H11 ep thanh du lieu theo model DJVN T7 (%s %s)" % (code, tp),
-          code == 200 and tp.get("tool") == "san_luong" and tp["args"].get("group_by") == ["model"]
-          and tp["args"].get("factory") == "DJVN" and tp["args"].get("from") == "2026-07-01")
+    _tp_args = tp.get("args") or {}
+    check("H11 E4 about_result + model -> data san_luong DJVN T7 (%s %s)" % (code, tp),
+          code == 200 and tp.get("tool") == "san_luong" and _tp_args.get("group_by") == ["line", "model"]
+          and _tp_args.get("factory") == "DJVN1" and _tp_args.get("from") == "2026-07-01"
+          and _tp_args.get("to") == "2026-07-31")
     check("H11 tra bang 2 dong", len((body.get("planner_result") or {}).get("data") or []) == 2)
+    code, body = ask(client, "theo model thì sao?", {"kind": "about_result"}, sid, saved=CTX_DJ)
+    check("H11c phieu khong du truong -> giu about_result, 0 planner (%s)" % code,
+          code == 200 and not Planner.requests)
 
     # ---- Redis tat / loi -> nhu cu
     for ten, bat in (("tat", lambda: cache_gia(False)), ("loi", lambda: setattr(FC, "hong", True))):
@@ -552,6 +656,7 @@ install()
 try:
     phan_a()
     phan_b()
+    phan_c()
     phan_d()
     phan_e()
     phan_f()
