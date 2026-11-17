@@ -271,9 +271,9 @@ def _factory_rule() -> str:
     names = ", ".join(fr.LIVE_MAP.keys())
     bare = " / ".join(fr.LIVE_MAP.keys())
     return (
-        "- factory: cac nha may la " + names + ". " + bare + " LUON la TEN NHA MAY,"
+        "- factory: cac nha may la " + names + ". LUON la TEN NHA MAY,"
         " KHONG BAO GIO la ma model / line / may / san pham: nguoi dung go mot ten nay -> dien factory bang dung"
-        " ten do (va chep vao nha_may_nguyen_van neu co khung), khong dua vao filters.\n"
+        " ten do, khong dua vao filters.\n"
         "  Cau tiep noi chi neu ten nha may ('" + bare.split(" / ")[-1] + " thi sao ?') = doi nha may, giu cong cu"
         " va tham so khac cua ngu canh.\n"
         "  Khong co ten nha may nao trong cau -> lay tu ngu canh. Tuyet doi khong doan.\n"
@@ -572,21 +572,20 @@ _RULES_KHUNG = (
     "- loai_cau=khai_bao: nguoi dung khai ho so cua minh (vd 'tôi phụ trách line CAS01'); doi_tuong loai cua_toi ="
     " cum 'của tôi / my / 내' chep nguyen van.\n"
     "- loai_cau=lenh_nguong: cau dat nguong canh bao. che_do=ra_lenh khi nguoi dung YEU CAU dat / bao theo nguong"
-    " ('báo khi OEE dưới 80%'), ke_lai khi chi KE nguong da co / gia dinh. nguong chi chep cum so trong cau.\n"
-    "- sap_xep: tang = thap nhat truoc (bottom, ít nhất), giam = cao nhat truoc (top, nhiều nhất); nguyen_van chep cum"
-    " noi huong. hien_thi.an_cot: cot nguoi dung bao bo / an.\n"
+    " ('báo khi OEE dưới 80%'), ke_lai khi chi KE nguong da co / gia dinh.\n"
+    "- sap_xep: tang = thap nhat truoc (bottom, ít nhất), giam = cao nhat truoc (top, nhiều nhất)."
+    " hien_thi.an_cot: cot nguoi dung bao bo / an.\n"
     "- pham_vi.ca: so ca chep dung tu cau ('ca 2' -> ca_2); 'ca đêm' / 'ca ngày' khong noi 8h / 12h -> ca_dem /"
     " ca_ngay, khong doan ma.\n"
     "- doi_tuong loai nhan / lo / serial: ma chep NGUYEN VAN tu cau (ma toan so cung chep dung tung chu so).\n"
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
-    "- cach_dung -> kind=chat.\n"
     "- Cau noi gia tri pham_vi cua cong cu da chon (DANH MUC) -> BAT BUOC ghi pham_vi, khong chua_hieu.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
     "- hien_thi KHONG co gia tri mac dinh: chi dien truong nguoi dung NOI RO o cau nay"
-    " (xin ve / bieu do / chart / graph -> bieu_do; xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
+    " (xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
     " Cau khong noi cach hien thi -> BO HAN truong hien_thi, khong chep mau.\n"
     "- thoi_gian thi hien tai: cau hoi so lieu o thi hien tai ma khong co cum thoi gian nao khac (dang chay, dang"
     " lam, hien tai, bay gio, now, currently) = HOM NAY: kieu ky_lich don_vi=ngay vi_tri=nay, nguyen_van = dung"

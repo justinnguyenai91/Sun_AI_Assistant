@@ -5,7 +5,7 @@
   (b) Co TRA_KHO_CHAT tat (nhieu dang: "0", rong, khong dat, "false", rac) -> _tool_lines() khong co tra_kho,
       dong san_luong co "LUOT QUET" (doi desc san_luong anh huong prod ca khi tat).
   (c) Co bat ("1", "true", " TRUE ", "yes", "on") -> co ca san_luong lan tra_kho; an_tra_kho() van giau tra_kho.
-  (d) 22 ten / entity cong cu khong doi (thu tu giu nguyen; +danh_muc KHOAN-NHOM-0811, GS E69; +scan_count KHOAN-SCAN-COUNT-CONG-CU-LLM-V2).
+  (d) 23 ten / entity cong cu khong doi (+danh_sach_man_hinh dot-10 merge) (thu tu giu nguyen; +danh_muc KHOAN-NHOM-0811, GS E69; +scan_count KHOAN-SCAN-COUNT-CONG-CU-LLM-V2).
 
 Chay: python tests/test_b10s2b2e_mo_ta.py (tu thu muc Backend). 0 Groq / MES / DB.
 """
@@ -32,6 +32,7 @@ TEN_ENTITY = [
     ("truy_vet", "trace"), ("danh_muc", "catalogue"),  # KHOAN-NHOM-0811 danh_muc, GS E69
     ("scan_count", "scan_count"), ("dem_serial", "serial_count"), ("tra_kho", "warehouse_query"),
     ("man_hinh", "mes_screen"),  # 411A MES screen tool, GS E395 (E300)
+    ("danh_sach_man_hinh", "mes_screen"),  # viewable-screen list (MAN-HINH-DUOC-XEM, kept by dot-10 merge)
 ]
 CO_TAT = ["0", "", None, "false", "off", "no", " 0 ", "bat"]
 CO_BAT = ["1", "true", " TRUE ", "yes", "on"]

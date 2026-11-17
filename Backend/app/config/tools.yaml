@@ -46,7 +46,7 @@ tools:
   - name: san_luong
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
-    desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
+    desc: "San luong = so SAN PHAM lam ra: ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
     contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; dem_serial counts serials and scans by station instead. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
@@ -157,14 +157,14 @@ tools:
   - name: truy_vet
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
-    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping."
+    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping."
     group_by: []
 
   # KHOAN-DANH-MUC: catalogue question read from the KG (no figure, no period); the LLM picks it by contract, the service reads the KG.
   - name: danh_muc
     entity: catalogue
     desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
-    contract: "It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong."
+    contract: "It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong."
     group_by: [line, work_station, equipment]
 
   # KHOAN-SCAN-COUNT-CONG-CU-LLM-V1: scan counts at ONE named node, from two sources; the LLM picks
@@ -174,8 +174,8 @@ tools:
   - name: scan_count
     entity: scan_count
     metrics: [so_serial, so_luot_quet]
-    desc: "SCAN COUNT tai MOT nut: LUOT QUET 2 nguon, kem do lech"
-    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period, from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials recorded for one machine or station in a time window, because dem_serial counts serials from production results instead; for scans grouped by shift or a closed period with no named node, because tra_kho answers those; or for total production quantity (san_luong). No grouping."
+    desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
+    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period, from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials (dem_serial); for scans grouped by shift or a closed period with no named node, because tra_kho answers those; or for total production quantity (san_luong). No grouping."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
@@ -183,12 +183,12 @@ tools:
   - name: dem_serial
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
-    desc: "DEM SO SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
-    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials were recorded for one machine or station in a time window. Do not use it for scan counts at a named node, because scan_count counts scans at a node instead. Do not use loi, oee or dung_may for serial counts, and not for total production quantity (san_luong); there is no grouping, but when the question asks to list the serials behind the count, set detail to true: at most 1000 rows first by scan time, with the count summary unchanged."
+    desc: "DEM SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
+    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials were recorded for one machine or station in a time window. Do not use it for scan counts, because scan_count counts scans at a node. Do not use loi, oee or dung_may for serial counts, and not for total production quantity (san_luong); there is no grouping, but when the question asks to list the serials behind the count, set detail to true: at most 1000 rows first by scan time, with the count summary unchanged."
     requires_one: [may]
     group_by: []
     extra:
-      detail: "true when the user asks to list the serials behind the count"
+      detail: "true to list the serials behind the count"
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.

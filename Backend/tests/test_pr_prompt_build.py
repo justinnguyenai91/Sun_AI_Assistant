@@ -77,6 +77,10 @@ for name in TARGET_ORDER:
         in_order = False
     pos = nxt
 check("built prompt renders sections in target order", in_order)
+# GS E514: the spec (prod) prompt has its own total ceiling, measured on the
+# dot-10 merged tree after the legacy cut (24078 chars) and rounded up to 100.
+# Any later growth is a delta for GS with a DUYET PROMPT line.
+check("spec_total_le_24100", 0 < len(prompt) <= 24100, "%d chars" % len(prompt))
 for sec in pb.spec_sections():
     for rule in sec.get("rules") or []:
         check("rule text of %s is in the built prompt" % rule.get("id"), str(rule["text"]) in prompt)
