@@ -66,5 +66,66 @@ check("a2 phieu sot ky + cau 'thang 10 gan nhat' -> latest thuong, khong doc cau
       and (_out.get("time_result") or {}).get("do_chi_tiet") == "latest_day_with_data"
       and (_out.get("time_result") or {}).get("latest_within") is None, _out)
 
+# ==================================================================== (b) #8/#9
+_KY_9_2026 = {"kieu": "ky_lich", "nguyen_van": "tháng 9/2026", "don_vi": "thang"}
+_KY_9_2026_EN = {"kieu": "ky_lich", "nguyen_van": "September 2026", "don_vi": "thang"}
+_KY_9_2026_KO = {"kieu": "ky_lich", "nguyen_van": "2026\u5e74 9\uc6d4", "don_vi": "thang"}
+_KY_KHONG = {"kieu": "khong_co"}
+_CTX_10 = {"last_time_from": "2026-10-01", "last_time_to": "2026-10-31"}
+
+# #8 hoi_sau_plan: ky tu khung luot
+_p = ts.hoi_sau_plan("vì sao lỗi tháng 9/2026 tăng?", {}, {"thoi_gian": _KY_9_2026})
+_a = (_p or {}).get("args") or {}
+check("b1 hoi_sau_plan vi khung 9/2026 -> 01..30/09/2026",
+      _p is not None and (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30")
+      and _a.get("chi_so") == "loi", _p)
+_p = ts.hoi_sau_plan("why did defects rise in September 2026?", {}, {"thoi_gian": _KY_9_2026_EN})
+_a = (_p or {}).get("args") or {}
+check("b2 hoi_sau_plan en khung Sep 2026 -> 01..30/09/2026",
+      _p is not None and (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30")
+      and _a.get("chi_so") == "loi", _p)
+_p = ts.hoi_sau_plan("vì sao lỗi line FC01 tăng?", _CTX_10, {"thoi_gian": _KY_KHONG})
+_a = (_p or {}).get("args") or {}
+check("b3 hoi_sau_plan khung khong ky + ctx -> ky ctx",
+      _p is not None and (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31"), _p)
+_p = ts.hoi_sau_plan("vì sao lỗi line FC01 tăng?", {}, {"thoi_gian": _KY_KHONG})
+_a = (_p or {}).get("args") or {}
+check("b4 hoi_sau_plan khung khong ky + khong ctx -> khong tu bia ky",
+      _p is not None and "from" not in _a and "to" not in _a and _a.get("line") == "FC01", _p)
+check("b5 hoi_sau_plan khong khung, cau co ky -> None (khong doc cau)",
+      ts.hoi_sau_plan("vì sao lỗi tháng 9/2026 tăng?", {}) is None)
+
+# #9 _llm_hoi_sau_plan: ky tu plan.khung.thoi_gian
+def _llm_plan(tg):
+    return {"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "loi"},
+            "khung": {"thoi_gian": tg}} if tg is not None else \
+        {"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "loi"}}
+
+_out = ts._llm_hoi_sau_plan(_llm_plan(_KY_9_2026), "vì sao lỗi tháng 9 năm 2026 cao", {})
+_a = _out.get("args") or {}
+check("b6 llm hoi_sau vi khung 9/2026 -> 01..30/09/2026",
+      (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30"), _a)
+_out = ts._llm_hoi_sau_plan(_llm_plan(_KY_9_2026_EN), "why did defects rise in September 2026", {})
+_a = _out.get("args") or {}
+check("b7 llm hoi_sau en khung Sep 2026 -> 01..30/09/2026",
+      (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30"), _a)
+_out = ts._llm_hoi_sau_plan(_llm_plan(_KY_9_2026_KO),
+                            "2026\u5e74 9\uc6d4 \ubd88\ub7c9\uc774 \uc65c \ub298\uc5c8\ub098\uc694", {})
+_a = _out.get("args") or {}
+check("b8 llm hoi_sau ko khung 2026-09 -> 01..30/09/2026",
+      (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30"), _a)
+try:
+    ts._khung_luot.set({"thoi_gian": _KY_9_2026})
+    _out = ts._llm_hoi_sau_plan(_llm_plan(None), "vì sao lỗi tháng 9 năm 2026 cao", {})
+    _a = _out.get("args") or {}
+    check("b9 llm hoi_sau plan khong khung, khung_luot co ky -> 01..30/09/2026",
+          (_a.get("from"), _a.get("to")) == ("2026-09-01", "2026-09-30"), _a)
+finally:
+    ts._khung_luot.set(None)
+_out = ts._llm_hoi_sau_plan(_llm_plan(_KY_KHONG), "vì sao lỗi cao vậy", _CTX_10)
+_a = _out.get("args") or {}
+check("b10 llm hoi_sau khung khong ky + ctx -> ky ctx",
+      (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31"), _a)
+
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)

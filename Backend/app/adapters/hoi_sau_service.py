@@ -185,7 +185,12 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # LLM chon hoi_sau ma khong dien chi_so -> doc lai tu cau goc bang cung luat cua tool_selector
         from app.planner.tool_selector import hoi_sau_plan
 
-        p = hoi_sau_plan(str(plan.get("raw_query") or ""), {})
+        # KHOAN-BO-DOC-GIO-HOI-SAU (E459): forward the turn frame when the
+        # execution plan carries one, so this path does not lose the period.
+        # (to_semantic_plan drops khung today, so this is None for now; the
+        # period itself lives in filters from/to, and only chi_so is read here.)
+        _kh_hs = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+        p = hoi_sau_plan(str(plan.get("raw_query") or ""), {}, _kh_hs)
         chi_so = ((p or {}).get("args") or {}).get("chi_so") or ""
     line = f.get("lineCode")
     line = line.strip().upper() if isinstance(line, str) else line

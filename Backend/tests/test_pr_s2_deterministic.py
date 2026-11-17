@@ -49,15 +49,23 @@ obj = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "from": "
 out = tool_selector._validate(obj, dict(CTX), {"chu_the": "san_luong"}, "sản lượng TMS")
 args = (out or {}).get("args") or {}
 check("D-validate-drops-dates", "from" not in args and "to" not in args, args)
-plan = {"kind": "data", "tool": "hoi_sau", "args": {"from": "2020-01-01", "to": "2020-01-31", "chi_so": "loi"}}
+plan = {"kind": "data", "tool": "hoi_sau", "args": {"from": "2020-01-01", "to": "2020-01-31", "chi_so": "loi"},
+        "khung": {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "tháng 9 năm 2025", "don_vi": "thang"}}}
 out = tool_selector._llm_hoi_sau_plan(plan, "vì sao lỗi tháng 9 năm 2025 cao", {})
 check("D-hoi-sau-question-period", (out["args"].get("from"), out["args"].get("to")) == ("2025-09-01", "2025-09-30"),
       out["args"])
-out = tool_selector._llm_hoi_sau_plan(plan, "vì sao lỗi cao vậy", {"last_time_from": "2026-10-01",
-                                                                  "last_time_to": "2026-10-31T23:59"})
+# KHOAN-BO-DOC-GIO-HOI-SAU (E458): khong khung, khong ngu canh -> khong tu bia ky tu cau.
+tool_selector._khung_luot.set(None)
+out = tool_selector._llm_hoi_sau_plan({"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "loi"}},
+                                     "vì sao lỗi tháng 9 năm 2025 cao", {})
+check("D-hoi-sau-no-frame-no-period", "from" not in out["args"] and "to" not in out["args"], out["args"])
+# KHOAN-BO-DOC-GIO-HOI-SAU (E458): hai ca ctx dung plan KHONG khung (plan tren da gan khung 9/2025).
+plan_khong_khung = {"kind": "data", "tool": "hoi_sau", "args": {"chi_so": "loi"}}
+out = tool_selector._llm_hoi_sau_plan(plan_khong_khung, "vì sao lỗi cao vậy", {"last_time_from": "2026-10-01",
+                                                                             "last_time_to": "2026-10-31T23:59"})
 check("D-hoi-sau-screen-period", (out["args"].get("from"), out["args"].get("to")) == ("2026-10-01", "2026-10-31"),
       out["args"])
-out = tool_selector._llm_hoi_sau_plan(plan, "vì sao lỗi cao vậy", {})
+out = tool_selector._llm_hoi_sau_plan(plan_khong_khung, "vì sao lỗi cao vậy", {})
 check("D-hoi-sau-no-period", "from" not in out["args"] and "to" not in out["args"], out["args"])
 
 # C: shift key from the verbatim phrase

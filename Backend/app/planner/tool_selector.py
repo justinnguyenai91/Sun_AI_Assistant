@@ -2648,9 +2648,33 @@ def _line_cua_top(t: str, top: Any, fac: Any) -> List[str]:
         return []
     return [ln.upper()]
 
-def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
+def _khung_period(tg: Any) -> Optional[tuple]:
+    """(from, to) of a turn frame's thoi_gian via doi_moc, else None.
+
+    hoi_sau counts production defect / downtime figures, so the frame is
+    resolved with loai_so san_xuat (ontology maps defect to san_xuat).
+    A frame with no usable period (khong_co / khong_ro / loi / unresolvable)
+    yields None and the caller falls back to the table on screen."""
+    if not isinstance(tg, dict) or not tg.get("kieu"):
+        return None
+    if tg.get("kieu") in ("khong_co", "khong_ro") or tg.get("loi"):
+        return None
+    try:
+        from .kieu_thoi_gian import doi_moc
+        _now = gio_vn.bay_gio()
+        _raw = doi_moc(tg, _now.date(), _now, "san_xuat")
+    except Exception:  # noqa: BLE001 - unresolvable frame -> ctx fallback
+        return None
+    if isinstance(_raw, dict) and _raw.get("from") and _raw.get("to"):
+        return str(_raw["from"])[:10], str(_raw["to"])[:10]
+    return None
+
+
+def hoi_sau_plan(user_input: str, ctx: dict, khung: dict | None = None) -> Optional[dict]:
     """Cau hoi sau -> ke hoach tool hoi_sau (kind=data), None = khong phai hoi sau. Thieu line -> 'missing': ['line']
-    (app.py hoi lai); thieu ky de app.py hoi nhu moi cau du lieu (_needs_period_question)."""
+    (app.py hoi lai); thieu ky de app.py hoi nhu moi cau du lieu (_needs_period_question).
+    khung: the turn frame of this follow-up (from the LLM ticket); its thoi_gian is the only source of
+    the period, via doi_moc — the question text is never re-read for a period."""
     import unicodedata
 
     from .scope_filters import is_factory_code
@@ -2658,6 +2682,7 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
     if not _HOI_SAU_RE.search(t):
         return None
+
     if _HOI_SAU_HE_THONG_RE.search(t) and not _ma_line_trong_cau(t):
         # loi cua Sun / may chu -> duong cu (bo chon LLM / chat). Co ma line ("Sun bao loi line FC01") = khong
         # chac la hoi ve he thong -> giu hoi sau nhu 12273de
@@ -2668,18 +2693,22 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
     ctx = ctx if isinstance(ctx, dict) else {}
     raw_ctx_lines = ctx.get("line_codes") or []
     ctx_lines = [str(x).strip().upper() for x in raw_ctx_lines if _ma_ok(str(x or ""))]
-    p = time_expressions.find(t)
-    # Can chu the san xuat: tu line/model/may trong cau, ky ro rang ("loi thang 9/2026"), hoac ngu canh dang loc
+    # KHOAN-BO-DOC-GIO-HOI-SAU (E458): the period comes only from the turn
+    # frame (khung.thoi_gian via doi_moc). A frame period also anchors the
+    # turn, like the old text period did; the text itself is never re-read.
+    _tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    _ky = _khung_period(_tg)
+    # Can chu the san xuat: tu line/model/may trong cau, ky cua khung luot, hoac ngu canh dang loc
     # line (ke ca ma hong -> van hoi lai line). Khong co gi -> duong cu ("tai sao bao loi vay?").
-    if not (_HOI_SAU_CHU_THE_RE.search(t) or p or raw_ctx_lines):
+    if not (_HOI_SAU_CHU_THE_RE.search(t) or _ky or raw_ctx_lines):
         return None
     args: Dict[str, Any] = {"chi_so": chi_so}
     fac = next((x for x in _ten_nha_may_trong(t) if is_factory_code(x)), "")
     fac = fac or str(ctx.get("factory_code") or "").strip().upper()
     if fac and is_factory_code(fac):
         args["factory"] = fac
-    if p:
-        args["from"], args["to"] = p["from"], p["to"]
+    if _ky:
+        args["from"], args["to"] = _ky
     elif ctx.get("last_time_from") and ctx.get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     lines = _ma_line_trong_cau(t)
@@ -3456,7 +3485,10 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
                                                   plan, user_input, ctx)
         return _rp
     if tool == "hoi_sau":
-        return hoi_sau_plan(user_input, ctx) or _llm_hoi_sau_plan(plan, user_input, ctx)
+        # KHOAN-BO-DOC-GIO-HOI-SAU (E458): pass the turn frame (plan khung if
+        # carried, else the turn frame variable set by select before this call).
+        _kh_hs = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+        return hoi_sau_plan(user_input, ctx, _kh_hs) or _llm_hoi_sau_plan(plan, user_input, ctx)
     return None
 
 def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
@@ -3475,13 +3507,20 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
                     break
         if chi_so:
             args["chi_so"] = chi_so
-    # PR-S2 (E39): period from code, same sources as hoi_sau_plan (the question's own period, else the
-    # table on screen); the model's from/to was already dropped in _validate.
+    # PR-S2 (E39) / KHOAN-BO-DOC-GIO-HOI-SAU (E458): period from code, same sources as hoi_sau_plan
+    # (the turn frame's thoi_gian via doi_moc, else the table on screen); the model's from/to was
+    # already dropped in _validate. The plan carries its frame as plan["khung"]; when it does not
+    # (the rule path runs before select attaches it) the turn frame variable holds the same frame.
     args.pop("from", None)
     args.pop("to", None)
-    p = time_expressions.find(q)
-    if p:
-        args["from"], args["to"] = p["from"], p["to"]
+    _kh_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    _tg_llm = _kh_llm.get("thoi_gian") if isinstance(_kh_llm, dict) else None
+    if _tg_llm is None:
+        _kl_llm = khung_luot()
+        _tg_llm = _kl_llm.get("thoi_gian") if isinstance(_kl_llm, dict) else None
+    _ky_llm = _khung_period(_tg_llm)
+    if _ky_llm:
+        args["from"], args["to"] = _ky_llm
     elif (ctx or {}).get("last_time_from") and (ctx or {}).get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     out = {k: v for k, v in plan.items() if k != "missing"}
