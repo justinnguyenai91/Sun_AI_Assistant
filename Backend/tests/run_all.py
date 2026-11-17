@@ -1773,7 +1773,7 @@ UNIT = [
     ("MUSE 3.2 kiểu thời gian: doi_moc tầng 2, 42 kiểm", ["tests/test_kieu_thoi_gian.py"], ""),
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
-    ("TON cuối tháng N: ngay_ten moc=cuoi_ky -> ngày cuối tháng cho kho (ngày chuẩn 17/11/2026)", ["tests/test_cuoi_thang_n.py"], ""),
+    ("TON cuối tháng N: ngay_ten chot=cuoi -> ngày cuối tháng cho kho (ngày chuẩn 17/11/2026)", ["tests/test_cuoi_thang_n.py"], ""),
     ("MUSE 3.2 kiểm khung thời gian: đột biến trên 120 câu YAML", ["tests/test_kiem_khung_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2-R chấp nhận (ATDD): understand_time, cổng, time_window, sản lượng trong ngày, 3 câu thật", ["tests/test_32r_acceptance.py"], ""),
     ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""), 
