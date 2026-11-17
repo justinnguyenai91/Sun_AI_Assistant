@@ -1,0 +1,17 @@
+KHOAN-B4-HISTORY-RONG-SUA (M4) — vong SUA hang B (san pham hong that, KHOANH M3 KHOAN-B4-HISTORY-RONG-KHOANH-V1 da S2 cham DAT). Mot nhom (E84). 0$ (khong doi prompt). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP 6ade258a (da co B53B1-CON-SUA cua ban) + de nay).
+NGUON: /srv/muse/outbox/KHOAN-B4-HISTORY-RONG-KHOANH-V1/XONG.txt (doc truoc — Q1/Q2/Q4).
+LOI: context_manager.recent_turns tra [] ca khi phien moi lan DB tat/loi (hop dong: '[] = selector runs without a window'). turn_record.table_on_screen coi [] la {'found': False} = 'chac chan khong co bang' -> 1B-G2 (tool_selector ~3989) ha about_result thanh chat tran -> mat decision.filters/entity tu ngu canh da luu (test_b53b1 D10-D12: fake [] trung thuc -> HONG; fake nem AttributeError che loi).
+SUA MOT CHO (luat 1B-G1/1B-G2 docstring 'non-list history is uncertain, never a block'): Backend/app/planner/turn_record.py table_on_screen: khi di het cua so ma KHONG gap luot data va KHONG gap luot chan (chat/ask_back/...) — gom ca list rong [] — tra None (chua biet), khong tra {'found': False}. {'found': False, 'last_kind': X} giu nguyen khi gap luot chan. Cap nhat docstring. KHONG sua tool_selector/app.py; KHONG regex/bang moi; khong doc cau.
+TEST (Backend/tests/test_b53b1_ngu_canh.py — file cua ban):
+ - fake Ctx.recent_turns TRA [] trung thuc (bo AttributeError) cho D10-D12: phai DAT sau sua (truoc sua HONG — ghi so).
+ - D13 vi/en/ko: ngu canh da luu TMS + T7-T8 + entity production, history=[], phieu about_result ('giam bao nhieu?' / 'how much did it drop?' / '얼마나 줄었어요?') -> decision.filters TMS T7-T8 + entity production ca 3.
+ - Ca chan duong tinh: history co luot gan nhat la chat (khong data) + phieu about_result -> VAN ha chat (G2 con song).
+ - turn_record don vi: [] -> None; [chi about_result] -> None; [data] -> found; [data, chat] -> {'found': False, 'last_kind': 'chat'}.
+DOT BIEN: (a) tra {'found': False} cho [] -> D10-D13 HONG; (b) tra None cho MOI list (ke ca co luot chat) -> ca chan duong tinh HONG; (c) bo nhanh G2 (tool_selector ~3989, chi trong ban tam) -> ca chan duong tinh HONG. Ghi so SAI tung dot bien.
+GUARD (goc vs patch, khong SAI moi; neu doi ky vong ca nao vi luat [] -> None thi CAN-S2 kem file:dong, KHONG tu doi file ngoai so huu): test_g2_kind_by_context, test_turn_record* (neu co), test_b65_4_tester, test_b65_4c, test_b65_4e, test_e4_phieu, test_e5_phieu, test_select_schema, test_1b_ask_back_unclear, test_b53b2_chi_ra_top, test_b53b2_tester2, test_b53e234_ngu_canh (crash san phan b/c — chay rieng phan con lai), test_dinh_tuyen_chung, test_pr_prompt_build (van tay khong doi). grep Backend/tests 'table_on_screen' -> chay het cac bo co goi.
+FILE SO HUU (ca file, E475): Backend/app/planner/turn_record.py, Backend/tests/test_b53b1_ngu_canh.py. Ngoai -> DUNG, CAN-S2.
+XONG.txt <= 6000 ky tu: file:dong sua; bang ca truoc/sau; dot bien; guard; CAN-S2. Nop 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
