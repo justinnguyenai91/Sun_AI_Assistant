@@ -259,9 +259,9 @@ def p_insights():
         for k, nd in nds.items():
             ghi("mi_%s_%s" % (k, nh), lambda nd=nd, loc=loc: g(nd, loc))
         ghi("mi_none_%s" % nh, lambda loc=loc: g(None, loc))
-    for nh, _v, loc in NGON + [("none", True, None), ("blank", True, " ")]:
-        for q in ("bao nhieu so serial tu 19h04 den 20h04", "can nang tung chiec", "san luong hom nay"):
-            ghi("cccc_%s_%s" % (q[:6].replace(" ", "_"), nh), lambda q=q, loc=loc: ts.tra_loi_chua_co_cong_cu(q, loc))
+    # GS E405: the cccc snapshot entries called the retired
+    # tool_selector.tra_loi_chua_co_cong_cu gate (no production caller);
+    # the function is deleted, so those entries are removed here.
 
 
 # ------------------------------------------------------------------ ca_nhan (ho so ca nhan)
