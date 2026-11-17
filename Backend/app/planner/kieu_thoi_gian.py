@@ -543,7 +543,7 @@ def _chan_so_thang(u: str) -> str:
 
 
 def _la_don_vi_han(u: str) -> bool:
-    return any("\uac00" <= c <= "\ud7a3" for c in u)
+    return any(0xAC00 <= ord(c) <= 0xD7A3 for c in u)
 
 
 def _ngon_ngu_don_vi_nam(u: str) -> str:
