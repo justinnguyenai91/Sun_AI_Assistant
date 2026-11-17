@@ -77,6 +77,7 @@ except ImportError:
 from app.planner import select_schema  # noqa: E402
 from app.planner import ticket_schema  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner.multi_metric import _tool_for_metric  # noqa: E402
 
 fails = 0
 cases = 0
@@ -102,7 +103,7 @@ def schema_cases():
     sc = by.get("scan_count") or {}
     check("(a) scan_count entity is scan_count", sc.get("entity") == "scan_count")
     check("(a) scan_count metrics are the scan keys",
-          [str(m) for m in (sc.get("metrics") or [])] == ["so_serial", "so_luot_quet"])
+          [str(m) for m in (sc.get("metrics") or [])] == ["so_luot_quet"])
     check("(a) scan_count has no group_by", not (sc.get("group_by") or []))
     check("(a) scan_count is in supported_entities", "scan_count" in ts.supported_entities())
     check("(a) select schema enum carries scan_count",
@@ -150,9 +151,18 @@ def validate_cases():
     plan = {"kind": "data", "tool": "scan_count", "entity": "scan_count", "args": {}}
     check("(b) no rule parser rewrites a scan_count plan",
           ts._rule_tool_params(plan, "How many scans at station WS9?", {}) is None)
-    for keys in (["so_serial"], ["so_luot_quet"], ["so_serial", "so_luot_quet"]):
+    # GS E516: scan_count carries scan keys only; a serial-only frame belongs
+    # to dem_serial (tool contracts). The both-keys frame is not pinned here:
+    # _align keeps the plan when any key is covered, while the unique-metric
+    # law names dem_serial for the pair (see the regression checks below).
+    for keys, want in ((["so_serial"], "dem_serial"), (["so_luot_quet"], "scan_count")):
         kept = ts._align_tool_with_frame_metrics(dict(plan), {"chi_so": keys})
-        check("(b) frame metrics %s keep scan_count" % keys, kept.get("tool") == "scan_count")
+        check("(b) frame metrics %s -> %s" % (keys, want), kept.get("tool") == want)
+    pair = ts._unique_metrics_tool({"chi_so": ["so_serial", "so_luot_quet"]})
+    check("(b) unique metrics tool for [so_serial, so_luot_quet] is dem_serial",
+          isinstance(pair, dict) and pair.get("name") == "dem_serial")
+    check("(b) tool for so_luot_quet is scan_count",
+          _tool_for_metric([dict(t) for t in ts.tools()], "so_luot_quet", None) == "scan_count")
 
 
 
