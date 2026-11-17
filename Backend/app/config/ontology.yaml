@@ -1669,8 +1669,8 @@ khung:
         - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
         - {text: "sản lượng theo ca cùng kỳ năm trước", frame: {kieu: ky_lich, nguyen_van: "cùng kỳ năm trước", don_vi: nam, vi_tri: truoc}, contrast: "vi"}
     ngay_ten:
-      # diem_ky: end-of-month marker (optional); the LLM sets cuoi_ky only when the question says the end of month N, and doi_moc reads the closing day for kho only.
-      diem_ky: [cuoi_ky]
+      # chot: end-of-month marker (optional); the LLM sets cuoi only when the question says the end of month N, and doi_moc reads the closing day for kho only.
+      chot: [cuoi]
       nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
       examples:
         - {text: "sản lượng ngày 3 tháng 4 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "ngày 3 tháng 4", ngay_nguyen_van: "ngày 3", thang_nguyen_van: "tháng 4"}}
@@ -1685,9 +1685,9 @@ khung:
         - {text: "2024년 3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "2024년 3월", nam_nguyen_van: "2024년", thang_nguyen_van: "3월"}}
         - {text: "sản lượng tháng 9 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "tháng 9", thang_nguyen_van: "tháng 9"}, contrast: "vi"}
         - {text: "9월 생산 실적", frame: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"}, contrast: "ko"}
-        - {text: "tồn kho cuối tháng 7 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "cuối tháng 7", thang_nguyen_van: "tháng 7", diem_ky: cuoi_ky}}
-        - {text: "inventory at the end of March for the plant", frame: {kieu: ngay_ten, nguyen_van: "at the end of March", thang_nguyen_van: "March", diem_ky: cuoi_ky}}
-        - {text: "6월 말 재고", frame: {kieu: ngay_ten, nguyen_van: "6월 말", thang_nguyen_van: "6월", diem_ky: cuoi_ky}}
+        - {text: "tồn kho cuối tháng 7 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "cuối tháng 7", thang_nguyen_van: "tháng 7", chot: cuoi}}
+        - {text: "inventory at the end of March for the plant", frame: {kieu: ngay_ten, nguyen_van: "at the end of March", thang_nguyen_van: "March", chot: cuoi}}
+        - {text: "6월 말 재고", frame: {kieu: ngay_ten, nguyen_van: "6월 말", thang_nguyen_van: "6월", chot: cuoi}}
     trong_ngay:
       bat_dau: [dau_ca, current_shift, dau_ngay_lam_viec, gio]
       ket_thuc: [bay_gio, het_ca, gio]

@@ -30,7 +30,7 @@ from .sentence_kind import SENTENCE_KINDS
 
 _TIME_FIELDS = (
     "kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van",
-    "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "diem_ky", "bat_dau",
+    "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "chot", "bat_dau",
     "ket_thuc", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van",
     "ca_nguyen_van", "tu_nguyen_van", "den_nguyen_van",
 )
@@ -133,7 +133,7 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
                                     + _tg_day_positions("ca")),
         "thoi_gian_bat_dau": _tg_fields("trong_ngay", "bat_dau"),
         "thoi_gian_ket_thuc": _tg_fields("trong_ngay", "ket_thuc"),
-        "thoi_gian_diem_ky": _tg_fields("ngay_ten", "diem_ky"),
+        "thoi_gian_chot": _tg_fields("ngay_ten", "chot"),
         "nguong_che_do": _dedupe([""] + _str_list(nguong_cfg.get("che_do"))),
         "chua_hieu_loai": _str_list(khung.get("chua_hieu_loai")),
     }
@@ -179,7 +179,7 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
     e = _collect_enums(tools_doc, ontology_doc, live)
     _time_enum_keys = {"don_vi": "thoi_gian_don_vi", "vi_tri": "thoi_gian_vi_tri",
                        "bat_dau": "thoi_gian_bat_dau", "ket_thuc": "thoi_gian_ket_thuc",
-                       "diem_ky": "thoi_gian_diem_ky"}
+                       "chot": "thoi_gian_chot"}
     time_props = {}
     for field in _TIME_FIELDS:
         if field == "kieu":
