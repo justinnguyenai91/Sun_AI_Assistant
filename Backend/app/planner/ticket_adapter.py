@@ -25,6 +25,8 @@ behaviour where the later item overwrites the earlier one.
 import logging
 from typing import Any, Dict, List, Optional
 
+from .time_expressions import safe_log_text
+
 logger = logging.getLogger(__name__)
 
 _TICKET_MARKERS = ("cong_cu", "chi_so", "doi_tuong", "pham_vi")
@@ -191,7 +193,7 @@ def _parse_time_span(text: str) -> Optional[Dict[str, Any]]:
                 return sub
         return None
     except Exception as exc:
-        logger.warning("[TicketAdapter] loi doc cum thoi gian %r: %s", text, exc)
+        logger.warning("[TicketAdapter] loi doc cum thoi gian %r: %s", safe_log_text(text), exc)
         return None
 
 
@@ -255,7 +257,7 @@ def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
                         return cand
         return None
     except Exception as exc:
-        logger.warning("[TicketAdapter] loi dung moc tu_moc tu %r: %s", phrase, exc)
+        logger.warning("[TicketAdapter] loi dung moc tu_moc tu %r: %s", safe_log_text(phrase), exc)
         return None
 
 
@@ -295,7 +297,7 @@ def _khoang_moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
                     return sub
         return None
     except Exception as exc:
-        logger.warning("[TicketAdapter] loi dung moc tu khoang %r: %s", phrase, exc)
+        logger.warning("[TicketAdapter] loi dung moc tu khoang %r: %s", safe_log_text(phrase), exc)
         return None
 
 
@@ -466,7 +468,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                 if sub:
                     out[side] = sub
                 else:
-                    logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, text)
+                    logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, safe_log_text(text))
         if "tu" not in out or "den" not in out:
             moc = _khoang_moc_subframe(flat)
             if moc:

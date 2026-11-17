@@ -47,7 +47,6 @@ import yaml  # noqa: E402
 
 from app.planner import hieu_cau as hc  # noqa: E402
 from app.planner import kieu_thoi_gian as KT  # noqa: E402
-from app.planner import time_understanding as TU  # noqa: E402
 
 VN = timezone(timedelta(hours=7))
 HOM_NAY = date(2026, 10, 21)  # Wednesday, the yaml default context
@@ -211,22 +210,15 @@ def case_prompt():
     from app.planner.domain_registry import get_registry
     doc = getattr(get_registry(), "_doc", None) or {}
     table = (doc.get("khung") or {}).get("thoi_gian_kieu") or {}
-    prompt = TU.build_prompt("san luong", "vi")
-    # The classification rules for the shapes that slipped in round 3.
-    for frag in ("ngay_ten, never ky_lich", "vi_tri=nay", "don_vi=tuan",
-                 "gan_day, so_nguyen_van keeps its unit", "bat_dau=dau_ca ket_thuc=bay_gio",
-                 "bat_dau=gio, copy the whole hour phrase", "vi_tri=truoc_nua"):
-        check("R2 prompt rule present: " + frag, frag in prompt)
-    # Every kind that carries examples has at least one example per language,
-    # and every example text reaches the prompt verbatim.
+    # Every kind that carries examples has at least one example per language.
+    # (The prompt-text checks read time_understanding.build_prompt, removed as
+    # dead code: KHOAN-DON-THOIGIAN-CHET, GS E363.)
     for kind, spec in sorted(table.items()):
         examples = [e for e in (spec.get("examples") or []) if isinstance(e, dict) and e.get("text")]
         if kind in ("khong_co", "khong_ro"):
             continue
         langs = {_lang_of(e["text"]) for e in examples}
         check("R2 kind %s has vi/en/ko examples" % kind, langs == {"vi", "en", "ko"}, langs)
-        for e in examples:
-            check("R2 example reaches prompt (%s)" % kind, e["text"] in prompt, e["text"])
     # The newly taught shapes, one per language: (kind, predicate on the frame).
     shapes = [
         ("absolute day", "ngay_ten", lambda f: "ngay_nguyen_van" in f),
@@ -463,14 +455,6 @@ def case_round3():
     r = _run_frame({"kieu": "ky_lich", "nguyen_van": "hôm qua", "don_vi": "ngay", "vi_tri": "truoc"},
                    "sản lượng lúc 8 giờ hôm qua", {})
     check("R6 lone clock time asks back", isinstance(r, KT.HoiLai), r)
-    # The prompt is assembled from the ontology declaration: its first lines
-    # are exactly khung.thoi_gian_huong_dan, in order (test_bai56 I1 fix).
-    from app.planner.domain_registry import get_registry
-    doc = getattr(get_registry(), "_doc", None) or {}
-    declared = (doc.get("khung") or {}).get("thoi_gian_huong_dan") or []
-    prompt = TU.build_prompt("san luong", "vi")
-    check("R6 prompt instructions come from the ontology",
-          bool(declared) and prompt.startswith("\n".join(str(x) for x in declared)), declared)
 
 
 # ---------------------------------------------------------------- R7: S2 round-3 grading (rejected frame)
