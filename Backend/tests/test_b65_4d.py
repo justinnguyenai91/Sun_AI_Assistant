@@ -10,7 +10,7 @@ B. E4 (chieu duoc hoi bang dang cau hoi, khoa ontology dimensions.*.dang_hoi): a
 C. Nhan gop_y: tin 2 H-437 van gop_y; cau hoi thong tin (gi / nao / chi tiet / co chieu) khong.
 D. Qua /analyze (Groq / planner / Redis / DB gia): E5 -> planner; E4 -> planner co symptom, khong gop_y;
    moi luot luu DUNG 1 cau nguoi dung (nhanh hoi ky, chat, data).
-E. Grep gac: E5 khong viet cung ten nha may; BANG_UU_TIEN co E5; app.py goi ep_khoi_chat mot lan.
+E. Grep guard: E5 never hard-codes a factory name; BANG_UU_TIEN lists E5; app.py calls route_chat_by_ticket( once and never ep_khoi_chat( (dead E5 pin).
 
 Chay: python tests/test_b65_4d.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
@@ -222,11 +222,21 @@ def phan_d():
     check("D1 E5 -> planner (%s %s)" % (code, b.get("intent")), code == 200 and len(Planner.requests) >= 1)
     code, b = ask(client, "cảm ơn nhé", CHAT, "4d2", saved=NC_DJ, bang=bang_loi)
     check("D2 cam on -> chat (%s)" % b.get("intent"), code == 200 and not Planner.requests)
-    code, b = ask(client, "chi tiết là lỗi gì thế ?", AB, "4d3", saved=NC_LOI_HQ, bang=bang_loi)
+    # GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin).
+    # The ticket carries group_by/chieu symptom + chi_so defect_count +
+    # tham_chieu, so E4 demotes it (dimension_not_in_table:symptom) to a data
+    # re-query loi group_by [line, symptom]; the bare ticket below proves the
+    # fields are what demote it, not the question text.
+    d3_ticket = {"kind": "about_result", "args": {"factory": "TMS", "group_by": ["symptom"]},
+                 "khung": {"chi_so": ["defect_count"], "tham_chieu_cau_truoc": True}}
+    code, b = ask(client, "chi tiết là lỗi gì thế ?", d3_ticket, "4d3", saved=NC_LOI_HQ, bang=bang_loi)
     req = json.dumps(Planner.requests, ensure_ascii=False, default=str)
-    check("D3 E4 -> planner co symptom, khong gop_y (%s %s)" % (code, b.get("intent")),
+    check("D3 E4 -> planner with symptom, no gop_y (%s %s)" % (code, b.get("intent")),
           code == 200 and len(Planner.requests) >= 1 and "symptom" in req
           and (b.get("intent") or {}).get("gop_y") is not True and Dem.about == 0)
+    code, b = ask(client, "chi tiết là lỗi gì thế ?", AB, "4d3ctl", saved=NC_LOI_HQ, bang=bang_loi)
+    check("D3ctl bare about_result ticket -> stays about_result, 0 planner (%s %s)" % (code, b.get("intent")),
+          code == 200 and not Planner.requests and Dem.about == 1)
     # E509/E312: gop_y label comes only from the LLM frame (was text cue)
     _, b_ctl = ask(client, TIN_2, AB, "4d4ctl", saved=NC_SX, bang=[{"lineCode": "L1", "qty": 5}])
     code, b = ask(client, TIN_2, {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}, "4d4",
@@ -278,7 +288,9 @@ def phan_e():
     check("E1 E5 co than ham", "_ten_nha_may_re()" in e5 or "_ten_nha_may_trong(" in e5)
     check("E2 E5 khong viet cung TMS / DJVN / FAC01", not re.search(r"TMS|DJVN|FAC01", code))
     check("E3 BANG_UU_TIEN co E5", any(x.get("ma") == "E5" for x in dt.BANG_UU_TIEN))
-    check("E4 app.py goi ep_khoi_chat( mot lan", app_src.count("ep_khoi_chat(") == 1)
+    # GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin).
+    check("E4 app.py calls route_chat_by_ticket( once, never ep_khoi_chat(",
+          app_src.count("route_chat_by_ticket(") == 1 and app_src.count("ep_khoi_chat(") == 0)
     check("E5 save_message role user chi qua co _da_luu_cau",
           all("_da_luu_cau" in app_src[max(0, m.start() - 300):m.start()]
               for m in re.finditer(r'role="user"', app_src)))
