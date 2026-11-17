@@ -1513,10 +1513,10 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         out[khoa] = gia.strip().lower()
-    # TON-CUOI-THANG: moc is the first OPTIONAL listed field — it is only
+    # TON-CUOI-THANG: diem_ky is the first OPTIONAL listed field — it is only
     # present when the question says the end of a month, so a frame without
     # it must not be dropped. Every other listed field stays required.
-    if any(k not in out for k in dac_liet if k != "moc"):
+    if any(k not in out for k in dac_liet if k != "diem_ky"):
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:

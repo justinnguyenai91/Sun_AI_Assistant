@@ -1409,7 +1409,7 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             # still open keeps its current range (cut to today); any other
             # figure kind, a value outside the enum, or a frame naming a
             # specific day ignores the marker and keeps the whole month.
-            if (str(thoi_gian.get("moc") or "").strip().lower() == "cuoi_ky"
+            if (str(thoi_gian.get("diem_ky") or "").strip().lower() == "cuoi_ky"
                     and loai_so == "kho"):
                 cuoi = _ngay_cuoi_thang(thoi_gian, rg)
                 if cuoi is not None and not (rg[0] <= hom_nay <= rg[1]):
