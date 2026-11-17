@@ -1,0 +1,15 @@
+KHOAN-TRAM-CHUNG-PROMPT-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489; huong GS E496). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file (probe tam xoa truoc XONG).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + NAM-TUONG-DOI V2 + de nay).
+BOI CANH: KHOANH M4 (/srv/muse/outbox/KHOAN-TRAM-CHUNG-KHOANH-V1/XONG.txt — S2 tom: tren luot that LLM BO tu loai tran 'ở trạm' / 'at the station' / ko -> doi_tuong=[] -> nhanh E484(b) 'hoi lai dung loai' khong toi duoc). GS E496: code KHONG duoc doc lai cau tho sau LLM de them doi_tuong (E312 Mot bo nao). Huong dung: LLM phai giu tu loai tran trong phieu = LUAT CHUNG trong prompt (tieng Anh, nguon E484), xin DUYET PROMPT + DO 3 ca vi/en/ko. Vong nay CHI chuan bi de vong SUA prompt lam dung 1 lan.
+CAU HOI:
+1) Nguon prompt: luat doi_tuong trong prompt phieu khung nam o dau (file:dong — prompt_spec / ontology mo ta truong doi_tuong / ham dung prompt)? Luat hien tai noi gi ve tu loai tran khong kem ten/ma ('máy' / 'trạm' / 'line' / 'kho' tran)? Co cau nao khien LLM bo tu do (vd 'chi ghi doi tuong cu the')?
+2) Nhap 1 cau luat chung tieng Anh (<= 2 dong, khong vi du rieng cho 'tram'; dang 'a bare object-type word with no name/code is kept as an object entry {type, text} so the server can ask which one') — dat o dung khoi nguon E484; khong them bang tu.
+3) Do do dai: so ky tu prompt truoc/sau bang ham ghim (test_pr_tool_contracts tran 11400, test_scan_count (f) tran 12400, test_pr_prompt_build) — goc va du kien; neu vuot tran thi chi ra cau nao co the rut gon tuong duong (khong xoa luat).
+4) Test ghim prompt se doi (van tay / sha / do dai): liet ke file:ca de vong SUA cap nhat bang commit rieng E300.
+5) Bien the DO du kien (YAML, 3 ca vi/en/ko 'dem serial o tram hom qua TMS' kieu + 3 doi chung: 'kho', 'line' (E484 a ca nha may), 'TMS-022-0001'): viet trong XONG (khong tao file /srv/muse/cau_noi), ky_vong doi_tuong co/khong.
+6) Ko '스테이션' vs _GENERIC_OBJECT_WORD_KO (tool_selector.py ~:885) lech nguon ontology: ghi file:dong de S2 vao no B (KHONG sua).
+FILE SO HUU: khong (chi doc). Khong dung kieu_thoi_gian.py/thoi_gian_ghep.yaml (M4 dang sua).
+XONG.txt: muc 1-6, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
