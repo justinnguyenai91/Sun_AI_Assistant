@@ -530,7 +530,7 @@ _FOLLOWUP_MARK = re.compile(
 # "stock on hand at a point in time, not receipts over a period"), so no period
 # means the CURRENT stock; the handler defaults a missing period to the current
 # month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
-_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report", "inventory"}
+_PERIOD_OPTIONAL_ENTITIES = __import__("app.planner.multi_metric", fromlist=["load_period_optional_entities"]).load_period_optional_entities()  # GS E439: one source, ontology entities.<name>.period_optional (no import line: only this definition line may change here)
 
 
 def _has_period(text: str, strong: bool = False) -> bool:

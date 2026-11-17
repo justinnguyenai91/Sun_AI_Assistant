@@ -236,6 +236,7 @@ entities:
       - 자재수급현황
   inventory:
     canonical: inventory
+    period_optional: true
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
     # Uu tien: "ton tren line" co chu "line" nen bo viet lai de keo sang san luong.
     priority_synonyms:
@@ -394,6 +395,7 @@ entities:
       - schedule
   inbound_delivery:
     canonical: inbound_delivery
+    period_optional: true
     priority_synonyms:
       - hàng đang về
       - hang dang ve
@@ -418,6 +420,7 @@ entities:
       - eta
   maintenance_schedule:
     canonical: maintenance_schedule
+    period_optional: true
     priority_synonyms:
       - lịch bảo trì
       - lich bao tri
@@ -434,6 +437,7 @@ entities:
       - pm sap toi
   inspection_report:
     canonical: inspection_report
+    period_optional: true
     priority_synonyms:
       - biên bản kiểm tra
       - bien ban kiem tra

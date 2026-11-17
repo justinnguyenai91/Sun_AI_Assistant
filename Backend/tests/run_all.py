@@ -1791,6 +1791,7 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: ratchet multi_metric.py khong kien thuc ngon ngu", ["tests/test_multi_metric_ratchet.py"], ""),
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
+    ("KHOAN-TON-MIEN-KY-SUA-V1: ton khong ky mien hoi ky (ontology period_optional, plan_metrics + dong_khung tinh den)", ["tests/test_ton_mien_ky.py"], ""),
     ("KHOAN-MM-TOOL-V1: plan_metrics honours the LLM-chosen tool (1B.5, #3258)", ["tests/test_mm_chosen_tool.py"], ""),
     ("KHOAN-MM-VARIANCE-V1: 13 real variance_qty frames pinned to current law (E279c)", ["tests/test_mm_variance.py"], ""),
     ("KHOAN-MM-TRAN5-V3: data ticket with empty tool, frame metrics spanning tools -> data plan (E298; RED on root until apply round)", ["tests/test_mm_tool_from_frame.py"], ""),
