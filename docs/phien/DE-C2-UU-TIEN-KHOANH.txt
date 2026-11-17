@@ -1,0 +1,13 @@
+KHOAN-C2-UU-TIEN-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP (co B65-KY-VONG-SUA AP) + de nay).
+BOI CANH: vong B65-KY-VONG-SUA cua ban giu do test_b65_4c C2 DTH2.3 (loai D): ky vong about_result + 0 planner; thuc te statistic/src b65-4, planner 1. Khong co luat uu tien giua 'phieu LLM data' va 'bang vua roi' (E4 dinh_tuyen.py ~:66-68 chi ap duong about_result; fake_intent test_dinh_tuyen_chung.py ~:406 tra statistic vo dieu kien).
+CAU HOI (de S2 trinh GS luat):
+1) Cau DTH2.3 nguyen van, ngu canh (history, bang truoc), phieu LLM that se ra gi theo prompt_spec hien hanh (kenh spec; doc luat R* lien quan about_result / follow-up) — probe 0 LLM bang khung tay.
+2) Luat hien hanh lien quan (trich nguyen van + file:dong): 1B.5 'nothing overrides LLM', G2 GS-QUYET-0411.md:139, E4, B65-4 (nguon b65-4). Luat nao dang quyet ca nay? Co mau thuan khong?
+3) Hai phuong an: (P1) giu theo phieu LLM (statistic, planner) -> doi ky vong C2; (P2) about_result thang -> can luat moi o dau (prompt = DUYET PROMPT, hay code = vi pham 1B.5?). Hau qua tung phuong an voi ca C1/C4/C6 dang DAT va test_dinh_tuyen_chung.
+4) De xuat 1 phuong an kem bang chung; test du kien.
+FILE SO HUU: khong (chi doc).
+XONG.txt: muc 1-4, CAN-S2. <= 4000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
