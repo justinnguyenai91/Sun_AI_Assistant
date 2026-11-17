@@ -32,7 +32,6 @@ from app.dw import gio_vn  # noqa: E402
 from app.planner import ten_goi_map as tgm  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
-from app.planner.tool_selector import tra_loi_chua_co_cong_cu as chua_co_cong_cu  # noqa: E402
 
 CSV_PATH = os.path.join(BACKEND, "tests", "fixtures", "muse_q1.csv")
 BAY_GIO = datetime(2026, 10, 15, 3, 30, tzinfo=timezone.utc)   # 10:30 VN thu Nam
@@ -242,9 +241,10 @@ def cham_sun(r):
     ra = "; ".join("%s %s..%s '%s'" % (x["loai"], x.get("from"), x.get("to"), x["text"]) for x in els
                    if x["loai"] != "chia_nhom") or "khong ra moc"
     if doc_khung(cau):
-        if chua_co_cong_cu(cau, "vi"):
-            tg = "KHUNG_CHUA_HO_TRO"
-        elif mocs:
+        # GS E405: the retired tra_loi_chua_co_cong_cu gate (no production
+        # caller) no longer classifies here; a framed question is scored by
+        # its time points alone.
+        if mocs:
             tg = "KHUNG_TRA_SO_CA_NGAY"
         else:
             tg = "KHUNG_KHONG_MOC"
