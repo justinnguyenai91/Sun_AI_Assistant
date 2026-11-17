@@ -29,6 +29,10 @@ from . import time_expressions
 VN = gio_vn.VN
 _GIO_MAC_DINH = "06:00"
 
+# KHOAN-NGAY-TUAN (GS E472 #4): ngay_tuan enum value -> weekday() (Mon=0),
+# from ontology khung.thoi_gian_kieu.ky_lich.ngay_tuan.
+_NGAY_TUAN = {"thu2": 0, "thu3": 1, "thu4": 2, "thu5": 3, "thu6": 4, "thu7": 5, "chu_nhat": 6}
+
 
 class HoiLai(Exception):
     """Khung khong doi duoc thanh moc -> hoi lai, khong nem ngoai le khac ra ngoai doi_moc."""
@@ -1330,7 +1334,8 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
         bat = bg - timedelta(hours=n)
         return _ket_qua(bat.date(), bg.date(), "gan_day:gio", "khung", bat.strftime("%H:%M"), bg.strftime("%H:%M"))
     if don_vi == "ngay":
-        return _ket_qua(hom_nay - timedelta(days=n), hom_nay, "gan_day:ngay", "khung")
+        # GS E472 #2: "N ngay qua / last N days" counts today: today-(n-1)..today.
+        return _ket_qua(hom_nay - timedelta(days=n - 1), hom_nay, "gan_day:ngay", "khung")
     if don_vi == "tuan":
         return _ket_qua(hom_nay - timedelta(weeks=n), hom_nay, "gan_day:tuan", "khung")
     if don_vi == "thang":
@@ -1384,6 +1389,25 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                 return _doi_trong_ngay({"kieu": "trong_ngay", "nguyen_van": thoi_gian.get("nguyen_van"),
                                         "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
                                        hom_nay, bg, lich, cat, nam_thieu)
+            # KHOAN-NGAY-TUAN (GS E472 #4): a tuan frame carrying ngay_tuan
+            # names ONE day of the target calendar week. Runs BEFORE
+            # _la_khoang_dem: the digit inside "thu 7" is a weekday, never
+            # a count. A weekday still ahead of today has no actual data:
+            # the existing future mechanism (HoiLai "tuong_lai", answered
+            # upstream by app._cau_ky_tuong_lai) instead of guessing or
+            # falling back to last week. Today being that weekday resolves
+            # to today itself. Other don_vi / vi_tri values ignore the
+            # field here (hieu_cau drops it for don_vi != tuan).
+            if thoi_gian.get("don_vi") == "tuan":
+                _wd = _NGAY_TUAN.get(str(thoi_gian.get("ngay_tuan") or "").strip().lower())
+                _vt = str(thoi_gian.get("vi_tri") or "").strip()
+                if _wd is not None and _vt in ("truoc", "nay", "sau", "sau_nua"):
+                    _dich = {"truoc": -1, "nay": 0, "sau": 1, "sau_nua": 2}[_vt]
+                    _ngay = (hom_nay - timedelta(days=hom_nay.weekday())
+                             + timedelta(weeks=_dich, days=_wd))
+                    if _ngay > hom_nay:
+                        return HoiLai("tuong_lai")
+                    return _ket_qua(_ngay, _ngay, "ky_lich", "khung")
             if _la_khoang_dem(thoi_gian):
                 return _doi_gan_day({"kieu": "gan_day", "nguyen_van": thoi_gian.get("nguyen_van"),
                                      "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van")},
@@ -1393,6 +1417,11 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                 if rg is None:
                     return HoiLai("ngay_ten_la")
                 return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
+            # KHOAN-NGAY-TUAN (GS E472 #5): a ky_lich period wholly after
+            # today (vi_tri sau/sau_nua) is a future period: no data is
+            # guessed, the existing HoiLai "tuong_lai" mechanism answers.
+            if str(thoi_gian.get("vi_tri") or "").strip() in ("sau", "sau_nua"):
+                return HoiLai("tuong_lai")
             rg = _pham_vi_ky_lich(thoi_gian, hom_nay, cat, nam_thieu)
             if rg is None:
                 return HoiLai("ky_lich_la")

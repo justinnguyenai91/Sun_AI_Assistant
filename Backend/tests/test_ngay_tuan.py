@@ -4,9 +4,12 @@
 Reproduces the bug where "thu 7 tuan truoc" resolves to 7 weeks instead of
 the single Saturday of last week, and pins the expected post-fix behaviour
 (GS E472 #4: new ngay_tuan field on ky_lich, enum thu2..chu_nhat, only with
-don_vi tuan + vi_tri truoc/nay; _la_khoang_dem blocked when the frame
-carries ngay_tuan) plus the anti-overblock guard for real counted spans
-(GS E472 #2: "N ngay qua / last N days" = N days INCLUDING today).
+don_vi tuan + vi_tri truoc/nay/sau/sau_nua; the ngay_tuan branch runs BEFORE
+_la_khoang_dem, so the digit inside "thu 7" is a weekday, never a count)
+plus the anti-overblock guard for real counted spans
+(GS E472 #2: "N ngay qua / last N days" = N days INCLUDING today) and the
+future rule (GS E472 #5 / B4: a weekday still ahead, or a whole period
+with vi_tri sau/sau_nua, is HoiLai "tuong_lai", never guessed data).
 
 Reference day D = 2026-10-13 (Tuesday). Last week is Mon 2026-10-05 ..
 Sun 2026-10-11; this week is Mon 2026-10-12 .. Sun 2026-10-18.
@@ -14,17 +17,22 @@ Sun 2026-10-11; this week is Mon 2026-10-12 .. Sun 2026-10-18.
 Only doi_moc is called, with hand-written tickets and hand-written
 expectations. No find() call, no LLM, no MES, no DB, no network.
 
-Groups: A) bug repro on base (all HONG on base, the DO cases for the fix
-round). B) post-fix ticket shape (ngay_tuan): B1/B2/B3 HONG on base (the
-field does not exist yet, so doi_moc ignores it; they run and fail loudly,
-never skipped); B4 UNDECIDED (CAN-S2, no law yet); B5 regression pins of
+Groups: A) bug repro (all HONG on base). The frames now carry the
+post-fix ticket field ngay_tuan: TAI-HIEN wrote them field-less because
+the field did not exist on base; the fix round teaches the LLM to emit it
+(ontology + schema + examples), so the repro frames carry it, and the
+mutation "drop the ngay_tuan branch" still turns A1-A3/B1-B3 red. B)
+post-fix ticket shape (ngay_tuan): B1/B2/B3 HONG on base; B4 asserts
+HoiLai "tuong_lai" per law B4; B4b pins today-being-that-weekday;
+B6 pins sau/sau_nua as future; B7 pins ngay_tuan dropped on don_vi
+thang; B8/B9 add en/ko week-boundary weekdays; B5 regression pins of
 the current behaviour for bare "thu 7". C) anti-overblock: real counted
 spans must still resolve as gan_day. C1/C2 DAT on base; C3/C4 HONG on
 base only on the range (doi_moc uses today-n, GS #2 decides
 today-(n-1)..today; the kind gan_day:ngay already holds).
 
-Do NOT add this file to run_all.py while it is red on base; the fix round
-adds the one line once it turns green (CAN-S2 for that round).
+The fix round (KHOAN-NGAY-TUAN-SUA-V1-L2) turned this file green and
+added its one line to run_all.py, right after test_ko_buoi_phieu_sua.py.
 
 Run: cd Backend && python3 tests/test_ngay_tuan.py
 """
@@ -45,12 +53,14 @@ LOAI_SO = "san_xuat"  # cat_ky_mo True: open periods are cut at today
 
 # Korean for "last-week Saturday" (\u escapes; no raw Hangul in this file).
 KO_LAST_SATURDAY = "\uc9c0\ub09c\uc8fc \ud1a0\uc694\uc77c"
+KO_LAST_SUNDAY = "\uc9c0\ub09c\uc8fc \uc77c\uc694\uc77c"
 
 SAT_LAST_WEEK = ("2026-10-10", "2026-10-10")
 MON_LAST_WEEK = ("2026-10-05", "2026-10-05")
 SUN_LAST_WEEK = ("2026-10-11", "2026-10-11")
 WEEK_7 = ("2026-08-25", "2026-10-13")  # today minus 7 weeks .. today
 DAYS_3_INCL_TODAY = ("2026-10-11", "2026-10-13")  # GS #2: today-2..today
+LAST_MONTH = ("2026-09-01", "2026-09-30")
 
 COUNTS = {"A": [0, 0], "B": [0, 0], "C": [0, 0]}  # group -> [ok, total]
 FAILURES = []
@@ -86,32 +96,35 @@ def _check(name, group, frame, want, note=""):
             (" " + note) if note else ""))
 
 
-def _undecided(name, group, frame, note):
-    """Run the case, report the actual result, assert nothing.
-
-    Used when no existing open-period law decides the expectation: the
-    case is counted as CAN-S2, never silently skipped and never given an
-    invented expectation.
-    """
+def _check_hoi_lai(name, group, frame, ly_do, note=""):
+    """Assert doi_moc(frame) is HoiLai(ly_do)."""
+    COUNTS[group][1] += 1
     got = KT.doi_moc(frame, D, NOW, LOAI_SO)
-    UNDECIDED.append(name)
-    print("CAN-S2 %s -> %s (%s)" % (name, got, note))
+    ok = type(got).__name__ == "HoiLai" and getattr(got, "ly_do", None) == ly_do
+    if ok:
+        COUNTS[group][0] += 1
+        print("OK   %s -> HoiLai(%s)%s" % (name, ly_do, (" " + note) if note else ""))
+    else:
+        FAILURES.append(name)
+        print("SAI  %s -> %s, want HoiLai(%s)%s" % (name, got, ly_do,
+                                                     (" " + note) if note else ""))
 
 
 def main():
     # ---- Group A: bug repro on base (all HONG on base) ----
     # A1: the named bug. _la_khoang_dem reads the 7 as a count and the
-    # frame goes to gan_day for 7 weeks instead of one day.
+    # frame goes to gan_day for 7 weeks instead of one day. The frame
+    # carries ngay_tuan (post-fix ticket shape; see module docstring).
     _check("A1 vi thu-7-tuan-truoc", "A",
-           _frame("thu 7 tuan truoc", "tuan", "truoc"), SAT_LAST_WEEK,
+           _frame("thu 7 tuan truoc", "tuan", "truoc", "thu7"), SAT_LAST_WEEK,
            "bug: 7 weeks, not 1 day")
     # A2/A3: no digit to misread, so the frame falls through to the whole
     # last week instead of the single Saturday.
     _check("A2 en last-Saturday", "A",
-           _frame("last Saturday", "tuan", "truoc"), SAT_LAST_WEEK,
+           _frame("last Saturday", "tuan", "truoc", "thu7"), SAT_LAST_WEEK,
            "bug: whole last week, not 1 day")
     _check("A3 ko last-Saturday", "A",
-           _frame(KO_LAST_SATURDAY, "tuan", "truoc"), SAT_LAST_WEEK,
+           _frame(KO_LAST_SATURDAY, "tuan", "truoc", "thu7"), SAT_LAST_WEEK,
            "bug: whole last week, not 1 day")
 
     # ---- Group B: post-fix ticket shape (ngay_tuan) ----
@@ -125,13 +138,18 @@ def main():
     _check("B3 tuan-truoc chu-nhat", "B",
            _frame("chu nhat tuan truoc", "tuan", "truoc", "chu_nhat"),
            SUN_LAST_WEEK, "post-fix field, HONG on base")
-    # B4: Friday of THIS week (2026-10-16) is still ahead of D. No existing
-    # open-period law decides a single future weekday: cat_ky_mo only cuts
-    # ranges at today. No expectation is chosen here; S2 must decide
-    # (return 2026-10-16 as-is / ask back / most recent Friday).
-    _undecided("B4 tuan-nay thu6", "B",
-               _frame("thu 6 tuan nay", "tuan", "nay", "thu6"),
-               "future weekday in current week; no law yet")
+    # B4: Friday of THIS week (2026-10-16) is still ahead of D: law B4
+    # (GS E476) says a weekday still ahead is an open period with no
+    # actual data yet -> the existing HoiLai "tuong_lai" mechanism,
+    # never a guessed date and never last week's Friday.
+    _check_hoi_lai("B4 tuan-nay thu6", "B",
+                   _frame("thu 6 tuan nay", "tuan", "nay", "thu6"), "tuong_lai",
+                   "future weekday in current week")
+    # B4b: today (Tuesday) IS the weekday named: the open period is cut
+    # at today, so the day resolves to today itself.
+    _check("B4b tuan-nay thu3 (= hom nay)", "B",
+           _frame("thu 3 tuan nay", "tuan", "nay", "thu3"),
+           ("2026-10-13", "2026-10-13"), "today is that weekday")
     # B5: bare "thu 7" with no week keeps the CURRENT behaviour. The digit
     # 7 is not a configured weekday name, so the frame falls back to the
     # plain calendar day of its vi_tri (yesterday for truoc, today for
@@ -147,6 +165,30 @@ def main():
     _check("B5c thu-bay ngay truoc", "B",
            _frame("thu bay", "ngay", "truoc"), SAT_LAST_WEEK,
            "named-weekday control")
+    # B6: vi_tri sau/sau_nua (GS E472 #5) is a future period: no data is
+    # guessed, the existing HoiLai "tuong_lai" mechanism answers, with
+    # or without ngay_tuan.
+    _check_hoi_lai("B6a tuan-sau thu2", "B",
+                   _frame("thu 2 tuan sau", "tuan", "sau", "thu2"), "tuong_lai",
+                   "next-week weekday is future")
+    _check_hoi_lai("B6b tuan-sau", "B",
+                   _frame("tuan sau", "tuan", "sau"), "tuong_lai",
+                   "next week is future")
+    _check_hoi_lai("B6c thang sau-nua", "B",
+                   _frame("thang sau nua", "thang", "sau_nua"), "tuong_lai",
+                   "month after next is future")
+    # B7: ngay_tuan on a non-tuan unit is dropped (hieu_cau rule): the
+    # frame resolves as a plain last month, never as a weekday of it.
+    _check("B7 ngay_tuan + don_vi thang (bo truong)", "B",
+           _frame("thang truoc", "thang", "truoc", "thu7"), LAST_MONTH,
+           "ngay_tuan dropped, plain last month")
+    # B8/B9: week-boundary weekdays in en/ko (Monday first, Sunday last).
+    _check("B8 en tuan-truoc thu2", "B",
+           _frame("last Monday", "tuan", "truoc", "thu2"),
+           MON_LAST_WEEK, "en week-boundary Monday")
+    _check("B9 ko tuan-truoc chu-nhat", "B",
+           _frame(KO_LAST_SUNDAY, "tuan", "truoc", "chu_nhat"),
+           SUN_LAST_WEEK, "ko week-boundary Sunday")
 
     # ---- Group C: anti-overblock (real counted spans stay gan_day) ----
     _check("C1 7-tuan-truoc", "C",

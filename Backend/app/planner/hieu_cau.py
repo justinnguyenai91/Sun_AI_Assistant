@@ -1479,10 +1479,18 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         out[khoa] = gia.strip().lower()
+    # KHOAN-NGAY-TUAN (GS E472 #4): ngay_tuan only belongs to don_vi tuan;
+    # on any other unit the field is dropped (logged), never guessed, and
+    # the frame itself stays.
+    if "ngay_tuan" in out and out.get("don_vi") != "tuan":
+        logger.info("[HieuCau] bo ngay_tuan: don_vi %s khong phai tuan", out.get("don_vi"))
+        del out["ngay_tuan"]
     # TON-CUOI-THANG: chot is the first OPTIONAL listed field — it is only
     # present when the question says the end of a month, so a frame without
-    # it must not be dropped. Every other listed field stays required.
-    if any(k not in out for k in dac_liet if k != "chot"):
+    # it must not be dropped. ngay_tuan is optional the same way: it only
+    # exists on tuan frames, so a frame without it must not be dropped.
+    # Every other listed field stays required.
+    if any(k not in out for k in dac_liet if k not in ("chot", "ngay_tuan")):
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:
@@ -1527,7 +1535,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
     return out
 
 
-_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
+_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri", "ngay_tuan")
 
 
 def _fold_enum(value: Any) -> Any:
@@ -1553,10 +1561,12 @@ def _fold_frame_enums(frame: Any) -> Any:
 
 
 def _has_stray_digits(frame: Any) -> bool:
-    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5)."""
+    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5).
+    Enum keys are ontology codes, never user text: their digits (ngay_tuan thu2..thu7) are part
+    of the code, so they are exempt like the verbatim spans."""
     if isinstance(frame, dict):
         for key, val in frame.items():
-            if key.endswith("nguyen_van"):
+            if key.endswith("nguyen_van") or key in _ENUM_KEYS:
                 continue
             if isinstance(val, str) and any(c.isdigit() for c in val):
                 return True
