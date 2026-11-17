@@ -1372,6 +1372,49 @@ def _tool_from_frame_metrics(frame: Any) -> Optional[dict]:
     return tool_by_name(names[0])
 
 
+def _generic_frame_objects(frame: Any) -> List[dict]:
+    """Frame doi_tuong items that name no specific object (GS E136).
+
+    The E136 rewrite keeps the generic phrase in the frame of a du_lieu
+    ticket, but a hoi_lai ticket already had it dropped from the frame, so
+    this is empty there and for tickets that named no object at all.
+    """
+    if not isinstance(frame, dict):
+        return []
+    try:
+        from . import hieu_cau as _hc
+    except Exception:  # noqa: BLE001 - no generic-object rule -> no item counts
+        return []
+    out = []
+    for _it in frame.get("doi_tuong") or []:
+        try:
+            if isinstance(_it, dict) and _hc._is_generic_object(_it):
+                out.append(_it)
+        except Exception:  # noqa: BLE001 - unreadable item -> not generic
+            continue
+    return out
+
+
+def _is_bare_generic_object(item: dict) -> bool:
+    """A generic object phrase made ONLY of type words (GS E484 (a)).
+
+    _is_generic_object also accepts a type word with a determiner or count
+    word ("tram nay", "this machine"): that phrase still points at one
+    specific object, so asking back stays right. A bare type word ("kho",
+    "line") points at nothing, so the slot is vacuous. Determiner words
+    come from ontology khung.object_reference_words, never hardcoded here.
+    """
+    try:
+        from . import hieu_cau as _hc
+    except Exception:  # noqa: BLE001 - no reference words -> not bare
+        return False
+    _refs = _hc._reference_words()
+    for _tok in _hc._fold_word(item.get("nguyen_van")).split():
+        if _tok in _refs or _tok.isdigit():
+            return False
+    return True
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1500,7 +1543,30 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # that re-ran a query is recorded as data), as long as the window still holds a
             # chat turn and the system is not itself waiting for a topic.
             return {"kind": "chat"}
-        if not (_ct and _cm and all(m in _req for m in _cm)):
+        _gen = _generic_frame_objects(_dk)
+        _drop = False
+        if _ct and _cm and set(_cm) <= {"doi_tuong"}:
+            _gk = {str(_g.get("loai") or "").strip().lower() for _g in _gen}
+            _covered = any(
+                _k in _REQ_ONE_ITEM_KINDS.get(_r, (_r,)) for _r in _req for _k in _gk)
+            if _gen and not _covered and all(_is_bare_generic_object(_g) for _g in _gen):
+                # GS E484 (a): the ticket's object is only a bare type word and
+                # the tool requires no object of that kind (tools.yaml
+                # requires_one, expanded by _REQ_ONE_ITEM_KINDS): drop the
+                # object and run the tool factory-wide; the data checks below
+                # decide the plan, and the factory in args marks its scope.
+                logger.info("[Schema] generic object dropped, %s runs factory-wide", _ct["name"])
+                obj = dict(obj, missing=[])
+                _drop = True
+            elif _req:
+                # GS E484 (b): the tool requires one object of a kind this
+                # generic phrase belongs to, or the ticket names no object at
+                # all: ask back for the tool's requires_one key, never a bare
+                # topic. The decidable cases above already fell through to the
+                # data checks as a data plan missing that key.
+                logger.info("[Schema] generic object for %s -> clarify %s", _ct["name"], ",".join(_req))
+                return {"kind": "clarify", "missing": list(_req)}
+        if not _drop and not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
         kind = "data"
     spec = _spec_phep_tinh(obj.get("phep_tinh")) if kind != "chat" else None
