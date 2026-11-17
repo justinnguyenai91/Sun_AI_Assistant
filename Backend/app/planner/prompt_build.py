@@ -217,13 +217,15 @@ def _flat_time_example(frame: Any) -> Any:
     the spec-mode model must answer in: nested ngay/moc descriptors move
     to the shared flat fields, and khoang endpoints keep only their
     verbatim span (the adapter re-parses each span with the existing time
-    engine). Legacy frames are never shown in spec mode, so the model is
+    engine). A string diem_ky passes through unchanged; the nested moc
+    descriptor of tu_moc_den_nay is still flattened into its own fields.
+    Legacy frames are never shown in spec mode, so the model is
     not taught a shape the ticket schema forbids."""
     if not isinstance(frame, dict):
         return frame
     out: Dict[str, Any] = {}
     for key in ("kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van",
-                "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van",
+                "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "diem_ky",
                 "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van",
                 "gio_ket_thuc_nguyen_van", "ca_nguyen_van"):
         if frame.get(key):
@@ -246,7 +248,10 @@ def _flat_time_example(frame: Any) -> Any:
 def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
     """Generated time_examples section: the ontology time examples, one per
     kind, as 'text -> flat ticket time fields' (the shape the spec-mode
-    schema enforces; the legacy nested shape stays in the legacy prompt)."""
+    schema enforces; the legacy nested shape stays in the legacy prompt).
+    When a kind's first example carries no diem_ky but a later example of
+    the same kind does, that first diem_ky example is appended right after
+    it, so the model sees the field in use; kinds without one are unchanged."""
     doc = _real_ontology_doc() if ontology_doc is None else ontology_doc
     bang = ((doc.get("khung") or {}).get("thoi_gian_kieu") or {}) if isinstance(doc, dict) else {}
     if not isinstance(bang, dict):
@@ -264,10 +269,20 @@ def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
                         contrast_order.append(key)
                     contrast_groups[key].append("%s -> %s" % (ex["text"], json.dumps(_flat_time_example(ex["frame"]), ensure_ascii=False)))
     for _kieu, dac in bang.items():
-        for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
+        examples = (dac.get("examples") or []) if isinstance(dac, dict) else []
+        first_flat = None
+        for ex in examples:
             if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
-                lines.append("%s -> %s" % (ex["text"], json.dumps(_flat_time_example(ex["frame"]), ensure_ascii=False)))
+                first_flat = _flat_time_example(ex["frame"])
+                lines.append("%s -> %s" % (ex["text"], json.dumps(first_flat, ensure_ascii=False)))
                 break
+        if first_flat is not None and "diem_ky" not in first_flat:
+            for ex in examples:
+                if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
+                    flat = _flat_time_example(ex["frame"])
+                    if "diem_ky" in flat:
+                        lines.append("%s -> %s" % (ex["text"], json.dumps(flat, ensure_ascii=False)))
+                        break
     if contrast_order:
         lines.append("Contrast examples:")
         for key in contrast_order:
