@@ -1,0 +1,13 @@
+KHOAN-A2-TIEN-TO-MAY-KHOANH (M3) — vong KHOANH, GS E454 (2) DUYET. Mot nhom (E84). 0$ (khong DO, khong LLM that), KHONG SUA FILE SAN PHAM.
+GOC: muse/M3-TICHHOP song (f3464385 luc viet de = da co KO-TACH-TOKEN cua M4 + LOP-CHAN-SUA cua ban) + de nay.
+SU KIEN (E424 / E296, ghi 17/11 09:57): cong E296 `_drop_fabricated_ticket_spans` (Backend/app/planner/tool_selector.py:3316 tren goc) chi kiem span phieu co xuat hien lien mach trong cau (_contains_tokens). Span la TAP CON / TIEN TO cua ten trong cau van qua: cau noi "Solder Printer 2", phieu ghi may "Solder" -> giu, roi phan giai catalogue co the ra may khac / nhieu may. Nguoc lai cau "Solder" ma phieu ghi "Solder Printer 2" thi da bi bo (dung).
+MUC TIEU: KHOANH bang chung, khong sua. Tra loi (file:dong + probe):
+1) Phieu that: tim trong luot that / ket_qua DO cu (/srv/muse/cau_noi/ket_qua/*/luot.jsonl, chi doc) cac luot dem_serial co span may/tram ngan hon cum ten trong cau (tap con / tien to). Dem so ca, ghi id luot + cau + span phieu + may phan giai ra. Khong co ca that -> noi ro "0 ca that" va dung ca dung tay, ghi la ca dung tay.
+2) Sau cong E296, span "Solder" duoc phan giai the nao (ten_goi_map / catalogue / resolve): ra 1 may dung, 1 may sai, nhieu may, hay hoi lai? Chi ra file:dong tung buoc. Catalogue TMS/DJVN co bao nhieu ten la tien to cua ten khac (vd "Solder Printer" vs "Solder Printer 2", "Camera Tester" vs "Camera Tester 2") — lay tu file danh muc trong repo/stub, khong goi MES that.
+3) Phan loai: lo la o cong E296 (nen doi "lien mach" thanh "khop tron cum ten cua cau"?) hay o phan giai catalogue (tien to -> phai hoi lai khi nhieu ung vien)? Moi phuong an: anh huong vi/en/ko, tieu tu Han dinh (KO-TACH-TOKEN), ma Latin dinh (LOP-CHAN-SUA), so test dang ghim se doi.
+4) De xuat vong SUA: 1 phuong an + ly do, FILE SO HUU, test du kien (ca + dot bien), guard can chay (test_drop_fabricated_latin_hangul, test_ko_ma_latin_lop_chan, b98, E296 suites).
+NGUYEN TAC (E312): khong regex doc cau tho, khong danh sach ten cung; neu can thi lay tu catalogue/ten_goi_map (mot nguon).
+CAM SUA: moi file san pham (vong chi doc). Chi tao probe/test tam trong ws, ghi duong dan trong XONG. Stub MES/catalogue, khong khoa that, khong chep du lieu that ra ngoai ws.
+XONG.txt: bang 1-4 kem file:dong; so ca that; khuyen nghi; FILE SO HUU vong SUA; CAN-S2 neu thieu du kien.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
