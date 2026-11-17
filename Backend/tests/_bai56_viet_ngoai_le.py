@@ -175,7 +175,8 @@ VIET_NGOAI_LE = {
     # B109C: +5 counted Vietnamese labels added to columns._NHAN (the 7 new
     # tuples add only 5 counted strings: quarter/year labels are below the
     # counting threshold, so they do not change this count).
-    ('app/columns.py', '<module>'): (60, 'NHAN'),
+    # GS E452 hotfix 4: +2 serial count labels ('Dòng nhập tay', 'Số lượt quét'), vi part of full vi/en/ko tuples.
+    ('app/columns.py', '<module>'): (62, 'NHAN'),
     ('app/dw/bat_thuong.py', '<module>'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', '_go_live_sql'): (1, 'LOG'),
     ('app/dw/bat_thuong.py', '_lit'): (1, 'LOG'),

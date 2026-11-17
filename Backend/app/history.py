@@ -95,12 +95,13 @@ def _turn_locale(response_json: Any, question: Any, conv_locale: Any) -> str:
     English labels. The locale stored with the turn (B112) wins; a message stored without it gets the locale
     /analyze computed for that question (locale_detect.effective_locale, same call as when answering, with the
     conversation locale as the previous turn's)."""
+    from app.ai import khung_tra_loi as ktl
     from app.locale_detect import effective_locale
 
     resp = response_json if isinstance(response_json, dict) else {}
-    stored = str(resp.get("locale") or "").strip().lower()
-    if stored in ("vi", "en", "ko"):
-        return stored
+    stored = str(resp.get("locale") or "").strip()
+    if stored:  # BAI 56 H1: the one locale normaliser decides, no local comparison
+        return ktl.MA_NGON_NGU[ktl.ngon_ngu(stored)]
     conv_loc = str(conv_locale or "").strip().lower() or None
     return effective_locale(str(question or ""), conv_loc or "vi", conv_loc)
 
