@@ -1,0 +1,9 @@
+KHOAN-DINH-TUYEN-KY-VONG-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+BOI CANH: KHOANH GUARD-DO-SAN cua ban xep test_dinh_tuyen_chung ~20 ca loai A (C2,C3,C5,C7,C8 ha about_result; D9-D13,F2*,F3* 'router nhu cu'; E5,E6,F11,F11b pin so lan goi; H1,H11 NHOM 8->9). GS E500 lam mau: ca A sua bang PATCH RIENG E300, ghi truoc/sau tung ca + ma luat. Vong nay chuan bi bang de GS duyet MOT LAN.
+VIEC: moi ca A: ten ca + test:dong; ky vong cu (nguyen van); ky vong moi de xuat (hanh vi dau ra, khong pin so lan goi ham); ma luat/nguon (GS-QUYET-0411.md:dong, G1/G2, LUAT-TOM-TAT, ra_soat.py:dong); bang chung hanh vi hien tai (probe 0 LLM, stub groq). Ca nao khong tim duoc luat -> D (khong de xuat). Ca +1 lech stub/S2: tach ro.
+FILE SO HUU: khong (chi doc). Can moi truong day du -> ghi CAN-S2, S2 chay .venv.
+XONG.txt: bang (ca | dong | cu | moi | luat | bang chung | A/D), CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
