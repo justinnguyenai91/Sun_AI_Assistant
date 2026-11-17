@@ -1,0 +1,14 @@
+KHOAN-TON-CUOI-THANG-SUA (M2) — vong SUA 3 (nho) sau cham V3 (S2 17/11, GS E472). Mot nhom (E84). 0$ (S2 DO sau).
+GOC: <S2 dien luc giao> (= goc V3 bd5df18e + patch V3 cua ban 332ac7e5 + de nay).
+CHAM V3: DO that s2-m2-toncuoithang-v3-do-1711 (332ac7e5, 0.009$) DAT 5/5 — vi/en/ko 2026-10-31, dec 2025-12-31, san_luong ca thang 10. Prompt chi khac diem_ky (schema x2 + required x2 + 1 vi du "ton kho cuoi thang 7 cua nha may"). Giu nguyen moi thu nay.
+CON 1 VIEC (GS E472): legacy prompt 12404 > tran 12400 (test_scan_count_llm_tool.py:192, GS E69). KHONG nang tran, KHONG sua file test do. Viet gon >= 4 ky tu de legacy <= 12400 (nen <= 12396 cho du):
+ - Uu tien bo chu thua trong phan BAN SO HUU (mo ta/comment ontology ngay_ten.diem_ky va khoi ngay_ten, mo_ta truong lien quan) — chi ra doan nao duoc render vao legacy, tung doan truoc/sau (so ky tu).
+ - Hoac ten truong ngan hon (vd 'chot') o MOI cho — chi khi bo chu thua khong du; ghi ly do. diem_ky van la 1 truong duy nhat (GS E469).
+ - KHONG doi vi du da render, KHONG doi cau chu cua kieu/truong khac ngoai khoi ngay_ten, KHONG doi prompt_spec.yaml.
+DO DAI do bang HAM TEST GHIM (GS E472 #8: cung ham test_scan_count_llm_tool/test_pr_prompt_build/test_1b3 C2 dung), khong do tay. Ghi: legacy truoc/sau, time_examples, spec, schema, DESC.
+FILE SO HUU: nhu V3 (ontology khoi thoi_gian_kieu.ngay_ten, kieu_thoi_gian, ticket_adapter, hieu_cau, ticket_schema CHI diem_ky, prompt_build CHI _flat_time_example/chon vi du, test_cuoi_thang_n/test_ticket_schema/test_pr_prompt_build). KHONG tool_selector.py (M1), dem_serial_service.py (M3), app.py, cho_bo_sung.py, test_scan_count_llm_tool.py. Ngoai danh sach -> DUNG, CAN-S2.
+TEST: test_scan_count_llm_tool (f) phai DAT 38/38 tren patch (goc V3 HONG 1/38); test_cuoi_thang_n / test_ticket_schema / test_pr_prompt_build giu DAT; neu doi ten truong thi cap nhat test + 3 dot bien V3 van bat.
+GUARD (goc vs patch, cung lenh): test_scan_count_llm_tool, test_cuoi_thang_n, test_ticket_schema, test_pr_prompt_build, test_hieu_cau_thoi_gian*, test_kieu_thoi_gian*, test_select_schema*, test_1b3_one_turn (neu chay duoc).
+XONG.txt: file:dong da sua; legacy truoc/sau bang ham ghim; guard; CAN-S2. S2 DO lai + DUYET PROMPT.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
