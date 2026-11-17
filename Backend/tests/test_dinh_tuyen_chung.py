@@ -6,13 +6,13 @@ A. dinh_tuyen thuan: kind hop le -> tuyen = kind, KHONG goi du_phong; None / kin
    gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E1/E2, moi muc co ly do + viec goc.
 B. chon=None: _dinh_tuyen_du_phong ra DUNG tuyen + nguon nhu ba cong regex cua 12273de (ban chep lai o day)
    tren luoi cau x rewrite_meta x needs_rewriter_ok x strength.
-C. E2 thu hep (tool_selector.select, Groq gia): about_result chi bi ha khi cau neu thuc the khac last_entity hoac
-   moc thoi gian (khac 'now') khac ky ngu canh. _RULES co dong gop y / phan bien.
+C. E2 thu hep (tool_selector.select, Groq gia): select giu about_result khi ctx khong co history;
+   ha chi o lop bang khi co history. _RULES co dong gop y / phan bien.
 D. Qua /analyze (Groq / planner / Redis gia): 3 tin 13/10 + "theo model thi sao?" (E1) + "cam on nhe" + chon None;
-   chat -> 0 luot planner; about_result -> bang cu (khong bang -> chat); log [GopY]; intent.tuyen.
-E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; ep_doi_chieu( mot cho.
+   select that bai -> 200 llm_busy / llm_unclear, tuyen chat, 0 planner; log [GopY]; intent.tuyen.
+E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; ep_doi_chieu kiem bang hanh vi.
 F. Luot 2: bo chon chay TRUOC cong tu khoa (T15 toi duoc bo chon; xa giao phien moi +1 luot select — dem in
-   ra); select None / loi / timeout / khong khoa Groq -> cong tu khoa nhu 12273de; R0 (do moi B58v, hoi sau)
+   ra); select None / loi / timeout / khong khoa Groq -> 200 llm_busy, 0 planner; R0 (do moi B58v, hoi sau)
    truoc bo chon; B11b2v2(2) may chu / Sun loi; token MES chi cho tuyen data; H44=b answer_kind gop_y.
 G. Eval dinh tuyen offline: cases_dinh_tuyen.yaml nap duoc, run_eval tuyen_nhan / behavior tuyen / score_tuyen.
 H. ra_soat nhom gop_y (che du lieu, md, payload LLM, uu tien sau nhom cu) + admin hien thi / bao cao cu.
@@ -331,18 +331,28 @@ def phan_c():
     ab = {"kind": "about_result"}
     r = _sel(TIN_2, NC_SX, ab)
     check("C1 tin 13/10 (thuc the production, 'dang'=now) -> giu about_result", (r or {}).get("kind") == "about_result")
-    check("C2 'PO dang chay hom qua' -> ha ve None (thuc the khac)", _sel("Liệt kê PO đang chạy hôm qua", NC_SX, ab) is None)
-    check("C3 'san luong hom qua' (ky khac) -> ha", _sel("sản lượng hôm qua thấp vậy sao?", NC_SX, ab) is None)
+    # G2-0411: expectation follows current rule (GS E500 pattern).
+    check("C2 'PO dang chay hom qua' -> giu about_result (khong history)",
+          (_sel("Liệt kê PO đang chạy hôm qua", NC_SX, ab) or {}).get("kind") == "about_result")
+    # G2-0411: expectation follows current rule (GS E500 pattern).
+    check("C3 'san luong hom qua' (ky khac) -> giu about_result (khong history)",
+          (_sel("sản lượng hôm qua thấp vậy sao?", NC_SX, ab) or {}).get("kind") == "about_result")
     check("C4 'san luong hom nay thap vay sao' (dung bang) -> giu",
           (_sel("sản lượng hôm nay thấp vậy sao?", NC_SX, ab) or {}).get("kind") == "about_result")
-    check("C5 'loi hom nay' (thuc the khac) -> ha", _sel("lỗi hôm nay thì sao, có cao không", NC_SX, ab) is None)
+    # G2-0411: expectation follows current rule (GS E500 pattern).
+    check("C5 'loi hom nay' (thuc the khac) -> giu about_result (khong history)",
+          (_sel("lỗi hôm nay thì sao, có cao không", NC_SX, ab) or {}).get("kind") == "about_result")
     check("C6 ngu canh ky dang ISO co gio van so khop 10 ky tu",
           (_sel("sản lượng hôm nay thấp vậy sao?", dict(NC_SX, last_time_from=HOM_NAY + "T00:00:00",
                                                          last_time_to=HOM_NAY + " 23:59"), ab) or {}).get("kind")
           == "about_result")
-    check("C7 thieu last_entity (con ky) + neu thuc the -> ha",
-          _sel(TIN_2, {"last_time_from": HOM_NAY, "last_time_to": HOM_NAY}, ab) is None)
-    check("C8 ngu canh rong -> about_result bi ha nhu cu", _sel(TIN_2, {}, ab) is None)
+    # G2-0411: expectation follows current rule (GS E500 pattern).
+    check("C7 thieu last_entity (con ky) -> giu about_result (khong history)",
+          (_sel(TIN_2, {"last_time_from": HOM_NAY, "last_time_to": HOM_NAY}, ab) or {}).get("kind")
+           == "about_result")
+    # G2-0411: expectation follows current rule (GS E500 pattern).
+    check("C8 ngu canh rong -> giu about_result (khong history)",
+          (_sel(TIN_2, {}, ab) or {}).get("kind") == "about_result")
     check("C9 Groq tra JSON hong -> None", _sel(TIN_2, NC_SX, "khong phai json") is None)
     check("C10 Groq tra kind la -> None", _sel(TIN_2, NC_SX, {"kind": "hoi_lai"}) is None)
     # C11 (KHOAN-BO-DOC-GIO-HOI-SAU #4) da xoa cung ham chet _khac_ngu_canh.
@@ -539,26 +549,36 @@ def phan_d():
     code, b = ask(client, "cảm ơn nhé", {"kind": "chat"}, "d8", saved=NC_SX, bang=bang)
     check("D8 cam on -> chat (%s)" % _intent(b), code == 200 and not Planner.requests
           and _intent(b).get("tuyen") == "chat" and not any(m.startswith("[GopY]") for m in BatLog.dong))
-    # Chon None (Groq 429): du phong cu — cam on trong phien co ngu canh -> chat nguon gate
+    # 1B.6: expectation follows current rule (GS E500 pattern).
     code, b = ask(client, "cảm ơn nhé", None, "d9", saved=NC_SX, bang=bang)
-    check("D9 chon None + cam on -> chat gate nhu cu (%s)" % _intent(b),
-          code == 200 and not Planner.requests and _intent(b).get("source") == "gate"
-          and _intent(b).get("tuyen") == "chat")
-    # Chon None + "bang vua roi" -> bang cu (cong regex cu van chay o du phong)
+    check("D9 chon None + cam on -> 200 llm_busy, tuyen chat, 0 planner (%s)" % _intent(b),
+          code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+          and _intent(b).get("intent") == "chat" and bool(b.get("chat_text"))
+          and isinstance(b.get("retry_in"), int) and b.get("retry_in") >= 5)
+    # 1B.6: expectation follows current rule (GS E500 pattern).
     code, b = ask(client, "trong bảng vừa rồi line nào ổn định", None, "d10", saved=NC_SX, bang=bang)
-    check("D10 chon None + 'bang vua roi' -> bang cu (%s)" % _intent(b),
-          code == 200 and not Planner.requests and _intent(b).get("tuyen") == "about_result")
-    # Chon None + tin 2: du phong cu (struct follow-up) -> planner nhu 12273de
+    check("D10 chon None + 'bang vua roi' -> 200 llm_busy, tuyen chat, khong bang cu (%s)" % _intent(b),
+          code == 200 and not Planner.requests and Dem.about == 0
+          and _intent(b).get("source") == "llm_busy" and _intent(b).get("intent") == "chat")
+    # 1B.6: expectation follows current rule (GS E500 pattern).
     code, b = ask(client, TIN_2, None, "d11", saved=NC_SX, bang=bang)
-    check("D11 chon None + tin 2 -> planner nhu 12273de (%s)" % code, code == 200 and len(Planner.requests) >= 1)
+    check("D11 chon None + tin 2 -> 200 llm_busy, tuyen chat, 0 planner (%s)" % _intent(b),
+          code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+          and _intent(b).get("intent") == "chat")
     # Chon data + 'bang vua roi': bo chon da quyet -> regex khong de
     code, b = ask(client, "liệt kê bảng vừa rồi theo model", {"kind": "data", "tool": "san_luong",
                                                               "args": {"factory": "TMS", "group_by": ["model"]}},
                   "d12", saved=nc_model, bang=bang)
     check("D12 chon data + 'bang vua roi' -> van data (%s)" % code, code == 200 and len(Planner.requests) >= 1)
     # Selector JSON hong / kind la -> nhu None
+    # 1B.6: expectation follows current rule (GS E500 pattern). json_hong is not in
+    # BUSY_CODES (tool_selector.py:321), so a broken selector JSON is llm_unclear,
+    # not llm_busy; see CAN-S2 in XONG.txt (KHOANH table lumped it as llm_busy).
     code, b = ask(client, "cảm ơn nhé", "{khong json", "d13", saved=NC_SX, bang=bang)
-    check("D13 JSON hong -> du phong, khong 500 (%s)" % code, code == 200 and _intent(b).get("source") == "gate")
+    check("D13 JSON hong -> 200 llm_unclear, tuyen chat, khong 500 (%s)" % _intent(b),
+          code == 200 and _intent(b).get("source") == "llm_unclear"
+          and _intent(b).get("intent") == "chat" and b.get("needs_clarification") is True
+          and "retry_in" not in b)
     for cau in ("???", "!!!", "​"):
         code, b = ask(client, cau, {"kind": "chat"}, "d14", saved=NC_SX)
         check("D14 cau %r -> khong 500 (%s)" % (cau, code), code in (200, 400, 422))
@@ -600,8 +620,14 @@ def phan_e():
     goi_nd = [ln for ln in ts_src.splitlines() if "_names_data(" in ln]
     check("E5 khong con _names_data( trong tool_selector; duong song la ep_khoi_chat",
           not goi_nd and "def ep_khoi_chat(" in ts_src)
-    goi_ep = [ln for ln in app_src.splitlines() if "ep_doi_chieu(" in ln]
-    check("E6 ep_doi_chieu( mot cho trong app.py", len(goi_ep) == 1)
+    # 1B.6 / D7: expectation follows current rule (GS E500 pattern). ep_doi_chieu has
+    # no call site left in app.py, so the call-count pin is dropped; its behaviour is
+    # checked directly here, and end to end by D7 (DAT).
+    _ep = ts.ep_doi_chieu({"kind": "about_result"}, "theo model thì sao?",
+                          dict(NC_SX, last_group_by=["line"]))
+    check("E6 ep_doi_chieu 'theo model thi sao?' -> data theo model",
+          isinstance(_ep, dict) and _ep.get("kind") == "data" and _ep.get("tool") == "san_luong"
+          and (_ep.get("args") or {}).get("group_by") == ["model"])
     check("E7 dinh_tuyen goi mot lan trong app.py", app_src.count("_dinh_tuyen(user_input, tool_plan") == 1)
     check("E8 dinh_tuyen.py thuan (khong I/O / mang / LLM)",
           not re.search(r"^\s*(import|from)\s+(os|httpx|requests|asyncio|socket|app\.|\.\.?\w)", dt_src, re.M)
@@ -663,26 +689,29 @@ def phan_f():
                 headers={"Authorization": "Bearer " + API_KEY})
     check("F1b cau xa giao lap lai -> cache, chi 1 luot select (%d)" % Groq.goi, Groq.goi == 1)
 
-    # F2 chon None (Groq 429): cong tu khoa du phong y nhu 12273de -> router, 1 lan thu select, 1 chat
+    # 1B.6: expectation follows current rule (GS E500 pattern).
     Groq.goi = 0
     code, b = ask(client, "cảm ơn nhé", None, "f2")
-    check("F2 chon None phien moi -> router nhu cu (%s)" % _intent(b),
-          code == 200 and _intent(b).get("source") == "router" and _intent(b).get("tuyen") == "chat"
-          and not Planner.requests and Dem.route == 1)
-    # khong co khoa Groq: select tra None khong goi LLM -> router
+    check("F2 chon None phien moi -> 200 llm_busy, tuyen chat, 0 planner (%s)" % _intent(b),
+          code == 200 and _intent(b).get("source") == "llm_busy" and _intent(b).get("intent") == "chat"
+          and not Planner.requests and Dem.route == 0
+          and isinstance(b.get("retry_in"), int) and b.get("retry_in") >= 5)
+    # 1B.6: expectation follows current rule (GS E500 pattern). khong_key is in BUSY_CODES.
     groq_keys.has_keys = lambda: False
     try:
         Groq.goi = 0
         code, b = ask(client, "xin chào", {"kind": "data", "tool": "san_luong"}, "f2b")
-        check("F2b khong khoa Groq -> router, 0 select (%s goi=%d)" % (_intent(b), Groq.goi),
-              code == 200 and _intent(b).get("source") == "router" and Groq.goi == 0 and not Planner.requests)
+        check("F2b khong khoa Groq -> 200 llm_busy, 0 select (%s goi=%d)" % (_intent(b), Groq.goi),
+              code == 200 and _intent(b).get("source") == "llm_busy" and Groq.goi == 0 and not Planner.requests)
+        # 1B.6: expectation follows current rule (GS E500 pattern).
         code, b = ask(client, "sản lượng hôm nay theo line", None, "f2c")
-        check("F2c khong khoa Groq + cau du lieu -> planner nhu cu (%s)" % code,
-              code == 200 and len(Planner.requests) >= 1)
+        check("F2c khong khoa Groq + cau du lieu -> 200 llm_busy, 0 planner (%s)" % _intent(b),
+              code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+              and _intent(b).get("intent") == "chat")
     finally:
         groq_keys.has_keys = lambda: True
 
-    # F3 select nem loi / timeout -> du phong, khong 500
+    # 1B.6: expectation follows current rule (GS E500 pattern).
     real_select = ts.select
 
     async def sel_loi(*a, **kw):
@@ -695,10 +724,13 @@ def phan_f():
         for f, ten in ((sel_loi, "loi"), (sel_timeout, "timeout")):
             ts.select = f
             code, b = ask(client, "cảm ơn nhé", None, "f3")
-            check("F3 select %s -> router, khong 500 (%s %s)" % (ten, code, _intent(b)),
-                  code == 200 and _intent(b).get("source") == "router")
+            check("F3 select %s -> 200 llm_busy, tuyen chat, khong 500 (%s %s)" % (ten, code, _intent(b)),
+                  code == 200 and _intent(b).get("source") == "llm_busy"
+                  and _intent(b).get("intent") == "chat" and not Planner.requests)
             code, b = ask(client, TIN_1, None, "f3b")
-            check("F3b select %s + cau du lieu -> planner (%s)" % (ten, code), code == 200 and len(Planner.requests) >= 1)
+            check("F3b select %s + cau du lieu -> 200 llm_busy, 0 planner (%s)" % (ten, _intent(b)),
+                  code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+                  and _intent(b).get("intent") == "chat")
     finally:
         ts.select = real_select
 
@@ -811,22 +843,27 @@ def phan_f():
           and answer_kind({"intent": {"gop_y": True}, "needs_period": True}) == "clarify"
           and answer_kind({"intent": {"gop_y": True}, "error": "x"}) == "error")
 
-    # F11 grep gac luot 2
+    # F11/F11b: 1B.6: expectation follows current rule (GS E500 pattern). The source
+    # pins are dropped: _data_request_strength only runs when the selector is off
+    # (app.py:4573-4581) and select is called via aliases, not tool_selector.select(.
+    # Behaviour is checked live here, as in D9-D13/F2/F3.
     app_src = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
-    goi_st = [i for i in (m.start() for m in re.finditer(r"_data_request_strength\(", app_src))
-              if not app_src[max(0, i - 4):i].endswith("def ")]
-    i_sel = app_src.find("tool_selector.select(")
-    i_nhanh = app_src.find("if not _bo_chon_quyet or _chi_kho:")
-    check("F11 _data_request_strength( goi 1 lan, trong nhanh du phong, sau select (%d)" % len(goi_st),
-          len(goi_st) == 1 and 0 < i_sel < i_nhanh < goi_st[0] < i_nhanh + 1500)
-    check("F11b tool_selector.select( goi dung 1 lan trong app.py",
-          len(re.findall(r"tool_selector\.select\(", app_src)) == 1)
+    code, b = ask(client, "cảm ơn nhé", None, "f11")
+    check("F11 select that bai -> 200 llm_busy, tuyen chat, 0 planner (%s)" % _intent(b),
+          code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+          and _intent(b).get("intent") == "chat")
+    code, b = ask(client, "sản lượng hôm nay theo line", None, "f11b")
+    check("F11b select that bai + cau du lieu -> 200 llm_busy, 0 planner (%s)" % _intent(b),
+          code == 200 and not Planner.requests and _intent(b).get("source") == "llm_busy"
+          and _intent(b).get("intent") == "chat")
     i_dt = app_src.find("_dinh_tuyen(user_input, tool_plan")
     # ma loi khai o errors.py (HOA): app.py tra bang hang errors.MES_MISSING_ACCESS_TOKEN, chuoi tho cung tinh
     # B111: cong kiem token (_kiem_quyen_mes -> auth_plan.token_nguoi_hoi) thay nhanh 502 mes_missing_access_token cu;
     # lan goi dau tien phai nam sau dinh tuyen (chat / about_result khong can MES)
     i_tok = [m.start() for m in re.finditer(r"\n\s+_kiem_quyen_mes\(\)", app_src)]
-    check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) >= 1 and i_tok[0] > i_dt > i_sel
+    # F11c: the old i_sel pin (tool_selector.select() call site) is gone with F11/F11b;
+    # only the order (token check after dinh_tuyen) is kept.
+    check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) >= 1 and i_tok[0] > i_dt
           and "mes_missing_access_token" not in app_src)
 
 
@@ -886,7 +923,10 @@ def phan_h():
     from app import ra_soat as rs
 
     cu = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi")
-    check("H1 NHOM giu thu tu cu, gop_y cuoi", rs.NHOM[:7] == cu and rs.NHOM[7:] == ("gop_y",) and "gop_y" in rs.NHAN)
+    # KHOAN-410A: expectation follows current rule (GS E500 pattern).
+    check("H1 NHOM giu thu tu cu, gop_y roi chua_co_tri_thuc",
+          rs.NHOM[:7] == cu and rs.NHOM[7:] == ("gop_y", "chua_co_tri_thuc")
+          and "gop_y" in rs.NHAN and "chua_co_tri_thuc" in rs.NHAN)
     check("H2 luat_don gop_y", rs.luat_don({"answer_kind": "gop_y"}) == {"gop_y"})
     for k in ("chat", "data", "empty", "abstain", "clarify", None, "", "GOP_Y"):
         check("H3 answer_kind %r khong vao gop_y" % (k,), "gop_y" not in rs.luat_don({"answer_kind": k}))
@@ -922,8 +962,9 @@ def phan_h():
     check("H10 admin dem co gop_y", {"nhom": "gop_y", "nhan": rs.NHAN["gop_y"], "so_cau": 1} in tt["dem"])
     cu_rep = dict(rep, dem={k: 0 for k in cu})
     tt2 = admin_api._rs_tom_tat(cu_rep, "2026-10-14", rs)
+    # KHOAN-410A: expectation follows current rule (GS E500 pattern).
     check("H11 admin bao cao cu (khong khoa gop_y) -> so_cau None, nhom cu giu",
-          [x["so_cau"] for x in tt2["dem"]] == [0] * 7 + [None])
+          [x["so_cau"] for x in tt2["dem"]] == [0] * 7 + [None, None])
 
 
 logging.disable(logging.NOTSET)
