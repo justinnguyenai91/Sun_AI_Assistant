@@ -1,0 +1,34 @@
+KHOAN-SCAN-COUNT-CONG-CU-LLM — vong sua (doi prompt -> DUYET PROMPT), GS E420 (a). Mot nhom (E84): cau "luot quet tai mot nut" khong toi duoc dich vu scan_count sau AP M3 db82bd08.
+GOC: cay muse/M3-TICHHOP 5164868c (da chua AP db82bd08) + de nay. S2 ghi commit luc giao. Vong nay GOP CUNG db82bd08 vao dot 10 (GS E420); KHONG khoi phuc regex scan_count_plan (phuong an b bi bac).
+SU KIEN (S2 do 17/11):
+- tools.yaml chi co scan_count_triggers (regex), KHONG co muc tools: name: scan_count -> LLM khong the ghi phieu scan_count (enum phieu sinh tu tools.yaml qua select_schema).
+- Truoc AP, duong duy nhat toi dich vu la tool_selector.scan_count_plan trong nhanh dem_serial cua _rule_tool_params (regex doi phieu). AP bo loi goi do (dung luat mot bo nao E312/E405) nhung khong mo duong LLM.
+- DO that tren 5164868c, 3 cau x3 (0,017$): "Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?" / "How many scans counted at station WS1 on 2026-10-01?" / "WS1 스캔 횟수 2026-10-01" -> phieu dem_serial 9/9 => tra so serial (sai loai so).
+- app.py:5160 da phuc vu tool=="scan_count" (khong can sua app.py). scan_count_service.chay doc args node_code / node_type / line / from / to, thieu thi doc text va hoi lai (ScanClarify).
+- Hop dong dem_serial hien tai (tools.yaml muc dem_serial, contract) dang mo ta CA phan hai nguon cua scan_count ("from two sources, scans at the station and raw device data, and reports how far apart") -> LLM chon dem_serial la dung theo hop dong. Phai tach.
+RANH GIOI (giu dung thiet ke 4.4 vong 2 + PHAN-HOI-v4 muc 1, docstring scan_count_plan):
+- scan_count: so LUOT QUET tai MOT nut co ten (line / cong doan / tram / may), hai nguon + do lech, khong phan dinh dat/khong.
+- dem_serial: so SERIAL len he thong cua MOT may trong khung gio, theo ket qua san xuat (mot nguon), vd B66 "may airleak test 1 tu 19h04 den 20h04 co bao nhieu so serial len he thong".
+- tra_kho (khi bat): luot quet theo chu de khong co nut / theo ca / ky da dong. Nhom theo ca -> tra_kho du co ma nut.
+- san_luong: tong san luong ke hoach/thuc te — khong phai luot quet.
+VIEC:
+1) tools.yaml: them muc tools name: scan_count (entity scan_count, metrics phu hop, desc + contract tieng Anh theo khuon B16: no tra gi / dung khi nao / KHONG dung khi nao, nhac ro dem_serial va tra_kho), extra cho node_code / node_type / line neu can (theo man_hinh). Sua contract dem_serial: bo phan "two sources ... how far apart", them "Do not use for scan counts at a named node (scan_count)". KHONG doi muc khac.
+2) Kiem moi lop nhan phieu chap nhan tool scan_count: select_schema / ticket_schema (enum), domain_registry / ontology (entity scan_count co can khai bao?), kiem tra tool hop le trong tool_selector, _drop_fabricated_ticket_spans. Lop nao chan -> sua TOI THIEU bang cau hinh, ghi file:dong. KHONG them regex chon tool, KHONG doc cau tho de doi phieu.
+3) scan_count_triggers + scan_count_plan + _sc_triggers: sau AP khong con caller san xuat -> CHI ghi vao XONG danh sach (file:dong, test goi thang) de vong sau xoa; KHONG xoa trong vong nay.
+4) Van tay prompt doi (tools.yaml vao prompt) -> XONG ghi van tay cu/moi (bash ~/giam_sat/gs_van_tay_prompt.sh khong co trong ws: ghi diff prompt build bang test_pr_prompt_build / ham build prompt), bang dinh tuyen.
+DO (sau S2 cham ky thuat DAT, S2 gui phieu; Muse KHONG tu gui DO lan nay):
+- S01-S03 tren x3: ky vong scan_count, TMS, 2026-10-01 -> phai 9/9.
+- Canary dem_serial x3: cau B66 vi + ban en + ban ko (khung gio trong ngay, mot may) -> phai dem_serial 9/9.
+- Canary san_luong x1 lan: "san luong line L1 ngay 2026-10-01" -> san_luong.
+- Uoc 0,05$, tran 0,12$. Muse de xuat file bien the (id bat dau v_, khong cau chat that) trong XONG; S2 dat vao bien_the.
+TEST MOI test_scan_count_llm_tool.py (tieng Anh, 0 LLM, 0 MES, 0 DB): (a) tools() co scan_count, enum phieu co scan_count; (b) phieu stub {tool: scan_count, args node_code WS1, from/to} di qua tool_selector + validation khong bi doi sang dem_serial / bi tu choi; (c) app: phieu stub scan_count -> nhanh app.py:5160 goi scan_count_service.chay (dich vu gia, dem goi) — day la guard DUONG TOI DICH VU con thieu (test_44v2 goi thang scan_count_plan nen khong bat hoi quy); (d) phieu stub dem_serial cau B66 -> van dem_serial_service; (e) hop dong dem_serial khong con chu "two sources"/"how far apart". Dot bien: xoa muc scan_count -> (a)(b)(c) do; tra lai contract dem_serial cu -> (e) do.
+E371: grep test_32r*/CT-*/fixture_duyet + tests/*44v2* *dem_serial* *b66* cac cau luot quet / so serial: ca nao ky vong dem_serial cho cau luot quet tai nut -> bang E300 + patch rieng, KHONG sua trong patch chinh.
+GUARD (python Muse + stub; S2 chay lai .venv xen ke goc/patch): test_44v2*, test_one_brain_dem_serial, test_b66*, test_pr_prompt_build (van tay DOI co chu dich - ghi), test_e201*, test_31b*, test_1b*, test_b93*, test_bai59_chap_nhan (do san 1 ca, khong tang), test moi.
+KHONG: sua app.py (M4 giu khoi B), truy_vet_service.py / khung_tra_loi.py (M1), test_muse_q1.py (M3), test_bai59_chap_nhan.py, run_all.py (S2 dang ky test moi khi ap); them thu vien; goi LLM / MES / DB; them regex chon tool.
+CHI PHI (E372): code 0$; DO do S2 gui uoc 0,05$.
+FILE SO HUU: Backend/app/config/tools.yaml, (neu buoc 2 bat buoc) dong cau hinh enum/registry duoc ghi ten trong XONG, Backend/tests/test_scan_count_llm_tool.py (moi). Giao M1 (truy_vet_service, khung_tra_loi, test_trace_two_factories_parallel) = 0; M3 (test_muse_q1.py) = 0; M4 (cho_bo_sung.py, app.py khoi B, test_one_brain_ask_back_reply) = 0. Neu buoc 2 can cham tool_selector.py: ghi CAN-S2 truoc (S2 kiem chong).
+Code + chu thich + commit 100% tieng Anh (luat 10); khong chu Hangul trong .py (BAI 59) — cau ko trong test dung \u escape.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2, khong muon quyen user khac.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M2. AP_PATCH chi sau khi S2 cham DAT VA DO dat.
+XONG.txt: diff, bang lop nhan phieu (file:dong, sua gi), diff prompt + van tay, bang dinh tuyen ranh gioi 4 cong cu, test + dot bien, bang E300 (neu co), grep E371, danh sach code chet buoc 3, file bien the de xuat, guard, chi phi.
+GS E421: DUYET, giao M2. Them: contract / vi du trong tools.yaml KHONG trung / gan trung cau S01-S03, cau bien the, fixture_duyet, kho_cht (vi du dung cau khac han: nut khac, ngay khac, cach noi khac). GS soat khi DUYET PROMPT. DO uoc 0,05$ tran 0,12$.

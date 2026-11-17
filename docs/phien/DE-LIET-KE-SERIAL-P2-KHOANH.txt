@@ -1,0 +1,15 @@
+KHOAN-LIET-KE-SERIAL-P2-KHOANH (M2) — KHOANH 0$, CHI DOC. GS E483 (a). Phan 2 cua "liet ke serial da dem" (phuong an (a): dem_serial + args.detail=true). Phan 1 (M3, da ap M3-TICHHOP cb993aab, cherry-pick vao goc nay): dem_serial_service.liet_ke + rows chi tiet + tran 1.000 + co bi_cat_chi_tiet. Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. Vong nay KHONG giu file (M3 vua nha dem_serial_service/test_liet_ke_serial; M4 dang giu cum thoi gian).
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + cherry-pick cb993aab + de nay).
+PHAM VI PHAN 2 (tu GS-QUYET 17/11 E466/E479): (i) tools.yaml contract dem_serial: khi nao dat args.detail (liet ke / danh sach serial), (ii) khung_tra_loi: cau bao bi cat (vi/en/ko) khi bi_cat_chi_tiet, (iii) columns.py: nhan hien thi cho cot chi tiet (serial, gio quet, model, PO, line, tram) vi/en/ko — hotfix 4 da them nhan cho cot dem; (iv) duong rows chi tiet ra man hinh + /history (history chi luu chat_text? — kiem).
+CAU HOI:
+1) Duong detail tu phieu -> app.py -> chay() -> rows -> response_blocks/history: file:dong tung buoc; LLM hien co cach nao dat detail=true (schema/contract/hieu_cau _KHOA_ARGS); probe 0 LLM bang phieu tay detail true/false.
+2) Contract tools.yaml: do dai hien tai (ham ghim test_scan_count_llm_tool / spec contract block, tran 11400) va so ky tu them toi thieu cho detail; viet 1 ban nhap cau contract (tieng Anh) + do — KHONG sua file. Can DUYET PROMPT -> ghi van tay du kien thay doi.
+3) Nhan cot: columns.py co che hotfix 4 (khoa ky thuat -> nhan theo ngon ngu luot); liet ke khoa thieu; /history mo lai co giu nhan + rows chi tiet khong (probe nhu hotfix 4: labels_equal/blocks_equal).
+4) Cau bi cat: noi dat (khung_tra_loi / yaml ngon ngu chung), van ban vi/en/ko de xuat, so dong hien (1.000) lay tu ket qua khong viet cung.
+5) An toan: rows chi tiet co lo truong ngoai whitelist khong (email commonCodeShift); log co in danh sach serial khong. Pham vi phoi bay serial hang loat: S2 da hoi GS (E466 (2)) — neu chua co quyet, ghi CAN-S2, khong tu quyet.
+6) Phuong an + FILE SO HUU vong SUA (ca file, GS E475): tools.yaml, khung_tra_loi.py, columns.py, (response_blocks/history neu can), test moi; chong lan: M4 cum thoi gian (ontology/kieu_thoi_gian/ticket_schema/prompt_build/hieu_cau/ticket_adapter), M1 tool_selector, M3 dem_serial_service. Can file chong -> ghi thu tu.
+7) Test du kien + dot bien.
+BANG CHUNG: probe tam trong ws (khong sua SP), ghi lenh + ket qua.
+XONG.txt: muc 1-7, CAN-S2. <= 8000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

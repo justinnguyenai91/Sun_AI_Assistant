@@ -106,6 +106,9 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # the original commit (the user part carries NOW, so the whole blob drifts
 # every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here. Re-pinned
 # E45: tools.yaml extras in English (san_luong.detail, hoi_sau.chi_so).
+# Re-pinned KHOAN-SCAN-COUNT-CONG-CU-LLM-V2: scan_count tool added, dem_serial
+# and scan_count contracts trimmed (V2 prompt trim); V13/V14 reworded to the
+# new contract sentences (see below).
 # Re-pinned KHOAN-NHOM-0811 group 1 (08/11): new danh_muc tool (tool count
 # 19 -> 20); dem_serial contract and group_by are NOT changed here (group 3
 # scope). KHOAN-NHOM-0811-V2 (GS E69): the V2 contract trims of the other
@@ -113,13 +116,12 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # the hien_thi.bieu_do default remain as additions.
 # Re-pinned E138-R3 V4 (GS E152): danh_muc listing level via chia_theo
 # (group_by line/work_station/equipment), fingerprint 05642b2306a5.
-_PROMPT_HASH = "bb1f7eb8957a321d2e2e656a90601d79c247e564ffc9869f2117342c7a5bf774"
+_PROMPT_HASH = "9b862d84aae6c1f789b53b8e0fc51e81592d569f3505f841fc159f6efb82bb61"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 # Re-pinned KHOAN-411A V2 (GS E228, thiet ke 4.8): new man_hinh tool behind HOI_MAN_HINH (tool count 20 -> 21); flag-off prompt unchanged (fingerprint 5b1b495875b4).
-# GS E228 + danh_sach_man_hinh: tools.yaml gains danh_sach_man_hinh
-# (tool count 21 -> 22); no old tool is dropped.
-# E228: expectation follows current rule (GS E500 pattern).
-check("tools.yaml lists 22 tools", len(_TOOLS) == 22, "%d tools" % len(_TOOLS))
+# GS E228 + danh_sach_man_hinh (M1) + scan_count (M2, KHOAN-SCAN-COUNT-CONG-CU-LLM-V2):
+# dot-10 merge keeps both new tools (tool count 21 -> 23); no old tool is dropped.
+check("tools.yaml lists 23 tools", len(_TOOLS) == 23, "%d tools" % len(_TOOLS))
 _OLD_TOOL_NAMES = frozenset(("san_luong", "lich_san_xuat", "loi", "oee",
     "dung_may", "nhap_kho", "xuat_kho", "ton_kho", "can_doi_vat_tu", "nhu_cau",
     "kiem_tra", "bien_ban_kiem_tra", "bao_tri", "lich_bao_tri", "hang_dang_ve",
@@ -207,12 +209,11 @@ if callable(_BLOCK_FN):
         # listing-level clause (E152 V4 block 10197).
         # GS E207 (KHOAN-412 V4, approved fingerprint 5b1b495875b4): + 134 = 10384
         # for the truy_vet serial-contract sentence (measured delta +187 over 10197).
-        # GS: _DOC budget pending DUYET PROMPT dot 10 - the 22-tool doc block
-        # (10938 chars) is printed, not asserted, until the prompt is approved.
-        # E500: expectation follows current rule (GS E500 pattern).
-        print("doc contract block: %d chars (not asserted)" % len(_BLOCK))
-        # The default block is the channel to the LLM (19 tools, 9948 chars);
-        # it stays within the 10384 budget.
+        # GS E432 ceiling 10384 -> 11400 (scan_count contract line); GS E514
+        # keeps the 11400 block ceiling on the dot-10 merged tree.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 11400,
+              "%d chars" % len(_BLOCK))
+        # The default block is the channel to the LLM; it stays within budget.
         try:
             _default_block = _BLOCK_FN()
         except Exception as _e:  # noqa: BLE001
@@ -220,7 +221,7 @@ if callable(_BLOCK_FN):
             _default_block = ""
         if _default_block:
             check("default contract block is within budget",
-                  0 < len(_default_block) <= 10384, "%d chars" % len(_default_block))
+                  0 < len(_default_block) <= 11400, "%d chars" % len(_default_block))
             print("default contract block: %d chars" % len(_default_block))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -271,29 +272,32 @@ check("E71 lich_san_xuat excludes factory/period-only follow-ups",
 # removal stays.
 # V13 (GS E87): the group-3 code gate is replaced by the tool contracts —
 # san_luong states it has no station dimension and points station/process
-# output to dem_serial; dem_serial states it counts output at one station
-# or by station. Both contracts were reworded inside the existing 9550
+# output to dem_serial; dem_serial states it counts serials for one machine
+# or station in a time window (reworded KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
+# Both contracts were reworded inside the existing 9550
 # ceiling (san_luong +7 chars, dem_serial -17, block 9542 -> 9532).
 check("V13 san_luong excludes station/process output (no station dimension)",
       "output at a station or process" in _third_sentence("san_luong")
       and "no station dimension" in _third_sentence("san_luong"))
 _dem_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["dem_serial"].get("contract") or "").strip()) if s.strip()] or [""])[1]
-check("V13 dem_serial covers output at one station or by station",
-      "output at one station" in _dem_second and "by station" in _dem_second)
+check("V13 dem_serial covers one machine or station in a time window",
+      "one machine or station" in _dem_second and "time window" in _dem_second)
 # V14 (GS E88): V13's trims cut meaning (VAN_TAY e78ba3f25b63 not approved) —
 # san_luong's do-not-use blames san_luong itself for the missing station
 # dimension and dem_serial counts by station; its use-when keeps "only" and
-# "or a period" (boundary with lich_san_xuat); dem_serial reports how far
-# apart its two sources are; the parser principle is back in the docstring.
+# "or a period" (boundary with lich_san_xuat); scan_count reports how far
+# apart its two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2: the deviation
+# lives in scan_count's first sentence now, dem_serial has one source);
+# the parser principle is back in the docstring.
 _sl_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["san_luong"].get("contract") or "").strip()) if s.strip()] or [""])[1]
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _sl_second)
 check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
       "because san_luong has no station dimension" in _third_sentence("san_luong")
       and "dem_serial counts serials and scans by station instead" in _third_sentence("san_luong"))
-_dem_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["dem_serial"].get("contract") or "").strip()) if s.strip()] or [""])[0]
-check("V14 dem_serial reports how far apart its two sources are",
-      "and reports how far apart they are" in _dem_first)
+_sc_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["scan_count"].get("contract") or "").strip()) if s.strip()] or [""])[0]
+check("V14 scan_count reports how far apart its two sources are",
+      "and reports how far apart they are" in _sc_first)
 check("V14 parser principle restored in _rule_tool_params docstring",
       "A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools." in (ts._rule_tool_params.__doc__ or ""))
 check("V9 nhap_kho has no missed-load clause",
@@ -338,14 +342,12 @@ check("sentence_kind budget is 3245 (GS E239 for R2.10, supersedes GS E126 3176)
 # budget number only — no sentence, schema or code is edited.
 # GS E343 (E300): 2420 -> 2544, delta +124, R3.5 multi-value sentence +
 # ontology-sourced gia_tri enum; the section measured 2544 chars then.
-# GS E372 (E300, test_pr_prompt_build): 2544 -> 2979, delta +435, R3.8
-# back-reference period rule (CT1411-L3 same period); GS E395 (E300,
-# test_pr_prompt_lint) approves the same 2979. This third copy reads the
-# budget from prompt_spec.yaml, the same source as the build/lint pins.
-# E372/E395: expectation follows current rule (GS E500 pattern).
+# GS E372/E395: 2544 -> 2979 (R3.8); M3 R3.9 (no station) -> 3204; GS E514
+# keeps the 3204 parameters ceiling on the dot-10 merged tree. This third copy
+# reads the budget from prompt_spec.yaml, the same source as the build/lint pins.
 _par_v4 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "parameters"][0]
-check("V4 parameters budget is 2979 (GS E372/E395 (E300), supersedes 2544)",
-      _par_v4.get("budget_chars") == 2979, str(_par_v4.get("budget_chars")))
+check("V4 parameters budget is 3204 (GS E514, supersedes 2979/2544)",
+      _par_v4.get("budget_chars") == 3204, str(_par_v4.get("budget_chars")))
 # V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
 # the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
 # what it is is a data question about that object, not an H41 challenge. The

@@ -753,14 +753,14 @@ def _so(v: Any) -> Optional[float]:
     return chi_so.so(v)
 
 
-def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Dict[str, Any]:
-    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
-    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng).
-    line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
-    lineCode listed there is counted in ITS line's window instead of the
-    shared one (per-line running shifts, MUSE-32S round 2)."""
+def _loc_dong(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Tuple[List[Tuple[Dict[str, Any], datetime, float]], int]:
+    """The ONE row filter shared by dem() and liet_ke(): a row passes when its VN scan time
+    (_gio_vn) falls in [gio_tu, gio_den) of `ngay` — or in its own line's window when
+    line_windows names its lineCode — and its serialQty is a positive number. Returns
+    (passing (row, vn_time, qty) triples in input order, bo_dong) where bo_dong counts the
+    rows dropped for an unreadable time or quantity, exactly as dem() has always counted."""
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
-    nhan, khong_nhan, so_luot, md, mq, bo = set(), 0, 0, 0, 0.0, 0
+    qua, bo = [], 0
     for r in rows or []:
         if not isinstance(r, dict):
             continue
@@ -779,14 +779,69 @@ def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = No
         if q is None or q <= 0:
             bo += 1
             continue
+        qua.append((r, t, q))
+    return qua, bo
+
+
+def _nhan_dong(r: Dict[str, Any]) -> str:
+    """The row's normalized serial label ('' = no label): first non-empty TRUONG_NHAN field."""
+    for k in TRUONG_NHAN:
+        t2 = _nhan(r.get(k))
+        if t2:
+            return t2
+    return ""
+
+
+def _txt(v: Any) -> str:
+    return "" if v is None else str(v).strip()
+
+
+# Whitelist of the detail-table columns (English technical keys). A raw MES row is never
+# copied: commonCodeShift carries an email and must never reach a detail row or a log line.
+CHI_TIET_KEYS = ("serial", "scan_time", "model", "po", "line", "station")
+TRAN_CHI_TIET = 1000
+
+
+def liet_ke(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """List the serials dem() counts, under the SAME filter (_loc_dong): serialQty == 1 rows
+    only (MANUAL rows stay out), DISTINCT by normalized label keeping the FIRST (earliest)
+    scan, and every label-less scan is its own row with an empty serial — so when no row
+    carries a label every scan is listed. Invariant: len(result) == dem(...)['so_serial'].
+    Sorted by VN scan time ascending, ties by label. Each row holds ONLY the whitelisted
+    columns: serial, scan_time (VN, HH:MM:SS), model (modelCode), po (prodOrderNo),
+    line (lineCode), station (workstation, falling back to process)."""
+    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    theo_nhan: Dict[str, Tuple[datetime, Dict[str, Any]]] = {}
+    khong_nhan: List[Tuple[datetime, Dict[str, Any]]] = []
+    for r, t, q in qua:
+        if q != 1:
+            continue
+        ma = _nhan_dong(r)
+        if ma:
+            cu = theo_nhan.get(ma)
+            if cu is None or t < cu[0]:
+                theo_nhan[ma] = (t, r)
+        else:
+            khong_nhan.append((t, r))
+    chon = [(t, ma, r) for ma, (t, r) in theo_nhan.items()] + [(t, "", r) for t, r in khong_nhan]
+    chon.sort(key=lambda x: (x[0], x[1]))
+    return [{"serial": ma, "scan_time": t.strftime("%H:%M:%S"), "model": _txt(r.get("modelCode")),
+             "po": _txt(r.get("prodOrderNo")), "line": _txt(r.get("lineCode")),
+             "station": _txt(r.get("workstation")) or _txt(r.get("process"))} for t, ma, r in chon]
+
+
+def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Dict[str, Any]:
+    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
+    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng).
+    line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
+    lineCode listed there is counted in ITS line's window instead of the
+    shared one (per-line running shifts, MUSE-32S round 2)."""
+    qua, bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    nhan, khong_nhan, so_luot, md, mq = set(), 0, 0, 0, 0.0
+    for r, _t, q in qua:
         if q == 1:
             so_luot += 1
-            ma = ""
-            for k in TRUONG_NHAN:
-                t2 = _nhan(r.get(k))
-                if t2:
-                    ma = t2
-                    break
+            ma = _nhan_dong(r)
             if ma:
                 nhan.add(ma)
             else:
@@ -823,6 +878,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         dong.append(ktl.cau("ds_manual", L, d=kq["manual_dong"], q=kq["manual_qty"]))
     if cat:
         dong.append(ktl.cau("ds_cat", L))
+    if kq.get("bi_cat_chi_tiet"):
+        dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
     if kq.get("so_may", 1) > 1:
         dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
     if kq.get("chua_het_khung"):
@@ -1243,9 +1300,23 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
+    chi_tiet = None
+    bi_cat_chi_tiet = False
+    if args.get("detail") is True:
+        # Detail listing reuses the SAME items already fetched for the count (no extra MES
+        # call, same asker token). The listing is built before the answer text so
+        # soan_tra_loi can add the existing tk_bi_cat sentence when it is cut;
+        # otherwise chat_text stays the count summary unchanged. The detail
+        # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
+        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
+        bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
+        kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
     chat = soan_tra_loi(kq, locale)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
+    if args.get("detail") is True:
+        return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
+                "ngay": ngay.isoformat()}
     return {"chat_text": chat,
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],

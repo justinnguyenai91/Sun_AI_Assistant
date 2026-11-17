@@ -1,0 +1,1323 @@
+# -*- coding: utf-8 -*-
+"""B66 (chu SP H73 = c, 19/10) — dem SO SERIAL len he thong cua MOT may trong MOT khung gio (cau 1860: "may airleak
+test 1 tu luc 19h04 den 20h04 co bao nhieu so serial len he thong").
+
+Nguon so lieu: /production-result/details/search (ket qua san xuat). Moi dong = MOT luot quet cua cong doan; serialQty
+= 1 voi SERIAL, > 1 voi MANUAL (kho-du-lieu-MES.md: tram cuoi nhap tay so luong). Vi vay:
+  * so serial = so luot quet serialQty == 1 nam trong khung [gio_tu, gio_den) theo gio VN; neu dong co NHAN serial
+    rieng (serialNo ...) thi dem nhan KHAC NHAU (DISTINCT), khong dem luot quet lap;
+  * dong MANUAL (serialQty > 1) tach rieng, KHONG cong vao so serial;
+  * cau tra loi luon ghi nguon "theo ket qua san xuat ghi nhan, co the lech so may dem" (chu SP H73 = c).
+
+Khong gui finalYn (airleak la cong doan GIUA chuyen; finalYn=Y chi giu tram cuoi) va khong gui reflect.
+Dong khong mang ma may, chi mang cong doan -> loc bang processPks cua may (core.dim_equipment.process_id); neu cong
+doan co nhieu may thi noi ro con so la cua ca cong doan. KHONG doan gio: thieu khung -> hoi lai.
+So chi do ham `dem` (thuan) tinh; chat_text chi in lai so do.
+"""
+import logging
+import math
+import re
+import unicodedata
+import weakref
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.ai import khung_tra_loi as ktl  # BAI56: moi cau tra loi vi/en/ko nam o khung_tra_loi (ma ds_*)
+from app.dw import gio_vn
+from app.planner import chi_so
+
+from .errors import MesAuthError, la_loi_token
+
+logger = logging.getLogger(__name__)
+
+VN = gio_vn.VN
+# gio_tu < moc nay -> luot quet co the thuoc ngay san xuat HOM TRUOC (actualDate) -> from lui 1 ngay
+MOC_NGAY_SX_GIO = 6
+# Ten truong nhan serial MES co the tra (fixture B08d da cat bo serialNo): lay truong dau tien co gia tri
+TRUONG_NHAN = ("serialNo", "serialLabelNo", "serial_no", "serialNumber")
+
+NGUON = {lg: ktl.cau("ds_nguon", lg) for lg in ("vi", "en", "ko")}
+_GIO_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+class _CauCoDinh(Exception):
+    """Cau tra loi co dinh, khong qua LLM: giu MA cau trong khung_tra_loi ("ds_" + ly_do) + tham so; vi/en/ko dung khi can.
+    Tham so la ham f(lg) -> chuoi duoc tinh theo tung ngon ngu; `hau` = ham f(lg) -> doan noi them cuoi cau."""
+
+    def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
+        self.ly_do, self.ma, self.tham_so, self.hau = ly_do, "ds_" + ly_do, tham_so, hau
+        super().__init__(ly_do)
+
+    def _cau(self, lg: str) -> str:
+        tp = {k: (v(lg) if callable(v) else v) for k, v in self.tham_so.items()}
+        return ktl.cau(self.ma, lg, **tp) + (self.hau(lg) if self.hau else "")
+
+    @property
+    def vi(self) -> str:
+        return self._cau("vi")
+
+    @property
+    def en(self) -> str:
+        return self._cau("en")
+
+    @property
+    def ko(self) -> str:
+        return self._cau("ko")
+
+    def text(self, locale: Any) -> str:
+        return self._cau(_lang(locale))
+
+
+class HoiLai(_CauCoDinh):
+    """Thieu / mo ho khung gio hoac may -> hoi lai, 0 luot MES.
+
+    1B-G1: every raise site maps to the one missing slot the turn
+    record must report (time window / machine / factory), so the
+    ask-back is recorded as what was actually asked."""
+
+    _KHUNG_LY_DO = ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong")
+
+    def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
+        super().__init__(ly_do, hau=hau, **tham_so)
+        if ly_do in self._KHUNG_LY_DO:
+            self.missing = "khung_gio"
+        elif ly_do in ("nhieu_may", "multiple_stations", "tram_khong_thay"):
+            self.missing = "may"
+        elif ly_do == "thieu_nha_may":
+            self.missing = "factory"
+        else:
+            self.missing = None
+
+
+class KhongThay(_CauCoDinh):
+    """Khong thay may / chua co du lieu / chua noi duoc cong doan."""
+
+
+def _lang(locale: Any) -> str:
+    return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]  # C24L: ktl.ngon_ngu la cho DUY NHAT chuan hoa locale
+
+
+# ----------------------------------------------------------------------------- khung gio
+def _chuan_gio(s: Any) -> Optional[str]:
+    m = _GIO_RE.match(str(s or "").strip())
+    return "%02d:%s" % (int(m.group(1)), m.group(2)) if m else None
+
+
+def _ngay(s: Any) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(s or "").strip()[:10]) if s else None
+    except ValueError:
+        return None
+
+
+def _hoi_ngay_khung_chua_toi(text: Any) -> Optional[HoiLai]:
+    """Co khung gio nhung bo doc chung danh dau ly do khong dung duoc -> hoi lai DUNG ly do (khong "thieu khung gio";
+    khong doan ngay). B74 chua_toi: gio dau HOM NAY chua toi -> hoi NGAY. B76 tuong_lai: khung o ngay chua toi
+    ("ngay mai") -> hoi ngay da qua. B76 qua_nua_dem: "22:00-02:00" -> tach hai khung trong mot ngay.
+    Khung da qua -> find ra hom nay nhu cu, khong vao day."""
+    try:
+        from app.planner import time_expressions
+        ks = [x for x in time_expressions.hieu_thoi_gian(str(text or ""), gio_vn.hom_nay())
+              if x.get("key") == "time_window"
+              and (x.get("chua_toi") or x.get("tuong_lai") or x.get("qua_nua_dem") or x.get("dao"))]
+    except Exception as e:  # noqa: BLE001
+        logger.info("[DemSerial] hieu_thoi_gian loi %s", type(e).__name__)
+        return None
+    if not ks:
+        return None
+    x = ks[0]
+    k = "%s–%s" % (x.get("gio_tu"), x.get("gio_den"))
+    if x.get("dao"):
+        return HoiLai("khung_dao")
+    if x.get("qua_nua_dem"):
+        return HoiLai("khung_qua_nua_dem", k=k, a=x.get("gio_tu"), b=x.get("gio_den"))
+    if x.get("tuong_lai"):
+        return HoiLai("khung_tuong_lai", k=k)
+    return HoiLai("hoi_ngay", k=k)
+
+
+def _hoi_khung() -> HoiLai:
+    return HoiLai("thieu_khung")
+
+
+def kiem_ngay_args(args: Any) -> None:
+    """args.ngay co nhung khong doc duoc ("31/02") -> HoiLai, khong im lang doi thanh hom nay. Tach khoi doc_khung_gio
+    de ham do giu hop dong cu (tra bo ba, khong nem loi cho ngay hong)."""
+    a = args if isinstance(args, dict) else {}
+    if a.get("ngay") and _ngay(a.get("ngay")) is None:
+        x = str(a.get("ngay"))[:20]
+        raise HoiLai("ngay_hong", x=x)
+
+
+def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
+    co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
+    / khong doc duoc -> HoiLai. KHONG doan gio."""
+    a = args if isinstance(args, dict) else {}
+    tu, den = _chuan_gio(a.get("gio_tu")), _chuan_gio(a.get("gio_den"))
+    ngay = _ngay(a.get("ngay")) if a.get("ngay") else None
+    if not (tu and den):
+        if a.get("gio_tu") or a.get("gio_den"):
+            raise _hoi_khung()                      # moi co mot dau hoac dinh dang hong
+        try:
+            from app.planner import time_expressions
+            f = time_expressions.find(str(text or ""), gio_vn.hom_nay())
+        except Exception as e:  # noqa: BLE001 — khong doc duoc moc thoi gian = hoi lai, khong doan
+            logger.info("[DemSerial] find loi %s", type(e).__name__)
+            f = None
+        if not isinstance(f, dict) or f.get("key") != "time_window":
+            raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()  # bo doc chung (B64-0) khong ra khung -> hoi lai
+        tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
+        d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
+        if not (tu and den and d1 and d2):
+            raise _hoi_khung()
+        if d1 != d2:
+            raise HoiLai("khung_nhieu_ngay")
+        ngay = d1
+    if ngay is None:
+        ngay = gio_vn.hom_nay()
+    if den <= tu:
+        raise HoiLai("khung_dao")
+    return ngay, tu, den
+
+
+# ----------------------------------------------------------------------------- B99: khung giai san + "dau ca"
+# Chu SP chot 21:58 21/10: "tu sang" = gio bat dau ca DAU TIEN hom nay theo lich lam viec MES cua nha may
+# (/work-calendar/search qua oee_service.lich_hom_nay); khong co lich -> 06:00. Moc cuoi = bay gio.
+# Phan NHAN DIEN cum tu ("tu sang toi gio", "sang nay", "since this morning", "오늘 아침부터"...) KHONG o day (S1 chot
+# 22:10: khong va regex) — khung hieu cau tang 1 dien args:
+#   bat_dau : "dau_ca" (ky hieu: dau ca dau tien hom nay) | datetime ISO ("2026-10-21T08:00", thieu mui gio = gio VN)
+#   ket_thuc: "bay_gio" | datetime ISO | bo trong (= bay gio)
+# args.gio_tu / gio_den (cach cu) van uu tien khi co.
+GIO_SANG_MAC_DINH = "06:00"
+BAT_DAU_DAU_CA = "dau_ca"
+BAT_DAU_CURRENT_SHIFT = "current_shift"
+KET_THUC_BAY_GIO = "bay_gio"
+_DT_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?"
+                    r"(Z|[+-][0-9]{2}:?[0-9]{2})?$")
+
+
+def _doc_dt_vn(v: Any) -> Optional[datetime]:
+    """Datetime ISO (str) hoac datetime -> gio VN. Thieu mui gio = gio VN (khung tang 1 noi theo gio nha may)."""
+    if isinstance(v, datetime):
+        return v.astimezone(VN) if v.tzinfo is not None else v.replace(tzinfo=VN)
+    s = str(v or "").strip()
+    if not _DT_RE.match(s):
+        return None
+    try:
+        d = datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+    except ValueError:
+        return None
+    return d.astimezone(VN) if d.tzinfo is not None else d.replace(tzinfo=VN)
+
+
+def co_khung_giai_san(args: Any) -> bool:
+    """args co bat_dau (khung tang 1) va KHONG co gio_tu / gio_den (cach cu uu tien)."""
+    a = args if isinstance(args, dict) else {}
+    return bool(a.get("bat_dau")) and not (a.get("gio_tu") or a.get("gio_den"))
+
+
+def _hoi_nhieu_ngay() -> HoiLai:
+    return HoiLai("khung_nhieu_ngay")
+
+
+def _hoi_khung_hong(v: Any) -> HoiLai:
+    return HoiLai("khung_hong", x=str(v)[:40])
+
+
+def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
+    """Ham thuan. lich = ket qua lich_ca.doan_tu_api (hoac None / {"_loi": ...}). Tra {gio_tu 'HH:MM', gio_den 'HH:MM',
+    nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca, ngay, rang_sang}. Ca dau tien = ca co gio bat dau
+    (gio VN) SOM NHAT trong NGAY LICH `ngay`; khong co ca nao -> 06:00. chua_vao_ca = bay gio chua qua moc dau.
+    Nguon ca: khoa "dau_ca_ngay_lich" (lich_ca.dau_ca_ngay_lich — theo ngay LICH, khong cat cua so ngay SX 06:00, nen
+    ca 1 bat dau 05:00 van giu); khong co khoa do (dict tu dung tay) -> "doan". rang_sang = bay gio 00:00-05:59: van
+    la ngay lich hom nay (S1 chot), cau khung ghi ro."""
+    if isinstance(lich, dict) and isinstance(lich.get("dau_ca_ngay_lich"), list):
+        doan = lich.get("dau_ca_ngay_lich")
+    else:
+        doan = lich.get("doan") if isinstance(lich, dict) else None
+    loi = isinstance(lich, dict) and bool(lich.get("_loi"))
+    ung = []
+    for x in doan if isinstance(doan, list) else []:
+        bd = x.get("bat_dau") if isinstance(x, dict) else None
+        if isinstance(bd, datetime) and bd.tzinfo is not None:
+            v = bd.astimezone(VN)
+            if v.date() == ngay:
+                ung.append((v, str(x.get("ten_ca") or x.get("ca") or "")))
+    if ung:
+        v, ten = min(ung, key=lambda z: z[0])
+        gio_tu, nguon = v.strftime("%H:%M"), "lich"
+    # Dong cu giu nguyen hinh thuc (dot bien B99 'bo_fallback_0600' tim dung dong nay).
+    # P4-GHEP: gio that lay tu cau hinh dong co ghep; hang so chi la du phong khi
+    # khong doc duoc cau hinh, nen doi YAML 06:00 -> 07:00 van doi gio mac dinh.
+    else:
+        gio_tu, nguon, ten = GIO_SANG_MAC_DINH, ("loi_lich" if loi or lich is None else "mac_dinh"), ""
+        try:
+            from app.planner import thoi_gian_ghep as _tg
+
+            gio_tu = _tg.gio_mac_dinh() or gio_tu
+        except Exception:
+            pass
+    bg = bay_gio.astimezone(VN)
+    gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
+    return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": ten,
+            "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu,
+            "ngay": ngay, "rang_sang": bg.date() == ngay and bg.hour < MOC_NGAY_SX_GIO}
+
+
+def _calendar_entries(lich: Any) -> List[Dict[str, Any]]:
+    """Normalize a calendar argument to a list of day entries: a single
+    doan_tu_api entry, a list of entries, or a {date: entry} mapping."""
+    if isinstance(lich, dict):
+        if "doan" in lich or "dau_ca_ngay_lich" in lich or "_loi" in lich:
+            return [lich]
+        return [lich[k] for k in sorted(lich, key=str) if isinstance(lich[k], dict)]
+    if isinstance(lich, (list, tuple)):
+        return [e for e in lich if isinstance(e, dict)]
+    return []
+
+
+def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Warehouse-style shift rows per line, built from calendar entries that
+    were already read: `doan` segments carry absolute start/end datetimes;
+    when no segment exists, `dau_ca_ngay_lich` starts are chained (each
+    shift ends where the next one on the same line starts). Datetimes are
+    naive Vietnam time, the shape shift_frame works in. Nothing is fetched."""
+    groups: Dict[Any, Dict[str, Any]] = {}
+    for entry in entries:
+        doan = entry.get("doan") if isinstance(entry, dict) else None
+        for x in doan if isinstance(doan, list) else []:
+            if not isinstance(x, dict):
+                continue
+            bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+            if not (isinstance(bd, datetime) and isinstance(kt, datetime)):
+                continue
+            bdv = bd.astimezone(VN) if bd.tzinfo is not None else bd
+            ktv = kt.astimezone(VN) if kt.tzinfo is not None else kt
+            line = str(x.get("line") or "")
+            name = str(x.get("ten_ca") or x.get("ca") or "")
+            g = groups.setdefault((line, name, bdv.date()),
+                                  {"line_id": line, "date": bdv.date().isoformat(), "shift": name, "starts": [], "ends": []})
+            g["starts"].append(bdv.replace(tzinfo=None))
+            g["ends"].append(ktv.replace(tzinfo=None))
+    by_line: Dict[str, List[Dict[str, Any]]] = {}
+    for g in groups.values():
+        by_line.setdefault(g["line_id"], []).append(
+            {"line_id": g["line_id"], "date": g["date"], "shift": g["shift"],
+             "fixed_start_at": min(g["starts"]), "fixed_end_at": max(g["ends"]), "excluded": False})
+    starts: Dict[str, List[Any]] = {}
+    for entry in entries:
+        dau = entry.get("dau_ca_ngay_lich") if isinstance(entry, dict) else None
+        for x in dau if isinstance(dau, list) else []:
+            if not isinstance(x, dict) or not isinstance(x.get("bat_dau"), datetime):
+                continue
+            bd = x["bat_dau"]
+            bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
+            starts.setdefault(str(x.get("line") or ""), []).append((bdv, str(x.get("ten_ca") or x.get("ca") or "")))
+    # Merge: `doan` is clipped to the 06:00 production-day window, so a shift
+    # starting before it (for example 05:00) survives only in dau_ca_ngay_lich.
+    # Add every calendar-day shift start the doan rows of that line lack,
+    # chained to the next known start on the same line.
+    for line, ds in starts.items():
+        ds.sort(key=lambda z: z[0])
+        rows = list(by_line.get(line) or [])
+        known = {r["fixed_start_at"] for r in rows}
+        all_starts = sorted(known | {bdv for bdv, _ in ds})
+        for bdv, name in ds:
+            if bdv in known:
+                continue
+            later = [s for s in all_starts if s > bdv]
+            # No later start on this line: the shift end is unknown. The start
+            # is kept as an open-ended row (fixed_end_at None, no guessed shift
+            # length); shift_frame ignores it, current_shift_start resolves it.
+            if not later:
+                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": None, "excluded": False,
+                             "open_end": True})
+                known.add(bdv)
+                continue
+            end = later[0]
+            if end > bdv:
+                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": end, "excluded": False})
+                known.add(bdv)
+        if rows:
+            by_line[line] = rows
+    return by_line
+
+
+FACTORY_CONFIG_PATH = "/factory-configuration/search"
+FACTORY_START_CODE = "ST00000001"  # "Factory Start Hour of Day" in Factory Configuration
+SHIFT_1_NAME = "SHIFT 1"
+SOURCE_FACTORY_CONFIG = "factory_config"
+SOURCE_DEFAULT = "mac_dinh"
+# Per-service cache of resolved production-day starts: {service: {routing: (hour, source)}};
+# weak keys so a dropped service object takes its cache with it.
+_FACTORY_DAY_START_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, Tuple[str, str]]]" = weakref.WeakKeyDictionary()
+
+
+def parse_factory_start_hour(rows: Any) -> Optional[str]:
+    """Production-day start 'HH:MM' from Factory Configuration rows: the row
+    with code ST00000001, field paramValue like '06:00:00'. None when the
+    row is missing or its value is unreadable."""
+    for row in rows or []:
+        if not isinstance(row, dict) or str(row.get("code") or "").strip() != FACTORY_START_CODE:
+            continue
+        parts = str(row.get("paramValue") or "").strip().split(":")
+        if len(parts) >= 2:
+            return _chuan_gio("%s:%s" % (parts[0], parts[1]))
+        return None
+    return None
+
+
+def default_day_start() -> str:
+    """Fallback production-day start when Factory Configuration cannot be
+    read: the yaml value (thoi_gian_ghep.gio_mac_dinh); the hardcoded
+    constant only when the yaml cannot be read either."""
+    try:
+        from app.planner import thoi_gian_ghep as _tg
+
+        return _tg.gio_mac_dinh() or GIO_SANG_MAC_DINH
+    except Exception:
+        return GIO_SANG_MAC_DINH
+
+
+async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[str, str]:
+    """The ONE production-day-start resolver: (hour 'HH:MM', source).
+    Source is 'factory_config' when the hour comes from the MES Factory
+    Configuration of this factory (read once per factory, cached in memory
+    on the service object), else 'mac_dinh' for the yaml/constant fallback.
+    A service may implement factory_start_hour itself (OeeService does);
+    otherwise its _fetch_all is called with the configuration path."""
+    key = str(routing or "").strip().upper()
+    try:
+        cache = _FACTORY_DAY_START_CACHE.setdefault(svc, {})
+    except TypeError:  # not weak-referenceable / not hashable: no cache
+        cache = None
+    if cache is not None and key in cache:
+        return cache[key]
+    from . import auth_plan
+
+    hour = None
+    if callable(getattr(svc, "factory_start_hour", None)):
+        try:
+            hour = await svc.factory_start_hour(routing, token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: a declaration error surfaces, never becomes the default hour
+        except Exception:
+            hour = None
+    elif callable(getattr(svc, "_fetch_all", None)):
+        try:
+            from app.planner.factory_registry import api_code
+
+            fac_api = api_code(routing)
+            fdef = (getattr(svc, "_defaults", {}) or {}).get(key) or {}
+            rows = await svc._fetch_all(routing, FACTORY_CONFIG_PATH,
+                                         {"factoryCode": fac_api,
+                                          "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api}, token)
+            hour = parse_factory_start_hour(rows)
+        except auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception:
+            hour = None
+    hour = _chuan_gio(hour) if hour else None
+    out = (hour, SOURCE_FACTORY_CONFIG) if hour else (default_day_start(), SOURCE_DEFAULT)
+    if cache is not None and hour:
+        cache[key] = out  # only a real configuration value is read once; failures may be retried
+    return out
+
+
+def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> Dict[str, Any]:
+    """K1 frame (owner law 02/11): a line/factory with no usable calendar is
+    one single SHIFT 1 for the whole production day, starting at the
+    production-day start hour. At 22:00 -> [06:00, 22:00); at 02:00 ->
+    [06:00 of the previous day, 02:00)."""
+    hhmm, source = day_start if day_start else (default_day_start(), SOURCE_DEFAULT)
+    start = datetime(bg.year, bg.month, bg.day, int(hhmm[:2]), int(hhmm[3:5]), tzinfo=VN)
+    if bg < start:
+        start -= timedelta(days=1)
+    return {"line": line, "gio_tu": start.strftime("%H:%M"), "gio_den": bg.strftime("%H:%M"),
+            "nguon": SOURCE_FACTORY_CONFIG if source == SOURCE_FACTORY_CONFIG else SOURCE_DEFAULT,
+            "ten_ca": SHIFT_1_NAME, "chua_vao_ca": False, "ngay": start.date(),
+            "rang_sang": bg.hour < int(hhmm[:2]), "bat_dau_dt": start, "ket_thuc_dt": start + timedelta(days=1),
+            "k1": True}
+
+
+
+def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
+                        day_start: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
+    """Pure. Resolve the running shift PER LINE at `bay_gio` from calendar
+    entries that were already read (one or two calendar days), through
+    planner.shift_frame.current_shift_frame — the single source: a line
+    keeps its own calendar, a line with none falls back to the
+    factory-level calendar, and only a line with neither falls back to
+    the K1 frame of _k1_frame. Same return shape as moc_tu_sang, plus
+    bat_dau_dt / ket_thuc_dt and 'per_line' (one frame per line, each
+    with its 'line'); the top-level fields describe the earliest
+    per-line frame so single-window callers keep a covering window,
+    while counting callers must use 'per_line'. A calendar ERROR keeps
+    the legacy behaviour: default hour with source loi_lich."""
+    entries = _calendar_entries(lich)
+    loi = lich is None or any(bool(e.get("_loi")) for e in entries)
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    by_line = _shift_rows_by_line(entries)
+    per_line: List[Dict[str, Any]] = []
+    if by_line and not loi:
+        try:
+            from app.planner import shift_frame as _sf
+        except Exception:
+            _sf = None
+        if _sf is not None:
+            moment = bg.replace(tzinfo=None)
+            rows = [r for line_rows in by_line.values() for r in line_rows]
+            frame = _sf.current_shift_frame(rows, factory=None, day=ngay, now=moment, day_start=day_start)
+            for line in sorted(by_line):
+                f = frame["factory"] if line == "" else frame["per_line"].get(line)
+                if f is None:
+                    per_line.append(_k1_frame(line, bg, day_start))
+                    continue
+                start = f["start"].replace(tzinfo=VN)
+                end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None
+                per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
+                                 "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
+                                 "ten_ca": f.get("name") or "", "chua_vao_ca": start > bg,
+                                 "ngay": start.date(), "rang_sang": bg.hour < MOC_NGAY_SX_GIO,
+                                 "bat_dau_dt": start, "ket_thuc_dt": end})
+    if per_line:
+        main = dict(min(per_line, key=lambda f: f["bat_dau_dt"]))
+        main["per_line"] = per_line
+        return main
+    if loi:
+        gio_tu, nguon = GIO_SANG_MAC_DINH, "loi_lich"
+        try:
+            from app.planner import thoi_gian_ghep as _tg
+
+            gio_tu = _tg.gio_mac_dinh() or gio_tu
+        except Exception:
+            pass
+        gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
+        return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": "",
+                "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu, "ngay": ngay,
+                "rang_sang": bg.date() == ngay and bg.hour < MOC_NGAY_SX_GIO,
+                "bat_dau_dt": None, "ket_thuc_dt": None, "per_line": []}
+    main = _k1_frame("", bg, day_start)
+    main["per_line"] = []
+    return main
+
+
+def _ghi_ngay_lich(m: Dict[str, Any], locale: Any) -> str:
+    """00:00-05:59: noi ro "hom nay" la ngay LICH (khong lui ve ngay SX hom truoc)."""
+    if not m.get("rang_sang") or not isinstance(m.get("ngay"), date):
+        return ""
+    return ktl.cau("ds_ghi_ngay_lich", locale, d=m["ngay"].strftime("%d/%m/%Y"))
+
+
+def mo_ta_khung_sang(m: Dict[str, Any], locale: Any = "vi") -> str:
+    """Cau noi ro khung da dung, theo ngon ngu nguoi hoi (+ ghi ngay lich khi 00:00-05:59)."""
+    out = _mo_ta_khung(m, locale) + _ghi_ngay_lich(m, locale)
+    per_line = m.get("per_line") or []
+    starts = {f.get("gio_tu") for f in per_line if isinstance(f, dict)}
+    if len(per_line) > 1 and len(starts) > 1:
+        detail = ", ".join("%s %s" % (f.get("line"), f.get("gio_tu")) for f in per_line)
+        out += " " + ktl.cau("ds_khung_theo_line", locale, chi_tiet=detail)
+    return out
+
+
+def _mo_ta_khung(m: Dict[str, Any], locale: Any) -> str:
+    ten = m.get("ten_ca") or ""
+    if m.get("nguon") == "lich":
+        return ktl.cau("ds_khung_lich", locale, tu=m["gio_tu"], den=m["gio_den"], ca=" — %s" % ten if ten else "")
+    if m.get("nguon") == SOURCE_FACTORY_CONFIG:
+        return ktl.cau("ds_khung_factory_config", locale, tu=m["gio_tu"], den=m["gio_den"])
+    ma = "ds_khung_loi_lich" if m.get("nguon") == "loi_lich" else "ds_khung_mac_dinh"
+    return ktl.cau(ma, locale, tu=m["gio_tu"], den=m["gio_den"])
+
+
+def chua_vao_ca(m: Dict[str, Any]) -> KhongThay:
+    ma_nguon = "ds_nguon_lich" if m.get("nguon") == "lich" else "ds_nguon_mac_dinh"
+    return KhongThay("chua_vao_ca", hau=lambda lg: _ghi_ngay_lich(m, lg), den=m["gio_den"], tu=m["gio_tu"],
+                     nguon=lambda lg: ktl.cau(ma_nguon, lg))
+
+
+def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
+    def _dt(g: str) -> datetime:
+        return datetime(ngay.year, ngay.month, ngay.day, int(g[:2]), int(g[3:5]), tzinfo=VN)
+    t0, t1 = _dt(gio_tu), _dt(gio_den)
+    if t1 < t0:
+        # Overnight shift window (MUSE-32S): the end clock time belongs to
+        # the next calendar day, e.g. 18:00 -> 02:00 of the running shift.
+        t1 = t1 + timedelta(days=1)
+    return t0, t1
+
+
+# ----------------------------------------------------------------------------- giai_khung cap module (3.2 G1)
+# Tach tu _giai_khung long trong chay(): duong args va duong cau chu ghep dung chung ham nay;
+# kieu trong_ngay o kieu_thoi_gian dung chung logic thuan app.planner.kieu_thoi_gian.giai_khung.
+# Ham nay chi them luot lich MES (svc.lich_hom_nay) va doi ngoai le sang HoiLai/KhongThay cua dich vu nay.
+async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
+    """Giai MOT khung tang 1 (bat_dau / ket_thuc) thanh (ngay, gio_tu, gio_den, khung_sang).
+    bat_dau='dau_ca' -> dau ca dau tien hom nay theo lich MES (B99); bat_dau ISO -> khong goi lich.
+    Loi lich -> mac dinh kem ghi ro; chua vao ca -> nem chua_vao_ca, khong quet MES.
+    Luot lich chi goi sau khi da kiem ket_thuc doc duoc va cung ngay hom nay (khong ton luot MES vo ich)."""
+    from app.planner import kieu_thoi_gian as _kt
+    from . import auth_plan
+    bay_gio = gio_vn.bay_gio()
+    if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
+        t_den = bay_gio.astimezone(VN)
+    else:
+        t_den = _doc_dt_vn(kt)
+        if t_den is None:
+            raise _hoi_khung_hong(kt)
+    khung_sang = None
+    lich = None
+    if str(bd).strip().lower() in (BAT_DAU_DAU_CA, BAT_DAU_CURRENT_SHIFT):
+        _current = str(bd).strip().lower() == BAT_DAU_CURRENT_SHIFT
+        ngay = bay_gio.astimezone(VN).date()
+        # ket_thuc ISO khac ngay hom nay -> hoi lai TRUOC luot /work-calendar/search (khong ton luot MES)
+        if ngay != t_den.date():
+            raise _hoi_nhieu_ngay()
+        lich_truoc = None
+        try:
+            lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            if _current:
+                # Two-day calendar window: at 02:00 the running shift
+                # started yesterday, so yesterday's calendar is read in
+                # the same pass (no extra scan/MES data call).
+                lich_truoc = await svc.lich_hom_nay(routing, ngay - timedelta(days=1), token, bao_loi=True)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: loi khai bao noi len, khong doi thanh "lich loi -> 06:00"
+        except Exception as e:  # noqa: BLE001 - lich la phan phu: loi -> 06:00 kem ghi ro
+            logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
+            lich = {"_loi": "mes"}
+            lich_truoc = {"_loi": "mes"} if _current else None
+        if _current:
+            entries = [lich_truoc, lich] if isinstance(lich, dict) else []
+            day_start = await factory_day_start(svc, routing, token)
+            khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
+            logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+        else:
+            khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+            # E201: an empty calendar with a readable factory configuration
+            # starts at the configured day-start hour (K1), not at the
+            # 06:00 default. Only the 'mac_dinh' case is upgraded — a failed
+            # calendar read ('loi_lich') keeps its own note. The ask-back
+            # flag, the asked-about day and the early-morning flag come from
+            # moc_tu_sang; the ask-back flag is recomputed against the K1
+            # hour (a K1 frame never asks back on its own, but at 06:30
+            # with a 07:00 configured start the shift has not begun).
+            if khung_sang.get("nguon") == SOURCE_DEFAULT:
+                try:
+                    day_start = await factory_day_start(svc, routing, token)
+                except auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception:  # noqa: BLE001 - config unreadable: keep the default
+                    day_start = (GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
+                if day_start[1] == SOURCE_FACTORY_CONFIG:
+                    ngay_moc = khung_sang.get("ngay")
+                    rang = khung_sang.get("rang_sang")
+                    khung_sang = _k1_frame("", bay_gio, day_start)
+                    bg_vn = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+                    khung_sang["chua_vao_ca"] = bg_vn.date() == ngay and bg_vn.strftime("%H:%M") <= khung_sang["gio_tu"]
+                    khung_sang["ngay"] = ngay_moc
+                    khung_sang["rang_sang"] = rang
+            logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+        if khung_sang["chua_vao_ca"]:
+            raise chua_vao_ca(khung_sang)
+        if _current:
+            try:
+                return _kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True, day_start=day_start)
+            except _kt.HoiLai as e:
+                if e.ly_do == "khung_hong":
+                    raise _hoi_khung_hong(e.tham_so.get("x", ""))
+                raise HoiLai(e.ly_do, **e.tham_so)
+        gio_tu = khung_sang["gio_tu"]
+    else:
+        t_tu = _doc_dt_vn(bd)
+        if t_tu is None:
+            raise _hoi_khung_hong(bd)
+        ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
+    # Logic thuan dung chung o kieu_thoi_gian.giai_khung; cac kiem tren la kiem hieu luc
+    # cua dich vu nay (da_kiem_tra=True de kiem do khong bi che lap, dot bien B99 van bat duoc).
+    try:
+        if t_den.date() != ngay:
+            raise _hoi_nhieu_ngay()
+        gio_den = t_den.strftime("%H:%M")
+        if khung_sang:
+            khung_sang["gio_den"] = gio_den
+        if gio_den <= gio_tu:
+            raise HoiLai("khung_dao")
+        out = _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+        # E201: the shared resolver above re-derives dau_ca from moc_tu_sang
+        # (06:00 default); when this service upgraded an empty calendar to
+        # the configured K1 hour, the returned frame carries that hour.
+        if khung_sang is not None and khung_sang.get("nguon") == SOURCE_FACTORY_CONFIG \
+                and str(bd).strip().lower() == BAT_DAU_DAU_CA:
+            ngay_out, _gio_tu, gio_den_out, khung_out = out
+            khung_out = dict(khung_out or {})
+            khung_out.update({"gio_tu": khung_sang["gio_tu"], "nguon": SOURCE_FACTORY_CONFIG,
+                              "ten_ca": khung_sang.get("ten_ca") or "",
+                              "bat_dau_dt": khung_sang.get("bat_dau_dt"),
+                              "ket_thuc_dt": khung_sang.get("ket_thuc_dt")})
+            return ngay_out, khung_sang["gio_tu"], gio_den_out, khung_out
+        return out
+    except _kt.HoiLai as e:
+        if e.ly_do == "khung_hong":
+            raise _hoi_khung_hong(e.tham_so.get("x", ""))
+        raise HoiLai(e.ly_do, **e.tham_so)
+
+
+# ----------------------------------------------------------------------------- dem (ham thuan)
+# Ngay + gio bat buoc, mot regex neo ^...$ (so [0-9] ASCII, khong lap long nhau);
+# khong phu thuoc fromisoformat de quyet dinh dang.
+_GIO_RE2 = re.compile(
+    r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]"
+    r"([0-9]{2}):([0-9]{2})(:[0-9]{2})?(\.[0-9]+)?"
+    r"(Z|[+-]([0-9]{2}):?([0-9]{2}))?$"
+)
+
+
+def _gio_vn(v: Any) -> Optional[datetime]:
+    """productionTime MES (UTC, '...Z') -> gio VN. Khong mui gio coi la UTC (MES ghi UTC)."""
+    if not isinstance(v, str):
+        return None
+    s = v.strip()
+    if not s:
+        return None
+    m = _GIO_RE2.match(s)
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    hh, mi = int(m.group(4)), int(m.group(5))
+    sss = m.group(6)
+    ss = int(sss[1:]) if sss else 0
+    frac = m.group(7)
+    if sss is None and frac is not None:
+        return None
+    fdig = frac[1:] if frac else ""
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and hh <= 23 and mi <= 59 and ss <= 59):
+        return None
+    try:
+        # ngay that (29/02 ...) hay khong: de datetime quyet dinh
+        datetime(y, mo, d)
+    except ValueError:
+        return None
+    us = int((fdig[:6] + "000000")[:6]) if fdig else 0
+    tz: Optional[timezone]
+    z = m.group(8)
+    if z is None:
+        tz = timezone.utc
+    elif z == "Z":
+        tz = timezone.utc
+    else:
+        oh, om = int(m.group(9)), int(m.group(10))
+        if oh > 23 or om > 59:
+            return None
+        off = timedelta(minutes=oh * 60 + om)
+        if z[0] == "-":
+            off = -off
+        tz = timezone(off)
+    try:
+        dd = datetime(y, mo, d, hh, mi, ss, us, tzinfo=tz)
+    except ValueError:
+        return None
+    try:
+        return dd.astimezone(VN)
+    except (OverflowError, ValueError):
+        # nam 0001 / 9999 + lech mui gio tran khoi datetime: coi nhu gio khong doc duoc (vao bo_dong), khong lam sap dem
+        return None
+
+
+def _nhan(v: Any) -> str:
+    """Nhan serial chuan hoa ('' = khong co nhan)."""
+    if isinstance(v, bool) or v is None:
+        return ""
+    if isinstance(v, int):
+        try:
+            return str(v)
+        except ValueError:
+            return ""  # so nguyen > 4300 chu so: khong phai nhan
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            return ""
+        if v.is_integer():
+            return str(int(v))
+        return str(v)
+    if isinstance(v, str):
+        t = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf"))
+        return t.strip()
+    return ""
+
+
+def _so(v: Any) -> Optional[float]:
+    return chi_so.so(v)
+
+
+def _loc_dong(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Tuple[List[Tuple[Dict[str, Any], datetime, float]], int]:
+    """The ONE row filter shared by dem() and liet_ke(): a row passes when its VN scan time
+    (_gio_vn) falls in [gio_tu, gio_den) of `ngay` — or in its own line's window when
+    line_windows names its lineCode — and its serialQty is a positive number. Returns
+    (passing (row, vn_time, qty) triples in input order, bo_dong) where bo_dong counts the
+    rows dropped for an unreadable time or quantity, exactly as dem() has always counted."""
+    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    qua, bo = [], 0
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        t = _gio_vn(r.get("productionTime"))
+        if t is None:
+            bo += 1
+            continue
+        w0, w1 = t0, t1
+        if line_windows:
+            win = line_windows.get(str(r.get("lineCode") or ""))
+            if win is not None:
+                w0, w1 = win
+        if not (w0 <= t < w1):
+            continue
+        q = _so(r.get("serialQty"))
+        if q is None or q <= 0:
+            bo += 1
+            continue
+        qua.append((r, t, q))
+    return qua, bo
+
+
+def _nhan_dong(r: Dict[str, Any]) -> str:
+    """The row's normalized serial label ('' = no label): first non-empty TRUONG_NHAN field."""
+    for k in TRUONG_NHAN:
+        t2 = _nhan(r.get(k))
+        if t2:
+            return t2
+    return ""
+
+
+def _txt(v: Any) -> str:
+    return "" if v is None else str(v).strip()
+
+
+# Whitelist of the detail-table columns (English technical keys). A raw MES row is never
+# copied: commonCodeShift carries an email and must never reach a detail row or a log line.
+CHI_TIET_KEYS = ("serial", "scan_time", "model", "po", "line", "station")
+TRAN_CHI_TIET = 1000
+
+
+def liet_ke(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """List the serials dem() counts, under the SAME filter (_loc_dong): serialQty == 1 rows
+    only (MANUAL rows stay out), DISTINCT by normalized label keeping the FIRST (earliest)
+    scan, and every label-less scan is its own row with an empty serial — so when no row
+    carries a label every scan is listed. Invariant: len(result) == dem(...)['so_serial'].
+    Sorted by VN scan time ascending, ties by label. Each row holds ONLY the whitelisted
+    columns: serial, scan_time (VN, HH:MM:SS), model (modelCode), po (prodOrderNo),
+    line (lineCode), station (workstation, falling back to process)."""
+    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    theo_nhan: Dict[str, Tuple[datetime, Dict[str, Any]]] = {}
+    khong_nhan: List[Tuple[datetime, Dict[str, Any]]] = []
+    for r, t, q in qua:
+        if q != 1:
+            continue
+        ma = _nhan_dong(r)
+        if ma:
+            cu = theo_nhan.get(ma)
+            if cu is None or t < cu[0]:
+                theo_nhan[ma] = (t, r)
+        else:
+            khong_nhan.append((t, r))
+    chon = [(t, ma, r) for ma, (t, r) in theo_nhan.items()] + [(t, "", r) for t, r in khong_nhan]
+    chon.sort(key=lambda x: (x[0], x[1]))
+    return [{"serial": ma, "scan_time": t.strftime("%H:%M:%S"), "model": _txt(r.get("modelCode")),
+             "po": _txt(r.get("prodOrderNo")), "line": _txt(r.get("lineCode")),
+             "station": _txt(r.get("workstation")) or _txt(r.get("process"))} for t, ma, r in chon]
+
+
+def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Dict[str, Any]:
+    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
+    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng).
+    line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
+    lineCode listed there is counted in ITS line's window instead of the
+    shared one (per-line running shifts, MUSE-32S round 2)."""
+    qua, bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    nhan, khong_nhan, so_luot, md, mq = set(), 0, 0, 0, 0.0
+    for r, _t, q in qua:
+        if q == 1:
+            so_luot += 1
+            ma = _nhan_dong(r)
+            if ma:
+                nhan.add(ma)
+            else:
+                khong_nhan += 1
+        else:
+            md += 1
+            mq += q
+    co_nhan = bool(nhan)
+    return {"so_serial": len(nhan) + khong_nhan if co_nhan else so_luot, "so_luot": so_luot, "co_nhan": co_nhan,
+            "trung": (so_luot - khong_nhan - len(nhan)) if co_nhan else 0, "khong_nhan": khong_nhan if co_nhan else 0,
+            "manual_dong": md, "manual_qty": int(mq) if mq == int(mq) else mq, "bo_dong": bo}
+
+
+# ----------------------------------------------------------------------------- cau tra loi
+def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
+    """Soan cau tra loi tu ket qua `dem` + thong tin may / khung. Chi in lai so da co trong kq. Moi cau o khung_tra_loi."""
+    L = _lang(locale)
+    n, d = kq["so_serial"], kq["ngay"]
+    ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
+    may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
+    cat = bool(kq.get("bi_cat"))
+    dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
+                    den=kq["gio_den"], ngay=ngay_s)]
+    if kq.get("rong"):
+        dong.append(ktl.cau("ds_tl_rong", L))
+    if kq["co_nhan"]:
+        cach = ktl.cau("ds_dem_nhan", L, t=ktl.cau("ds_dem_nhan_trung", L, n=kq["trung"]) if kq["trung"] else "")
+    else:
+        cach = ktl.cau("ds_dem_luot", L)
+    dong.append(ktl.cau("ds_cach_dem", L, b=cach))
+    if kq.get("khong_nhan"):
+        dong.append(ktl.cau("ds_khong_nhan", L, n=kq["khong_nhan"]))
+    if kq["manual_dong"]:
+        dong.append(ktl.cau("ds_manual", L, d=kq["manual_dong"], q=kq["manual_qty"]))
+    if cat:
+        dong.append(ktl.cau("ds_cat", L))
+    if kq.get("bi_cat_chi_tiet"):
+        dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
+    if kq.get("so_may", 1) > 1:
+        dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
+    if kq.get("chua_het_khung"):
+        dong.append(ktl.cau("ds_chua_het", L))
+    if kq.get("bo_dong"):
+        dong.append(ktl.cau("ds_bo_dong", L, n=kq["bo_dong"]))
+    dong.append(ktl.cau("ds_lay_luc", L, t=kq["lay_luc"]))
+    dong.append(NGUON[L])
+    return "\n".join(dong)
+
+
+# ----------------------------------------------------------------------------- may -> cong doan
+SQL_CONG_DOAN = (
+    "SELECT DISTINCT ON (e.equipment_code) e.equipment_code, e.equipment_name, e.process_id, "
+    "(SELECT count(DISTINCT d.equipment_code) FROM core.dim_equipment d "
+    " WHERE d.factory = $1 AND d.process_id = e.process_id AND d.state = 'RUNNING') AS so_may "
+    "FROM core.dim_equipment e WHERE e.factory = $1 AND e.equipment_code = $2 "
+    "ORDER BY e.equipment_code, e.state IS DISTINCT FROM 'RUNNING', e.equipment_id DESC NULLS LAST"
+)
+
+
+async def _cong_doan(fac_api: str, ma_may: str) -> Optional[Dict[str, Any]]:
+    """process_id + so may cung cong doan cua mot may (SQL tham so hoa, doc kho nhu thuc_the.nap_danh_muc_may)."""
+    import asyncio
+
+    from . import dw_reader
+
+    async with dw_reader._ket_noi() as conn:
+        rec = await asyncio.wait_for(conn.fetchrow(SQL_CONG_DOAN, fac_api, ma_may), dw_reader.COMMAND_TIMEOUT_S + 1)
+    return dict(rec) if rec else None
+
+
+def _process_pk(fac_api: str, process_id: Any) -> str:
+    """Khoa PK cua MES co dang '<nha may>-<id>' (nhu factoryPks 'FAC01-6')."""
+    return "%s-%s" % (fac_api, process_id)
+
+
+def _choice_line(option: Dict[str, Any]) -> str:
+    """One machine choice: code, station name when the catalogue has one, then the equipment name (3.1e)."""
+    station = str(option.get("station") or "").strip()
+    name = str(option.get("ten") or "").strip()
+    if station and name and station.lower() != name.lower():
+        return "• **%s** — %s (%s)" % (option["ma"], station, name)
+    return "• **%s** — %s" % (option["ma"], name or station)
+
+
+_TRAM_TOI_DA = 10
+_TRAM_MA_TOI_DA = 3
+
+
+def _station_groups(dm: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Station groups of the loaded catalogue: (named, unnamed).
+
+    A group is {"label", "codes", "first"}: label is the station name
+    (workstation_name) for a named group, or the equipment name (its code
+    when the name is empty too) for a machine without a workstation;
+    codes are the group's equipment codes in code order and first is the
+    group's first choice in that order. Rows are read through
+    thuc_the._lua_chon, which dedupes by equipment code and sorts by
+    code, so a duplicated code is counted once."""
+    from app.planner import thuc_the
+
+    opts = thuc_the._lua_chon(dm, list(range(len(dm))))
+    named: Dict[str, Dict[str, Any]] = {}
+    unnamed: Dict[str, Dict[str, Any]] = {}
+    for opt in opts:
+        station = str(opt.get("station") or "").strip()
+        if station:
+            grp = named.setdefault(_label_key(station), {"label": station, "codes": [], "first": opt})
+        else:
+            label = str(opt.get("ten") or "").strip() or str(opt.get("ma") or "")
+            grp = unnamed.setdefault(_label_key(label), {"label": label, "codes": [], "first": opt})
+        grp["codes"].append(str(opt.get("ma") or ""))
+    return list(named.values()), list(unnamed.values())
+
+
+def _group_lines(groups: List[Dict[str, Any]]) -> Tuple[str, int]:
+    """(lines, rest) for station groups in the given order: one line per
+    group, "station - N: first 3 codes by code", at most 10 lines; rest
+    is how many groups did not fit. The count is a bare number, so the
+    same lines render identically in vi/en/ko."""
+    lines = ["• %s — %d: %s" % (g["label"], len(g["codes"]), ", ".join(g["codes"][:_TRAM_MA_TOI_DA]))
+             for g in groups[:_TRAM_TOI_DA]]
+    return "\n".join(lines), max(0, len(groups) - _TRAM_TOI_DA)
+
+
+def _station_lines(dm: Any) -> Tuple[str, int]:
+    """One line per station from the loaded catalogue (workstation_name):
+    stations sorted by name (case-insensitive), machines without a
+    workstation grouped by equipment name and last (see _station_groups
+    and _group_lines)."""
+    named, unnamed = _station_groups(dm)
+    groups = sorted(named, key=lambda g: _label_key(g["label"]))
+    groups += sorted(unnamed, key=lambda g: _label_key(g["label"]))
+    return _group_lines(groups)
+
+
+_TYPE_NAME_KINDS = ("tram", "may", "cong_doan", "line")
+
+
+def _label_key(label: Any) -> str:
+    """Grouping / sort key of a station label, through the domain model's
+    single comparison function (mo_hinh_mien.ten_chuan, diacritics kept)."""
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    return ten_chuan(str(label or ""))
+
+
+def _fold_words(text: Any) -> List[str]:
+    """Words of a name or phrase in comparison form (casefold, no
+    diacritics), through the domain model's single comparison function
+    (mo_hinh_mien.ten_chuan with strip_diacritics, as _dm_parent_name)."""
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    return [w for w in (ten_chuan(word, strip_diacritics=True) for word in str(text or "").split()) if w]
+
+
+def _strip_type_names(phrase: str) -> str:
+    """The phrase without its type names (E201 (A)).
+
+    Reuses ticket_adapter._dm_parent_name — the E138-R3-V5 rule for a
+    catalogue parent phrase — once per object kind whose type names the
+    ontology declares (station / machine / process / line, in every
+    language of mo_hinh_mien ten_loai), repeated until nothing more
+    comes off: a leading or trailing type phrase is dropped and the rest
+    keeps its original spelling. A phrase made only of type names
+    becomes "". No type word is listed here and no pattern is built."""
+    from app.planner.ticket_adapter import _dm_parent_name
+
+    try:
+        from app.planner.domain_registry import get_registry
+
+        doc = getattr(get_registry(), "_doc", None) or {}
+    except Exception:  # noqa: BLE001 - no registry -> kind words only
+        doc = {}
+    out = phrase
+    for _ in range(4):
+        changed = False
+        for loai in _TYPE_NAME_KINDS:
+            rest = _dm_parent_name(out, loai, doc)
+            if rest is None:
+                return ""
+            if rest != out:
+                out, changed = rest, True
+        if not changed:
+            break
+    return out
+
+
+def _station_word_matches(dm: Any, phrase: str) -> List[Dict[str, Any]]:
+    """Named station groups whose name contains EVERY word of the phrase
+    (E201 (B)): comparison form on both sides, word by word — never a raw
+    substring, so a partial word ('leadwir', '1010' for '10106') matches
+    no station."""
+    words = set(_fold_words(phrase))
+    if not words:
+        return []
+    named, _unnamed = _station_groups(dm)
+    return [g for g in named if words <= set(_fold_words(g["label"]))]
+
+
+def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
+    """The not-found station list ordered by name similarity (E201 (C)):
+    difflib ratio between the comparison forms of the phrase and of each
+    station name, most similar first, ties by name; machines without a
+    station stay last, as in _station_lines. Still at most 10 lines plus
+    the caller's more-stations suffix."""
+    import difflib
+
+    named, unnamed = _station_groups(dm)
+    folded = " ".join(_fold_words(phrase))
+
+    def _key(g: Dict[str, Any]) -> Tuple[float, str]:
+        ratio = difflib.SequenceMatcher(None, folded, " ".join(_fold_words(g["label"]))).ratio()
+        return (-ratio, _label_key(g["label"]))
+
+    return _group_lines(sorted(named, key=_key) + sorted(unnamed, key=_key))
+
+
+def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
+    """(kind, payload) for a named phrase against the catalogue stations.
+
+    "one" -> the matched station's first choice (the caller then runs
+    the existing single-machine flow); "many" -> (lines, rest) of the
+    matched stations only, to ask between; "none" -> (lines, rest) of
+    the suggestion list. The phrase is matched with its type names
+    stripped (E201 (A)); the suggestions score against the stripped
+    phrase, or against the phrase itself when it was only a type name."""
+    stripped = _strip_type_names(phrase)
+    matches = _station_word_matches(dm, stripped)
+    if len(matches) == 1:
+        return "one", matches[0]["first"]
+    if len(matches) > 1:
+        return "many", _group_lines(sorted(matches, key=lambda g: _label_key(g["label"])))
+    return "none", _station_suggestions(dm, stripped or phrase)
+
+
+async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
+    """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
+    may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
+    BAI 54 v5: khong con tham so token — nha_may_co_quyen doc khai bao (khong token nguoi hoi -> [], 0 luot MES).
+    E138-R3 (C-2/C6): when doi_tuong phrases (the LLM frame's object phrases)
+    are given, name matching reads ONLY those phrases — the KG resolver and
+    the catalogue matcher never see the whole question, so another word of
+    the question cannot change the machine. No phrases -> the question text
+    is matched, as before (rule-built plans carry no frame phrases)."""
+    _phrases = [str(x or "").strip() for x in doi_tuong if str(x or "").strip()] if isinstance(doi_tuong, (list, tuple)) else ([str(doi_tuong).strip()] if str(doi_tuong or "").strip() else [])
+    _match_texts = _phrases or [text]
+    _match_text = " ".join(str(x or "") for x in _match_texts)
+    from app.planner import thuc_the
+
+    from . import auth_plan
+    from app.planner.factory_registry import api_code
+
+    fac_api = api_code(fac)
+    # KHOAN-KG-TRAM-V1: a machine name is resolved by the shared KG resolver
+    # first (the station -> machines mapping comes from the KG, not from a
+    # hand-written table). Only when the KG is unavailable (warehouse off)
+    # does the dim_equipment catalogue path below run.
+    kq = None
+    try:
+        from app.planner import kg_station_resolver as _kg
+
+        from . import dw_reader as _dw
+
+        _idx = await _dw.kg_index(fac)
+        for _mt in _match_texts:
+            _res = _kg.resolve(_idx, _mt)
+            if _res["status"] == "single":
+                _eq = _kg.equipment_codes(_idx, _res["nodes"])
+                if _eq:
+                    _node = _res["nodes"][0]
+                    kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
+                          "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                    break
+    except Exception as e:  # noqa: BLE001 — KG offline: fall back to the catalogue
+        if isinstance(e, auth_plan.LOI_KHAI_BAO):
+            raise
+        logger.info("[DemSerial] KG resolver unavailable, catalogue fallback: %s", type(e).__name__)
+    if kq is None:
+        dm = await thuc_the.nap_danh_muc_may(fac)
+        if not dm:
+            raise KhongThay("dm_rong")
+        kq = thuc_the.tim_may(_match_text, fac, dm)
+    if kq["chon"] is None and kq["khong_thay"]:
+        try:
+            quyen = await thuc_the.nha_may_co_quyen(fac_api)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong khong phai "khong chung minh duoc quyen"
+        except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong goi y
+            logger.info("[DemSerial] kiem quyen loi %s", type(e).__name__)
+            quyen = []
+        kq = thuc_the.tim_may(_match_text, fac, dm, nha_may_co_quyen=quyen)
+    if kq["chon"] is None:
+        ds = kq["mo_ho"] or kq["nhieu"]
+        if ds:
+            ten = "\n".join(_choice_line(x) for x in ds[:10])
+            # KHOAN-CHON-MAY-V1 (A): the ask-back also carries the candidate
+            # machines as structured data (code, name, station when known),
+            # so the next turn's selector window can list them. The text
+            # above stays the user-facing list; this attribute is never a
+            # template parameter (it must not reach khung_tra_loi).
+            _err = HoiLai("nhieu_may", ten=ten)
+            _err.candidates = [{"ma": str(x.get("ma") or "").strip(),
+                                "ten": str(x.get("ten") or "").strip(),
+                                "tram": str(x.get("station") or "").strip()}
+                               for x in ds[:10] if isinstance(x, dict) and str(x.get("ma") or "").strip()]
+            raise _err
+        if not kq.get("khong_thay"):
+            if _phrases:
+                # GS E188 / V2 + E201: the user named an object phrase, but
+                # neither the KG resolver nor the machine matcher resolved
+                # it — resolve it against the catalogue stations instead:
+                # exactly one word-matching station runs the existing
+                # single-machine flow with that station's first machine,
+                # several ask between those stations only, and none lists
+                # the stations ordered by similarity to the phrase. No
+                # machine is guessed and no MES call is made on the
+                # ask-back paths. dm is always loaded here: the KG path
+                # only returns a result with a chosen machine, so reaching
+                # this branch means the catalogue path ran (or raised
+                # dm_rong first).
+                _kind, _payload = _station_decision(dm, _match_text.strip())
+                if _kind == "one":
+                    kq = {"chon": _payload, "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                else:
+                    ten, con_lai = _payload
+                    _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None
+                    if _kind == "many":
+                        raise HoiLai("multiple_stations", ten=ten, hau=_hau)
+                    raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
+                                 nha_may=thuc_the.ten_hien_thi(fac), ten=ten, hau=_hau)
+            else:
+                raise HoiLai("hoi_may")
+        if kq["chon"] is None:
+            goi_y = ", ".join(kq["goi_y_nha_may"])
+            raise KhongThay("khong_thay_may",
+                            goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
+    ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
+    try:
+        cd = await _cong_doan(fac_api, ma)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[DemSerial] doc cong doan loi %s", type(e).__name__)
+        cd = None
+    if not cd or cd.get("process_id") in (None, ""):
+        raise KhongThay("khong_process", ma=ma)
+    return {"ma": ma, "ten": ten, "process_id": cd["process_id"], "so_may": int(cd.get("so_may") or 1)}
+
+
+# ----------------------------------------------------------------------------- chay
+async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
+    {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
+    from app.planner.factory_registry import api_code
+
+    from . import auth_plan, mes_token
+    from .oee_service import SCAN_PATH, get_oee_service
+
+    f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    locale, text = plan.get("locale"), plan.get("text") or ""
+    routing = str(f.get("factoryCode") or "").strip().upper()
+    if not routing:
+        raise HoiLai("thieu_nha_may")
+    # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
+    kiem_ngay_args(args)
+    # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
+    # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
+    token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)
+    svc = get_oee_service()
+    khung_sang: Optional[Dict[str, Any]] = None
+
+    # KHOAN-M1-39 V3 (F): the window comes only from args / the ticket frame
+    # (khung_tu_args, then the H-2 frame below). The raw sentence is never
+    # re-parsed here for hours (E158): a ticket without hours asks back
+    # through the old path instead of guessing from the question text.
+    # args gio_tu/gio_den (cach cu) van uu tien.
+    _khung_args = None
+    try:
+        from app.planner import thoi_gian_ghep as _tg
+
+        _khung_args = _tg.khung_tu_args(args)
+    except Exception:
+        _khung_args = None
+    # H-2: LLM frame (khung.thoi_gian) that is exactly today with no hours
+    # -> count from the first shift start to now (day_so_far_args), or from
+    # the CURRENT shift start when the ticket says current_shift
+    # (current_shift_args: a night shift that started yesterday is still
+    # the current shift, so it is NOT a day-so-far frame). The rules live
+    # in the shared time module; this only calls them. Past days /
+    # explicit hours -> None, old path unchanged.
+    if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
+        try:
+            from app.planner import kieu_thoi_gian as _kt_h2
+
+            _khung_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+            _dsf = _kt_h2.day_so_far_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
+            if _dsf is None:
+                _dsf = _kt_h2.current_shift_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
+            if _dsf is None:
+                # E159-B1: the ticket frame names no day (e.g. a rerun turn) but the
+                # resolved from/to remain -> count from shift start per args.
+                _dsf = _kt_h2.day_so_far_from_args(args, gio_vn.hom_nay())
+        except Exception:
+            _dsf = None
+        if _dsf is not None:
+            _khung_args = _dsf
+    _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
+    may = None
+    if _khung_args is not None:
+        # The shift calendar read in giai_khung is a MES call: resolve the machine first so a
+        # question without a machine asks back with 0 MES calls (B66-noi 2k).
+        may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
+    if _khung_args is not None:
+        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
+    else:
+        ngay, gio_tu, gio_den = doc_khung_gio(text, args)
+    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    bay_gio = gio_vn.bay_gio()
+    if t0 >= bay_gio:
+        raise KhongThay("tuong_lai", tu=gio_tu, den=gio_den, ngay_vi=ngay.strftime("%d/%m/%Y"), ngay_iso=ngay.isoformat())
+    if may is None:
+        may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
+    fac_api = api_code(routing)
+    fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
+    # Always ask MES from the previous day: its from/to filter is not the scan's own time
+    # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday); rows are cut by time below.
+    d_from = ngay - timedelta(days=1)
+    params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+              "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual",
+              "processPks": _process_pk(fac_api, may["process_id"])}
+    try:
+        items = await svc._fetch_all(routing, SCAN_PATH, params, token)
+    except auth_plan.LOI_KHAI_BAO:
+        raise  # BAI 54 v5: chua khai / tron / token hong khong phai "MES loi / khong co so" (dung TRUOC MesAuthError)
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+            raise
+        return {"chat_text": ktl.cau("ds_khong_quyen", locale), "rows": []}
+    except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
+        logger.warning("[DemSerial] MES loi %s", type(e).__name__)
+        return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+    # MES khong loc duoc theo processPks (tra nhieu cong doan) -> khong the dem cho MOT may: khong dua so
+    qs = {str(r.get("process")) for r in items if isinstance(r, dict) and r.get("process")}
+    if len(qs) > 1:
+        logger.warning("[DemSerial] processPks khong loc: %d cong doan", len(qs))
+        return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+    line_windows = None
+    if khung_sang and khung_sang.get("per_line"):
+        line_windows = {}
+        for f in khung_sang["per_line"]:
+            if isinstance(f, dict) and f.get("line") and isinstance(f.get("bat_dau_dt"), datetime):
+                f_end = f.get("ket_thuc_dt") if isinstance(f.get("ket_thuc_dt"), datetime) else t1
+                line_windows[str(f["line"])] = (f["bat_dau_dt"], min(f_end, t1))
+        line_windows = line_windows or None
+    kq = dem(items, ngay, gio_tu, gio_den, line_windows)
+    kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
+              bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
+              lay_luc=bay_gio.strftime("%H:%M"))
+    chi_tiet = None
+    bi_cat_chi_tiet = False
+    if args.get("detail") is True:
+        # Detail listing reuses the SAME items already fetched for the count (no extra MES
+        # call, same asker token). The listing is built before the answer text so
+        # soan_tra_loi can add the existing tk_bi_cat sentence when it is cut;
+        # otherwise chat_text stays the count summary unchanged. The detail
+        # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
+        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
+        bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
+        kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
+    chat = soan_tra_loi(kq, locale)
+    if khung_sang:
+        chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
+    if args.get("detail") is True:
+        return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
+                "ngay": ngay.isoformat()}
+    return {"chat_text": chat,
+            "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                      "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
+                      "manual_qty": kq["manual_qty"]}]}

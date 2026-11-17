@@ -1,0 +1,14 @@
+KHOAN-GOP10-APP-SELECTOR-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489; phuc vu GOP DOT 10, GS E507). Mot nhom (E84). KHONG sua file, khong DO/LLM/MES. Tiep noi GOP10-FILE-PHU cua ban (cung dang bang).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay). S2 chep vao docs/phien/gop10d/: moi file ban 4 lan (<ten>.M1..M4) + ban GOC CHUNG (<ten>.BASE = merge-base 4 lan) de doc 3 chieu.
+FILE: Backend/app/app.py, Backend/app/planner/tool_selector.py, Backend/tests/run_all.py, Backend/tests/test_pr_tool_contracts.py. Them: patch E4-PHIEU M1 CHUA AP (/srv/muse/outbox/KHOAN-E4-PHIEU-SUA-V1/0001-*.patch) — tinh nhu doi cua M1.
+(KHONG xet: file khac — da co KHOANH rieng.)
+CAU HOI moi file:
+1) Tung khoi doi so voi BASE: lan nao doi gi (ham/khoa, dong), doi cua lan nao BAO TRUM lan khac, khoi nao doc lap (lay ca hai).
+2) Ban gop de xuat: thu tu ap / khoi lay tu dau (file:dong), cho NAO PHAI chon (hai lan doi cung khoi khac y) -> ghi ca hai phuong an + test nao quyet.
+3) run_all.py: hop nhat danh sach muc (khong mat muc nao cua lan nao, khong trung). Ham trung y giua lan (vd kiem_yeu_cau, nhanh E4, TU-LOAI-KO nguon chung): giu 1 co che.
+4) Test nao trong cac lan se do tren ban gop (doc assert).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang tung file, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh.

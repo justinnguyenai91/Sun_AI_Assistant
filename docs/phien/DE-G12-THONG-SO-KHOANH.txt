@@ -1,0 +1,8 @@
+KHOAN-G12-THONG-SO-KHOANH (M2) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489 hang A). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: test_b65_4d con 3 ca G12 (khung_gio / thong_so_may) HONG tren M1/M2 (KHOANH E5-NOI-DAY cua ban: 3/217 deu G12). Chua phan loai.
+CAU HOI: 1) Bang 3 ca: ten | cau/phieu gia | ky vong | thuc te | duong ma (file:dong). 2) Phan loai (A) ky vong/phieu gia cu (luat GS nao: E320/E484/E509/1B.5) -> ky vong moi theo phieu; (P) prompt; (B) san pham hong -> file:dong + huong sua 0 doc cau; (M) moi truong. 3) Lien quan _ly_do_chan_ca (app.py ~:817) / chua_co_cong_cu (domain_registry ~:562, ham chet theo KHOANH HAM-CHET) khong?
+FILE SO HUU: khong. XONG.txt <= 3500 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py, ke ca ban md5 da muon truoc day) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

@@ -1,0 +1,13 @@
+KHOAN-MAN-HINH-LECH-GOP-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489; phuc vu GOP DOT 10, GS E507). Mot nhom (E84). KHONG sua file, khong DO/LLM/MES.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay). S2 chep san vao docs/phien/gop10/ cua goc ban sao 4 lan cac file lech (ten <file>.<Lan>).
+BOI CANH: thu gop M1..M4-TICHHOP: add/add xung dot o Backend/app/mes_screens/role_screens.py, screen_service.py, tests test_73_screen_lookup.py, test_73b_screen_plan.py, test_73c_screen_service.py, test_411a_screen_tool_flag.py. M1/M2 mang ban tu KHOAN-MAN-HINH-DUOC-XEM-SUA-V1 (2 commit khac nhau), M3/M4 mang ban tu goc MHM-P4 / MOT-BO-NAO-CHO-BO-SUNG-B. screen_service.py M2 lech M3/M4 ~111 dong.
+CAU HOI:
+1) Moi file: bang khoi lech (ham/doan | M1 | M2 | M3 | M4), ban nao moi hon / bao trum (theo noi dung, khong theo ten commit).
+2) Ban gop de xuat cho tung file: lay nguyen ban nao, hay ghep khoi nao tu dau (file:dong), ly do (test nao can khoi do).
+3) Test cua tung ban co chay duoc tren ban gop de xuat khong (doc assert, ghi ca nao se do).
+4) Rui ro: ham/ten bi doi giua cac ban ma code ngoai mes_screens goi (grep app.py, tool_selector.py, tools.yaml danh_sach_man_hinh).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang muc 1-4, CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh.

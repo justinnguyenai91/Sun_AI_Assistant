@@ -41,7 +41,7 @@ ten_loai:
   line: {ten_vi: [line, dây chuyền], ten_en: [line], ten_ko: [라인]}
   process: {ten_vi: [công đoạn], ten_en: [process], ten_ko: [공정]}
   work_station: {ten_vi: [trạm], ten_en: [workstation, station], ten_ko: [작업장, 스테이션]}
-  equipment_id: {ten_vi: [máy, thiết bị], ten_en: [machine, equipment], ten_ko: [설비, 장비]}
+  equipment_id: {ten_vi: [máy, thiết bị], ten_en: [machine, equipment], ten_ko: [설비, 장비, 기계]}
   equipment_group: {ten_vi: [nhóm máy], ten_en: [equipment group], ten_ko: [설비그룹]}
   equipment_code: {ten_vi: [loại máy], ten_en: [equipment model], ten_ko: [설비모델]}   # chu SP chot 24/10 (MHM-P2b1)
   stock: {ten_vi: [kho], ten_en: [storage], ten_ko: [창고]}

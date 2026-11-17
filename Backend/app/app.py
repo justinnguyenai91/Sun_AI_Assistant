@@ -5650,6 +5650,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
                             and _rec_ds.get("doi_tuong"):
                         _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
+            _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
@@ -5702,14 +5703,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
             # B98+B101: ngay da dem (dong ket qua) = ky cua cau tra loi -> khung (lap o lap_payload); decision giu nguyen
-            _ngay_ds = str((_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or "")[:10]
+            _ngay_ds = str(((_kq_ds or {}).get("ngay") or (_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or ""))[:10]
             _ke_ds = dict(_dec_ds, filters=dict(_dec_ds["filters"], **({"from": _ngay_ds, "to": _ngay_ds}
                                                                          if _ngay_ds else {})))
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
                 "decision": _dec_ds,
-                "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
+                "planner_result": {"data": _ds_rows, "count": len(_ds_rows), **({"truncated_detail": True} if (_kq_ds or {}).get("bi_cat_chi_tiet") else {})}, 
                 "chat_text": _ds_txt,
                 "session_id": session_id,
                 **({"missing": _ds_missing} if _ds_missing else {}),
