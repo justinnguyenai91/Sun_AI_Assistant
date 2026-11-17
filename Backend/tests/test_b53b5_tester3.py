@@ -84,7 +84,7 @@ def t3():
     rows = [{"lineCode": "A", "actual_production_qty": 10 ** 400},
             {"lineCode": "B", "actual_production_qty": 90}]
     try:
-        t = crt.tra_loi(crt.nhan_dien(CAU_SL), copy.deepcopy(rows), "vi")
+        t = crt.tra_loi({"kind": "line", "order": "asc", "metric": "san_luong"}, copy.deepcopy(rows), "vi")
         check("T3 tra_loi qua dong int qua lon PHAI bo dong do va tra B, nhung tra (%s)" % t,
               bool(t) and "B:" in t and "A:" not in t)
     except Exception as e:  # noqa: BLE001

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B53e234 — ca pha cua tester doc lap (khong goi Groq / MES / Redis / DB that).
 
-1. "may do" (dau/khong dau) vs "may do" = may DO luong; top la line ma cau noi "may do".
+1. HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section 1 called it directly and was removed with it.
 2. Doi nha may: top cu cua nha may khac khong duoc gan vao may/line sau doi.
 3. Redis tat: ham ngu canh khong nem loi.
 4. effective_locale: "why" sau luot tieng Viet; cau Han/co dau thang luot truoc.
@@ -51,27 +51,7 @@ def check(name, cond):
 
 MAY = {"loai": "equipment", "ma": "TMS-022-0001", "line": "MO01", "nha_may": "TMS"}
 LINE = {"loai": "line", "ma": "MO01", "nha_may": "TMS"}
-T = appmod._thay_tham_chieu
-
-# --- 1. may do / may do
-check("1a 'máy đo' co dau khong bi thay", T("máy đo nhiệt độ dừng bao nhiêu lần?", MAY) == "máy đo nhiệt độ dừng bao nhiêu lần?")
-check("1b 'may do' khong dau trong cau co dau -> khong thay",
-      T("máy đóng gói và may do cũng dừng", MAY) == "máy đóng gói và may do cũng dừng")
-check("1c 'may do' ca cau khong dau -> thay", "TMS-022-0001" in T("may do dung bao nhieu lan", MAY))
-check("1d 'máy đó' -> thay", T("máy đó dừng bao lâu?", MAY) == "máy TMS-022-0001 dừng bao lâu?")
-check("1e 'MÁY ĐÓ' viet hoa", "TMS-022-0001" in T("MÁY ĐÓ dừng bao lâu?", MAY))
-check("1f 'máy đó' nhung top la line -> giu nguyen", T("máy đó dừng bao lâu?", LINE) == "máy đó dừng bao lâu?")
-check("1g 'line đó' nhung top la may -> giu nguyen", T("line đó dừng bao lâu?", MAY) == "line đó dừng bao lâu?")
-check("1h top None / rong", T("máy đó dừng", None) == "máy đó dừng" and T("", MAY) == "")
-check("1i top ma gia mao (khoang trang/injection) -> giu nguyen",
-      T("máy đó dừng", {"loai": "equipment", "ma": "A B; DROP TABLE x"}) == "máy đó dừng")
-check("1j top ma unicode -> giu nguyen", T("máy đó dừng", {"loai": "equipment", "ma": "MÁY-1"}) == "máy đó dừng")
-check("1k top la chuoi / list", T("máy đó dừng", "TMS-022-0001") == "máy đó dừng" and T("máy đó dừng", [MAY]) == "máy đó dừng")
-check("1l hai lan 'máy đó' -> ca hai thay", T("máy đó và máy đó", MAY).count("TMS-022-0001") == 2)
-check("1m 'that machine' EN", "TMS-022-0001" in T("how long was that machine down?", MAY))
-check("1n khong thay 'máy đóng'", T("máy đóng gói dừng", MAY) == "máy đóng gói dừng")
-check("1o 'máy đó' dinh chu: 'máy đóng'/'máy đó.' dau cham",
-      "TMS-022-0001" in T("máy đó.", MAY) and "TMS-022-0001" in T("máy đó?", MAY))
+# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section 1 called it directly and was removed with it.
 
 # --- 2/6. doi nha may
 check("2a top TMS, hoi DJVN: _top_sau_luot_du_lieu xoa",

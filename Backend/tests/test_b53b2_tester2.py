@@ -4,7 +4,7 @@ B53b2 — kiem thu doc lap vong 2 (sau sua v1). Khong Groq / MES / Redis / DB th
 T. Moc thoi gian: cap "T2..T7" ca hai dau (thuong la THU: "T2-T6" = thu 2 den thu 6) mo ho -> phai hoi lai,
    khong lang le thanh khoang thang; cap thang kem "tuan nay/sau" chac chan la thu; "T8 T9 T10" khong duoc
    lang le bo T10. Duong: "T7-T8", "T7 T8", "T12 va T1", "T07", "T2/2026 va T3/2026" van la thang.
-P. nhan_dien: phu dinh bat nham chi duoc ve None (an toan), duong khong mat.
+P. HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section P called it directly and was removed with it.
 S. _so: "1.234" bo; "1,234" doc; "0.123".
 K. Khoa cau cho ma hoa ':' / '%' khong trung.
 C. Co bang cat session:<sid>:last_result_cat qua /analyze: limit N = so dong vs N+1, MES thieu trang, cache
@@ -117,24 +117,7 @@ def phan_t():
         not r or r[1:] != ("2025-09-01", "2026-07-31"))
 
 
-# ============================================================================ P. phu dinh / bat nham
-def phan_p():
-    nd = crt.nhan_dien
-    for q in ("line nào sản lượng cao nhất không?", "line nào đạt kế hoạch cao nhất không gian",
-              "line nào sản lượng cao nhất k?", "which line has the highest output, no?",
-              "line nào không đạt kế hoạch nhiều nhất", "which line is below plan the most",
-              "line nào underperform nhất", "line nào sản lượng cao nhất ca ngày", "line nào sản lượng cao nhất cả ngày",
-              "line nào sản lượng cao nhất, giải thích", "line nào có kế hoạch cao nhất", "line nào sản lượng cao nhất kíp 2"):
-        s = nd(q)
-        # bat nham chi duoc ve None (di LLM), khong duoc tra chieu nguoc
-        check("P1 %r -> None (%s)" % (q, s), s is None)
-    for q, want in (("line nào đạt kế hoạch thấp nhất", ("asc", "dat_ke_hoach")),
-                    ("Line nào có sản lượng thấp nhất?", ("asc", "san_luong")),
-                    ("line nào có sản lượng cao nhất, notable?", ("desc", "san_luong")),
-                    ("line nào thấp nhất so với kế hoạch", ("asc", "dat_ke_hoach")),
-                    ("which line has the lowest plan achievement", ("asc", "dat_ke_hoach"))):
-        s = nd(q) or {}
-        check("P2 duong %r (%s)" % (q, s), (s.get("order"), s.get("metric")) == want)
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section P called it directly and was removed with it.
 
 
 # ============================================================================ S. _so
@@ -505,7 +488,6 @@ def phan_d():
 try:
     logging.getLogger().setLevel(logging.ERROR)
     phan_t()
-    phan_p()
     phan_s()
     phan_k()
     install()

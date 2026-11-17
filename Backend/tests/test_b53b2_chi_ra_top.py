@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B53b2 — chi ra top-1 tat dinh cho "line nao ... nhat?" (H03.3, H05.4, H06.3):
 
-A. chi_ra_top.nhan_dien: chi bat khi chac (metric + chieu ro), ca am: tai sao / may / top 3 / mo ho / NBSP / 2000 ky tu.
+A. HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section A called it directly and was removed with it.
 B. chi_ra_top.tra_loi tren so that cua snapshot (chep cung vao day, khong doc snapshot):
    H03 BA00 giam 20.758 > SA01 8.406; H05 CA01 82,24%; H06 PR01 28,42%. Loi van khong nhac line khac.
 C. Ca bien: hoa, plan = 0, NaN / inf / None, "1,234", rows rong, thieu thang, ky 1 thang, en, ko, khong line nao giam.
@@ -116,41 +116,12 @@ def chi_mot(text, top, ten):
     return True
 
 
-# ============================================================================ A. nhan dien
-def phan_a():
-    nd = crt.nhan_dien
-    check("A1 H03.3 -> giam desc", nd("line nào giảm nhiều nhất?") == {"kind": "line", "order": "desc", "metric": "giam"})
-    check("A2 H05.4 -> dat asc", nd("line nào thấp nhất so với kế hoạch?") ==
-          {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"})
-    check("A3 H06.3 -> dat asc", nd("line nào đạt kế hoạch thấp nhất?") ==
-          {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"})
-    check("A4 san luong cao nhat", nd("Line nào có sản lượng cao nhất tháng 8/2026?") ==
-          {"kind": "line", "order": "desc", "metric": "san_luong"})
-    check("A5 giam it nhat -> asc", (nd("line nào giảm ít nhất") or {}).get("order") == "asc")
-    check("A6 en lowest achievement", nd("Which line had the lowest plan achievement?") ==
-          {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"})
-    check("A7 en biggest drop", nd("which line dropped the most?") ==
-          {"kind": "line", "order": "desc", "metric": "giam"})
-    check("A8 NBSP + zero-width", nd("line\xa0nào​ giảm nhiều﻿ nhất?") ==
-          {"kind": "line", "order": "desc", "metric": "giam"})
-    check("A9 khong dau", nd("line nao dat ke hoach thap nhat") is not None)
-    check("A11 'T7-T8' trong cau van bat (ky, khong phai ma line)",
-          nd("line nào giảm nhiều nhất T7-T8/2026?") is not None and nd("LINE NÀO GIẢM NHIỀU NHẤT Q3") is not None)
-    check("A12 surrogate le / Cc khong lam vo", nd("line nào\ud800 giảm\x07 nhiều nhất") is not None)
-    for q in ("tại sao line nào giảm nhiều nhất?", "line nào giảm nhiều nhất trong CA01 và MO01?",
-              "line nào đạt kế hoạch thấp nhất, trừ PR01", "어느 라인이 가장 낮아요?", "online nào giảm nhiều nhất",
-              "chuyền nào đạt kế hoạch thấp nhất?","máy nào dừng nhiều nhất?", "line nào cao nhất?",
-              "line nào đạt kế hoạch thấp nhất và cao nhất?", "top 3 line nào sản lượng cao nhất",
-              "những line nào đạt kế hoạch thấp nhất", "line nào tăng nhiều nhất?", "sản lượng theo line",
-              "line nào lỗi nhiều nhất?", "line nào giảm so với kế hoạch nhiều nhất?", "line nào",
-              "line nào đạt kế hoạch?", "", None, 123, "a" * 2000 + " line nào giảm nhiều nhất",
-              "dòng nào giảm nhiều nhất", "line nào có model sản lượng cao nhất"):
-        check("A10 khong bat %r" % (str(q)[:50],), nd(q) is None)
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section A called it directly and was removed with it.
 
 
 # ============================================================================ B. so dap an H03 / H05 / H06
 def phan_b():
-    t = crt.tra_loi(crt.nhan_dien("line nào giảm nhiều nhất?"), rows_h03(), "vi", ky=KY_H03)
+    t = crt.tra_loi({"kind": "line", "order": "desc", "metric": "giam"}, rows_h03(), "vi", ky=KY_H03)
     check("B1 H03 chi ra BA00 giam 20.758 (%s)" % t, t and "BA00" in t and "20.758" in t)
     check("B1 H03 khong nhac line khac (%s)" % t, chi_mot(t, "BA00", TMS_TEN))
     check("B1 H03 kem 27.534 -> 6.776, ky 07/2026 -> 08/2026", t and "27.534" in t and "6.776" in t
@@ -158,9 +129,9 @@ def phan_b():
     t2 = crt.tra_loi({"kind": "line", "order": "desc", "metric": "giam"}, rows_h03(bo=("BA00",)), "vi", ky=KY_H03)
     check("B2 H03 bo BA00 -> SA01 8.406 (%s)" % t2, t2 and "SA01" in t2 and "8.406" in t2
           and chi_mot(t2, "SA01", TMS_TEN))
-    t3 = crt.tra_loi(crt.nhan_dien("line nào thấp nhất so với kế hoạch?"), rows_line(H05_T8, TMS_TEN), "vi")
+    t3 = crt.tra_loi({"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}, rows_line(H05_T8, TMS_TEN), "vi")
     check("B3 H05 CA01 82,24%% (%s)" % t3, t3 and "CA01" in t3 and "82,24%" in t3 and chi_mot(t3, "CA01", TMS_TEN))
-    t4 = crt.tra_loi(crt.nhan_dien("line nào đạt kế hoạch thấp nhất?"), rows_line(H06_T7, DJVN_TEN), "vi")
+    t4 = crt.tra_loi({"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}, rows_line(H06_T7, DJVN_TEN), "vi")
     check("B4 H06 PR01 28,42%% (%s)" % t4, t4 and "PR01" in t4 and "28,42%" in t4 and "PRESS-Line A" in t4
           and chi_mot(t4, "PR01", DJVN_TEN))
     check("B5 1-2 cau (%s)" % [t, t3, t4], all(x and x.count(". ") <= 1 for x in (t, t3, t4)))
@@ -283,11 +254,11 @@ def phan_c():
 def _bo_b_dem_loi():
     """Chay lai cac kiem chinh, tra so loi (khong cong vao tong)."""
     n = 0
-    t = crt.tra_loi(crt.nhan_dien("line nào giảm nhiều nhất?"), rows_h03(), "vi", ky=KY_H03)
+    t = crt.tra_loi({"kind": "line", "order": "desc", "metric": "giam"}, rows_h03(), "vi", ky=KY_H03)
     n += 0 if (t and chi_mot(t, "BA00", TMS_TEN)) else 1
-    t = crt.tra_loi(crt.nhan_dien("line nào thấp nhất so với kế hoạch?"), rows_line(H05_T8, TMS_TEN), "vi")
+    t = crt.tra_loi({"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}, rows_line(H05_T8, TMS_TEN), "vi")
     n += 0 if (t and chi_mot(t, "CA01", TMS_TEN)) else 1
-    t = crt.tra_loi(crt.nhan_dien("line nào đạt kế hoạch thấp nhất?"), rows_line(H06_T7, DJVN_TEN), "vi")
+    t = crt.tra_loi({"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}, rows_line(H06_T7, DJVN_TEN), "vi")
     n += 0 if (t and chi_mot(t, "PR01", DJVN_TEN)) else 1
     return n
 
@@ -304,19 +275,7 @@ def phan_d():
     finally:
         crt._chon = real
     check("D1 dot bien dao order -> bo test do (%d/3 loi)" % n, n == 3)
-    real_nd = crt.nhan_dien
-
-    def dao_nd(cau):
-        s = real_nd(cau)
-        if s:
-            s = dict(s, order="desc" if s["order"] == "asc" else "asc")
-        return s
-    crt.nhan_dien = dao_nd
-    try:
-        n = _bo_b_dem_loi()
-    finally:
-        crt.nhan_dien = real_nd
-    check("D2 dot bien nhan_dien dao chieu -> do (%d/3)" % n, n == 3)
+# HAM-CHET V3A (GS E516): D2 (nhan_dien mutation) removed with nhan_dien.
 
 
 # ============================================================================ E. moc thoi gian T8
@@ -345,7 +304,6 @@ def phan_e():
     t0 = _time.process_time()
     for s in ("T" * 2000, "T7 " * 700, "t1/" * 700, "T7 và " * 400 + "x", "line nào " * 300):
         te.find(s, hn)
-        crt.nhan_dien(s)
     check("E13 chuoi 2000 ky tu khong treo regex (%.2f s)" % (_time.process_time() - t0), _time.process_time() - t0 < 3)
 
 
@@ -625,21 +583,7 @@ def phan_h():
     finally:
         te._compute = goc
     check("H5d sau khi tra lai, 'T2-T6' -> None", ky("T2-T6") is None)
-    # Phu dinh / so ke hoach -> None (khong tra nguoc y)
-    nd = crt.nhan_dien
-    for q in ("line nào không đạt kế hoạch nhiều nhất?", "line nao chua dat ke hoach nhieu nhat",
-              "line nào ko đạt kế hoạch thấp nhất", "which line missed the plan the most?",
-              "which line did not achieve the plan the most?", "which line fell short of plan the most",
-              "which line is furthest behind plan", "line nào có kế hoạch cao nhất?",
-              "which line has the highest plan?", "line nào có target lớn nhất",
-              "line nào đạt kế hoạch thấp nhất, kèm lý do", "line nào đạt kế hoạch thấp nhất ca đêm",
-              "which line has the lowest plan achievement on night shift", "line nao san luong cao nhat ca 2",
-              "line nào sản lượng cao nhất, giải thích"):
-        check("H6 None %r (%s)" % (q, nd(q)), nd(q) is None)
-    want = {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}
-    for q in ("line nào đạt kế hoạch thấp nhất?", "line nào thấp nhất so với kế hoạch?",
-              "which line has the lowest plan attainment?", "which line is lowest against plan?"):
-        check("H7 duong van bat %r (%s)" % (q, nd(q)), nd(q) == want)
+# HAM-CHET V3A (GS E516): H6/H7 (nhan_dien None/positive) removed with nhan_dien; H8 (tra_loi literal) kept.
     # "1.234" kieu VN mo ho -> bo dong, dem vao so bo qua; "1,234" van doc
     rows = [{"lineCode": "AA01", "totalPlanQty": "1.234", "totalActualQty": 10},
             {"lineCode": "BB01", "totalPlanQty": 100, "totalActualQty": 50},
@@ -701,7 +645,6 @@ def phan_i():
 
 try:
     logging.getLogger().setLevel(logging.WARNING)
-    phan_a()
     phan_b()
     phan_c()
     phan_d()

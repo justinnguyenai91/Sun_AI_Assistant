@@ -4,9 +4,8 @@
 Truoc B53e1 chi bang san xuat (B53b2/B53b5) co duong tat dinh; H04.2/H10.2/H14.2 (may dung lau nhat), H11.2 (line
 loi nhieu nhat), H12.2 (line OEE thap nhat) di LLM -> dung top nhung viet them "may tiep theo / khuyen nghi MO01".
 
-A. nhan_dien_chi_so: vi co dau / khong dau / en, "nhat" dau / giua / cuoi cau, ca ba entity; cau khong phai
-   xep hang ("moi nhat", "it nhat 3 ngay", "at least"), chieu mo ho, gioi han them (trieu chung, ma line / may,
-   ca, tai sao, phu dinh, "nha may nao"), entity khac -> None; nhan_dien cu khong doi.
+A. HAM-CHET V3A (GS E516): nhan_dien_chi_so removed, no production caller; section A called it directly
+   and was removed with it. NHAN stays as the spec source for hoi().
 B. tra_loi_chi_so tren rows THAT (eval_20261010 H04.2, H10.2-dang may x thang, H14.2 DJVN, H11.2, H12.2): dung top,
    khong nhac doi tuong khac, so tu rows; en.
 C. Ca bien: rows rong, 1 dong, hoa, NaN / None / inf / rac, so am, chuoi so ("1,234"), Decimal, hai nha may tron,
@@ -15,7 +14,7 @@ D. Qua /analyze (planner / Groq / Redis gia): duong synthesis -> 0 luot LLM, giu
    (limit) -> LLM; cau thuong -> LLM; hoi tren bang cu entity oee -> tat dinh.
 E. Bo cham (run_eval): dong "ℹ️" khong tinh vao liet ke them (H06.3), nhung van tinh "co chi ra"; liet ke that
    ngoai dong ℹ️ van SAI. expected.defect_by_line / oee_by_line tren snapshot gia (mkdtemp) va snapshot that (neu co).
-F. Dot bien chep chi_ra_top.py vao tempfile.mkdtemp(): dao min/max -> B do; bo danh sach tu cho phep -> A do.
+F. Dot bien chep chi_ra_top.py vao tempfile.mkdtemp(): dao min/max -> B do.
 
 Chay:  python tests/test_b53e1_chi_so_nhat.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -134,9 +133,32 @@ def chi_mot(text, top, ma):
     return top in t and not any(k in t for k in ma if k != top)
 
 
+# HAM-CHET V3A (GS E516): nhan_dien_chi_so removed, no production caller; hoi() now
+# looks the spec up from the NHAN table below (the same expectations section A used
+# to pin it), plus the no-"?" forms phan C calls with.
+_NHAN_EXTRA = {
+    ("máy nào dừng nhiều lần nhất?", "loss_time"): ("equipment", "desc", "loss_count"),
+    ("line nào có OEE cao nhất?", "oee"): ("line", "desc", "oee_pct"),
+    ("máy nào dừng lâu nhất", "loss_time"): ("equipment", "desc", "loss_minutes"),
+    ("line nào bị lỗi nhiều nhất", "defect"): ("line", "desc", "defect_count"),
+    ("line nào OEE thấp nhất", "oee"): ("line", "asc", "oee_pct"),
+    ("line nào dừng lâu nhất", "loss_time"): ("line", "desc", "loss_minutes"),
+}
+
+
+def _spec_chi_so(cau, entity):
+    for c, e, sp in NHAN:
+        if c == cau and e == entity:
+            return None if sp is None else {"kind": sp[0], "order": sp[1], "metric": sp[2], "entity": entity}
+    sp = _NHAN_EXTRA.get((cau, entity))
+    if sp is None:
+        raise AssertionError("spec chi-so chua co trong bang: %r/%r" % (cau, entity))
+    return {"kind": sp[0], "order": sp[1], "metric": sp[2], "entity": entity}
+
+
 def hoi(cau, entity, rows, loc="vi", mod=None):
     m = mod or crt
-    return m.tra_loi_chi_so(m.nhan_dien_chi_so(cau, entity), copy.deepcopy(rows), loc)
+    return m.tra_loi_chi_so(_spec_chi_so(cau, entity), copy.deepcopy(rows), loc)
 
 
 # ============================================================================ A. nhan dien
@@ -206,19 +228,7 @@ NHAN = [
 ]
 
 
-def phan_a():
-    for cau, ent, want in NHAN:
-        got = crt.nhan_dien_chi_so(cau, ent)
-        g = (got["kind"], got["order"], got["metric"]) if got else None
-        check("A %r / %s -> %s (nhan %s)" % (cau, ent, want, g), g == want)
-    # Cau giu dau dang NFD / NBSP / ky tu rong
-    import unicodedata
-    check("A NFD", crt.nhan_dien_chi_so(unicodedata.normalize("NFD", "máy nào dừng lâu nhất"), "loss_time"))
-    check("A NBSP + ZWSP", crt.nhan_dien_chi_so("máy nào dừng​ lâu nhất", "loss_time"))
-    # nhan_dien cu (bang san xuat) khong doi voi cac cau nay
-    for cau in ("máy nào dừng lâu nhất?", "line nào bị lỗi nhiều nhất?", "line nao oee thap nhat"):
-        check("A nhan_dien cu van None: %s" % cau, crt.nhan_dien(cau) is None)
-    check("A nhan_dien cu van bat cau san luong", crt.nhan_dien("line nào sản lượng cao nhất") is not None)
+# HAM-CHET V3A (GS E516): nhan_dien_chi_so removed, no production caller; section A called it directly and was removed with it.
 
 
 # ============================================================================ B. rows that
@@ -258,8 +268,9 @@ def phan_b():
     # BAI56 vong 2: moi cau o khung_tra_loi, day du vi/en/ko -> ko ra cau tieng Han (khong con None)
     _k = hoi("máy nào dừng lâu nhất", "loss_time", H04, loc="ko") or ""
     check("B locale ko -> cau tieng Han", any("\uac00" <= c <= "\ud7a3" for c in _k))
-    check("B rows khong phai list -> None", crt.tra_loi_chi_so(crt.nhan_dien_chi_so(
-        "máy nào dừng lâu nhất", "loss_time"), {"data": H04}, "vi") is None)
+    check("B rows khong phai list -> None", crt.tra_loi_chi_so(
+        {"kind": "equipment", "order": "desc", "metric": "loss_minutes", "entity": "loss_time"},
+        {"data": H04}, "vi") is None)
     check("B spec la None -> None", crt.tra_loi_chi_so(None, H04, "vi") is None)
     check("B spec metric la -> None", crt.tra_loi_chi_so({"kind": "line", "order": "asc", "metric": "x"}, H12) is None)
 
@@ -788,12 +799,7 @@ def phan_f():
         if m:
             sai = [t for t, ok in _kiem_b(m) if not ok]
             check("F1 dao min/max -> B phai do (%d ca do)" % len(sai), len(sai) >= 5)
-        m = _nap_dot_bien(d, "crt_cho_phep", lambda s: s.replace(
-            "if t not in cho_phep and not _TU_KY.match(t):", "if False:"))
-        check("F2 dot bien bo danh sach tu ap duoc", m is not None)
-        if m:
-            bat = m.nhan_dien_chi_so("line nào lỗi trầy dây nhiều nhất?", "defect")
-            check("F2 bo danh sach tu -> cau gioi han trieu chung bi bat nham (test A bat duoc)", bat is not None)
+        # HAM-CHET V3A (GS E516): F2 (allowlist mutation + nhan_dien_chi_so pin) removed with nhan_dien_chi_so.
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -801,7 +807,6 @@ def phan_f():
 logging.disable(logging.CRITICAL)
 install()
 try:
-    phan_a()
     phan_b()
     phan_c()
     phan_d()

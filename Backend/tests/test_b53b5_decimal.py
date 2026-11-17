@@ -49,8 +49,19 @@ CAU_SL = "line nào có sản lượng thấp nhất?"
 CAU_GIAM = "line nào giảm nhiều nhất?"
 
 
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; hoi() now looks
+# the spec up from this table (the same expectations the old nhan_dien returned).
+_SPEC = {
+    "line nào đạt kế hoạch thấp nhất?": {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"},
+    "line nào có sản lượng thấp nhất?": {"kind": "line", "order": "asc", "metric": "san_luong"},
+    "line nào giảm nhiều nhất?": {"kind": "line", "order": "desc", "metric": "giam"},
+}
+
+
 def hoi(m, cau, rows):
-    return m.tra_loi(m.nhan_dien(cau), copy.deepcopy(rows), "vi")
+    if cau not in _SPEC:
+        raise AssertionError("spec chua co trong bang: %r" % cau)
+    return m.tra_loi(dict(_SPEC[cau]), copy.deepcopy(rows), "vi")
 
 
 def an_toan(m, v):

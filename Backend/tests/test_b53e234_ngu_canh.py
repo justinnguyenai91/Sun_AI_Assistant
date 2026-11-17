@@ -4,8 +4,8 @@
 A. locale_detect.effective_locale(locale_truoc): "why?" / "ok?" / "Hi" giu ngon ngu luot truoc; khong co / la -> nhu cu;
    cau ro ngon ngu (co dau, tieng Han, >= 3 tu tieng Anh) van theo cau.
 B. chi_ra_top.doi_tuong_top: cung luat tra_loi / tra_loi_chi_so; hoa, NaN, 0 dong, hai nha may, may tren 2 line, ma la.
-C. app._thay_tham_chieu: may/line do/nay/ay, that/this machine|line, khong dau, viet hoa; loai khong khop, khong top,
-   "do" dung mot minh, "may đo" (co dau), top hong.
+C. HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section C called it directly
+   and was removed with it.
 D. app._top_sau_luot_du_lieu: top moi thang; top cu chi giu khi luot loc dung ma; doi chu de / nha may -> xoa.
 E. tool_selector: reconcile buoc 1c (ma may tu cau) + to_semantic_plan -> equipmentCode (bo loc dong) dau-cuoi;
    ma LLM tu bia khong loc; 2 ma -> khong doan; bang khong co chieu may -> khong dat.
@@ -135,13 +135,13 @@ def phan_b():
     # ma la (khoang trang / ky tu la) -> khong nho (se bi chen vao cau nguoi dung)
     check("B9 ma la -> None", crt.doi_tuong_top(SP_MAY, [dict(LOSS[0], equipment="TMS 022; DROP")]) is None)
     # line (tra_loi san luong) va OEE
-    sp_line = crt.nhan_dien("line nào có sản lượng thực tế cao nhất?")
+    sp_line = {"kind": "line", "order": "desc", "metric": "san_luong"}
     rows_sl = [{"lineCode": "CA01", "totalActualQty": 100}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line san luong cao nhat (%s)" % sp_line,
           crt.doi_tuong_top(sp_line, rows_sl) == {"loai": "line", "ma": "MO01"})
     rows_hoa = [{"lineCode": "CA01", "totalActualQty": 300}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line hoa -> None", crt.doi_tuong_top(sp_line, rows_hoa) is None)
-    sp_giam = crt.nhan_dien("line nào giảm sản lượng nhiều nhất?")
+    sp_giam = {"kind": "line", "order": "desc", "metric": "giam"}
     rows_g = [{"lineCode": "CA01", "month": "2026-07", "totalActualQty": 100},
               {"lineCode": "CA01", "month": "2026-08", "totalActualQty": 10},
               {"lineCode": "MO01", "month": "2026-07", "totalActualQty": 100},
@@ -161,61 +161,7 @@ TOP_MAY = {"loai": "equipment", "ma": "TMS-022-0001", "line": "MO01", "nha_may":
 TOP_LINE = {"loai": "line", "ma": "MO01"}
 
 
-def phan_c():
-    t = appmod._thay_tham_chieu
-    ca = [
-        ("máy đó dừng bao nhiêu lần?", TOP_MAY, "máy TMS-022-0001 dừng bao nhiêu lần?"),
-        ("tại sao máy đó dừng nhiều vậy?", TOP_MAY, "tại sao máy TMS-022-0001 dừng nhiều vậy?"),
-        ("máy này thì sao", TOP_MAY, "máy TMS-022-0001 thì sao"),
-        ("máy ấy dừng mấy lần", TOP_MAY, "máy TMS-022-0001 dừng mấy lần"),
-        ("Máy Đó dừng bao nhiêu lần?", TOP_MAY, "Máy TMS-022-0001 dừng bao nhiêu lần?"),
-        ("MÁY ĐÓ dừng bao nhiêu lần?", TOP_MAY, "MÁY TMS-022-0001 dừng bao nhiêu lần?"),
-        ("thiết bị đó dừng bao lâu", TOP_MAY, "thiết bị TMS-022-0001 dừng bao lâu"),
-        ("may do dung bao nhieu lan", TOP_MAY, "may TMS-022-0001 dung bao nhieu lan"),
-        ("how many stops did that machine have?", TOP_MAY, "how many stops did machine TMS-022-0001 have?"),
-        ("why did This Machine stop?", TOP_MAY, "why did Machine TMS-022-0001 stop?"),
-        ("line đó lỗi gì?", TOP_LINE, "line MO01 lỗi gì?"),
-        ("dây chuyền này sản lượng bao nhiêu", TOP_LINE, "line MO01 sản lượng bao nhiêu"),
-        ("chuyền đó thì sao", TOP_LINE, "line MO01 thì sao"),
-        ("line nay san luong bao nhieu", TOP_LINE, "line MO01 san luong bao nhieu"),
-        ("what about that line?", TOP_LINE, "what about line MO01?"),
-        # loai khong khop -> giu nguyen
-        ("line đó lỗi gì?", TOP_MAY, "line đó lỗi gì?"),
-        ("máy đó dừng bao nhiêu lần?", TOP_LINE, "máy đó dừng bao nhiêu lần?"),
-        ("that machine?", TOP_LINE, "that machine?"),
-        # khong top / top hong -> giu nguyen
-        ("máy đó dừng bao nhiêu lần?", None, "máy đó dừng bao nhiêu lần?"),
-        ("máy đó dừng bao nhiêu lần?", {"loai": "equipment", "ma": "a b"}, "máy đó dừng bao nhiêu lần?"),
-        ("máy đó dừng bao nhiêu lần?", {"loai": "may", "ma": "X1"}, "máy đó dừng bao nhiêu lần?"),
-        ("máy đó dừng bao nhiêu lần?", "TMS-022-0001", "máy đó dừng bao nhiêu lần?"),
-        # "do" dung mot minh / khong theo sau danh tu -> khong phai tham chieu
-        ("đó là máy nào?", TOP_MAY, "đó là máy nào?"),
-        ("do đó dừng nhiều", TOP_MAY, "do đó dừng nhiều"),
-        ("máy nào nhiều nhất?", TOP_MAY, "máy nào nhiều nhất?"),
-        ("máy đóng gói dừng bao lâu", TOP_MAY, "máy đóng gói dừng bao lâu"),
-        # cau co dau ma "may do" = "máy đo"? khong dau mot phan -> khong thay
-        ("máy đo dừng bao lâu", TOP_MAY, "máy đo dừng bao lâu"),
-        ("tháng này máy do dừng bao lâu", TOP_MAY, "tháng này máy do dừng bao lâu"),
-        ("hom nay may chay tot", TOP_MAY, "hom nay may chay tot"),
-        ("", TOP_MAY, ""),
-    ]
-    for cau, top, mong in ca:
-        got = t(cau, top)
-        check("C %r top=%s -> %r (duoc %r)" % (cau, (top or {}).get("ma") if isinstance(top, dict) else top, mong, got),
-              got == mong)
-    # NFD (go tu ban phim Mac) van nhan
-    import unicodedata
-    nfd = unicodedata.normalize("NFD", "máy đó dừng bao nhiêu lần?")
-    check("C NFD -> thay", "TMS-022-0001" in t(nfd, TOP_MAY))
-    check("C cau qua dai -> giu nguyen", t("máy đó " + "x" * 3000, TOP_MAY).startswith("máy đó"))
-    check("C NBSP giua danh tu va chi thi -> thay", "TMS-022-0001" in t("máy\xa0đó dừng bao lâu", TOP_MAY))
-    check("C ZWSP dinh lien -> khong chac, giu nguyen", t("máy​đó dừng", TOP_MAY) == "máy​đó dừng")
-    import time
-    dai = "máy " * 495 + "đó"
-    t0 = time.time()
-    out = t(dai, TOP_MAY)
-    check("C ~2000 ky tu 'may may ...' chay nhanh (%.3fs)" % (time.time() - t0), time.time() - t0 < 1.0
-          and out.endswith("máy TMS-022-0001"))
+# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section C called it directly and was removed with it.
 
 
 # ============================================================================ D. top sau luot du lieu
@@ -606,7 +552,6 @@ install()
 try:
     phan_a()
     phan_b()
-    phan_c()
     phan_d()
     phan_e()
     phan_f()

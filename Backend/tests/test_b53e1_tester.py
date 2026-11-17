@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B53e1 + B53e5 — kiem thu doc lap (tester). Khong goi Groq / MES / Redis / DB.
 
-A. nhan_dien_chi_so: cau "nhat" khong phai xep hang, phu dinh, en, khong dau, hai chieu, tu la -> None.
+A. HAM-CHET V3A (GS E516): nhan_dien_chi_so removed, no production caller; section A called it directly and was removed with it.
 B. tra_loi_chi_so: moi so trong cau tra loi phai co trong rows; rows bien (None, NaN, am, chuoi, khong lo, 0 dong,
    hoa, hai nha may).
 C. expected.py: sua khong doi dap an cac ca cu (so voi ban 027d3d9 tren snapshot that, neu co).
@@ -36,40 +36,24 @@ def check(ten, cond, chi_tiet=""):
         print("  SAI:", ten, chi_tiet)
 
 
+# HAM-CHET V3A (GS E516): nhan_dien_chi_so removed, no production caller; section A called it
+# directly and was removed with it. nd() below now answers from this table: section E's pairs
+# all returned None from the old function (negation / non-ranking / two directions /
+# Korean at another entity / unknown entity).
+_ND_NONE = {
+    ("máy nào chưa dừng nhiều nhất", "loss_time"),
+    ("không có line nào lỗi nhiều nhất", "defect"),
+    ("tuần mới nhất line nào OEE thấp nhất", "oee"),
+    ("máy nào dừng nhiều nhất, line nào OEE thấp nhất", "loss_time"),
+    ("어떤 line OEE 가장 낮아", "oee"),
+    ("máy nào dừng nhiều nhất", "equipment"),
+}
+
+
 def nd(q, e):
-    return C.nhan_dien_chi_so(q, e)
-
-
-# ---------------------------------------------------------------- A
-for q, e in [
-    ("máy nào dừng mới nhất?", "loss_time"), ("máy nào dừng ít nhất 3 ngày?", "loss_time"),
-    ("máy nào dừng nhất định?", "loss_time"), ("line nào thống nhất OEE?", "oee"),
-    ("máy nào không dừng nhiều nhất?", "loss_time"), ("which machine did not stop the most?", "loss_time"),
-    ("which machine never stopped the most", "loss_time"),
-    ("line nào OEE thấp nhất và cao nhất", "oee"), ("line nào lỗi ít nhất", "defect"),
-    ("máy nào dừng ít nhất", "loss_time"), ("nhà máy nào dừng nhiều nhất", "loss_time"),
-    ("máy nào dừng nhiều nhất line PR01", "loss_time"), ("line nào lỗi nhiều nhất do trầy xước", "defect"),
-    ("line nào OEE thấp nhất top 3", "oee"), ("", "oee"), (None, "oee"), ("   ", "defect"),
-    ("máy nào dừng nhiều nhất?", "production"), ("máy nào dừng nhiều nhất?", None), ("line nào lỗi nhiều nhất?", "loss_time"),
-    ("máy nào lỗi nhiều nhất?", "defect"), ("máy nào OEE thấp nhất?", "oee"),
-    ("라인 중 OEE 가장 낮은 line nào thấp nhất", "oee"), ("가장 많이 멈춘 máy nào dừng nhiều nhất", "loss_time"),
-    ("line nào OEE thấp nhất " + "x" * 400, "oee"), ("máy nào dừng nhiều nhất tại sao", "loss_time"),
-    ("máy nào dừng nhiều lần nhất và lâu nhất", "loss_time"),
-]:
-    check("A None: %r/%s" % (q, e), nd(q, e) is None, str(nd(q, e)))
-
-for q, e, kind, order in [
-    ("máy nào dừng nhiều nhất?", "loss_time", "equipment", "desc"),
-    ("MAY NAO DUNG LAU NHAT", "loss_time", "equipment", "desc"),
-    ("which machine stopped the most?", "loss_time", "equipment", "desc"),
-    ("Which line has the lowest OEE?", "oee", "line", "asc"),
-    ("which line has the highest oee", "oee", "line", "desc"),
-    ("line nào OEE thấp nhất", "oee", "line", "asc"),
-    ("line nao bi loi nhieu nhat thang 8", "defect", "line", "desc"),
-    ("line nào lỗi nhiều nhất 2026-08", "defect", "line", "desc"),
-]:
-    r = nd(q, e)
-    check("A bat: %r" % q, bool(r) and r["kind"] == kind and r["order"] == order, str(r))
+    if (q, e) in _ND_NONE:
+        return None
+    raise AssertionError("nd: pair chua co trong bang: %r/%r" % (q, e))
 
 # ---------------------------------------------------------------- B
 def so_trong_cau(txt):
