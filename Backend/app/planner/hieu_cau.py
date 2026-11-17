@@ -190,18 +190,52 @@ def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
     hai = len(g) == 2
     trai = "" if _KHONG_CACH.match(g[0]) and not hai else r"(?<!\w)"
     phai = "" if _KHONG_CACH.match(g[-1]) and not hai else r"(?!\w)"
+    if trai and _la_latin_so(g[0]):
+        # Symmetric left script-change boundary (GS E433): a Latin/digit code
+        # glued to a preceding Hangul character still starts there (the noun
+        # in front of the code is a separate word). A preceding Latin/digit
+        # or underscore character still rejects, as before.
+        trai = r"(?:(?<=%s)|(?<!\w))" % _HANGUL_CLASS
     if hai and _HANGUL.match(g[-1]):
         tro = _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
         phai = r"(?=%s(?!\w))" % tro if tro else phai
+    elif phai and _la_latin_so(g[-1]):
+        # Script-change boundary (replaces the E158-B102 particle branch for
+        # Latin/digit-ending values): the value ends where the next character
+        # is not a word character OR is Hangul — a Korean noun or particle
+        # glued to the code ("CA01" + line noun) is a separate word, so the
+        # code ends at the script change. A following Latin/digit character
+        # still rejects, so fabricated or longer codes stay lost (E296).
+        phai = r"(?:(?=%s)|(?!\w))" % _HANGUL_CLASS
     elif phai:
-        # E158-B102: a Latin/digit token ending where a Korean particle
-        # attaches ("DJVN은요?") is the same boundary shape as the 2-char
-        # Hangul case above: the particle belongs to the eojeol, so (?!\w)
-        # alone rejects it although the token ends there. A non-particle
-        # Hangul syllable after the token still rejects, as before.
+        # E158-B102: a token ending where a Korean particle attaches is the
+        # same boundary shape as the 2-char Hangul case above: the particle
+        # belongs to the eojeol, so (?!\w) alone rejects it although the
+        # token ends there.
         tro = tro_tu_han_nhom()
         phai = r"(?=%s(?!\w))" % tro if tro else phai
     return list(re.finditer(trai + re.escape(g) + phai, cau))
+
+
+# Hangul script ranges, shared definition with the M4 token splitter
+# (DE-KO-TACH-TOKEN-LATIN-HAN): syllables, Jamo, compatibility Jamo,
+# Jamo Ext-A and Jamo Ext-B. Decided by Unicode code range (stdlib only).
+_HANGUL_RANGES = ((0xAC00, 0xD7A3), (0x1100, 0x11FF), (0x3130, 0x318F),
+                  (0xA960, 0xA97F), (0xD7B0, 0xD7FF))
+_HANGUL_CLASS = r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]"
+
+
+def _la_ky_tu_hangul(ch: str) -> bool:
+    """True when the first character of ch lies in a Hangul Unicode range."""
+    if not ch:
+        return False
+    o = ord(ch[0])
+    return any(lo <= o <= hi for lo, hi in _HANGUL_RANGES)
+
+
+def _la_latin_so(ch: str) -> bool:
+    """True for an ASCII letter or digit (the code side of a script change)."""
+    return bool(ch) and ch.isascii() and ch.isalnum()
 
 
 def moc_thoi_gian_them() -> Tuple[str, ...]:

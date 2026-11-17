@@ -266,8 +266,12 @@ _TRO_TU_HAN_CACHE = None
 
 
 def _la_chu_han(ch):
+    # Same five Hangul ranges as hieu_cau._la_ky_tu_hangul (shared definition
+    # DE-KO-TACH-TOKEN-LATIN-HAN): syllables, Jamo, compatibility Jamo,
+    # Jamo Ext-A, Jamo Ext-B.
     o = ord(ch)
-    return 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7A3
+    return (0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7A3
+            or 0xA960 <= o <= 0xA97F or 0xD7B0 <= o <= 0xD7FF)
 
 
 def _tro_tu_han_chi_muc():
