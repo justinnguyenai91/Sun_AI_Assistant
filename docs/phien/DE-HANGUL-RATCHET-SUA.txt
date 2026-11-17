@@ -1,0 +1,17 @@
+KHOAN-HANGUL-RATCHET-SUA (M2) — vong SUA hang A theo GS E521(4) (B-2 cua KHOANH DO-SAN). 0$ (khong doi prompt). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+NGUON: KHOANH DO-SAN cua ban (/srv/muse/outbox/KHOAN-DO-SAN-KHOANH-V1/XONG.txt muc B-2): test_bai59_chap_nhan._quet_ratchet:573 do 44 chuoi Hangul moi / 9 file so voi baseline c3607309.
+LUAT GS E521(4) (CUNG):
+- Chuoi Hangul trong .py la TU NGHIEP VU (ten chi so, nhan cot, ten doi tuong...) -> chuyen sang ontology.yaml / config yaml san co (du lieu), .py doc tu do qua ham doc san co (khong them bang/regex moi trong .py, khong them thu vien).
+- yaml config la du lieu -> MIEN ratchet: sua bo quet trong test_bai59_chap_nhan.py chi quet *.py (ghi comment 'GS E521(4): yaml config is data, exempt').
+- Chuoi .py con lai (regex bien / cau UI / comment) -> viet escape \uXXXX (khong doi nghia, byte runtime giong het).
+- KHONG nang baseline (chi duoc ha). Muc tieu: ratchet DAT ma baseline giu nguyen hoac thap hon.
+PHAM VI LUOT NAY (file M3 dang giu -> KHONG dung): planner/tool_selector.py va ai/khung_tra_loi.py do M3 giu (V4A/T9n). Chuoi Hangul o 2 file nay: chi LIET KE (file:dong, loai: nghiep vu / UI / regex / comment, de xuat) trong XONG, S2 giao sau. Ratchet co the con HONG chi vi 2 file nay — ghi ro so con lai theo file.
+VIEC: Backend/app/columns.py (3), Backend/app/planner/time_expressions.py (6), Backend/app/planner/kieu_thoi_gian.py (2), Backend/app/services/data_freshness.py (4) + ontology/config yaml neu chuyen tu nghiep vu + scanner trong test_bai59_chap_nhan.py.
+TEST: test_bai59_chap_nhan (ratchet chi con chuoi cua 2 file M3), + mot test nho chung minh .py doc tu nghiep vu tu yaml ra dung chuoi cu (byte bang nhau). GUARD (goc vs patch, khong SAI moi): test_kieu_thoi_gian, test_time_expressions* (neu co), test_cau_kieu_thoi_gian_hop_le, test_ko_latin_han_boundary, test_ngay_tuan, test_thang_nay*, test_data_freshness* (neu co), test_pr_prompt_build (van tay prompt KHONG doi), test_bai59v5_muse, test_rv_bai59.
+DOT BIEN: them 1 chuoi Hangul tho vao columns.py -> ratchet HONG.
+FILE SO HUU (ca file, GS E475): 4 file .py tren, Backend/app/config/ontology.yaml (chi neu can), Backend/tests/test_bai59_chap_nhan.py, test moi cua ban. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 6000 ky tu: bang chuoi | file:dong | loai | xu ly; so ratchet truoc/sau; liet ke chuoi 2 file M3; guard; dot bien; CAN-S2. Nop 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
