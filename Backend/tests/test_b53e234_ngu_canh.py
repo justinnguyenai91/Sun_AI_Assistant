@@ -522,8 +522,8 @@ def phan_h():
     # DO-SAN (GS E489, 1B.5/E509): 1B.5 removed the question rewrite ("may do" -> code); the selector sees the
     # verbatim question and resolves the reference itself, so the fake ticket stands in for that resolved
     # LLM output and carries the machine code. The three checks below pin the current mechanism, not the
-    # removed rewrite: prompt keeps the verbatim question, the planner gets the code from the ticket, and
-    # the schema keeps params["equipment"] (equipmentCode only when the code is in the question text).
+    # removed rewrite: prompt keeps the verbatim question and the planner gets the code from the ticket.
+    # B-3 product bug: after 1B.5 the ticket equipment code is no longer promoted to the equipmentCode row filter when the code is not in the question text; fix belongs to tool_selector.to_semantic_plan (code from ticket matching the previous table / saved top), not to this test.
     code, body = ask(client, "máy đó dừng bao nhiêu lần?",
                      {"kind": "data", "tool": "dung_may",
                       "args": {"group_by": ["equipment"], "equipment": "TMS-022-0001"}},
@@ -535,8 +535,8 @@ def phan_h():
           ((rq.get("_tool_plan") or {}).get("args") or {}).get("equipment") == "TMS-022-0001"
           and rq.get("original_input") == "máy đó dừng bao nhiêu lần?")
     sp = ts.to_semantic_plan(rq.get("_tool_plan") or {}, rq.get("original_input") or "")
-    check("H2 ke hoach schema -> equipment, khong equipmentCode",
-          sp["params"].get("equipment") == "TMS-022-0001" and "equipmentCode" not in sp["params"])
+    check("H2 semantic plan schema -> equipmentCode row filter for the ticket machine",
+          sp["params"].get("equipmentCode") == "TMS-022-0001")
     check("H2 lich su luu cau go that (%s)" % Ctx.users, Ctx.users[:1] == ["máy đó dừng bao nhiêu lần?"])
     check("H2 loc dung may top -> top con (%s)" % _top(sid), (_top(sid) or {}).get("ma") == "TMS-022-0001")
     # ---- luot 4 hoi sau: khong hoi lai "line nao"
