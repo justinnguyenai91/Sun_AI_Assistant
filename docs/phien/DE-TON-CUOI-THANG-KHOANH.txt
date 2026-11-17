@@ -1,0 +1,17 @@
+KHOAN-TON-CUOI-THANG-KHOANH (M2) — vong KHOANH 0$ (GS E440: ban truoc 'mo rong time_expressions.yaml' KHONG DUYET — E312). Mot nhom (E84).
+GOC: muse/M2-TICHHOP + de nay + kho-du-lieu-MES Q18.
+LUAT (kho-du-lieu-MES Q18): "cuoi thang N" / "end of <Month>" / "N월 말" + TON = ton chot NGAY CUOI THANG N; N = thang hien tai -> ton hien tai "tinh den HH:MM"; N tuong lai -> noi chua co du lieu.
+NGUYEN TAC (GS E440, E312): ky phai den tu PHIEU LLM (ontology khung.thoi_gian) -> adapter doi ra ngay -> lop neo kiem span. KHONG mo rong time_expressions.yaml / find() doc cau tho (do la bo nao thu 2). 4 cho hien goi find() tren cau tho: tool_selector.py:213, tool_selector.py:269 ('chi lay tu bo doc xac dinh, KHONG BAO GIO tu LLM'), app.py:567, semantic_resolver.py:243 — no hang A, xoa dan.
+SU KIEN (vong khoanh M1): find() = None cho 3 cau "Ton kho cuoi thang 10 TMS", "Stock at the end of October at TMS", "10월 말 TMS 재고" -> multi_metric clarify no_period. Chua biet phieu LLM ghi gi cho 3 cau nay, va ky cua TON den tu phieu hay tu find().
+VIEC (CHI KHOANH, KHONG SUA MA SAN PHAM):
+1) Duong ky cua cau TON: di het tu phieu LLM -> ticket_adapter -> kiem_khung / neo -> multi_metric.plan_metrics (_usable_period) -> tool_selector (args from/to) -> supply_service. Chi ra o MOI buoc ky lay tu dau: khung phieu (thoi_gian.*) hay find(cau tho) (file:dong + gia tri trung gian). Dac biet: tool_selector.py:213/269 co ghi de ky phieu bang find() khong; plan_metrics dung khung hay find.
+2) Phieu LLM: dung ontology/prompt hien tai (doc prompt dang dung — khong goi LLM that), suy ra dang khung.thoi_gian ma LLM CO THE ghi cho 3 cau (kieu, nguyen_van, thang/nam, vi_tri...) va dang nao ontology hien CHO PHEP (vd co kieu moc cuoi ky / ngay cuoi thang chua). Viet tay cac dang phieu do, chay qua duong that voi stub MES: ket qua tung dang (hoi lai o lop nao / ra month nao).
+3) Neu ky TON van di duong find() cu: ghi CAN GS kem bang chung (file:dong, gia tri), de xuat chuyen sang phieu; KHONG va yaml.
+4) Ke hoach vong SUA theo hop dong phieu: khoa ontology khung.thoi_gian moi/da co (moc cuoi ky — ngay cuoi thang N), adapter doi ra ngay (cat hom nay neu thang hien tai, tuong lai -> duong tuong_lai san co), lop neo kiem span (span 'cuoi thang 10'/'end of October'/'10월 말'), thay doi prompt neu can (-> DUYET PROMPT + DO). FILE SO HUU du kien + test du kien (ca + dot bien) + tac dong sang cong cu khac ('san luong cuoi thang 10').
+TEST: khong them vao run_all. Script probe: Backend/tests/probe_ton_cuoi_thang.py (chay tay, \u escape chu Han — BAI 59).
+FILE SO HUU: Backend/tests/probe_ton_cuoi_thang.py (moi). Giao nhau: M1 multi_metric/ontology/app.py:533, M3 node_resolver, M4 hieu_cau -> 0 file chung (vong SUA sau se dong ontology/hieu_cau -> S2 giao sau khi M1/M4 gop).
+KHONG: sua prompt / yaml / ontology / time_expressions / ma san pham; goi LLM/MES/DB that; them thu vien.
+CHI PHI: 0$.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: bang duong ky (buoc | nguon ky khung/find | file:dong | gia tri), bang dang phieu (dang | ontology cho phep? | ket qua), CAN GS (neu TON con di find), ke hoach vong SUA, CAN-S2.
