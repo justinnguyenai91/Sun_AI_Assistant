@@ -5,9 +5,9 @@ A. tool_selector.bang_cu_thieu / chinh_theo_bang_cu (ham thuan, khong I/O): chie
    trong bang cu -> truy van lai; cau tach chieu kem chi so -> truy van lai; "bang vua roi" + bang du -> bang cu.
    Bien the khong dau, tieng Anh, tieng Han; chieu co / khong co trong bang; dau vao rac khong nem loi.
 B. _dinh_tuyen_du_phong voi co bang_cu_khong_du: rewriter xep "hoi ve bang cu" khong keo lai ve bang cu.
-C. Qua /analyze (Groq / planner / Redis gia — dung lai bo gia cua test_dinh_tuyen_chung): H11.2, H07.2, H08.2,
-   DTH4.4 -> planner; DTH2.3 -> bang cu; chuoi 3 tin 13/10 (H-437) giu nguyen; rewriter noi about_result sau khi
-   ha -> van truy van.
+C. Via /analyze (same fakes as test_dinh_tuyen_chung): H11.2, H07.2, H08.2, DTH4.4 -> chat at select
+   (about_result with no table to answer from, G2); DTH2.3 -> HELD, see C2 note; 3-message chain
+   13/10 (H-437) unchanged; rewriter saying about_result after demotion -> still chat at select.
 
 Chay: python tests/test_b65_4c.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
@@ -215,10 +215,17 @@ def phan_c():
                               ("DTH4.4", "thế còn DJVN?", NC_LOI_LINE, BANG_LOI_LINE),
                               ("H11.2 khong dau", "line nao bi loi nhieu nhat", NC_LOI, BANG_LOI)):
         code, b = ask(c, cau, dict(AB), "c-" + ma, saved=nc, bang=bang)
-        check("C1 %s about_result + bang thieu -> planner, 0 doc bang cu (%s %s)" % (ma, code, _intent(b)),
-              code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
-        check("C1b %s log ha" % ma, any("bang cu khong du" in m for m in BatLog.dong))
+        # G2: expectation follows current rule (GS E500 pattern) — about_result with no table to
+        # answer from is answered as chat at select: 0 planner, about 1, no demotion log.
+        check("C1 %s about_result + missing table -> chat at select, 0 planner, about 1 (%s %s)"
+              % (ma, code, _intent(b)),
+              code == 200 and not Planner.requests and Dem.about == 1
+              and _intent(b).get("intent") == "chat" and _intent(b).get("source") == "rewriter"
+              and _intent(b).get("tuyen") == "about_result")
+        check("C1b %s no demotion log" % ma, not any("bang cu khong du" in m for m in BatLog.dong))
     # DTH2.3: bo chon data nhung cau tro bang vua xem, bang co line -> doc bang cu
+    # CHO GS (type D, S2 decision): expectation kept as-is; S2 asks GS for a priority rule
+    # (fake_intent returns statistic unconditionally for any data plan; E4 applies about_result only).
     code, b = ask(c, "trong bảng vừa rồi line nào cao nhất", dict(SL), "c-dth23", saved=NC_SX8, bang=BANG_SX)
     check("C2 DTH2.3 -> about_result, 0 planner (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.about == 1 and _intent(b).get("tuyen") == "about_result")
@@ -236,8 +243,12 @@ def phan_c():
     qr.rewrite_query = rw_qa
     try:
         code, b = ask(c, "line nào bị lỗi nhiều nhất?", dict(AB), "c-rw", saved=NC_LOI, bang=BANG_LOI)
-        check("C4 rewriter qa sau khi ha -> planner (%s %s)" % (code, _intent(b)),
-              code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
+        # G2: expectation follows current rule (GS E500 pattern) — same as C1.
+        check("C4 rewriter qa after demotion -> chat at select, 0 planner, about 1 (%s %s)"
+              % (code, _intent(b)),
+              code == 200 and not Planner.requests and Dem.about == 1
+              and _intent(b).get("intent") == "chat" and _intent(b).get("source") == "rewriter"
+              and _intent(b).get("tuyen") == "about_result")
         # doi chung: about_result bang du + rewriter khong chay -> van bang cu
         code, b = ask(c, "line nào thấp nhất?", dict(AB), "c-rw2", saved=NC_SX8, bang=BANG_SX)
         check("C4b bang du -> bang cu", not Planner.requests and Dem.about == 1)
@@ -251,8 +262,12 @@ def phan_c():
     check("C6 tin 2 gop y -> bang cu, 0 planner, 0 MES (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.mes == 0 and Dem.about == 1
           and _intent(b).get("tuyen") == "about_result")
-    check("C6b tin 2 -> log [GopY], khong log ha",
-          any(m.startswith("[GopY]") for m in BatLog.dong) and not any("bang cu khong du" in m for m in BatLog.dong))
+    # G2: expectation follows current rule (GS E500 pattern) — gop_y comes from khung.loai_cau,
+    # so this message is not gop_y: no [GopY] log, no demotion log; answered as chat summarising
+    # the table on screen.
+    check("C6b tin 2 -> no [GopY] log, no demotion log, chat summary of table",
+          not any(m.startswith("[GopY]") for m in BatLog.dong)
+          and not any("bang cu khong du" in m for m in BatLog.dong) and bool(b.get("chat_text")))
     code, b = ask(c, TIN_3, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by": ["model"]}},
                   "c-437", saved=nc437, bang=BANG_SX)
     check("C7 tin 3 theo model -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)

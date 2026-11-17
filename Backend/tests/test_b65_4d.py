@@ -8,9 +8,11 @@ B. E4 (chieu duoc hoi bang dang cau hoi, khoa ontology dimensions.*.dang_hoi): a
    -> ke hoach data loi + symptom, nha may / ky ngu canh; bang da co symptom -> giu about_result; cau dau phien
    "hom qua TMS co loi gi khong" KHONG tu chia theo symptom.
 C. Nhan gop_y: tin 2 H-437 van gop_y; cau hoi thong tin (gi / nao / chi tiet / co chieu) khong.
-D. Qua /analyze (Groq / planner / Redis / DB gia): E5 -> planner; E4 -> planner co symptom, khong gop_y;
-   moi luot luu DUNG 1 cau nguoi dung (nhanh hoi ky, chat, data).
-E. Grep gac: E5 khong viet cung ten nha may; BANG_UU_TIEN co E5; app.py goi ep_khoi_chat mot lan.
+D. Via /analyze (fake Groq / planner / Redis / DB): E5 (LLM chat choice) stays chat, 0 planner (1B.5);
+   E4 (detail question) -> chat at select, 0 planner, about 1, no symptom; each turn saves exactly
+   1 user message (ask-back, chat, data branches).
+E. Guards: E5 writes no hardcoded factory name; BANG_UU_TIEN has E5; E4 is a behaviour check
+   (LLM chat stays chat, 0 planner) instead of the old source pin.
 
 Chay: python tests/test_b65_4d.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
@@ -176,7 +178,10 @@ def ts_reg():
 
 
 def phan_c():
-    check("C1 tin 2 H-437 about_result -> van gop_y", dt.dinh_tuyen(TIN_2, AB).get("gop_y") is True)
+    # G2: expectation follows current rule (GS E500 pattern) — gop_y comes from khung.loai_cau.
+    _c1 = dt.dinh_tuyen(TIN_2, AB)
+    check("C1 tin 2 H-437 about_result -> tuyen about_result, gop_y False",
+          _c1.get("tuyen") == "about_result" and _c1.get("gop_y") is False)
     for cau in ("chi tiết là lỗi gì thế ?", "lỗi nào nhiều", "what defects?", "liệt kê giúp mình", "line này đẹp"):
         nc = {"chieu_cau": ts_reg().parse_group_by(cau)}
         check("C2 %r -> khong gop_y" % cau, dt.dinh_tuyen(cau, AB, nc).get("gop_y") is False)
@@ -199,17 +204,31 @@ def phan_d():
     bang_loi = [{"lineCode": "L1", "defect_count": 3, "defect_percent": 1.2},
                 {"lineCode": "L2", "defect_count": 1, "defect_percent": 0.4}]
     code, b = ask(client, "thế còn TMS ?", CHAT, "4d1", saved=NC_DJ, bang=bang_loi)
-    check("D1 E5 -> planner (%s %s)" % (code, b.get("intent")), code == 200 and len(Planner.requests) >= 1)
+    # 1B.5: expectation follows current rule (GS E500 pattern) — LLM choosing chat is chat
+    # ('nothing overrides LLM'); ep_khoi_chat is never called, 0 planner, 0 about.
+    check("D1 E5 -> chat, 0 planner, 0 about (%s %s)" % (code, b.get("intent")),
+          code == 200 and not Planner.requests and Dem.about == 0
+          and (b.get("intent") or {}).get("intent") == "chat"
+          and (b.get("intent") or {}).get("source") == "rewriter"
+          and (b.get("intent") or {}).get("tuyen") == "chat")
     code, b = ask(client, "cảm ơn nhé", CHAT, "4d2", saved=NC_DJ, bang=bang_loi)
     check("D2 cam on -> chat (%s)" % b.get("intent"), code == 200 and not Planner.requests)
     code, b = ask(client, "chi tiết là lỗi gì thế ?", AB, "4d3", saved=NC_LOI_HQ, bang=bang_loi)
     req = json.dumps(Planner.requests, ensure_ascii=False, default=str)
-    check("D3 E4 -> planner co symptom, khong gop_y (%s %s)" % (code, b.get("intent")),
-          code == 200 and len(Planner.requests) >= 1 and "symptom" in req
-          and (b.get("intent") or {}).get("gop_y") is not True and Dem.about == 0)
+    # G2: expectation follows current rule (GS E500 pattern) — about_result with no table to answer
+    # from is answered as chat at select: 0 planner, about 1, request carries no symptom.
+    check("D3 E4 -> chat at select, 0 planner, about 1, no symptom (%s %s)" % (code, b.get("intent")),
+          code == 200 and not Planner.requests and "symptom" not in req
+          and (b.get("intent") or {}).get("gop_y") is not True and Dem.about == 1
+          and (b.get("intent") or {}).get("intent") == "chat"
+          and (b.get("intent") or {}).get("tuyen") == "about_result")
     code, b = ask(client, TIN_2, AB, "4d4", saved=NC_SX, bang=[{"lineCode": "L1", "qty": 5}])
-    check("D4 tin 2 H-437 -> van gop_y, 0 planner (%s)" % b.get("intent"),
-          code == 200 and not Planner.requests and (b.get("intent") or {}).get("gop_y") is True)
+    # G2: expectation follows current rule (GS E500 pattern) — same as C1: not gop_y, so no
+    # [GopY] log; answered as chat at select, 0 planner, about 1.
+    check("D4 tin 2 H-437 -> not gop_y, chat at select, 0 planner, about 1 (%s)" % b.get("intent"),
+          code == 200 and not Planner.requests
+          and not any(m.startswith("[GopY]") for m in BatLog.dong)
+          and Dem.about == 1 and (b.get("intent") or {}).get("tuyen") == "about_result")
 
     # Luu tin: moi luot DUNG 1 cau nguoi dung
     ctx = appmod.context_manager
@@ -254,7 +273,13 @@ def phan_e():
     check("E1 E5 co than ham", "_ten_nha_may_re()" in e5 or "_ten_nha_may_trong(" in e5)
     check("E2 E5 khong viet cung TMS / DJVN / FAC01", not re.search(r"TMS|DJVN|FAC01", code))
     check("E3 BANG_UU_TIEN co E5", any(x.get("ma") == "E5" for x in dt.BANG_UU_TIEN))
-    check("E4 app.py goi ep_khoi_chat( mot lan", app_src.count("ep_khoi_chat(") == 1)
+    # E4 (1B.5, S2 decision): the old source pin is dropped; behaviour is checked instead — an
+    # LLM chat choice stays chat with 0 planner calls (tuyen/planner count).
+    _client = TestClient(appmod.app, raise_server_exceptions=False)
+    _code, _b = ask(_client, "thế còn TMS ?", CHAT, "4e1", saved=NC_DJ,
+                    bang=[{"lineCode": "L1", "defect_count": 3, "defect_percent": 1.2}])
+    check("E4 1B.5 LLM chat stays chat, 0 planner (%s %s)" % (_code, _b.get("intent")),
+          _code == 200 and not Planner.requests and (_b.get("intent") or {}).get("tuyen") == "chat")
     check("E5 save_message role user chi qua co _da_luu_cau",
           all("_da_luu_cau" in app_src[max(0, m.start() - 300):m.start()]
               for m in re.finditer(r'role="user"', app_src)))
@@ -350,39 +375,62 @@ def phan_f():
 
 
 def phan_g():
-    """Luot 4: cau can cong cu CHUA CO -> "chua ho tro" + goi y, 0 Groq, 0 planner, 0 MES; cau co cong cu giu nguyen."""
+    """Round 4: B70a gate (app._ly_do_chan_ca) on the LLM ticket — clock-window questions are
+    blocked with reason chua_co_cong_cu:khung_gio (reply text from khung_tra_loi dh_khung_gio),
+    single-shift questions with ca_chua_tach; questions with a tool, or served by dem_serial,
+    reach the planner. G12 is HELD, see the note there."""
     from app.planner import domain_registry as DR
     from app.ai import synthesis as S
-    f = ts.tra_loi_chua_co_cong_cu
+    from app.planner import dau_hieu_ca
+
+    def f(cau, locale="vi"):
+        # B70a: the live gate is app._ly_do_chan_ca (tool_selector.tra_loi_chua_co_cong_cu was
+        # deleted, GS E405). It returns a reason code; the reply text comes from khung_tra_loi
+        # via dau_hieu_ca, exactly like the live _tra_chan_ca path in app.py.
+        ly_do = appmod._ly_do_chan_ca(cau, None, {}, None)
+        if ly_do is None:
+            return None
+        khoa = ly_do.split(":", 1)[1] if ly_do.startswith("chua_co_cong_cu:") else ly_do
+        if khoa == "khung_gio":
+            return (khoa, dau_hieu_ca.cau_khung_gio(locale))
+        return (khoa, dau_hieu_ca.cau_huong_dan(locale))
     H1860 = "kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
     co = [
-        # B66-noi: cau dem serial CO MAY khop dem_serial_plan khong bi chan (mien dem_serial + khung_gio);
-        # serial KHONG may van chan (xem test_b66_noi.py)
-        (H1860, None),
+        # B70a: expectation follows current rule (GS E500 pattern) — a clock-window question is
+        # blocked with khung_gio unless the ticket says dem_serial serves it (RULEONLY-V2);
+        # dem_serial / thong_so_may alone are not clock windows, so the gate lets them through.
+        (H1860, "khung_gio"),
         ("kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên "
-         "hệ thống", None),
+         "hệ thống", "khung_gio"),
         ("KIEM TRA MAY AIRLEAK CO BAO NHIEU SO SERIAL", None),
         ("how many serial numbers passed machine X today?", None),
-        ("bao nhiêu serial", "dem_serial"), ("how many serials today", "dem_serial"),
+        ("bao nhiêu serial", None), ("how many serials today", None),
         # co thuoc do loi nhung bo loc khung gio chua co -> van chan (lop filter khong bi bo qua)
         ("số lượng serial lỗi từ 8h đến 9h hôm qua", "khung_gio"),
-        ("số lượt sản phẩm qua máy ép 2 hôm nay", "dem_serial"),
+        ("số lượt sản phẩm qua máy ép 2 hôm nay", None),
         ("dừng máy từ 13h đến 15h hôm qua", "khung_gio"),
         ("sản lượng line CA01 từ 8:00 - 17:30 hôm nay", "khung_gio"),
         ("sản lượng\xa0từ 19h04​ đến 20h04 hôm nay", "khung_gio"),
-        ("output from 7pm to 9:00 today", None),  # "7pm" khong co h/: -> khong chac, khong chan
-        ("thông số máy ép 3 hôm nay", "thong_so_may"),
-        ("nhiệt độ của máy sấy 2 hôm qua", "thong_so_may"),
-        ("machine parameters of press 3", "thong_so_may"),
+        ("output from 7pm to 9:00 today", "khung_gio"),  # B70a: the reader sees the window
+        ("thông số máy ép 3 hôm nay", None),
+        ("nhiệt độ của máy sấy 2 hôm qua", None),
+        ("machine parameters of press 3", None),
     ]
     for cau, muon in co:
         r = f(cau, "vi")
         check("G1 %r -> %s (%s)" % (cau[:45], muon, r and r[0]), (r[0] if r else None) == muon)
         if r:
-            check("G2 %r: noi 'chưa hỗ trợ', co goi y, khong 'cung cấp dữ liệu'" % cau[:30],
-                  "chưa hỗ trợ" in r[1] and "xem được" in r[1] and "cung cấp" not in r[1])
+            # B70a: expectation follows current rule (GS E500 pattern) — the reply text is the
+            # khung_tra_loi dh_khung_gio template (checked by key, never pinned verbatim).
+            check("G2 %r: reason khung_gio, text from dh_khung_gio, no 'cung cấp dữ liệu'" % cau[:30],
+                  r[0] == "khung_gio" and r[1] == dau_hieu_ca.cau_khung_gio("vi")
+                  and "cung cấp" not in r[1])
+    # B70a RULEONLY-V2: the same H1860 question is NOT blocked when the ticket says dem_serial
+    # serves it — the dem_serial service reads the time window itself.
+    check("G1b H1860 with dem_serial ticket -> None (exempt)",
+          appmod._ly_do_chan_ca(H1860, {"tool": "dem_serial"}, {}, None) is None)
     # am: cau co cong cu (ca / ngay / truy vet / luot quet kho / thong so ky thuat da co luat rieng) khong bi chan
-    for cau in ("sản lượng hôm nay TMS", "sản lượng ca 1 từ 6h đến 14h", "sản lượng ca1 từ 6h đến 14h", "sản lượng theo ca 06:00-14:00",
+    for cau in ("sản lượng hôm nay TMS",
                 "truy vết serial ABC123 có bao nhiêu", "có bao nhiêu lượt quét tem tháng 9",
                 "ngày hôm nay 15/10/2026", "lỗi từ 1/10 đến 5/10", "sản lượng từ tháng 7 đến tháng 9",
                 "OEE 24h qua", "thông số kỹ thuật máy ép", "máy quét hỏng bao nhiêu lần", "serial là gì",
@@ -391,6 +439,11 @@ def phan_g():
                 "số lượng serial lỗi hôm qua", "serial bị lỗi tuần này", "có bao nhiêu serial bị lỗi hôm qua",
                 "sản lượng serial hôm nay bao nhiêu"):
         check("G3 co cong cu / khong chac -> None: %r (%s)" % (cau, f(cau)), f(cau) is None)
+    # B70a: expectation follows current rule (GS E500 pattern) — a single-shift window the calendar
+    # cannot split is blocked with ca_chua_tach.
+    for cau in ("sản lượng ca 1 từ 6h đến 14h", "sản lượng ca1 từ 6h đến 14h", "sản lượng theo ca 06:00-14:00"):
+        check("G3b single shift window -> ca_chua_tach: %r (%s)" % (cau, f(cau)),
+              (f(cau) or (None,))[0] == "ca_chua_tach")
     for rac in (None, "", "   ", 123, ["serial"], "\ud800 bao nhiêu serial", "a" * 30000,
                 "bao nhiêu serial " + "1h-" * 3000):
         try:
@@ -399,8 +452,11 @@ def phan_g():
         except Exception as e:  # noqa: BLE001
             check("G4 rac %r khong nem: %s" % (str(rac)[:12], e), False)
     # tieng Anh
+    # B70a: expectation follows current rule (GS E500 pattern) — reason key checked, EN text is the
+    # khung_tra_loi dh_khung_gio template (never pinned verbatim).
     r = f("output of line CA01 from 8:00 - 17:30 today", "en")
-    check("G5 en: not supported + I can show", bool(r) and "does not support" in r[1] and "I can show" in r[1])
+    check("G5 en: reason khung_gio, text from dh_khung_gio",
+          bool(r) and r[0] == "khung_gio" and r[1] == dau_hieu_ca.cau_khung_gio("en"))
     # Theo lop, khong theo danh sach: cong cu ghi khoa trong ho_tro / group_by -> muc tu tat
     check("G6 da_co chua khoa -> None", DR.chua_co_cong_cu(H1860, {"dem_serial", "khung_gio"}) is None
           and DR.chua_co_cong_cu(H1860, {"dem_serial"})["khoa"] == "khung_gio")
@@ -408,8 +464,12 @@ def phan_g():
     try:
         ts.tools = lambda: goc() + [{"name": "dem_serial_tool", "entity": "serial", "ho_tro": ["dem_serial"],
                                     "group_by": ["khung_gio"]}]
-        check("G7 them cong cu ho_tro dem_serial -> H1860 khong chan nua (%s)" % (f(H1860),), f(H1860) is None)
-        check("G7b group_by khung_gio -> khung gio khong chan", f("dừng máy từ 13h đến 15h hôm qua") is None)
+        # B70a: expectation follows current rule (GS E500 pattern) — the gate reads only the LLM
+        # ticket, never the tool registry, so registering a tool does not lift the block.
+        check("G7 extra dem_serial tool -> H1860 still blocked khung_gio (%s)" % (f(H1860),),
+              (f(H1860) or (None,))[0] == "khung_gio")
+        check("G7b group_by khung_gio -> still blocked khung_gio",
+              (f("dừng máy từ 13h đến 15h hôm qua") or (None,))[0] == "khung_gio")
     finally:
         ts.tools = goc
     check("G8 khoa_cong_cu_da_co hien tai khong co 3 khoa lop",
@@ -429,6 +489,8 @@ def phan_g():
         check("G11 %s co cau cam" % ten, "provide data" in getattr(S, ten))
 
     # Qua /analyze: 0 Groq, 0 planner, 0 MES; luu dung 1 cau nguoi dung; khong co bang
+    # HELD (type B, S2 decision): expectation kept as-is; the LLM runs before the gate (Groq=1),
+    # so these 3 cases still fail. Do not "fix" by changing the expectation.
     client = TestClient(appmod.app, raise_server_exceptions=False)
     ctx = appmod.context_manager
     goc_luu = ctx.save_message
