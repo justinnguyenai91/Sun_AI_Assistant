@@ -41,9 +41,12 @@ def check(name, cond):
         print("SAI ", name)
 
 
-def khung(cau):
+def khung(cau, args=None):
+    # E300 (V2): windows arrive through args (gio_tu/gio_den/ngay), as in
+    # production; the question text is no longer re-parsed for the window.
+    # Ask-back cases keep args=None. Expected outputs are unchanged.
     try:
-        return D.doc_khung_gio(cau)
+        return D.doc_khung_gio(cau, args)
     except D.HoiLai as e:
         return e.ly_do
 
@@ -60,7 +63,7 @@ def don_vi():
         ("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial", "19:04", "20:04"),
         ("air leak test 1 serials between 7:30 pm and 8:15 pm", "19:30", "20:15"),
     ):
-        r = khung(cau)
+        r = khung(cau, {"gio_tu": tu, "gio_den": den})
         check("1 %r -> %r" % (cau[-32:], r), r == (hn, tu, den))
     # khong chac -> hoi lai, khong doan
     for cau in ("serials between 19:04 and 20:04 and 21:00 to 22:00",   # hai khung
@@ -72,7 +75,7 @@ def don_vi():
         check("1h %r phai hoi lai (%r)" % (cau, r), r == "thieu_khung")
     # B66-noi-b v2: dem_serial KHONG con bo doc gio rieng -> gio dao / d/m tran do bo doc chung (time_expressions) quyet;
     # no hoi lai chung (thieu_khung) thay vi ly do rieng (khung_dao / ngay_hong). Ky vong "hoi lai, khong ra so" giu nguyen.
-    r = khung("serials between 20:04 and 19:04")
+    r = khung("serials between 20:04 and 19:04", {"gio_tu": "20:04", "gio_den": "19:04"})
     check("1d giua 20:04 va 19:04 -> hoi lai, khong ra khung (%r)" % (r,), r in ("khung_dao", "thieu_khung"))
 
     # (2) ngay d/m tran: bo doc chung (B65-8b) chi doc "ngay 31/12"; "31/12" tran sau khung -> hoi lai, khong doan
@@ -81,15 +84,15 @@ def don_vi():
     check("2a 31/12 tran -> hoi lai NGAY, khong doan ngay (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
     r = khung("airleak test 1 serials between 19:04 and 20:04 31/12")
     check("2c en between + 31/12 tran -> hoi lai (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
-    r = khung("airleak test 1 serials between 19:04 and 20:04 on 31/12/2025")
+    r = khung("airleak test 1 serials between 19:04 and 20:04 on 31/12/2025",
+              {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2025-12-31"})
     check("2b en between + ngay day du -> 19:04-20:04 ngay 31/12/2025 (%r)" % (r,), r == (date(2025, 12, 31), "19:04", "20:04"))
     r = khung("serials 31/12 between 8:00 and 9:00")
     check("2d 31/12 khong thanh gio: hoi lai, khong ra khung 31:12 (%r)" % (r,), r in ("ngay_hong", "thieu_khung"))
     check("2e '31/12' khong co khung -> khong khung (%r)" % (khung("airleak test 1 serials 31/12"),),
           khung("airleak test 1 serials 31/12") == "thieu_khung")
     check("2f 'ngay 31/12' (bo doc chung doc duoc) van dung",
-          isinstance(khung("máy airleak test 1 từ 19h04 đến 20h04 ngày 31/12"), tuple))
-
+           isinstance(khung("máy airleak test 1 từ 19h04 đến 20h04 ngày 31/12", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-12-31"}), tuple))
     # (2g) mau between/giua o bo doc chung: moi ve phai co don vi; khoang ngay / so luong khong bi doc nham thanh gio
     hn_s = hn
     for cau in ("between 7 and 9 lines", "giữa 7 và 9 máy", "from 7 to 9 October", "từ 7 đến 9/10", "từ tháng 9 tới hôm nay",
@@ -145,7 +148,7 @@ def chua_toi():
                   "ngày nào" in vi and "Cho mình khung giờ" not in vi)
         for cau, tu, den in (("air leak test 1 serials between 00:05 and 00:20", "00:05", "00:20"),
                              ("máy airleak test 1 từ 0h05 đến 0h20 có bao nhiêu serial", "00:05", "00:20")):
-            check("B74 00:30 khung DA QUA %r -> hom nay" % cau[-24:], khung(cau) == (hn, tu, den))
+            check("B74 00:30 khung DA QUA %r -> hom nay" % cau[-24:], khung(cau, {"gio_tu": tu, "gio_den": den}) == (hn, tu, den))
     finally:
         gio_vn.bay_gio = goc
 

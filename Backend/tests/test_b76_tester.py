@@ -45,9 +45,12 @@ def ghim(h, m):
     return g.date()
 
 
-def dk(cau):
+def dk(cau, args=None):
+    # E300 (V2): a resolved window arrives through args, as in production;
+    # ask-back cases keep args=None (their reasons are read from the text,
+    # unchanged). Expected outputs are unchanged.
     try:
-        return D.doc_khung_gio(cau), None
+        return D.doc_khung_gio(cau, args), None
     except D.HoiLai as e:
         return None, e
 
@@ -65,7 +68,7 @@ try:
                          ("오후 7:04부터 8:04까지", "19:04", "20:04"), ("오전 7:04부터 8:04까지", "07:04", "08:04"),
                          ("7:04부터 8:04까지", "07:04", "08:04"), ("00:00부터 23:59까지", "00:00", "23:59"),
                          ("에어리크 19:04부터 20:04까지 시리얼 몇 개", "19:04", "20:04")):
-        r, e = dk(cau)
+        r, e = dk(cau, {"gio_tu": tu, "gio_den": den})
         check("1 ko %r" % cau, r == (hn, tu, den), (r, getattr(e, "ly_do", None)))
     f = TE.find("10월 15일 19:04부터 20:04까지", hn)
     check("1 ko co ngay 10월 15일", isinstance(f, dict) and f.get("from") == "2026-10-15" and f.get("gio_tu") == "19:04", f)
@@ -73,8 +76,8 @@ try:
                 "25:00부터 26:00까지", "2026:10부터 2026:11까지", "19:04부터 20:4까지", "부터 까지", ""):
         ks = [x for x in TE.hieu_thoi_gian(cau, hn) if x.get("key") == "time_window" and x.get("gio_tu")]
         check("1 ko khong doc nham %r" % cau, not ks, ks)
-    for cau in ("19:04부터 19:04까지", "20:04부터 19:04까지"):
-        r, e = dk(cau)
+    for cau, tu, den in (("19:04부터 19:04까지", "19:04", "19:04"), ("20:04부터 19:04까지", "20:04", "19:04")):
+        r, e = dk(cau, {"gio_tu": tu, "gio_den": den})
         check("1 ko gio dao/bang %r -> khung_dao" % cau, e is not None and e.ly_do == "khung_dao", (r, getattr(e, "ly_do", None)))
     t = time.process_time()
     for s in ("19:04부터 " * 8000, "1:" * 25000 + "부터", "19:04부터 20:" * 4000, "오후 " * 20000, "1" * 50000):
@@ -97,7 +100,7 @@ try:
     ghim(0, 30)
     r, e = dk("airleak test 1 serials from 19:04 to 20:04")
     check("2 B74 00:30 chua_toi -> hoi_ngay (khong doi)", e is not None and e.ly_do == "hoi_ngay", getattr(e, "ly_do", r))
-    r, e = dk("airleak test 1 serials from 19:04 to 20:04 yesterday")
+    r, e = dk("airleak test 1 serials from 19:04 to 20:04 yesterday", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-19"})
     check("2 00:30 hom qua -> doc duoc, khong hoi", r is not None and e is None, getattr(e, "ly_do", r))
     r, e = dk("airleak test 1 serials 10/15 19:04-20:04")
     check("2 00:30 ngay qua khu 10/15 -> khong hoi chua toi", e is None or e.ly_do != "hoi_ngay", getattr(e, "ly_do", r))

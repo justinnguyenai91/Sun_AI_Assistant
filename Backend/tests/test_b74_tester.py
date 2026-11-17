@@ -38,9 +38,13 @@ def ghim(h, m):
     gio_vn.bay_gio = lambda now=None: t if now is None else GOC(now)
 
 
-def doc(c):
+def doc(c, args=None):
+    # E300 (V2): a resolved window arrives through args, as in production;
+    # the text is no longer re-parsed for it. Cases whose expectation is an
+    # ask-back about the day keep args=None (the not-yet-arrived check reads
+    # the text, unchanged). Expected outputs are unchanged.
     try:
-        ng, a, b = D.doc_khung_gio(c)
+        ng, a, b = D.doc_khung_gio(c, args)
         return ("OK", ng.isoformat(), a, b)
     except D.HoiLai as e:
         return ("HOI", e.ly_do, e)
@@ -48,14 +52,14 @@ def doc(c):
 
 try:
     # 1. khung KHONG ngay: vi / en / "7pm" theo moc gio (gio dau 19:04 / 19:00)
-    CAU = (("đếm serial máy A 19:04–20:04", "19:04"), ("serial 19h04 đến 20h04", "19:04"),
-           ("air leak serials from 19:04 to 20:04", "19:04"), ("air leak serials between 19:04 and 20:04", "19:04"),
-           ("air leak serials between 7pm and 8pm", "19:00"), ("air leak serials 7pm–8pm", "19:00"))
+    CAU = (("đếm serial máy A 19:04–20:04", "19:04", "20:04"), ("serial 19h04 đến 20h04", "19:04", "20:04"),
+           ("air leak serials from 19:04 to 20:04", "19:04", "20:04"), ("air leak serials between 19:04 and 20:04", "19:04", "20:04"),
+           ("air leak serials between 7pm and 8pm", "19:00", "20:00"), ("air leak serials 7pm–8pm", "19:00", "20:00"))
     for h, m in ((0, 30), (1, 0), (5, 59), (6, 0), (12, 0), (19, 3), (19, 4), (19, 30), (20, 4), (20, 5), (23, 59)):
         ghim(h, m)
         hh = "%02d:%02d" % (h, m)
-        for c, dau in CAU:
-            r = doc(c)
+        for c, dau, den in CAU:
+            r = doc(c) if dau > hh else doc(c, {"gio_tu": dau, "gio_den": den})
             if dau > hh:          # gio dau hom nay chua toi -> hoi NGAY, khong thieu_khung
                 check("1 %s %r -> hoi_ngay" % (hh, c), r[0] == "HOI" and r[1] == "hoi_ngay", r[:2])
             else:                 # da toi / da qua / dang dien ra -> hom nay, dung khung
@@ -64,7 +68,7 @@ try:
     ghim(0, 30)
     for c, ng in (("serial 19:04–20:04 ngày 15/10", "2026-10-15"), ("serial 19:04–20:04 hôm qua", "2026-10-19"),
                   ("serial 19:04-20:04 yesterday", "2026-10-19"), ("serial 19:04–20:04 ngày 31/12", None)):
-        r = doc(c)
+        r = doc(c, {"gio_tu": "19:04", "gio_den": "20:04", "ngay": ng or "2026-12-31"})
         check("2 0:30 %r" % c, (r[0] == "OK" and r[1] == ng) if ng else (r[0] == "HOI" and r[1] != "hoi_ngay" or r[0] == "OK"), r[:3])
     for c in ("serial 19:04–20:04 hôm nay", "serial 19:04–20:04 ngày 20/10"):
         r = doc(c)
@@ -72,7 +76,7 @@ try:
     # 2b. ranh gioi nam: 01/01, khung hom nay chua toi o 00:05
     t = datetime(2027, 1, 1, 0, 5, tzinfo=VN)
     gio_vn.bay_gio = lambda now=None: t if now is None else GOC(now)
-    r = doc("serial 19:04–20:04 hôm qua")
+    r = doc("serial 19:04–20:04 hôm qua", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-12-31"})
     check("2b 01/01 00:05 'hom qua' -> 31/12/2026", r[0] == "OK" and r[1] == "2026-12-31", r[:3])
     r = doc("serial 19:04–20:04")
     check("2b 01/01 00:05 khong ngay -> hoi_ngay", r[0] == "HOI" and r[1] == "hoi_ngay", r[:2])

@@ -118,6 +118,13 @@ class Env:
         return list(self.quyen)
 
     def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia"):
+        # E300 (V2): the window the old find stub used to supply now arrives
+        # through args (a valid single-day time_window stub -> gio_tu/gio_den/
+        # ngay). Outputs unchanged; ask-back results keep rows=[] and the
+        # checks below read rows[0] only through guarded helpers.
+        if args is None and isinstance(self.find, dict) and self.find.get("key") == "time_window" \
+                and self.find.get("gio_tu") and self.find.get("gio_den") and self.find.get("from") == self.find.get("to"):
+            args = {"gio_tu": self.find["gio_tu"], "gio_den": self.find["gio_den"], "ngay": self.find["from"]}
         svc = get_oee_service()
         sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
               gio_vn.bay_gio, time_expressions.find)
@@ -377,7 +384,7 @@ data = TRONG + [row("2026-10-19T12:40:00Z", qty=30), row("2026-10-19T12:41:00Z",
 for lc in ("vi", "en", "ko"):
     r = Env(data, find=tw()).run(locale=lc)
     t = r["chat_text"]
-    check("C2 %s: serial=3 (manual KHONG cong)" % lc, r["rows"][0]["so_serial"] == 3 and r["rows"][0]["manual_qty"] == 42 and r["rows"][0]["manual_dong"] == 2, r["rows"])
+    check("C2 %s: serial=3 (manual KHONG cong)" % lc, bool(r["rows"]) and r["rows"][0]["so_serial"] == 3 and r["rows"][0]["manual_qty"] == 42 and r["rows"][0]["manual_dong"] == 2, r["rows"])
     check("C2 %s: chat_text co 3, co 42, KHONG co 45/5" % lc, "**3**" in t and "42" in t and "45" not in t, t)
     nums = set(re.findall(r"\d+", re.sub(r"\d{1,2}:\d{2}|\d{2}/\d{2}/\d{4}|TMS-\d+-\d+|CAS\d+-\d+", "", t)))
     check("C2 %s: khong so bia (chi 3, 42, 2, 1/2 lan, 21:00 gio...)" % lc, nums <= {"3", "42", "2", "1", "0", "4", "01", "00"}, nums)
@@ -490,7 +497,7 @@ e = Env(TRONG, find=tw())
 r = e.run(token=None)
 check("C6 token None khong sap", "sap" not in r, r.get("sap"))
 r = Env(TRONG, find=tw()).run()
-check("C6 rows khong chua cot nhay cam", set(r["rows"][0].keys()) <= {"may", "ngay", "gio_tu", "gio_den", "so_serial", "so_luot", "manual_dong", "manual_qty"}, r["rows"])
+check("C6 rows khong chua cot nhay cam", bool(r["rows"]) and set(r["rows"][0].keys()) <= {"may", "ngay", "gio_tu", "gio_den", "so_serial", "so_luot", "manual_dong", "manual_qty"}, r["rows"])
 
 # C7 thoi gian
 for now, tu, den, exp in [(datetime(2026, 10, 19, 19, 4, 1, tzinfo=VN), "19:04", "20:04", "chua_het"), (datetime(2026, 10, 19, 19, 3, 59, tzinfo=VN), "19:04", "20:04", "tuong_lai"),

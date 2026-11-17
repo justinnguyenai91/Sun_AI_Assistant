@@ -154,11 +154,18 @@ class Env:
         time_expressions.find = lambda t, today=None: {"from": "2026-10-19", "to": "2026-10-19", "key": "time_window",
                                                        "gio_tu": "19:04", "gio_den": "20:04"}
         try:
-            plan = {"filters": {"factoryCode": "TMS"}, "args": args or {}, "text": CAU, "locale": "vi"}
+            # E300 (V2): the window arrives through args, not the find stub;
+            # an ask-back is returned as a result dict instead of escaping.
+            a = {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-19"}
+            a.update(args or {})
+            plan = {"filters": {"factoryCode": "TMS"}, "args": a, "text": CAU, "locale": "vi"}
             from app.adapters import auth_plan as _ap
             khai = _ap.nguoi_hoi({"mes_token": token})
             with khai:
-                return asyncio.run(D.chay(plan))
+                try:
+                    return asyncio.run(D.chay(plan))
+                except D.HoiLai as e:
+                    return {"loi": e, "chat_text": e.text("vi"), "rows": []}
         finally:
             (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
              gio_vn.bay_gio, time_expressions.find) = sv
@@ -205,7 +212,13 @@ import _fake_selector as fs  # noqa: E402
 
 install11, restore11, ask11 = NS["install"], NS["restore"], NS["ask"]
 TestClient11, appmod11 = NS["TestClient"], NS["appmod"]
-DS_DETAIL = fs.data("dem_serial", {"detail": True})
+# E300 (V2): the ticket also carries the window as a frame with explicit
+# hours (the service no longer reads the window from the question text).
+DS_DETAIL = fs.data("dem_serial", {"detail": True}, period={
+    "kieu": "trong_ngay", "nguyen_van": "tu luc 19h04 den 20h04",
+    "ngay": {"vi_tri": "nay"},
+    "bat_dau": "gio", "gio_bat_dau_nguyen_van": "19h04",
+    "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "20h04"})
 MES11 = {"goi": 0}
 DATA11 = [row("2026-10-19T12:10:00Z", serial="S1"), row("2026-10-19T12:20:00Z", serial="S2"),
           row("2026-10-19T12:15:00Z", serial="S1")]
