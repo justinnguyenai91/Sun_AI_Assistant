@@ -123,9 +123,10 @@ def phan_thuan():
     # (15) a new dimension, without a back-reference -> chat.
     check("(15) chieu new, no tham_chieu -> chat",
           route(_chat_ticket(chieu=("model",)), NC_E5) == (False, None))
-    # (16) a warehouse-scan topic stays chat even when the factory differs.
-    check("(16) stock_only + factory differs -> chat",
-          route(_chat_ticket(factory="TMS"), NC_E5, stock_only=True) == (False, "stock_only"))
+    # (16) HAM-CHET V4a (GS E516): stock_only removed, no production caller;
+    # a chat ticket whose factory differs from the table demotes (E509/E510).
+    check("(16) factory differs -> demote",
+          route(_chat_ticket(factory="TMS"), NC_E5) == (True, "factory_differs"))
     # (17) no prior table -> chat.
     check("(17a) no table (empty ctx) -> chat",
           route(_chat_ticket(factory="TMS"), {}) == (False, "no_prior_table"))
@@ -158,7 +159,7 @@ def phan_thuan():
             route(_chat_ticket(factory="TMS"), {}),
             route({"kind": "data"}, NC_E5),
             route(None, NC_E5),
-            route(_chat_ticket(factory="TMS"), NC_E5, stock_only=True)]
+            route(_chat_ticket(period=SEP), NC_E5)]
     check("(21) every route yields a (bool, reason) pair",
           all(isinstance(o, tuple) and len(o) == 2 and isinstance(o[0], bool) for o in outs))
     # (22) the new function takes no question parameter and its source
