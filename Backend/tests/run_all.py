@@ -1775,6 +1775,7 @@ UNIT = [
     # Gop 27/10 (ung-vien-2810b): 3.2 (kieu thoi gian G1v2/G2v2 + nguoi cham) va BAI 57 (mot nguon nha may song). Moi bo < 5 s,
     # khong Groq/MES/DB. 28/10: them test_hieu_cau_thoi_gian + test_rv_32_G3/G4 (goi MUSE-32-G4).
     ("MUSE 3.2 kiểu thời gian: doi_moc tầng 2, 42 kiểm", ["tests/test_kieu_thoi_gian.py"], ""),
+    ("KHOAN-GAN-DAY-PHU-LUC: gan_day calendar +1 day, bare unit -> previous full period, 43 checks", ["tests/test_gan_day_lich.py"], ""),
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
     ("TON cuối tháng N: ngay_ten chot=cuoi -> ngày cuối tháng cho kho (ngày chuẩn 17/11/2026)", ["tests/test_cuoi_thang_n.py"], ""),
