@@ -1,0 +1,10 @@
+KHOAN-B65-4D-4E-CON-SUA (M1) — vong SUA CHI FILE TEST, E300 (GS E509/E510/E513). Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> = muse/M1-TICHHOP (da co E4-PHIEU, B65-4C-PHIEU, E5 phan E300 D1) + E5-PHIEU phan san pham (S2 mang vao goc, tien le E512) + de nay.
+NGUON: KHOANH M3 /srv/muse/outbox/KHOAN-B65-4D-4E-DO-CON-KHOANH-V1/XONG.txt (D3, E1 = phieu gia thieu truong; E4-grep = gac ep_khoi_chat chet).
+VIEC: (1) test_b65_4d D3 ('chi tiet la loi gi the?', bang thieu symptom): phieu gia mang truong (args.group_by/khung.chieu co symptom + tham_chieu) -> E4 ha ve data/planner co symptom, 0 about_result; them doi chung phieu tran -> giu about_result. (2) test_b65_4d E4-grep (~:257, dem 'ep_khoi_chat(' trong app.py == 1): ham chet; doi thanh gac duong song: app.py goi 'route_chat_by_ticket(' dung 1 lan va KHONG goi 'ep_khoi_chat(' (khop guard test_1b56 S1). (3) test_b65_4e E1 ('giam bao nhieu?' sau bang so sanh T7/T8): phieu gia mang truong ky/chi so khop -> ket qua theo E4 (about_result neu du truong khop bang, data neu khac) — ghi ro E4 chon gi va vi sao; doi chung phieu tran. Comment tieng Anh 'GS E509/E510: routed by LLM ticket fields only (was text cue / dead E5 pin)'. G12 x3 KHONG dong (M2 dang KHOANH).
+TEST: test_b65_4d goc HONG 5/219 -> chi con G12 x3; test_b65_4e HONG 1/103 -> DAT. DOT BIEN: bo truong khoi phieu D3 -> D3 HONG; them lai 1 goi ep_khoi_chat( vao app.py tam -> gac moi HONG.
+GUARD (goc vs patch giong het): test_b65_4c, test_e4_phieu, test_e5_phieu, test_dinh_tuyen_chung, test_1b56_one_brain_busy, test_select_schema.
+FILE SO HUU: Backend/tests/test_b65_4d.py, Backend/tests/test_b65_4e.py. Ten moi tieng Anh (helper test cung vay). XONG.txt <= 3500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
