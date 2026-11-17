@@ -1,0 +1,19 @@
+KHOAN-TON-HIEN-TAI-KHOANH (M1) — vong KHOANH 0$, hang A (kho-du-lieu-MES Q17, chu SP chot 17/11, GS E430 (2) + E434 "M1 = TON hien tai: ok, gui de"). Mot nhom (E84).
+GOC: muse/M1-TICHHOP + de nay (S2 ghi commit luc giao; prod hien tai ecccd943).
+LUAT CHU SP (Q17): cau hoi ton kho KHONG neu ky -> tra ton HIEN TAI; cau tra loi ghi "tinh den HH:MM" (en "as of HH:MM", ko tuong duong); BO cau hoi lai ky cho TON.
+SU KIEN DA BIET (S2 doc ma ecccd943, chua do):
+- app.py:529 _PERIOD_OPTIONAL_ENTITIES co "inventory": nhanh hoi lai moc thoi gian theo entity da bo qua ton_kho; chu thich ghi handler mac dinh ky thieu = THANG HIEN TAI (supply_service.execute), khong phai "bay gio".
+- tools.yaml ton_kho: contract "stock on hand at a point in time"; ontology nguon_ton -> line-stock-report / supplier-stock-report / (kho).
+- Chua biet: con lop nao khac hoi lai ky cho TON (planner / selector / kiem_khung / khung_tra_loi); tham so thoi gian thuc gui API ton la gi khi khong neu ky; cau tra loi co dong "tinh den" chua.
+VIEC (CHI KHOANH, KHONG SUA MA SAN PHAM):
+1) Bang probe 0$ (stub LLM = phieu viet tay dung nhu LLM that tra, stub MES ghi lai URL + params, khong goi that): it nhat 12 cau x vi/en/ko — ton khong ky (kho / tren line / NCC / theo ma vat tu), ton CO ky ("ton cuoi thang 10", "ton hom qua"), ton "hien tai/bay gio", cau theo sau ("con line A thi sao"). Moi cau ghi: co hoi lai ky khong (lop nao, file:dong), params thoi gian gui MES, chu tra loi co "tinh den HH:MM" khong.
+2) Chi ra MOI cho can doi de dat Q17 (file:ham:dong), xep theo thu tu duong chay. GIO "tinh den HH:MM" (GS E438 (3)) = GIO SERVER LUC TRA LOI (gio dia phuong nha may), KHONG tu LLM (luat cung 5): chi ra cho hien da co gio nay (file:dong) va cach dua vao chu tra loi vi/en/ko; ghi ro nguon gio trong XONG.
+3) De xuat ke hoach sua cho vong SUA: FILE SO HUU du kien, test du kien (ca + dot bien), anh huong sang cau ton CO ky (phai giu nguyen).
+TEST: khong them test vao run_all. Script probe dat Backend/tests/probe_ton_hien_tai.py (chay tay, \u escape cho chu Han — BAI 59).
+GUARD: khong can (khong sua ma). Neu buoc phai sua tam de do: lam tren ban sao, khong dua vao patch.
+FILE SO HUU: Backend/tests/probe_ton_hien_tai.py (moi). Giao nhau: M3 hieu_cau/thuc_the, M4 tool_selector/time -> 0 file chung.
+KHONG: sua prompt / yaml / ontology / fixtures / run_all / ma san pham; goi LLM / MES / DB that; them thu vien.
+CHI PHI: 0$.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: bang probe (cau | hoi lai? lop | params MES | co "tinh den"), danh sach cho can doi (file:dong), ke hoach vong SUA, CAN-S2 (neu co).
