@@ -154,6 +154,41 @@ try:
 finally:
     gio_vn.bay_gio, gio_vn.hom_nay = _KEEP_NOW
 
+# ---------------------------------------------------------------- D: FIX3 (GS E582) classification lives in config, not in code names
+# D1: material_demand is now in the figure-kind table as ke_hoach, so an
+# open month keeps its full span (coverage is covered by B3/C1).
+f, t, tr = run(tk("nhu_cau", {"kieu": "ky_lich", "nguyen_van": "this month", "don_vi": "thang", "vi_tri": "nay"}, ["demand_qty"]),
+               "material demand this month")
+check("D1 demand open month full (table ke_hoach)", (f, t) == ("2026-11-01", "2026-11-30"), repr((f, t, tr)))
+
+# D2: warehouse_query is not in the figure-kind table, so the fallback
+# resolves it on the warehouse axis: an open month is cut at today.
+f, t, tr = run(tk("tra_kho", {"kieu": "ky_lich", "nguyen_van": "this month", "don_vi": "thang", "vi_tri": "nay"}),
+               "warehouse lookup this month")
+check("D2 unclassified entity falls back to kho (open month cut)", (f, t) == ("2026-11-01", "2026-11-04"), repr((f, t, tr)))
+
+# D3: inventory khong_co keeps its no-period snapshot default (A6 shape,
+# replayed here as the FIX3 config-driven exception).
+f, t, tr = run(tk("ton_kho", KHONG_CO), "ton kho vat tu")
+check("D3 inventory khong_co keeps no period (snapshot default)", (f, t) == (None, None), repr((f, t, tr)))
+
+# D4: source check -- the fallback branches in tool_selector.py must not
+# name any entity; classification comes from the ontology table and the
+# entity config entry only.
+_src = open(os.path.join(os.path.dirname(__file__), "..", "app", "planner", "tool_selector.py"), encoding="utf-8").read()
+check("D4a no material_coverage name in tool_selector", "material_coverage" not in _src)
+check("D4b no material_demand name in tool_selector", "material_demand" not in _src)
+check("D4c no quoted inventory name in tool_selector", "'inventory'" not in _src and '"inventory"' not in _src)
+
+# D5: config check -- the table and the snapshot flag carry the rules.
+import yaml as _yaml  # noqa: E402
+_ont = _yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "..", "app", "config", "ontology.yaml"), encoding="utf-8"))
+_tbl = ((_ont.get("khung") or {}).get("thoi_gian_loai_so") or {})
+check("D5a table material_coverage is ke_hoach", _tbl.get("material_coverage") == "ke_hoach", repr(_tbl.get("material_coverage")))
+check("D5b table material_demand is ke_hoach", _tbl.get("material_demand") == "ke_hoach", repr(_tbl.get("material_demand")))
+_inv = ((_ont.get("entities") or {}).get("inventory") or {})
+check("D5c inventory default_period is snapshot", _inv.get("default_period") == "snapshot", repr(_inv.get("default_period")))
+
 # ---------------------------------------------------------------- report
 if LOI:
     print("HONG — %d loi / %d ca" % (len(LOI), TONG[0]))

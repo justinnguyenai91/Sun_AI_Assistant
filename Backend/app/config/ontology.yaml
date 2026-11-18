@@ -237,6 +237,10 @@ entities:
   inventory:
     canonical: inventory
     period_optional: true
+    # Default period is a snapshot: stock on hand at the current point in
+    # time, so a question stating no period keeps an empty period instead
+    # of defaulting to today (read by tool_selector reconcile).
+    default_period: snapshot
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
     # Uu tien: "ton tren line" co chu "line" nen bo viet lai de keo sang san luong.
     priority_synonyms:
@@ -1799,6 +1803,12 @@ khung:
     inventory: kho
     inbound_delivery: mua_hang
     production_schedule: ke_hoach
+    # GS E580/E582: material coverage and material demand are forward-
+    # looking figures (demand, and stock plus incoming goods measured
+    # against that demand), so they resolve on the planning axis: an
+    # open period keeps its full span and is never cut at today.
+    material_coverage: ke_hoach
+    material_demand: ke_hoach
     maintenance_schedule: bao_tri
 
 # B105 - reader labels (vi / en / ko) for template entities and group-by

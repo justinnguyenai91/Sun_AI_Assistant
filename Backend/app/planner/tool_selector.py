@@ -2743,23 +2743,18 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         elif isinstance(tg, dict):
             loai_so = _loai_so_tang2(plan, tool, reg)
             if loai_so is None:
-                # E312-TS-S2-FIX: an entity the loai_so table does not classify
-                # still has its frame resolved by doi_moc; the counter and the
-                # log keep the missing table entry visible, and the frame is
-                # never read from the question text.
-                # GS E580: material coverage and material demand are
-                # forward-looking figures (planned demand, and stock plus
-                # incoming goods measured against that demand -- the
-                # tools.yaml contracts of can_doi_vat_tu / nhu_cau), so they
-                # resolve on the planning axis, like production_schedule in
-                # the table: an open period keeps its full span and is never
-                # cut at today. Any other unclassified entity keeps the
-                # warehouse calendar axis of the TS-S2-FIX fallback.
+                # E312-TS-S2-FIX3 (GS E582): an entity the figure-kind
+                # table does not classify still has its frame resolved by
+                # doi_moc on the warehouse calendar axis; the counter and
+                # the log keep the missing table entry visible, and the
+                # frame is never read from the question text. Entities
+                # are classified only through ontology.khung.
+                # thoi_gian_loai_so, never by name in this code.
                 DEM_THOI_GIAN_BAT["thieu_loai_so"] += 1
                 _ent_fb = plan.get("entity") if isinstance(plan, dict) else None
                 if not _ent_fb and isinstance(tool, dict):
                     _ent_fb = tool.get("entity")
-                loai_so = "ke_hoach" if _ent_fb in ("material_coverage", "material_demand") else "kho"
+                loai_so = "kho"
                 logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> truc lich %s", _ent_fb, loai_so)
             try:
                 from .kieu_thoi_gian import doi_moc
@@ -2885,14 +2880,18 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             # from the VN clock (gio_vn) -- never from the question text
             # and never from find('now'). The entity set is the ontology
             # period_optional flag, the same single source app.py reads.
-            # Inventory is excepted: its own default is a no-period
-            # current snapshot, so it keeps the empty period.
+            # An entity whose ontology entry sets default_period to
+            # snapshot is excepted: its own default is a no-period
+            # current snapshot, so it keeps the empty period. The flag
+            # is read from the ontology entity entry (GS E582), never
+            # from the entity name in this code.
             _ent_kc = plan.get("entity") if isinstance(plan, dict) else None
             if not _ent_kc and isinstance(tool, dict):
                 _ent_kc = tool.get("entity")
             _ents_kc = ((getattr(reg, "_doc", None) or {}).get("entities") or {}) if reg is not None else {}
             _flag_kc = _ents_kc.get(_ent_kc) if isinstance(_ents_kc, dict) else None
-            if _ent_kc != "inventory" and isinstance(_flag_kc, dict) and _flag_kc.get("period_optional") is True:
+            if isinstance(_flag_kc, dict) and _flag_kc.get("period_optional") is True \
+                    and _flag_kc.get("default_period") != "snapshot":
                 _today_kc = gio_vn.hom_nay().isoformat()
                 args["from"], args["to"] = _today_kc, _today_kc
                 time_result = {"from": _today_kc, "to": _today_kc, "nguon": "hieu_la_hom_nay"}
