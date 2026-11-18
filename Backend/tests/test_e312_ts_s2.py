@@ -8,17 +8,20 @@ written by hand, so a change in the conversion or the checker is seen
 here.
 
 Sections:
-  A. Frame states with no stated period keep the pre-existing behaviour:
-     khong_co -> inherit the saved period or leave the period empty;
-     khong_ro -> ask back. (The KH01-A008 "today" default of the removed
-     text path had no source outside the question text - see CAN-S2; the
-     only non-text default that exists is the saved period, pinned in A2/A4.)
+  A. Frame states with no stated period: khong_co -> inherit the saved
+     period when one exists (A2/A4); with none, a period-optional entity
+     defaults to today read from the VN clock (GS E576, A5: KH01-A008,
+     hang_dang_ve), inventory keeps its own no-period current-snapshot
+     default (A6), and a period-required entity leaves the period empty
+     so the gate asks back (A1); khong_ro -> ask back (A3).
   B. A frame that states a period is resolved by doi_moc and its result
      (time_result) is assigned to args, for entities the figure-kind table
      classifies AND for entities it does not (material_coverage,
-     material_demand): closed month, last month, the open current month cut
-     at today, the latest-with-data marking, text invariance, and the
-     ask-back guard for a future period.
+     material_demand): closed month, last month, the latest-with-data
+     marking, text invariance, and the ask-back guard for a future
+     period. Actual figures cut the open current month at today (B6);
+     the forward-looking supply entities keep the full open period
+     (GS E580, B3), replayed at the KH02 clock 2026-09-17 in section C.
 
 Clock pinned to 2026-11-04 (a Wednesday) through gio_vn.
 Run: python tests/test_e312_ts_s2.py
@@ -89,6 +92,13 @@ check("A3 khong_ro asks back", (f, t) == (None, None) and (tr or {}).get("hoi_la
 f, t, tr = run(tk("hang_dang_ve", KHONG_CO), "hang dang ve", SAVED)
 check("A4 khong_co inbound inherits saved", (f, t) == ("2026-10-01", "2026-10-31"), repr((f, t, tr)))
 
+f, t, tr = run(tk("hang_dang_ve", KHONG_CO), "hang dang ve")
+check("A5 khong_co inbound defaults to today (KH01-A008)", (f, t) == ("2026-11-04", "2026-11-04")
+      and (tr or {}).get("nguon") == "hieu_la_hom_nay" and (tr or {}).get("from") == "2026-11-04", repr((f, t, tr)))
+
+f, t, tr = run(tk("ton_kho", KHONG_CO), "ton kho vat tu")
+check("A6 khong_co inventory keeps its no-period default", (f, t) == (None, None), repr((f, t, tr)))
+
 # ---------------------------------------------------------------- B: stated period assigned from the frame result
 f, t, tr = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "voi hang dang ve thi thang 9 co du vat tu khong")
 check("B1 coverage month 9", (f, t) == ("2026-09-01", "2026-09-30")
@@ -100,7 +110,7 @@ check("B2 coverage last month", (f, t) == ("2026-10-01", "2026-10-31"), repr((f,
 
 f, t, tr = run(tk("can_doi_vat_tu", {"kieu": "ky_lich", "nguyen_van": "this month", "don_vi": "thang", "vi_tri": "nay"}, ["coverage"]),
                "material coverage this month")
-check("B3 coverage open month cut", (f, t) == ("2026-11-01", "2026-11-04"), repr((f, t, tr)))
+check("B3 coverage open month full (GS E580)", (f, t) == ("2026-11-01", "2026-11-30"), repr((f, t, tr)))
 
 f, t, tr = run(tk("nhu_cau", THANG9, ["demand_qty"]), "nhu cau vat tu thang 9")
 check("B4 demand month 9", (f, t) == ("2026-09-01", "2026-09-30"), repr((f, t, tr)))
@@ -128,6 +138,21 @@ f, t, tr = run(tk("can_doi_vat_tu", {"kieu": "ky_lich", "nguyen_van": "thang sau
                                      "don_vi": "thang", "vi_tri": "sau"}, ["coverage"]),
                "can doi vat tu thang sau")
 check("B9 future period still asks back", (f, t) == (None, None) and bool((tr or {}).get("hoi_lai")), repr((f, t, tr)))
+
+# ---------------------------------------------------------------- C: S2 replay at the 2026-09-17 clock
+_NOW2 = datetime(2026, 9, 17, 10, 0, tzinfo=gio_vn.VN)
+_KEEP_NOW = (gio_vn.bay_gio, gio_vn.hom_nay)
+gio_vn.bay_gio = lambda now=None: _NOW2  # noqa: E731
+gio_vn.hom_nay = lambda now=None: _NOW2.date()  # noqa: E731
+try:
+    f, t, tr = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "voi hang dang ve thi thang 9 co du vat tu khong")
+    check("C1 coverage Sep full at 2026-09-17 (KH02-A010)", (f, t) == ("2026-09-01", "2026-09-30"), repr((f, t, tr)))
+    f, t, tr = run(tk("nhu_cau", THANG9, ["demand_qty"]), "nhu cau vat tu thang 9")
+    check("C2 demand Sep full at 2026-09-17 (KH02-A014)", (f, t) == ("2026-09-01", "2026-09-30"), repr((f, t, tr)))
+    f, t, tr = run(tk("hang_dang_ve", KHONG_CO), "hang dang ve")
+    check("C3 inbound khong_co today at 2026-09-17 (KH01-A008)", (f, t) == ("2026-09-17", "2026-09-17"), repr((f, t, tr)))
+finally:
+    gio_vn.bay_gio, gio_vn.hom_nay = _KEEP_NOW
 
 # ---------------------------------------------------------------- report
 if LOI:
