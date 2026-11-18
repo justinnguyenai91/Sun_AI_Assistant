@@ -87,7 +87,7 @@ def phan_t():
     for s in ("T2-T6", "sản lượng T2-T6", "từ T2 đến T6", "T2 và T3", "sản lượng T6 T7", "T2,T3", "T3 đến T5"):
         r = ky(s)
         check("T1 %r cap T2..T7 mo ho thu/thang -> khong tu hieu khoang thang (%s)" % (s, r), not la_thang(r))
-    check("T1b chi co 'T2-T6' khong ghep cau cho nhu khoang thang", appmod._chi_co_moc_thoi_gian("T2-T6") is None)
+    # K7 retire: T1b removed - _chi_co_moc_thoi_gian removed 1B.5 part 3. Replacement: ky() month-span T4/T5 kept (T1/T2 above).
     # Kem "tuan nay / tuan sau" -> chac chan la thu, cang khong duoc la thang
     for s in ("sản lượng T2-T6 tuần này", "T2 T3 tuần sau", "T5 T6 tuần này", "T2 đến T6 tuần trước"):
         r = ky(s)
