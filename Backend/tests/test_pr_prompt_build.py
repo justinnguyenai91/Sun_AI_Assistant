@@ -175,8 +175,10 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # KHOAN-E312-SAP-XEP-M4-V1 (GS E567): 3204 -> 3539, delta +335, R3.10
 # negated-direction rule + example; the section measures 3539 chars.
 # The rule is a CANDIDATE for the dot-10 prompt approval, not approved.
-check("parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4-V1 GS E567, supersedes 3204)",
-      stats["parameters"]["budget_chars"] == 3539, str(stats["parameters"]))
+# KHOAN-PROMPT-GON-DOT13-V1 (E300): 3539 -> 4027, delta +488, step-1 shrink
+# (-255) + 4 dot-13 items (+756); the section measures 4027 chars.
+check("parameters budget is 4027 (KHOAN-PROMPT-GON-DOT13-V1, supersedes 3539)",
+      stats["parameters"]["budget_chars"] == 4027, str(stats["parameters"]))
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.

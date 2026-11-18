@@ -134,7 +134,7 @@ for _s in _CUT:
 
 # --- 4. Prompt: budgets kept ----------------------------------------------
 _sections = pb.section_stats()
-check("parameters within 3539", _sections["parameters"]["chars"] <= 3539, _sections["parameters"])
+check("parameters within 4027 (KHOAN-PROMPT-GON-DOT13-V1 E300, supersedes 3539)", _sections["parameters"]["chars"] <= 4027, _sections["parameters"])
 check("history_askback still 1027", _sections["history_askback"]["chars"] == 1027, _sections["history_askback"])
 check("spec total within 24100", sum(v["chars"] for v in _sections.values()) <= 24100,
       sum(v["chars"] for v in _sections.values()))
