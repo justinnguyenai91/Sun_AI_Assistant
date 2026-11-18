@@ -1,0 +1,14 @@
+KHOAN-B66-HIEU-CAU-TRONG-NGAY-TRAN-SUA (M4, sau C3 V3 — cung file hieu_cau.py) — GS E548(c). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CA DO: test_b66_noi ca 4 (1/26): dem_serial 'hom nay' khong gio -> Sun hoi khung gio; ky vong (E548c): dem tu dau ngay san xuat -> luc hoi, KHONG hoi lai.
+CHUOI (M1 truy, CAN-S2 KHOAN-B66-...-V1): tool_selector:3622 kiem_khung -> hieu_cau _kiem_khung:2422 _check_time_frame -> _kiem_thoi_gian:1437-1454: khung {kieu: trong_ngay, nguyen_van, vi_tri: 'nay'} (khong ngay/bat_dau/ket_thuc/gio) bi loai ca khung vi vi_tri cap cao = foreign_time_value -> _khong_ro_giu_lai:2430 -> {kieu: khong_ro} -> dem_serial_service.chay():1321 hoi thieu_khung. day_so_far_args (kieu_thoi_gian) DA nhan dang trong_ngay tran neu khung toi duoc.
+BUOC 1 (khoanh, ghi XONG): dang khung nay co do LLM that tra khong — grep fixtures/chat that (luot.jsonl, hoi_quy_*, *_phieu*) tim khung trong_ngay chi vi_tri cap cao; liet ke id. Ontology trong_ngay cho truong nao (trich dong). Neu dang nay chi co trong ticket gia cua test -> DUNG, CAN-S2 (sua ticket gia = E300, khong sua hieu_cau).
+BUOC 2 (neu co that): trong _kiem_thoi_gian, trong_ngay chi co vi_tri ngay o cap cao -> chuan hoa cau truc (dua vi_tri vao ngay.vi_tri, khong gio) thay vi loai ca khung; dua theo ontology, khong doc cau tho (E312), khong regex. Moi truong la khac van loai nhu cu.
+TEST MOI Backend/tests/test_b66_today_bare_frame.py (khung viet tay vi/en/ko): khung tran -> giu trong_ngay ngay nay khong gio; truong la that (vd gio la chuoi rac) -> van loai; khung day du -> khong doi.
+CHAP NHAN (goc vs patch, chay le, ghi so): test_b66_noi 1 -> 0; b66_noi_tester, b66_noi_b, b66_dem_serial, b66_tester, e138h2_day_so_far, 1b_ask_back_unclear, g2_kind_by_context, b53b2*, b65_4c/4e, e4_phieu, k6_c3_today_named_day, thoi_gian_chung(+tester), pr_prompt_build (van tay khong doi) GIONG HET hoac tot hon.
+DOT BIEN: bo nhanh chuan hoa -> b66_noi ca 4 do.
+FILE SO HUU (ca file, E475): Backend/app/planner/hieu_cau.py, test moi (+1 dong run_all.py). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 3000 ky tu, 1 patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
