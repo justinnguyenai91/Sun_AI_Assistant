@@ -44,8 +44,8 @@ BANG_UU_TIEN = (
                  "table is routed by E4/E5 below, by ticket fields only",
         "viec_goc": "G2 / 1B-G2. HAM-CHET V1 (GS E516): the former _names_data demotion "
                     "named here was already removed and has no production caller; the same "
-                    "fallback law stays in app._dinh_tuyen_du_phong (question_about_result -> "
-                    "data_query when the prior table is insufficient, B65-4d note, unchanged)",
+                    "fallback was removed with it (GS E525): no ticket -> the 1B.6 branch "
+                    "answers llm_busy / llm_unclear; no fallback -> tuyen None",
     },
     {
         "ma": "E3",

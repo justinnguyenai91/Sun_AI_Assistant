@@ -4664,8 +4664,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1.3️⃣ Dinh tuyen (B65-4): data / about_result / chat — MOT cho quyet dinh
         # -----------------------
         # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
-        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E3, E4, E5,
-        # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
+        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E4, E5,
+        # run inside / right after select). GS E525: a None selection no longer has a raw-text fallback —
+        # the 1B.6 branch above already answered llm_busy / llm_unclear before reaching here.
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
         # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
