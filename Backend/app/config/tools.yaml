@@ -63,7 +63,7 @@ tools:
     entity: defect
     metrics: [defect_count, defect_percent, defect_ppm, scrap_qty, yield_rate, total_loss_qty]
     desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
-    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
+    contract: "It returns defect counts, defect rates, defect PPM, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
     group_by: [symptom, line, model, month, date, shift]
 
   - name: oee
@@ -77,7 +77,7 @@ tools:
     entity: loss_time
     metrics: [loss_minutes, downtime_hours]
     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
-    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
+    contract: "It returns loss minutes, downtime hours and stop counts, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
     group_by: [equipment, line, shift, month, process]
 
   - name: nhap_kho
