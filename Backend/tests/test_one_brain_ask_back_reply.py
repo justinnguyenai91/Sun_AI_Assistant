@@ -143,9 +143,18 @@ def main():
     _kiem("f3 cho_bo_sung.py has no dem_serial_plan / tool_selector import / thu_ghep",
           "dem_serial_plan" not in cb_src and "import tool_selector" not in cb_src
           and "thu_ghep" not in cb_src and "_la_cau_moi_du_y" not in cb_src, None)
-    # (g) an independent ticket (does not refer to the previous question) -> new.
-    _kiem("g ticket without tham_chieu_cau_truoc -> new question",
-          _hop(tham_chieu=False) is None)
+    # (g) E300 (GS E529, KHOAN-4203): this case pins exactly the window-only
+    # shape — same tool, kind data, a concrete window for the waiting
+    # khung_gio slot and NO object named — so it now merges: the waiting
+    # question's object is filled in and tham_chieu_cau_truoc is NOT
+    # rewritten (GS E544). Wider shapes stay new questions: a different
+    # tool (b), a non-data kind (c), a different object (h).
+    _g = _ticket(tham_chieu=False)
+    _gr = CB.apply_ticket(_muc(), _g, bay_gio=BAY_GIO, nha_may="TMS", nha_may_goc="TMS", doi_tuong_cho=EOLE)
+    _kiem("g window-only ticket without tham_chieu -> merge, waiting object filled, flag kept False",
+          isinstance(_gr, dict) and _gr["khung"].get("doi_tuong") == EOLE
+          and _gr["khung"].get("tham_chieu_cau_truoc") is False
+          and "doi_tuong" not in _g["khung"], _gr)
     # (h) ticket refers to the previous question but names a different object.
     _kiem("h different object (plasma 1) -> new question",
           _hop(doi_tuong=PLASMA) is None)
