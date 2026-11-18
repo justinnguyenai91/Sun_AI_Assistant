@@ -63,7 +63,7 @@ tools:
     entity: defect
     metrics: [defect_count, defect_percent, defect_ppm, scrap_qty, yield_rate, total_loss_qty]
     desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
-    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead."
+    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
     group_by: [symptom, line, model, month, date, shift]
 
   - name: oee
@@ -77,14 +77,14 @@ tools:
     entity: loss_time
     metrics: [loss_minutes, downtime_hours]
     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
-    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead."
+    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
     group_by: [equipment, line, shift, month, process]
 
   - name: nhap_kho
     entity: goods_receipt
     metrics: [plan_qty, unreceived_docs]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
-    contract: "It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock."
+    contract: "It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
@@ -173,7 +173,7 @@ tools:
   # from the question text plus the common line arg, so no tool_selector.py change is needed).
   - name: scan_count
     entity: scan_count
-    metrics: [so_luot_quet]
+    metrics: [so_serial, so_luot_quet]
     desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
     contract: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials, scans by shift or a closed period with no node, or production quantity, because dem_serial, tra_kho and san_luong answer those."
     group_by: []
