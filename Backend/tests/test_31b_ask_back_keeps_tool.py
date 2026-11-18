@@ -35,6 +35,15 @@ from app.adapters import dem_serial_service as dss  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to 10:00 on the current VN day so this file does
+# not depend on the machine time: before 06:00 the morning shift frame is
+# not open yet and L1/L2 take a different branch.
+_REAL_BAY_GIO_31B = gio_vn.bay_gio
+_REAL_HOM_NAY_31B = gio_vn.hom_nay
+_FIXED_NOW_31B = _REAL_BAY_GIO_31B().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_31B = _FIXED_NOW_31B.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_31B if now is None else _REAL_BAY_GIO_31B(now)
+gio_vn.hom_nay = lambda now=None: _FIXED_DAY_31B if now is None else _REAL_HOM_NAY_31B(now)
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
