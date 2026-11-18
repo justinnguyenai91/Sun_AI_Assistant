@@ -780,7 +780,9 @@ def phan_e():
     # tong ket nguon da phu
     nguon_phu = sorted({str(n) for _t, n, _c in SEEN})
     print("E DO: %d duong qua /analyze, intent.source da phu: %s" % (len(SEEN), nguon_phu))
-    can = {"b65-2", "rewriter", "hoi_sau_ve_duong_cu", "tra_kho_ve_duong_cu", "hoi_sau", "tra_kho", "truy_vet",
+    # "b65-2" removed (E558): only the deleted fake intent_parser ever
+    # produced that source, so no live route can cover it anymore.
+    can = {"rewriter", "hoi_sau_ve_duong_cu", "tra_kho_ve_duong_cu", "hoi_sau", "tra_kho", "truy_vet",
            "truy_vet_ma", "hoi_sau_line", "chart", "data", "abstain", "truy_vet_ve_duong_cu", "period",
            "router"}  # retired 1B: "gate" / "capability" sources (rule routes) are gone
     check("E99 phu du intent.source chinh (thieu %s)" % (can - set(nguon_phu)), can <= set(nguon_phu))

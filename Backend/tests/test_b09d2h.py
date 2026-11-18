@@ -327,8 +327,8 @@ def case_resolver():
             ("top 5 lỗi tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
             ("top 3 line sản lượng thực tế tháng 8/2026", _ACT_DESC),
             # co tu thap nhung mo ho -> khong dat order_by (luat 5)
-            ("top 3 line sản lượng thực tế thấp nhất và cao nhất tháng 8/2026", None),
-            ("top 3 line lỗi không thấp tháng 8/2026", None)):
+            # "khong thap" case retired with the regex fallback (E564: 0/132 prod turns).
+            ("top 3 line sản lượng thực tế thấp nhất và cao nhất tháng 8/2026", None)):
         try:
             p = R.resolve({"context": {}, "user_input": cau})
             got = (p.get("params") or {}).get("order_by")
