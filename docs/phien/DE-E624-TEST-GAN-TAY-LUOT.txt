@@ -1,0 +1,15 @@
+KHOAN-E624-TEST-GAN-TAY-LUOT (M3) — bai hoc E624 (dims_mode, detail): test cu gan TAY nen xanh trong khi duong that gay. Vong nay RA SOAT vung LUOT TRUOC / HOI LAI: test nao kiem hanh vi phu thuoc ban ghi luot (turn_record: asked_back_missing, doi_tuong, last_frame, last_scope_frame, question_type, tham_chieu) ma tu dung ban ghi bang tay thay vi ghi bang ham THAT (turn_record.build / app luu luot). CHI bang + 1 file test mau, KHONG sua code/test cu. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi file moi; M1 ra soat song song vung phieu -> khung — ban CHI vung luot truoc / hoi lai.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = cay ung vien dot 10 (e72f4e1f).
+VIEC:
+1. Tu dong (script): grep Backend/tests cho dict ban ghi luot dung tay (khoa asked_back_missing / last_frame / last_scope_frame / question_type: 'ask_back' ...) truyen vao ham doc luot truoc (tool_selector, hieu_cau, app helper, adapters).
+2. Moi file khop: khoa | ham doc | co ca nao ghi ban ghi bang ham THAT (turn_record.build hoac duong luu cua app) roi doc lai khong | CO_DUONG_THAT / CHI_GAN_TAY.
+3. Kiem lech TEN/DANG: khoa ma test gan tay co dung ten/dang turn_record.build that ghi khong (vd test dung 'missing' nhung that ghi 'asked_back_missing'; list vs str). Lech = ROT tiem an.
+4. CHI_GAN_TAY (toi da 8, uu tien ask-back co tieu chi chu SP): 1 ca duong that trong tests/test_e624_gan_tay_luot.py (luot 1 ghi bang ham that -> luot 2 doc). Do = '# ROT (CAN-S2)' + file:dong.
+DOI CHUNG giong goc: test_e201_ask_back_context, test_e201_5_ask_back_slot, test_1b4_turn_record, test_one_brain_dem_serial, test_44v2_g3_scan_count.
+FILE SO HUU: chi tests/test_e624_gan_tay_luot.py (moi). KHONG cham Backend/app/*, KHONG sua test cu.
+Commit file test de patch outbox co du.
+XONG.txt <= 1800: so file khop; bang CHI_GAN_TAY + lech ten/dang; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
