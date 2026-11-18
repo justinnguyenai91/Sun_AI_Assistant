@@ -196,17 +196,31 @@ def record_of(turn: Any) -> Optional[Dict[str, Any]]:
 
 
 _APP_ADDED_CTX_KEYS = ("history", "has_last_result_table", "factory_code")
+# Metadata key, not session state.
+_CTX_METADATA_KEYS = ("updated_at",)
 
 
 def _has_saved_ctx(saved_ctx: Any) -> bool:
-    """E530(3): True when saved_ctx carries state beyond the keys the app
-    adds itself when it builds the selector context (history window,
-    has_last_result_table fact, session factory). A fresh session has
-    only those keys; a session with a stored period, entity, group-by or
-    similar has more. State only, no question text is read, no regex."""
+    """E530(3): True when saved_ctx carries a non-empty state value beyond
+    the keys the app adds itself when it builds the selector context
+    (history window, has_last_result_table fact, session factory). A fresh
+    DB session returns every context key, but all its state values are
+    empty (None, '', [], {}), so counting keys alone mistook it for saved
+    state. State only, no question text is read, no regex."""
     if not isinstance(saved_ctx, dict):
         return False
-    return any(k not in _APP_ADDED_CTX_KEYS for k in saved_ctx)
+    for key, value in saved_ctx.items():
+        if key in _APP_ADDED_CTX_KEYS or key in _CTX_METADATA_KEYS:
+            continue
+        if isinstance(value, str):
+            if value.strip():
+                return True
+        elif isinstance(value, (list, dict, set, tuple)):
+            if len(value) > 0:
+                return True
+        elif value is not None:
+            return True
+    return False
 
 
 def table_on_screen(history: Any, saved_ctx: Any = None) -> Optional[Dict[str, Any]]:
