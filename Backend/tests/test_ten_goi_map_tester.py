@@ -400,6 +400,8 @@ try:
         r = tim(q, fac)
         req = {"user_input": q, "original_input": q, "intent": {},
                "context": {"factoryCode": fac}}
+        # E312: Planner no longer recomputes the set key; pass it like app.py.
+        req["_ten_goi_bo"] = dict(r.get("bo") or {})
         if r["filters"]:
             req["_ten_goi"] = dict(r["filters"])
         sp = SemanticResolver().resolve(req)
@@ -435,8 +437,9 @@ try:
         req = {"user_input": q, "original_input": q, "intent": {}, "context": {"factoryCode": fac}}
         if r["filters"]:
             req["_ten_goi"] = dict(r["filters"])
-        if mode == "app":
-            req["_ten_goi_bo"] = dict(r.get("bo") or {})
+        # E312: Planner no longer recomputes the set key from the sentence, so even
+        # the "direct" caller passes _ten_goi_bo the way app.py does. Same expectations.
+        req["_ten_goi_bo"] = dict(r.get("bo") or {})
         if bo_gia is not None:
             req["_ten_goi_bo"] = bo_gia
         sp = SemanticResolver().resolve(req)

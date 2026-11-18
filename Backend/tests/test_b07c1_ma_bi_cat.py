@@ -132,8 +132,9 @@ def case_b():
 def chay(cau, fac, llm):
     tg = tm.tim_ten_goi(cau, fac)
     plan = {"params": dict(llm)}
-    Planner._merge_ten_goi(plan, {"_ten_goi": tg.get("filters"), "original_input": cau,
-                                  "context": {"factoryCode": fac}})
+    # E312: Planner no longer recomputes the set key; pass it like app.py.
+    Planner._merge_ten_goi(plan, {"_ten_goi": tg.get("filters"), "_ten_goi_bo": dict(tg.get("bo") or {}),
+                                  "original_input": cau, "context": {"factoryCode": fac}})
     return tg, plan["params"]
 
 

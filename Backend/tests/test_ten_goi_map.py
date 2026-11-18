@@ -383,10 +383,12 @@ notes = data_notes.snapshot()["notes"]
 check("bo may -> go equipmentCode/equipment, giu line", plan["params"] == {"factoryCode": "TMS", "lineCode": "RA01"})
 check("ghi chu theo bo loc cuoi: toan line RA01 (%s)" % notes, len(notes) == 1 and "toàn line RA01" in notes[0][0]
       and "2 machines" in notes[0][1])
-# duong khong qua app.py: tinh lai tu loi nguoi dung
+# E312: Planner no longer recomputes the set key from the sentence; the caller
+# passes _ten_goi_bo the way app.py does (tim(...)["bo"]). Same expected result.
 data_notes.begin()
 plan = {"params": {"factoryCode": "TMS", "lineName": "rotor"}}
-Planner._merge_ten_goi(plan, {"original_input": "so sánh sản lượng line rotor a và line stator a tháng 8/2026",
+Planner._merge_ten_goi(plan, {"_ten_goi_bo": tim("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "TMS").get("bo") or {},
+                              "original_input": "so sánh sản lượng line rotor a và line stator a tháng 8/2026",
                               "context": {"factoryCode": "TMS"}})
 check("khong _ten_goi_bo -> tinh lai, go lineName (%s)" % plan["params"], plan["params"] == {"factoryCode": "TMS"})
 check("tinh lai -> van ghi chu", len(data_notes.snapshot()["notes"]) == 1)
