@@ -182,7 +182,7 @@ if _dss is not None:
             check("giai_may no machine -> HoiLai hoi_may", False, type(e).__name__)
         _tt.tim_may = _tim_factory({"chon": None, "mo_ho": [], "nhieu": [], "khong_thay": True, "goi_y_nha_may": []})
         try:
-            asyncio.run(_dss.giai_may("may XYZ999 hom nay bao nhieu serial", "FAC01"))
+            asyncio.run(_dss.giai_may("may XYZ999 hom nay bao nhieu serial", "FAC01", ["may XYZ999"]))
             check("giai_may named not found -> KhongThay", False, "no exception")
         except _dss.KhongThay as e:
             check("giai_may named not found -> KhongThay", e.ly_do == "khong_thay_may", e.ly_do)
@@ -190,7 +190,7 @@ if _dss is not None:
             check("giai_may named not found -> KhongThay", False, type(e).__name__)
         _tt.tim_may = _tim_factory({"chon": None, "mo_ho": [{"ma": "M1", "ten": "May 1"}, {"ma": "M2", "ten": "May 2"}], "nhieu": [], "khong_thay": False, "goi_y_nha_may": []})
         try:
-            asyncio.run(_dss.giai_may("may airleak hom nay bao nhieu serial", "FAC01"))
+            asyncio.run(_dss.giai_may("may airleak hom nay bao nhieu serial", "FAC01", ["may airleak"]))
             check("giai_may ambiguous -> HoiLai nhieu_may", False, "no exception")
         except _dss.HoiLai as e:
             check("giai_may ambiguous -> HoiLai nhieu_may", e.ly_do == "nhieu_may", e.ly_do)
