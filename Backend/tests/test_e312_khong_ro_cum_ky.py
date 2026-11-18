@@ -18,6 +18,15 @@ trong_ngay, bat_dau present but "", ket_thuc "bay_gio", no from/to —
 asks back the same way, under the same inheritance condition. A
 missing bat_dau is not an empty one (K6-C1 bare "hien tai" frame).
 
+V3 (same ticket, GS E610): the start check is missing-or-empty —
+the adapter drops empty ticket fields, so the real frame carries no
+bat_dau key at all. The main cases below go through the real path
+(full LLM ticket -> ticket_adapter.to_legacy_obj ->
+hieu_cau.kiem_khung); no hand-made frame for them. The V2
+'bat_dau missing -> DROP' case is replaced by the same frame with
+no inheritance (co_ky_ke_thua False) -> DROP: under V3 the missing
+key no longer distinguishes it, the missing inheritance does.
+
 Hand-made fake tickets (no fixture copy). Korean is written with unicode
 escapes. Run: PYTHONPATH=Backend python3 Backend/tests/test_e312_khong_ro_cum_ky.py.
 0 LLM / MES / DB.
@@ -37,6 +46,7 @@ os.environ.update({"TOOL_SCHEMA_ENABLED": "true", "REDIS_ENABLED": "false", "DAT
 logging.disable(logging.CRITICAL)
 
 from app.planner import hieu_cau as hc  # noqa: E402
+from app.planner import ticket_adapter as ta  # noqa: E402
 
 fails = total = 0
 
@@ -192,12 +202,15 @@ expect_drop("DROP trong_ngay fresh turn", "lỗi bây giờ",
 # A fabricated cum (not a substring of the sentence) asks nothing.
 expect_drop("DROP trong_ngay cum fabricated", "lỗi bây giờ",
             trong_now("bây giờ"), "tháng trước", khung_truoc=PREV)
-# The bare "hien tai" frame has NO bat_dau key at all (K6-C1): it is
-# not the empty-start shape, so it still drops even with a previous
-# period in scope.
-expect_drop("DROP trong_ngay bat_dau missing", "vậy thì hiện tại thì sao",
+# V3: the bare "hien tai" frame has NO bat_dau key at all (K6-C1),
+# which now counts as the empty-start shape — so with a previous
+# period in scope it would ask back. What still drops it is the
+# missing inheritance: no follow_up and no khung_truoc, so
+# co_ky_ke_thua is False (same reason the K6-C1 test itself drops
+# it: that test calls kiem_khung with neither).
+expect_drop("DROP trong_ngay bat_dau missing no inheritance", "vậy thì hiện tại thì sao",
             {"kieu": "trong_ngay", "nguyen_van": "hiện tại", "vi_tri": "nay",
-             "ket_thuc": "bay_gio"}, "hiện tại", khung_truoc=PREV)
+             "ket_thuc": "bay_gio"}, "hiện tại")
 # Invented absolute dates still drop, even in the new shape.
 expect_drop("DROP trong_ngay with from", "lỗi bây giờ",
             dict(trong_now("bây giờ"), **FROM_TO), "bây giờ", khung_truoc=PREV)
@@ -218,6 +231,92 @@ expect_keep("KEEP valid trong_ngay one-ended", "sản lượng từ 8 giờ đ�
              "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
              "gio_bat_dau_nguyen_van": "8 giờ", "ket_thuc": "bay_gio"},
             "trong_ngay", "từ 8 giờ đến giờ", khung_truoc=PREV)
+
+
+# KHOAN-E312-KHONG-RO-CUM-KY-V3 (GS E610): the same cases through
+# the REAL path — a full LLM ticket (every thoi_gian key present,
+# empty ones "") -> ticket_adapter.to_legacy_obj ->
+# hieu_cau.kiem_khung(obj, cau, ctx, khung_truoc). The adapter drops
+# empty fields, so the legacy frame carries NO bat_dau key at all;
+# only the V3 missing-or-empty check asks back for it.
+def _tg3(**kw):
+    base = {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "",
+            "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "",
+            "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+            "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+            "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": "",
+            "from": "", "to": ""}
+    base.update(kw)
+    return base
+
+
+def _tk3(**kw):
+    base = {"loai_cau": "du_lieu", "cong_cu": "", "chi_so": ["oee"], "y_dinh": "",
+            "nha_may": "", "nha_may_nguyen_van": "", "thoi_gian": _tg3(),
+            "doi_tuong": [], "pham_vi": [], "chia_theo": [],
+            "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+            "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+            "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+            "tham_chieu": "khong", "thieu": [],
+            "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    base.update(kw)
+    return base
+
+
+_CTX3 = {"factory_code": "FAC01", "history": []}
+
+
+def _frame3(ticket, sentence, khung_truoc=None):
+    return hc.kiem_khung(ta.to_legacy_obj(copy.deepcopy(ticket)),
+                         sentence, _CTX3, khung_truoc)
+
+
+def expect_unclear3(name, sentence, tg, phrase, tham_chieu="cau_truoc", khung_truoc=None):
+    r = _frame3(_tk3(thoi_gian=tg, tham_chieu=tham_chieu), sentence, khung_truoc)
+    check(name + ": frame still present", r is not None, r)
+    if r is not None:
+        check(name + ": KEEP khong_ro with cum",
+              r.get("thoi_gian") == {"kieu": "khong_ro", "nguyen_van": phrase},
+              r.get("thoi_gian"))
+
+
+def expect_drop3(name, sentence, tg, tham_chieu="cau_truoc", khung_truoc=None):
+    r = _frame3(_tk3(thoi_gian=tg, tham_chieu=tham_chieu), sentence, khung_truoc)
+    check(name + ": frame still present", r is not None, r)
+    if r is not None:
+        check(name + ": DROP thoi_gian", "thoi_gian" not in r, r.get("thoi_gian"))
+
+
+def expect_keep3(name, sentence, tg, kind, tham_chieu="cau_truoc", khung_truoc=None):
+    r = _frame3(_tk3(thoi_gian=tg, tham_chieu=tham_chieu), sentence, khung_truoc)
+    check(name, r is not None and (r.get("thoi_gian") or {}).get("kieu") == kind,
+          r.get("thoi_gian") if r else None)
+
+
+def _now3(nv):
+    return _tg3(kieu="trong_ngay", nguyen_van=nv, vi_tri="nay",
+                bat_dau="", ket_thuc="bay_gio")
+
+expect_unclear3("KEEP-REAL vi trong_ngay bay gio", "lỗi bây giờ",
+                _now3("bây giờ"), "bây giờ")
+expect_unclear3("KEEP-REAL vi trong_ngay hien tai", "lỗi hiện tại",
+                _now3("hiện tại"), "hiện tại")
+expect_unclear3("KEEP-REAL en trong_ngay now", "defects now",
+                _now3("now"), "now")
+expect_unclear3("KEEP-REAL ko trong_ngay now", "\uc9c0\uae08 \ubd88\ub7c9",
+                _now3("\uc9c0\uae08"), "\uc9c0\uae08")
+# Same ask-back through the other inheritance channel: a previous
+# checked frame carrying a period, on top of the continuation flag.
+expect_unclear3("KEEP-REAL vi trong_ngay prev frame", "lỗi bây giờ",
+                _now3("bây giờ"), "bây giờ", khung_truoc=PREV)
+# A fabricated cum (not a substring of the sentence) asks nothing.
+expect_drop3("DROP-REAL trong_ngay cum fabricated", "lỗi bây giờ",
+             _now3("tháng trước"))
+# A valid trong_ngay frame (bat_dau dau_ca) is kept with its own
+# kind, not turned into khong_ro.
+expect_keep3("KEEP-REAL valid trong_ngay dau_ca", "sản lượng từ đầu ca tới giờ",
+             _tg3(kieu="trong_ngay", nguyen_van="từ đầu ca tới giờ", vi_tri="nay",
+                  bat_dau="dau_ca", ket_thuc="bay_gio"), "trong_ngay")
 
 
 print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))

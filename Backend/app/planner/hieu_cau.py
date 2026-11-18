@@ -2322,11 +2322,15 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     turn, or a previous checked frame carrying a period). On a fresh turn
     there is nothing to inherit, so the old drop stands. Round 2 of
     the same ticket adds the real rejected "now" frame to that
-    exception: kind trong_ngay with an explicitly empty start (bat_dau
-    present but "") ending now (ket_thuc "bay_gio") and no invented
+    exception: kind trong_ngay with a missing or empty start (bat_dau
+    absent or "") ending now (ket_thuc "bay_gio") and no invented
     absolute dates asks back the same way, under the same inheritance
-    condition. A missing bat_dau is not an empty one, so the bare
-    "hien tai" frame (K6-C1) still drops."""
+    condition. Round 3 relaxes the start check to missing-or-empty:
+    the adapter drops empty ticket fields, so the real frame carries
+    no bat_dau key at all. The bare "hien tai" frame (K6-C1) still
+    drops — not because of the bat_dau key, but because its test calls
+    kiem_khung with no follow_up and no khung_truoc, so there is no
+    previous period to inherit (co_ky_ke_thua is False)."""
     if not isinstance(frame, dict) or not isinstance(bang, dict):
         return None
     # GS E502: the ask-back is dropped only when the rejection reason is
@@ -2354,18 +2358,20 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
             if doan is not None:
                 return {"kieu": "khong_ro", "nguyen_van": doan}
         return None
-    # KHOAN-E312-KHONG-RO-CUM-KY-V2 (GS E610): the same ask-back for
-    # the real rejected "now" frame: kind trong_ngay with an explicitly
-    # empty start (bat_dau present but "") ending now (ket_thuc
+    # KHOAN-E312-KHONG-RO-CUM-KY-V3 (GS E610): the same ask-back for
+    # the real rejected "now" frame: kind trong_ngay with a missing or
+    # empty start (bat_dau absent or "") ending now (ket_thuc
     # "bay_gio"), no invented absolute dates, whose already-checked
     # period phrase the sentence itself contains — again only when a
-    # previous period could be inherited. A missing bat_dau is not an
-    # empty one: the bare "hien tai" frame (K6-C1) carries no bat_dau
-    # key at all and still drops, so presence is required, not just a
-    # falsy value. A one-ended hour span (bat_dau "gio") and a frame
-    # ending at an hour (ket_thuc "gio") are not this shape.
+    # previous period could be inherited. V2 required the key to be
+    # present, but the adapter drops empty ticket fields, so the real
+    # frame carries no bat_dau key at all. The bare "hien tai" frame
+    # (K6-C1) still drops because it has nothing to inherit
+    # (co_ky_ke_thua is False), not because of the bat_dau key. A
+    # one-ended hour span (bat_dau "gio") and a frame ending at an
+    # hour (ket_thuc "gio") are not this shape.
     if (kieu == "trong_ngay"
-            and "bat_dau" in frame and frame.get("bat_dau") == ""
+            and not frame.get("bat_dau")
             and frame.get("ket_thuc") == "bay_gio"
             and not ({"from", "to", "tu_ngay", "den_ngay"} & set(frame))
             and co_ky_ke_thua):
