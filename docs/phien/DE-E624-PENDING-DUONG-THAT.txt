@@ -1,0 +1,15 @@
+KHOAN-E624-PENDING-DUONG-THAT (M3) — cung bai hoc E624 (dims_mode, detail: test cu gan tay vao khung nen xanh, duong that gay). Tieu chi #4202-4204 (Sun hoi khung gio, nguoi dung tra loi, Sun HOI LAI MAY du may da noi o luot truoc) hien chi DAT tren mo phong pending_objects. Vong nay: test DUONG THAT, CHI test, KHONG sua code. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi file test moi; vong M3 truoc (DETAIL V2) xong 20:41 UTC va da AP.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = cay SCAN-SERIAL V2 cua ban da AP (3829d02d: serial_pending_objects.py + app._restore_pending_serial_objects).
+VIEC:
+1. Ban TU VIET 2 luot (khong co chat that — E54): luot 1 'dem serial may Plasma Cleaning 1' kieu cau -> phieu LLM gia (dem_serial, doi_tuong may, KHONG thoi gian) -> Sun hoi lai khung gio; ghi turn record bang ham THAT (turn_record.py, asked_back_missing). Luot 2 'tu 8h den 10h' -> phieu gia CHI co thoi_gian (khong doi_tuong).
+2. Chay chuoi THAT cho luot 2: ticket_adapter.to_legacy_obj(question=cau) -> hieu_cau.kiem_khung -> tool_selector (select/reconcile) -> app._restore_pending_serial_objects (import truc tiep module, khong import app.app neu can env — goi ham bang cach nap module co stub toi thieu, ghi ro). KHONG gan doi_tuong/may tay vao khung.
+3. Ky vong: plan luot 2 co may Plasma Cleaning 1 + khung 08-10, KHONG hoi lai may. Ca nguoc: luot 1 khac tool -> khong khoi phuc; luot 2 co doi_tuong moi -> dung doi_tuong moi; luot 1 khong phai ask_back -> khong khoi phuc. Ca vi/en/ko cho luot 2.
+4. Gay o dau -> ghi file:dong (nhu vong DETAIL), KHONG sua.
+DOI CHUNG giong goc: test_e312_serial_pending_objects, test_e622_app_noi_day_scan_serial (ten that tren goc — tim bang ls), test_e201_ask_back_context (9/22 do san), test_44v2_g3_scan_count, test_one_brain_dem_serial.
+FILE SO HUU: chi tests/test_e624_pending_real_path.py (moi). KHONG cham Backend/app/*.
+Commit file test de patch outbox co du.
+XONG.txt <= 1500: duong file:dong; bang ca DAT/HONG; diem gay (neu co); CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
