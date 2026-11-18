@@ -330,85 +330,20 @@ def _cau_cho(raw):
         return ""
 
 
-def phan_c():
-    # C1. H13.1 hoi lai ky -> luu cau cho, TTL = CONTEXT_STALE_HOURS
-    FC.store.clear()
-    cm_mod.CONTEXT_STALE_HOURS = 8.0
-    code, body = ask("sản lượng theo line", P_SL_LINE)
-    check("C1 needs_period (%s %s)" % (code, body.get("needs_period")), code == 200 and body.get("needs_period") is True)
-    check("C1 luu cau cho (%s)" % FC.store.get(KEY), _cau_cho(FC.store.get(KEY)) == "sản lượng theo line")
-    check("C1 TTL 8 gio (%s)" % FC.ttl.get(KEY), FC.ttl.get(KEY) == 8 * 3600)
-    # C2. H13.2 "thang 8/2026" -> ghep, xoa khoa, lich su giu cau goc
-    code, body = ask("tháng 8/2026", P_SL_LINE)
-    check("C2 LLM chon cong cu nhan cau ghep (%s)" % Groq.asked,
-          len(Groq.asked) == 1 and "CAU HOI: sản lượng theo line tháng 8/2026" in Groq.asked[0])
-    check("C2 xoa khoa sau khi dung", KEY not in FC.store)
-    check("C2 lich su luu cau goc 'tháng 8/2026' (%s)" % Ctx.users, Ctx.users[:1] == ["tháng 8/2026"])
-    check("C2 khong hoi lai ky nua", code == 200 and not body.get("needs_period"))
-    # C3. luot sau chi co ky nhung KHONG con cau cho -> nhu cu
-    code, body = ask("tháng 9/2026", P_SL_LINE)
-    check("C3 khong cau cho -> cau nguyen ban (%s)" % Groq.asked,
-          len(Groq.asked) == 1 and Groq.asked[0].endswith("CAU HOI: tháng 9/2026"))
-    # C4. doi chu de -> khong ghep, khoa bi xoa (luot sau 'thang 9' khong ghep cau cu)
-    FC.store[KEY] = "sản lượng theo line"
-    code, body = ask("lỗi theo line tháng 8/2026", {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}})
-    check("C4 cau co noi dung khac -> khong ghep (%s)" % Groq.asked,
-          Groq.asked and Groq.asked[0].endswith("CAU HOI: lỗi theo line tháng 8/2026"))
-    check("C4 khoa bi xoa khi doi chu de", KEY not in FC.store)
-    # C5. ky co dau cau, NBSP, tieng Anh, tieng Han -> van ghep
-    for ans, ky in (("tháng 8/2026.", "tháng 8/2026"), ("  tháng\xa08/2026 ?", "tháng\xa08/2026"),
-                    ("August 2026", "August 2026"), ("2026년 8월", "2026년 8월"),
-                    ("\u200btháng 8/2026\ufeff", "tháng 8/2026")):
-        FC.store[KEY] = "sản lượng theo line"
-        ask(ans, P_SL_LINE)
-        check("C5 %r -> ghep (%s)" % (ans, Groq.asked),
-              Groq.asked and Groq.asked[0].endswith("CAU HOI: sản lượng theo line " + ky) and KEY not in FC.store)
-    # C6. Redis tat (cache that, REDIS_ENABLED=false) -> chay nhu cu, khong loi
-    cache_gia(False)
-    try:
-        code, body = ask("sản lượng theo line", P_SL_LINE)
-        check("C6 Redis tat: van hoi lai ky (%s)" % code, code == 200 and body.get("needs_period") is True)
-        code, body = ask("tháng 8/2026", P_SL_LINE)
-        check("C6 Redis tat: luot sau nhu cu (%s)" % Groq.asked,
-              code == 200 and Groq.asked and Groq.asked[0].endswith("CAU HOI: tháng 8/2026"))
-    finally:
-        cache_gia(True)
-    # C7. session_id la (xuong dong / qua dai) -> khong dung lam khoa
-    FC.store.clear()
-    for sid in ("ab\ncd", "x" * 300):
-        ask("sản lượng theo line", P_SL_LINE, sid=sid)
-    check("C7 session la -> khong luu khoa (%s)" % list(FC.store), not any(k.startswith("cho_ky:") for k in FC.store))
+# K7 retire: phan_c (C1-C7, 18 cases) removed - _cho_ky_ghep/_cho_ky_luu removed 1B.5 part 3 (app.py:1468-1471,4055; retired.txt 04/11). Replacement coverage: selector HISTORY window (1b3) + one_brain a/f.
 
 
 def phan_c_don_vi():
-    loop = asyncio.new_event_loop()
-    try:
-        f = appmod._chi_co_moc_thoi_gian
-        check("C8 chi co ky", f("tháng 8/2026") and f("Tháng 8/2026!") and f("(tháng 8/2026)"))
-        for q in ("tháng 8/2026 nhé", "sản lượng tháng 8/2026", "", "   ", "\u200b", None, "tháng 8/2026 " + "." * 300,
-                  "x" * 2000, "tháng 8/2026 2", "line 8"):
-            check("C9 khong phai cau chi co ky: %r" % (q if q is None else q[:30]), f(q) is None)
-        # TTL
-        for h, want in ((8.0, 28800), (0.5, 1800), (0.0, 28800), (-3, 28800), (float("nan"), 28800),
-                        (float("inf"), 28800), (0.001, 60)):
-            cm_mod.CONTEXT_STALE_HOURS = h
-            check("C10 TTL CONTEXT_STALE_HOURS=%s -> %d (%d)" % (h, want, appmod._cho_ky_ttl()),
-                  appmod._cho_ky_ttl() == want)
-        cm_mod.CONTEXT_STALE_HOURS = 8.0
-        # cache None / gia tri hong trong Redis
-        check("C11 cache None -> None",
-              loop.run_until_complete(appmod._cho_ky_ghep(SID, "tháng 8/2026", None)) is None)
-        for bad in ({"a": 1}, "   ", 5):
-            FC.store[KEY] = bad
-            r = loop.run_until_complete(appmod._cho_ky_ghep(SID, "tháng 8/2026", FC))
-            check("C12 gia tri hong %r -> None, xoa khoa" % (bad,), r is None and KEY not in FC.store)
-        loop.run_until_complete(appmod._cho_ky_luu(SID, "a" * 5000, FC))
-        check("C13 cau cho cat 2000 ky tu", len(_cau_cho(FC.store.get(KEY))) == 2000)
-        FC.store.clear()
-        loop.run_until_complete(appmod._cho_ky_luu(SID, "  ", FC))
-        check("C14 cau rong khong luu", KEY not in FC.store)
-    finally:
-        loop.close()
+    # K7 retire: C8/C9/C11-C14 removed - _chi_co_moc_thoi_gian, _cho_ky_ghep
+    # and _cho_ky_luu were removed in 1B.5 part 3. Only C10 stays: it pins
+    # _cho_ky_ttl, which is still live. Replacement coverage: C10 _cho_ky_ttl
+    # (7 cases, kept here); selector HISTORY window (1b3) + one_brain a/f.
+    for h, want in ((8.0, 28800), (0.5, 1800), (0.0, 28800), (-3, 28800), (float("nan"), 28800),
+                    (float("inf"), 28800), (0.001, 60)):
+        cm_mod.CONTEXT_STALE_HOURS = h
+        check("C10 TTL CONTEXT_STALE_HOURS=%s -> %d (%d)" % (h, want, appmod._cho_ky_ttl()),
+              appmod._cho_ky_ttl() == want)
+    cm_mod.CONTEXT_STALE_HOURS = 8.0
 
 
 def phan_d():
@@ -533,20 +468,7 @@ def phan_e():
     finally:
         ts._so_thang = real_st
     check("E2 dot bien (khong dem thang) bi phat hien", bat)
-    # E3. khong ghep cau cho -> C2 hong
-    real_g = appmod._cho_ky_ghep
-
-    async def _khong(*a, **kw):
-        return None
-    appmod._cho_ky_ghep = _khong
-    try:
-        FC.store[KEY] = "sản lượng theo line"
-        ask("tháng 8/2026", P_SL_LINE)
-        bat = bool(Groq.asked) and Groq.asked[0].endswith("CAU HOI: tháng 8/2026")
-    finally:
-        appmod._cho_ky_ghep = real_g
-        FC.store.clear()
-    check("E3 dot bien (khong ghep cau cho) bi phat hien", bat)
+    # K7 retire: E3 removed - _cho_ky_ghep removed 1B.5 part 3. Replacement coverage: one_brain g/i.
     # E4. bo filters -> D8 hong
     real_b = appmod._bo_loc_quyet_dinh
     appmod._bo_loc_quyet_dinh = lambda *a: {}
@@ -563,7 +485,6 @@ try:
     install()
     phan_a()
     phan_b()
-    phan_c()
     phan_c_don_vi()
     phan_d()
     phan_e()
