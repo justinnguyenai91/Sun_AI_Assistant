@@ -2292,7 +2292,8 @@ def _is_hour_range(frame: Any) -> bool:
 
 
 def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
-                      ly_do: Any = None) -> Optional[Dict[str, Any]]:
+                      ly_do: Any = None, cum: Any = None,
+                      co_ky_ke_thua: bool = False) -> Optional[Dict[str, Any]]:
     """Ask-back verdict kept for a rejected time frame (SUA 3 C).
 
     A stated period whose phrase the sentence actually contains, but
@@ -2309,7 +2310,17 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     rejected frame (a calendar period, a named date, a current-state
     frame, a one-ended hour span, a fabricated phrase, an unknown kind)
     still drops, so the deterministic text period can answer for it
-    (design section 4: drop the time)."""
+    (design section 4: drop the time).
+
+    KHOAN-E312-KHONG-RO-CUM-KY (GS E610) adds one narrow exception to
+    that drop: a rejected calendar / named-date frame (ky_lich /
+    ngay_ten) carrying invented absolute dates (from/to) whose period
+    phrase the sentence itself contains asks back as {"kieu":
+    "khong_ro"} carrying that already-checked phrase (cum, re-anchored
+    with _la_chuoi_con) — but only when dropping it could let the
+    selector inherit a previous period (co_ky_ke_thua: a continuation
+    turn, or a previous checked frame carrying a period). On a fresh turn
+    there is nothing to inherit, so the old drop stands."""
     if not isinstance(frame, dict) or not isinstance(bang, dict):
         return None
     # GS E502: the ask-back is dropped only when the rejection reason is
@@ -2322,6 +2333,20 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
         return None
     kieu = frame.get("kieu")
     if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
+        return None
+    # KHOAN-E312-KHONG-RO-CUM-KY (GS E610): a rejected calendar /
+    # named-date frame carrying invented absolute dates (from/to) asks
+    # back with its already-checked period phrase — but only when a
+    # previous period could be inherited (see the docstring). The
+    # phrase is re-anchored with _la_chuoi_con, so a fabricated cum
+    # still drops; nothing is read from the sentence beyond that check.
+    if (kieu in ("ky_lich", "ngay_ten")
+            and {"from", "to", "tu_ngay", "den_ngay"} & set(frame)
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if doan is not None:
+                return {"kieu": "khong_ro", "nguyen_van": doan}
         return None
     # KHOAN-K6-C1 (GS E541 Q1): only a stated hour range keeps its
     # ask-back; any other rejected frame drops per design section 4.
@@ -2495,7 +2520,16 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
             # SUA 3 (C): a rejected frame must not vanish silently (see
             # _khong_ro_giu_lai): keep its ask-back verdict so the
             # whole-day text period cannot replace the stated hours.
-            _giu = _khong_ro_giu_lai(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"), _ly_do)
+            # KHOAN-E312-KHONG-RO-CUM-KY (GS E610): pass the already
+            # checked period phrase and whether a previous period could
+            # be inherited (a continuation turn, or a previous checked
+            # frame carrying a period); _khong_ro_giu_lai decides.
+            _co_ky_ke_thua = bool(follow_up) or (
+                isinstance(khung_truoc, dict)
+                and isinstance(khung_truoc.get("thoi_gian"), dict)
+                and bool(khung_truoc["thoi_gian"].get("kieu")))
+            _giu = _khong_ro_giu_lai(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"), _ly_do,
+                                     cum=out.get("cum_ky_nguyen_van"), co_ky_ke_thua=_co_ky_ke_thua)
             if _giu is not None:
                 out["thoi_gian"] = _giu
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
