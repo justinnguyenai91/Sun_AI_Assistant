@@ -1797,6 +1797,8 @@ UNIT = [
     ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
      "L4 choice counts with the L3 window; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_ask_back_context.py"], ""),
+    ("E624: real-path turn records - records written by the real writer, read back by the real readers, 22 cases", ["tests/test_e624_gan_tay_luot.py"], ""),
+    ("E624: real-path ticket frames - ticket to adapter to frame check keeps the sampled frame keys, 24 cases", ["tests/test_e624_gan_tay_phieu.py"], ""),
     ("E201-3: future window reply names the normalized hour (+ ticket day for a future day, E216b), never the raw phrase, "
      "'yesterday' tip only for today; 5 mutants (0 Groq / MES)",
      ["tests/test_e201_future_hour.py"], ""),
@@ -2385,6 +2387,9 @@ _SCORE_RES = [
     re.compile(r"Passed: (\d+)/(\d+)"),
     # B05o: 12 bo UNIT in "HONG — n loi" o nhanh hong -> truoc day TONG HOP ghi "?" dung luc can so loi nhat
     re.compile(r"(DAT|CO LOI|HONG) — (\d+) loi"),
+    # E624: the turn-record suite prints the same verdict with an ASCII
+    # hyphen instead of the em dash above.
+    re.compile(r"(DAT|CO LOI) - (\d+) loi"),
 ]
 
 
@@ -2396,6 +2401,14 @@ def _score(out: str) -> str:
         for m in rx.finditer(out):
             if last is None or m.start() >= last.start():
                 last = m
+    # E624: the ticket-frame suite ends with a bare "cases=N fails=M" line;
+    # it counts as the score only when it is the last score-like line.
+    cases_last = None
+    for m in re.finditer(r"cases=(\d+) fails=(\d+)", out):
+        if cases_last is None or m.start() >= cases_last.start():
+            cases_last = m
+    if cases_last is not None and (last is None or cases_last.start() >= last.start()):
+        return "0 lỗi" if int(cases_last.group(2)) == 0 else "%s lỗi" % cases_last.group(2)
     if last is None:
         return "?"
     if last.group(1) in ("DAT", "CO LOI", "HONG"):
