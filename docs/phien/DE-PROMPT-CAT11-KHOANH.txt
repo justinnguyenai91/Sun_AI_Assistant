@@ -1,0 +1,10 @@
+KHOAN-PROMPT-CAT11-KHOANH (M2) — GS E590(5). KHOANH, CHI DOC, KHONG sua prompt_spec.yaml / ontology.yaml / code (M4/M3 giu). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+MUC TIEU: tim them >= 2100 ky tu CAT DUOC trong prompt that (prompt_spec.yaml + phan legacy con lai trong prompt dung boi pr_prompt_build) de cho goi P dot 11 (nha_may_nguyen_van, chieu di sau cau hoi tiep, loai_kiem_tra, phep_tinh/muc_tieu, lenh_nguong, phu_dinh, tact/bien_ban). Tran KHONG nang (lenh chu SP, GS E590(4)): spec 23944/24100, parameters 3204/3204, history_askback 1027/1027 (so tu UNG-VIEN-P-DOT11; do lai bang test_pr_prompt_build tren goc).
+CAN TRA LOI — bang 'luat con o dau', moi dong: doan (file:dong, so ky tu) | loai cat (TRUNG LAP voi doan khac / VI DU THUA (>1 vi du cung kieu) / LUAT DA CODE EP (code kiem ep that: file:dong + test ghim) / NEN CAU (viet lai ngan hon cung nghia, dua ban de xuat)) | luat do con o dau sau khi cat (doan nao giu nghia, hoac code + test) | so ky tu tiet kiem | rui ro (ca test/eval nao co the doi; git grep Backend/tests).
+LUU Y: CAT10-SPEC (M4) da cat mot dot — doc bang 'luat con o dau' cua no (docs/phien hoac outbox neu co trong goc) va KHONG de xuat lai muc da cat. 'Luat da code ep' chi tinh khi code ep THAT tren duong song (khong phai regex dang bi xoa theo E312).
+CUOI: tong tiet kiem; xep theo rui ro thap -> cao; neu < 2100 thi ghi ro thieu bao nhieu.
+XONG.txt <= 3500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
