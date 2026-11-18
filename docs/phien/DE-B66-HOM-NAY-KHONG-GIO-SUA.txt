@@ -1,0 +1,13 @@
+KHOAN-B66-HOM-NAY-KHONG-GIO-SUA (M1) — GS E548(c). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M1 cay C2 (087e1389) + C7a V1 cua ban (AP tay, E515) + de nay).
+CA DO: test_b66_noi ca 4 (1/26): dem_serial 'hom nay' KHONG gio, phieu gia rong -> Sun hoi lai khung gio ('Cho minh khung gio can dem...'); ky vong: dem tu dau ngay san xuat (H-2, 06:00) toi luc hoi, >=1 cuoc MES, cau tra loi neu 06:00.
+LUAT (GS E548c): 'hom nay' khong gio voi dem_serial = tu dau ngay san xuat -> luc hoi, KHONG hoi lai. Gio dau ngay lay tu nguon hien hanh (factory_day_start / config ca), khong chuoi cung '06:00'.
+VIEC: truy chuoi goi that (file:dong) tu khung 'hom nay' (ky_lich ngay nay, khong gio) toi cho sinh cau hoi khung gio; tim lop dau tien quyet 'thieu khung gio'. Neu lop do o kieu_thoi_gian.py -> sua tai do (tra khoang dau ngay san xuat -> bay gio cho ky_lich ngay nay khi cong cu can khung gio). Neu goc o file khac (dem_serial_service, tool_selector, app.py...) -> DUNG, CAN-S2 kem chuoi goi + de xuat 1 file (khong sua).
+TEST MOI Backend/tests/test_b66_today_no_hour.py (khung/phieu viet tay, ngay gio co dinh trong gio san xuat; vi/en/ko): 'hom nay' khong gio -> khoang 06:00(theo nguon)..bay gio; NGUOC: co gio (8h-9h30) giu nguyen; truoc gio dau ngay (vd 05:30) -> theo luat ngay san xuat hien hanh (trich nguon, khong tu dat).
+CHAP NHAN (goc vs patch, chay le, ghi so): test_b66_noi 1 -> 0; b66_noi_tester, b66_noi_b(+tester), b66_dem_serial, b66_tester, thoi_gian_chung(+tester), k6_c2_recent_scope, k6_c7a_future_span, ngay_tuan, 31a_*, ko_buoi_phieu_sua, pr_s2_deterministic, pr_prompt_build (van tay khong doi) GIONG HET hoac tot hon (liet ke).
+DOT BIEN: bo nhanh moi -> b66_noi ca 4 do lai.
+FILE SO HUU (ca file, E475): Backend/app/planner/kieu_thoi_gian.py, test moi (+1 dong run_all.py). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh — grep dong '+' TRUOC khi ghi XONG (V1 HF5 bi tra vi ten Viet). KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu, 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
