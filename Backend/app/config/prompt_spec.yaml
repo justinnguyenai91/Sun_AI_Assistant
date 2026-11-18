@@ -23,18 +23,18 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.3
         source: "thiết kế 1B \"một bộ não\""
-        text: "Copy every span exactly as typed: same characters, no translation, no normalisation, codes digit for digit."
+        text: "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
     budget_chars: 3245
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
-        text: "`du_lieu`: the user wants figures a tool describes. This covers a new question and a follow-up that changes one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name or a request to show an earlier data question again also asks for data."
+        text: "`du_lieu`: the user wants figures a tool describes. This covers a new question and a follow-up that changes one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name or a request to show an earlier data question again also asks for data. After a serial count, a follow-up asking for the serials themselves ('xem tung serial', 'list them', '목록') still asks for data: same tool, factory and period, with `detail` true."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer shown: explain it, translate it, present or chart it differently, or compute a share or difference. It only applies while a table is on screen."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -42,27 +42,27 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
-        text: "`chao_hoi`: greetings, thanks, acknowledgements, bare numbers, emoji or symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
+        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.5
         source: "P1, 05/11"
-        text: "`gop_y`: praise, complaint or emotion about Sun, no request attached."
+        text: "`gop_y`: praise, complaint or emotion about Sun with no request attached."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.6
         source: "df00, 05/11"
-        text: "`khai_niem`: what a term or metric means, how two terms differ, or what a named code does. Asking if a quantity is supported is `khai_niem` only when R4.3 does not apply (no data topic)."
+        text: "`khai_niem`: what a term or metric means, or how two terms differ, or what a named code does. Asking if a quantity is supported is `khai_niem` only when R4.3 does not apply (no data topic)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.7
         source: "L0 E9"
-        text: "`ngoai_pham_vi`: a request no tool describes, not about the MES or Sun either."
+        text: "`ngoai_pham_vi`: a request no tool describes that is not about the MES or Sun either."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.8
         source: "B-khai_bao"
-        text: "`khai_bao`: the user states their role or area of responsibility."
+        text: "`khai_bao`: the user states their own role or area of responsibility."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.9
         source: "B-lenh_nguong"
-        text: "`lenh_nguong`: the user sets or describes an alert threshold. Fill `nguong` with that threshold, its mode (`che_do`) and the user's own words (`nguyen_van`)."
+        text: "`lenh_nguong`: the user sets, or describes, an alert threshold. Fill `nguong` with that threshold, including its mode (`che_do`) and the user's own words (`nguyen_van`)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"

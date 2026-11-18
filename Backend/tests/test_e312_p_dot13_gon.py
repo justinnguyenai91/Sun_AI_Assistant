@@ -5,6 +5,14 @@ P-PHU-DINH (refusal, reworded so the removed field name never appears),
 P-LOSS-COUNT, P-PHAM-VI.
 
 Step 1: spec 23559 -> 23074 (<= 23100); step 2: -> 23830 (<= 24100).
+
+DOT13-V2 (KHOAN-PROMPT-GON-DOT13-V2): 8 of the 18 shrunken sentences are
+reverted to their verbatim originals from 4812d243 (R1.3, R2.2, R2.4, R2.5,
+R2.6, R2.7, R2.8, R2.9; +63 chars); the other 10 stay shrunken, each backed
+by an existing case (see XONG.txt). Rule 4206 is added to R2.1 (+179 chars):
+a follow-up asking for the serials themselves after a serial count stays
+`du_lieu` with `detail` true. `detail` is the 19th ticket field (boolean).
+Spec 23830 -> 24072 (<= 24100); parameters stay 4027.
 Parameters budget raised 3539 -> 4027 (E300 pin updates in
 test_pr_prompt_build / test_e312_p_dot11_spec / test_e312_p_dot12; the
 raise is a pin change only, no behaviour change). History untouched
@@ -63,6 +71,24 @@ _NEW = {
     "phu_dinh_most": "A negated most-phrase ('chua', 'khong' or 'never' before 'nhieu nhat' or 'most') means the opposite direction: 'khong phai nhieu nhat' asks for the least first, so `sap_xep.chieu` is `tang`.",
 }
 
+# V2: the 8 shrunken sentences reverted to their verbatim originals
+# (4812d243, recovered from the V1 patch minus-lines). Each must appear
+# exactly once in the built prompt.
+_REVERTED = {
+    "R1.3": "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit.",
+    "R2.2": "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen.",
+    "R2.4": "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10.",
+    "R2.5": "`gop_y`: praise, complaint or emotion about Sun with no request attached.",
+    "R2.6": "`khai_niem`: what a term or metric means, or how two terms differ, or what a named code does. Asking if a quantity is supported is `khai_niem` only when R4.3 does not apply (no data topic).",
+    "R2.7": "`ngoai_pham_vi`: a request no tool describes that is not about the MES or Sun either.",
+    "R2.8": "`khai_bao`: the user states their own role or area of responsibility.",
+    "R2.9": "`lenh_nguong`: the user sets, or describes, an alert threshold. Fill `nguong` with that threshold, including its mode (`che_do`) and the user's own words (`nguyen_van`).",
+}
+
+# V2 rule 4206 (R2.1): a follow-up asking for the serials themselves after
+# a serial count stays du_lieu, same tool/factory/period, detail true.
+_R21_4206 = "After a serial count, a follow-up asking for the serials themselves ('xem tung serial', 'list them', '\ubaa9\ub85d') still asks for data: same tool, factory and period, with `detail` true."
+
 # Sentences merged by the step-1 shrink (two sources -> one, meaning kept).
 _MERGED = {
     "R1.1": "You read one message from a user of Sun, the Dongjin MES data assistant, from staff of two factories, TMS and DJVN, writing in Vietnamese, Korean or English.",
@@ -100,6 +126,13 @@ for _name, _s in _NEW.items():
 check("removed field name phep_tinh.phu_dinh never appears", "phep_tinh.phu_dinh" not in _prompt)
 check("P07 sentence still gone", "Fill `phep_tinh.cot` with the column the user names and `phep_tinh.dong` with the rows the user names, only when named." not in _prompt)
 check("P09 sentence still gone", "Fill `nguong.chi_so` with the metric the threshold is about and `nguong.huong` with the direction it points to." not in _prompt)
+
+# --- (iii-b) V2: the 8 reverted sentences are the verbatim originals ------
+for _name, _s in _REVERTED.items():
+    check("reverted sentence %s is the verbatim original, exactly once" % _name, _prompt.count(_s) == 1, _prompt.count(_s))
+check("rule 4206 sentence present exactly once", _prompt.count(_R21_4206) == 1, _prompt.count(_R21_4206))
+check("R2.1 shrunken base clause still present exactly once",
+      _prompt.count("a bare metric name or a request to show an earlier data question again also asks for data.") == 1)
 # --- (iv) budgets: spec within 24100 ---------------------------------------
 _sections = pb.section_stats()
 check("parameters within 4027", _sections["parameters"]["chars"] <= 4027, _sections["parameters"])
@@ -113,11 +146,13 @@ check("built prompt within 24100", len(_prompt) <= 24100, len(_prompt))
 # --- 5. Schema: dims_mode is the 18th field --------------------------------
 _schema = build_ticket_schema()
 _props = _schema.get("properties") or {}
-check("top-level fields are the 18 ticket fields with dims_mode after chia_theo",
+check("top-level fields are the 19 ticket fields with dims_mode + detail after chia_theo",
       list(_props) == ["loai_cau", "cong_cu", "chi_so", "y_dinh", "nha_may", "nha_may_nguyen_van",
-                       "thoi_gian", "doi_tuong", "pham_vi", "chia_theo", "dims_mode", "sap_xep",
+                       "thoi_gian", "doi_tuong", "pham_vi", "chia_theo", "dims_mode", "detail", "sap_xep",
                        "phep_tinh", "hien_thi", "tham_chieu", "thieu", "nguong", "chua_hieu"],
       list(_props))
+check("detail is a boolean field", (_props.get("detail") or {}).get("type") == "boolean", _props.get("detail"))
+check("detail is required", "detail" in (_schema.get("required") or []), _schema.get("required"))
 check("dims_mode enum is ['', 'add', 'replace']", (_props.get("dims_mode") or {}).get("enum") == ["", "add", "replace"], _props.get("dims_mode"))
 check("dims_mode is required", "dims_mode" in (_schema.get("required") or []), _schema.get("required"))
 _stats = ticket_stats(_schema)
@@ -143,6 +178,22 @@ for _s in _doc2["sections"]:
 check("mutation: deleting one rule ID makes (ii) red",
       _hand_ids(_doc2) != CORE_IDS and "R3.7" not in _hand_ids(_doc2), _hand_ids(_doc2))
 
+# --- 6b. Mutations: (v) one changed char in a reverted sentence, (vi) rule 4206 deleted
+_doc3 = copy.deepcopy(pb.load_spec())
+for _s in _doc3["sections"]:
+    for _r in (_s.get("rules") or []):
+        if _r["id"] == "R1.3":
+            _r["text"] = _r["text"].replace("as the user typed it", "as the user typed ix")
+_p3 = pb.build_system_prompt(spec_doc=_doc3)
+check("mutation (v): one changed char in a reverted sentence makes it red", _REVERTED["R1.3"] not in _p3)
+_doc4 = copy.deepcopy(pb.load_spec())
+for _s in _doc4["sections"]:
+    for _r in (_s.get("rules") or []):
+        if _r["id"] == "R2.1":
+            _r["text"] = _r["text"].replace(_R21_4206, "")
+_p4 = pb.build_system_prompt(spec_doc=_doc4)
+check("mutation (vi): deleting rule 4206 makes it red", _R21_4206 not in _p4)
+
 # --- 7. Pass-through: a ticket carrying dims_mode does not break the path --
 CTX = {"factory_code": "TMS"}
 CAU = "hom nay line LX01 co bao nhieu loi"
@@ -164,6 +215,12 @@ _legacy = to_legacy_obj(copy.deepcopy(_ticket()))
 _kh = hc.kiem_khung(_legacy, CAU, dict(CTX))
 check("dims_mode ticket passes through to_legacy_obj", isinstance(_legacy, dict) and _legacy.get("loai_cau") == "du_lieu", _legacy)
 check("existing wiring unaffected: frame keeps chia_theo line", (_legacy.get("khung") or {}).get("chieu") == ["line"], _legacy.get("khung"))
+# V2 rule 4206: a ticket carrying detail=True passes through without
+# breaking. The adapter (M1 file) does not yet carry detail into args, so
+# hieu_cau._args only sees it once that wiring lands (CAN-S2, same as
+# dims_mode in V1); _args itself already reads detail (verified by hand).
+_legacy_det = to_legacy_obj(copy.deepcopy(_ticket(detail=True)))
+check("detail ticket passes through to_legacy_obj", isinstance(_legacy_det, dict) and _legacy_det.get("loai_cau") == "du_lieu", _legacy_det)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
