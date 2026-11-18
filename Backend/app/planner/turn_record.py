@@ -198,13 +198,16 @@ def record_of(turn: Any) -> Optional[Dict[str, Any]]:
 def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
     """1B-G1 (E5.6): the table on screen, from the history window.
 
-    A non-list history is uncertain, never a block: None. Walking back
-    from the last turn, only about_result turns are skipped (in
-    production they carry rows=0 over the table they comment on); the
-    walk stops at the nearest data turn, or at the nearest other turn
+    A non-list history is uncertain, never a block: None. An empty
+    list is uncertain too, never a block: the history window may be a
+    new session or unreadable (DB off / error returns []), so it is
+    no evidence that no table is on screen. Walking back from the
+    last turn, only about_result turns are skipped (in production
+    they carry rows=0 over the table they comment on); the walk stops
+    at the nearest data turn, or at the nearest other turn
     (chat / ask_back / ...), which means the table is no longer on
     screen: {"found": False, "last_kind": <that turn type>}. No data
-    turn and no blocking turn -> {"found": False}. A data
+    turn and no blocking turn -> None (unknown). A data
     turn -> found, its distance from the end, its row count (None when
     unknown) and whether it is from today in Vietnam time (None when
     the record carries no day). No last_tool / last_entity, no
@@ -227,7 +230,7 @@ def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
         day = rec.get("day")
         same_day = None if not isinstance(day, str) or not day else (day == today_vn())
         return {"found": True, "turns_since": len(history) - 1 - idx, "rows": rows, "same_day": same_day}
-    return {"found": False}
+    return None
 
 
 def has_table(info: Any) -> bool:

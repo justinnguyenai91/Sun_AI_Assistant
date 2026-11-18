@@ -48,6 +48,7 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import turn_record as tr  # noqa: E402
 
 fails = 0
 total = 0
@@ -205,13 +206,12 @@ class Ctx:
     turns = []
 
     async def recent_turns(self, session_id, user_id=None, limit=3, exclude_request_id=None):
-        # The base fake has no recent_turns at all: the app treats an
-        # unreadable window (AttributeError -> no "history" key) differently
-        # from a readable-but-empty one (the rewriter falls to chat, so
-        # D10-D12 lose their saved-context filters). Only answer while turns
-        # are seeded (C2/C5); otherwise raise like the base fake.
+        # B-4: the real manager always has this method; DB off / error
+        # returns [] (its contract: the selector runs without a window).
+        # Return [] truthfully when no turns are seeded, so D10-D12 run
+        # on the honest empty-history path instead of the unreadable one.
         if not Ctx.turns:
-            raise AttributeError("recent_turns")
+            return []
         if int(limit) <= 0:
             return []
         return list(Ctx.turns)[-int(limit):]
@@ -356,6 +356,10 @@ def _cau_cho(raw):
 ASK_BACK_TURN = {"question": "sản lượng theo line",
                  "answer": {"query_type": "ask_back", "entity": None,
                             "execution_plan": None, "result_rows": None}}
+# B-4 positive blocking case: the nearest history turn is a chat turn
+# (no data turn), so G2 must still downgrade about_result to plain chat.
+CHAT_TURN = {"question": "huong dan xuat kho",
+             "answer": {"turn_record": {"question_type": "chat"}}}
 
 
 def phan_c():
@@ -484,6 +488,44 @@ def phan_d():
     dec = body.get("decision") or {}
     check("D12 ngu canh thieu to + thieu nha may -> filters rong, khong bia (%s)" % dec.get("filters"),
           dec.get("filters") == {})
+    # D13. B-4: same saved context (TMS T7-T8, entity production) with a
+    # truthfully empty history []: about_result keeps the saved context
+    # in all three languages (no stored table either).
+    FC.store.pop("session:%s:last_result" % SID, None)
+    for _q13, _tag13 in (("giảm bao nhiêu?", "vi"),
+                         ("how much did it drop?", "en"),
+                         ("\uc5bc\ub9c8\ub098 \uc904\uc5c8\uc5b4\uc694?", "ko")):
+        code, body = ask(_q13, {"kind": "about_result"}, saved=sv)
+        dec = body.get("decision") or {}
+        check("D13 about_result history=[] %s filters TMS T7-T8 (%s)" % (_tag13, dec.get("filters")),
+              dec.get("filters") == {"factoryCode": "TMS", "from": "2026-07-01", "to": "2026-08-31"})
+        check("D13 about_result history=[] %s entity production (%s)" % (_tag13, dec.get("entity")),
+              dec.get("entity") == "production")
+    # D14. B-4 positive blocking case: the nearest history turn is chat
+    # (no data turn) -> G2 still downgrades about_result to plain chat,
+    # so no saved-context filters are carried.
+    Ctx.turns = [CHAT_TURN]
+    try:
+        code, body = ask("giảm bao nhiêu?", {"kind": "about_result"}, saved=sv)
+    finally:
+        Ctx.turns = []
+    dec = body.get("decision") or {}
+    check("D14 nearest turn chat -> chat, no filters (%s %s)" % (dec.get("mode"), dec.get("filters")),
+          code == 200 and dec.get("mode") == "chat" and not dec.get("filters"))
+    # B-4 unit: table_on_screen on the window alone.
+    _today = tr.today_vn()
+    check("B4-U1 [] -> None (%s)" % (tr.table_on_screen([]),), tr.table_on_screen([]) is None)
+    check("B4-U2 [about_result] -> None (%s)" % (tr.table_on_screen([{"question_type": "about_result", "rows": 0}]),),
+          tr.table_on_screen([{"question_type": "about_result", "rows": 0}]) is None)
+    _info_u3 = tr.table_on_screen([{"question_type": "data", "rows": 5, "day": _today}])
+    check("B4-U3 [data] -> found (%s)" % (_info_u3,),
+          isinstance(_info_u3, dict) and _info_u3.get("found") is True and _info_u3.get("rows") == 5
+          and _info_u3.get("same_day") is True)
+    check("B4-U4 [data, chat] -> found False, last_kind chat (%s)"
+          % (tr.table_on_screen([{"question_type": "data", "rows": 5, "day": _today},
+                                  {"question_type": "chat"}]),),
+          tr.table_on_screen([{"question_type": "data", "rows": 5, "day": _today},
+                              {"question_type": "chat"}]) == {"found": False, "last_kind": "chat"})
 
 
 # ============================================================================ E. dot bien
