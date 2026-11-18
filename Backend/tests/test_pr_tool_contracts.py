@@ -363,7 +363,7 @@ check("V4 parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4-V1 GS E567, supersede
 # cutting meaning, so the budget is 3080 (E92 +150 plus 30 more, flagged in
 # CAN-S2 [V16] for GS to ratify) with the usual small headroom.
 check("V16 R2.11 Q4 boundary sentence present verbatim (GS E92)",
-      "Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41." in _spec_text)
+      "Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up; it is not a challenge under H41." in _spec_text)
 check("V16 R2.11 source names owner rule Q4 (GS E92)",
       "chu SP H41=b; chu SP Q4" in _spec_text)
 
