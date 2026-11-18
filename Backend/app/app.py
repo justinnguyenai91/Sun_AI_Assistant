@@ -44,8 +44,7 @@ from app.planner.metrics_insights import insights_generator
 # from data_engine.engine import DataEngine
 # from decision.decision_schema import Decision
 # chọn adapter
-# Adapter và intent parser
-from app.intent.intent_pipeline import intent_parser
+# Adapter
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 # B93d: httpx ghi moi request o muc INFO kem NGUYEN URL (base URL MES co the mang ?access_token=, query mang tham so)
@@ -5734,17 +5733,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _kiem_quyen_mes()
 
         # -----------------------
-        # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input
+        # 1.5 Intent (removed): the legacy intent parser is gone (E554);
+        # the ticket (tool_plan) is the only understanding call. The
+        # semantic resolver reads the raw question from user_input, so
+        # the request carries no intent dict and intent stays empty here
+        # for the downstream response / logging fields.
         # -----------------------
-        # 1B.3: with the selector on, the intent parser runs rules only (no second understanding call; the
-        # switch lives in intent_pipeline, so the call keeps the parser's plain signature)
-        intent = await intent_parser.parse(effective_input)
-        logger.info(f"[Intent] {intent}")
+        intent = {}
 
         # Merge saved context with current request
         # original_input = loi NGUYEN VAN cua nguoi dung. Resolver dung no de
         # kiem chung nha may: bo viet lai co the bia ten nha may khac.
-        planner_request = {"user_input": effective_input, "intent": intent, "context": context,
+        planner_request = {"user_input": effective_input, "context": context,
                            "original_input": user_input}
         if tool_plan and tool_plan.get("kind") == "data":
             planner_request["_tool_plan"] = tool_plan
@@ -5794,7 +5794,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         # Never answer a data question without knowing WHICH factory: falling back
         # to EXTERNAL_API_BASE_URL silently served Cloud/Test data — ask instead.
-        if str((intent or {}).get("intent") or "").lower() in ("report", "statistic", "query"):
+        if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data":
             merged_ctx = planner_request.get("context") or {}  # E138-R2 v3: session, then profile/UI (merged), then factory in question.
             _fc_phieu = (tool_plan.get("args") or {}).get("factory") if isinstance(tool_plan, dict) and _resolve_turn_factory(tool_plan) else None  # E138-R5C V5: only a span-trusted ticket factory; untrusted args.factory must ask
             resolved_fc = _resolve_turn_factory(

@@ -9,7 +9,7 @@ Cases:
   C4 CONTEXT_TOKEN_CAP drops the oldest turns first
   C5 the cache key changes with the window (a follow-up never reuses a plan made for another history)
   C6 the ONE_BRAIN flag is gone (1B.5): no env value brings back the time call
-  C7 intent parser: allow_llm=False never calls the LLM
+  C7 intent parser module removed (E554): no import, no parse call
   C8 system prompt is the same for two different windows (only the user message changes)
   C9 app.py: rewriter skipped and intent parse without LLM under one brain (source check)
   M  mutations: re-enable the time call / leak answer text -> named cases go red
@@ -166,30 +166,11 @@ check("C6_window_always", CALLS and "HISTORY (oldest first):" in user_msg(CALLS[
 os.environ.pop("ONE_BRAIN")
 os.environ.pop("HIEU_CAU_THOI_GIAN")
 
-# C7
-from app.intent.llm_intent_parser import LLMIntentParser  # noqa: E402
-
-
-class _NoLLM:
-    called = 0
-
-    def __getattr__(self, name):
-        _NoLLM.called += 1
-        raise AssertionError("llm used")
-
-
-p = LLMIntentParser(llm_client=_NoLLM(), enable_llm=True)
-p._rule_based_parse = lambda q: None
-
-
-async def _boom(q):
-    _NoLLM.called += 1
-    raise AssertionError("llm used")
-
-
-p._llm_parse = _boom
-run(p.parse("cau la", allow_llm=False))
-check("C7_intent_no_llm", _NoLLM.called == 0, str(_NoLLM.called))
+# C7 (E300, E554): the legacy intent parser module is removed; app.py
+# no longer imports it and no longer calls parse() per turn.
+check("C7_intent_module_removed",
+      not os.path.exists(os.path.join(BACKEND, "app", "intent", "llm_intent_parser.py"))
+      and not os.path.exists(os.path.join(BACKEND, "app", "intent", "intent_pipeline.py")))
 
 # C8
 select_with({"factory_code": "FAC01", "history": TURNS[:1]})
@@ -201,7 +182,7 @@ check("C8_system_static", s1 == s2)
 # C9
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 check("C9_rewriter_off", "elif tool_selector.one_brain():" in src and "[Rewriter] off: one brain" in src)
-check("C9_intent_rules_only", "intent = await intent_parser.parse(effective_input)" in src)
+check("C9_intent_removed", "intent_parser.parse(" not in src and "intent = {}" in src)
 check("C9_window_passed", "context_manager.recent_turns(" in src)
 
 # M: mutations
