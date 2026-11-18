@@ -1689,16 +1689,30 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
 
     args = _factory_out_of_codes(obj.get("args") if isinstance(obj.get("args"), dict) else {})
     out: Dict[str, Any] = {"kind": "data", "tool": t["name"], "entity": t["entity"], "args": {}}
+    # K4-E4: a from/to pair the model wrote is dropped below (dates never
+    # come from the model), but it still proves the ticket stated its own
+    # period; record that proof structurally before the drop, so a later
+    # inheritance fill landing on the same period is not marked inherited.
+    _stated_frm, _stated_to = _e4_period_from_window(args)
+    if _stated_frm and _stated_to:
+        out["_scope_stated"] = {"period": True}
 
     fac, unknown = _factory_from_llm(args.get("factory"))
+    fac_inherited = False
     if unknown:
         # A factory the model named but no configured key matches: ask, never swap in the session factory.
         logger.info("[Schema] factory named by the model is not configured -> ask back")
         out["missing"] = ["factory"]
     elif not fac:
         fac = str(ctx.get("factory_code") or "").strip().upper()
+        fac_inherited = bool(fac)
     if fac:
         out["args"]["factory"] = fac
+        if fac_inherited:
+            # K4-E4: the factory was filled from the session, not stated by
+            # this ticket, so E4 must not read its match with the prior
+            # table as the ticket restating the table scope.
+            out["_inherited"] = {"factory": True}
     elif _factories_named(question) >= 2:
         # Several factories named in the question stay with the multi-factory
         # branch: it runs each permitted factory, never asks for one.
@@ -2306,6 +2320,15 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
         if ticket_period[0] <= day <= ticket_period[1]:
             if table_age_seconds is None or table_age_seconds > _E4_OPEN_PERIOD_MAX_TABLE_AGE_SECONDS:
                 return plan, "table_stale_open_period"
+        inherited = plan.get("_inherited") if isinstance(plan.get("_inherited"), dict) else {}
+        if inherited.get("period") and inherited.get("factory"):
+            # K4-E4 (GS E509/E510): the whole compared scope matches the
+            # table only because an earlier step filled both the period
+            # and the factory in from the prior turn; the ticket itself
+            # stated neither, so the match proves nothing and the data
+            # route stands. A ticket that stated either dimension anchors
+            # itself to the table scope, and the flip stands.
+            return plan, "inherited_scope"
         flipped = {"kind": "about_result"}
         if plan.get("phep_tinh"):
             flipped["phep_tinh"] = plan["phep_tinh"]
@@ -2597,6 +2620,19 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
         return None
     return {"start": start, "end": end, "day": day, "detail": detail, "phrase": phrase}
 
+def _mark_inherited_period(plan: dict) -> None:
+    """Record on the plan that its period was filled by inheritance.
+
+    K4-E4: the mark is structural (a plan field), never read from the
+    question text; route_plan_by_prior_table reads it so an inherited
+    period is not mistaken for a period the ticket itself stated.
+    """
+    if isinstance(plan, dict):
+        mark = plan.setdefault("_inherited", {})
+        if isinstance(mark, dict):
+            mark["period"] = True
+
+
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Turn the LLM's period frame into dates (code computes, the LLM never fills dates) and keep only
     dimensions of the tool's closed set. 1B.5: nothing here overrides the LLM's tool, factory, codes or
@@ -2611,6 +2647,25 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
 
     tool = tool_by_name(str(plan.get("tool") or "")) or {}
     allowed = [str(x) for x in (tool.get("group_by") or [])]
+    # K4-E4: the ticket stated its period when any E4 source already
+    # carries one at entry (args / time_result / frame window) or when
+    # _validate recorded the model's own from/to before dropping them.
+    _stated_period = bool((plan.get("_scope_stated") or {}).get("period"))
+    for _src in (plan.get("args"), plan.get("time_result")):
+        _f, _t = _e4_period_from_window(_src)
+        _stated_period = _stated_period or bool(_f and _t)
+    if isinstance(plan.get("khung"), dict):
+        _f, _t = _e4_period_from_window(plan["khung"].get("thoi_gian"))
+        _stated_period = _stated_period or bool(_f and _t)
+    # The turn frame is attached to the plan only after reconcile, so its
+    # time window must be read from the turn slots as well: a ky_lich
+    # window there is a period this turn's ticket stated.
+    if isinstance(khung_luot(), dict):
+        _f, _t = _e4_period_from_window(khung_luot().get("thoi_gian"))
+        _stated_period = _stated_period or bool(_f and _t)
+    if isinstance(thoi_gian_luot(), dict):
+        _f, _t = _e4_period_from_window(thoi_gian_luot())
+        _stated_period = _stated_period or bool(_f and _t)
 
     # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml), KHONG BAO GIO tu
     #    ngay LLM dien. 3.2-G2: thoi_gian hop le + module tang 2 -> doi_moc(..., bay_gio tu gio_vn);
@@ -2747,6 +2802,10 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         period = None
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
+        if _tg_inherited and not _stated_period:
+            # K4-E4: this period was computed from the prior turn's frame
+            # kind (1B.4), not from a period this ticket stated.
+            _mark_inherited_period(plan)
     elif period:
         period = _cut_open_period(period, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
@@ -2786,6 +2845,10 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             # H67: the saved period may come from a planned-figures turn (full month); actual figures end today
             inherited = _cut_open_period({"from": str(c_from)[:10], "to": str(c_to)[:10]}, plan, tool, reg)
             args["from"], args["to"] = inherited["from"], inherited["to"]
+            # K4-E4: the period came from the saved context, not from
+            # this ticket; mark it so E4 does not flip on the match.
+            if not _stated_period:
+                _mark_inherited_period(plan)
     if _hieu_la_hom_nay and args.get("from") and args.get("to"):
         # The period-ask gate reads time_result before the text, so mark the
         # resolved day here.
@@ -2797,6 +2860,10 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     if symbolic_time is not None and not _dm_no_period:
         args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
         args["time_window"] = symbolic_time
+        if _tg_inherited and not _stated_period:
+            # K4-E4: the symbolic day was built from the prior turn's
+            # inherited frame kind, not a period this ticket stated.
+            _mark_inherited_period(plan)
     # 3.2-R v2: a single state — when doi_moc failed with a USER reason
     # (time_result has hoi_lai), no time_window may be written, even if
     # the frame alone would build one. The gate then asks, it never
@@ -4135,6 +4202,15 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
                 rule_plan = dict(rule_plan, time_result=_m1)
         _note_prior_equipment(rule_plan, ctx)
         return _plan_with_frame(rule_plan, _frame)
+    # K4-E4: the checked turn frame is final here; a time window on it is
+    # a period this ticket stated, so record that proof on the plan before
+    # reconcile fills any missing period by inheritance.
+    if isinstance(_frame, dict):
+        _ftg = _frame.get("thoi_gian")
+        _ff, _ft = _e4_period_from_window(_ftg)
+        if (_ff and _ft) or (isinstance(_ftg, dict) and not _ftg.get("loi")
+                             and _ftg.get("kieu") not in (None, "khong_co", "khong_ro")):
+            plan["_scope_stated"] = {"period": True}
     plan = reconcile_with_text(plan, user_input, ctx)
     # KHOAN-NHOM-0811-V7: same single-gate rule as the rule-plan exit:
     # an unresolvable / stated-but-unresolved frame period only sets the
