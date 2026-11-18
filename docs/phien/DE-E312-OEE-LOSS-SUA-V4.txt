@@ -1,0 +1,12 @@
+KHOAN-E312-OEE-LOSS-SUA (M4) — VONG SUA 4 (S2 cham V3 18/11). Mot nhom. 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M4-TICHHOP + V1 + V3 cua ban).
+S2 CHAM V3: ma oee_hoi_loai_loss + raise CauLoi dung. NHUNG _loss_scope_from_plan BO QUA truong phieu fixed_params.view = loss_machine / loss_line (templates.yaml:1056+ khai bao; plan mang san). S2 tu nhan loi de V2: S2 da bao (c) them group_by line va (d) doi sang hoi lai — SAI, vi plan cua 2 ca da co view=loss_line.
+SUA: (1) _loss_scope_from_plan doc fixed_params.view TRUOC (loss_machine -> may, loss_line -> line; doc ten view tu cau hinh/hang so dang dung cho view nay trong oee_service, khong viet chuoi moi neu da co); chi khi view khong noi loai (vd oee/chung) moi xet scope/group_by/khung.doi_tuong; van vang -> CauLoi oee_hoi_loai_loss. (2) HOAN TAC E300 V3 cua b09d3: (c) bo group_by line them vao, (d) tra ve ky vong cu (loss_line + process -> line nhu goc). b09d3 phai 203/203 VOI ky vong goc.
+test_dw_month_b09d3_tester (F): 'nhom rong (may)' view loss_machine -> phai DAT lai (may). 'machine downtime' view loss_line + raw 'machine' ky vong 'm' = ghim nhanh raw_query -> KHONG tu doi ky vong; liet ke -> CAN-S2 (S2 chuyen GS, de xuat ky vong line theo truong phieu).
+TEST them vao test_e312_oee_loss_scope.py: view loss_machine + khong group_by -> may; view loss_line + group_by process -> line; view chung + vang -> hoi lai; bat bien raw_query giu.
+CHAP NHAN (goc vs patch): test moi; b09d3 203/203 ky vong goc; b09d3_tester chi con 1 ca (machine downtime, CAN-S2); b08e/pha*/b09d3b/tester1/pr_prompt_build giong het.
+DOT BIEN: bo doc view -> 'nhom rong (may)' + test moi do.
+FILE SO HUU: oee_service.py, test_e312_oee_loss_scope.py, test_dw_month_b09d3.py (chi hoan tac E300 V3). XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
