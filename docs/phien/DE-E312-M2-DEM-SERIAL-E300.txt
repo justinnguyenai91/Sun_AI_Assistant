@@ -1,0 +1,11 @@
+KHOAN-E312-M2-DEM-SERIAL-E300 (M2) — tiep DEM-SERIAL-SUA (da AP). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M2-TICHHOP co DEM-SERIAL 4 patch).
+VIEC:
+(1) E300 (S2 phan theo E201/31c, GS E577 DAT): test_b66_dem_serial.py :209-210 ca 'may abc xyz 99' — sau DEM-SERIAL ten may tu khung.doi_tuong khong khop danh muc -> tram_khong_thay (bao khong thay may/tram + goi y), KHONG hoi 'may nao'. Doi ky vong ca nay sang tram_khong_thay, giu 0 luot MES. Ca test dua khung that qua hieu_cau.kiem_khung (E574) neu file da co mau; khong thi giu Env cua file. Commit RIENG, chi ca nay.
+(2) b66 con 2 SAI co san tren goc truoc DEM-SERIAL + test_dem_serial_detail crash HoiLai thieu_khung (y goc): chan doan tung ca (dong, nguyen nhan, ca la test cu ghim duong quet cau da go hay loi code). Test cu ghim duong da go -> E300 chuyen sang phieu that, KY VONG GIU; loi code trong file M2 -> sua (commit rieng); doi ky vong khac (1) -> CAN-S2 tung ca (GS duyet, E579). Ca goc chat that/tester (ten *_tester*, bct-, CT, luot) KHONG retire (GS E583 'hoc khong quen').
+BANG XONG: file:dong | nguon ca (chat that / noi bo) | truoc | sau | ly do.
+CHAP NHAN (goc vs patch): b66 0 SAI (hoac chi ca CAN-S2), dem_serial_detail rc 0 hoac CAN-S2 ro ly do, 31c, 31e, 32s, liet_ke, g4, test_e312 dem_serial moi cua vong truoc: giong goc hoac tot hon; pr_prompt_build van tay khong doi.
+FILE SO HUU: test_b66_dem_serial.py, test_dem_serial_detail*.py, Backend/app/adapters + services (M2) neu loi code. KHONG app.py / tool_selector.py / tools.yaml (M3). XONG.txt <= 1800 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
