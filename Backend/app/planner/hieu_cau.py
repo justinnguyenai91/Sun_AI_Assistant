@@ -229,8 +229,8 @@ def _khop_tu_gio(w: str, cau: str) -> List["re.Match"]:
     return _cac_khop_ranh_tu(w, cau)
 
 
-def _neo_gio_tran(gia_tri: Any, cau_chuan: str, cau_bo_dau: str,
-                  gia_kia: Any, nguyen_van: Any) -> Optional[str]:
+def _anchor_bare_hour(value: Any, q_norm: str, q_plain: str,
+                      other_value: Any, phrase: Any) -> Optional[str]:
     """Anchor a bare single-digit hour (GS E628).
 
     A one-digit hour ("8") is too short for _neo, so it anchors only
@@ -248,45 +248,45 @@ def _neo_gio_tran(gia_tri: Any, cau_chuan: str, cau_bo_dau: str,
     a line/machine code never becomes an hour. Returns the digit
     as typed, else None.
     """
-    if not isinstance(gia_tri, str):
+    if not isinstance(value, str):
         return None
-    g = _chuan(gia_tri).strip()
-    if len(g) != 1 or not g.isdigit():
+    digit = _chuan(value).strip()
+    if len(digit) != 1 or not digit.isdigit():
         return None
-    if not isinstance(nguyen_van, str) or not nguyen_van.strip():
+    if not isinstance(phrase, str) or not phrase.strip():
         return None
-    if _buoi_cua_cum(nguyen_van) is not None:
+    if _buoi_cua_cum(phrase) is not None:
         return None
-    if isinstance(nguyen_van, str) and nguyen_van.strip():
-        neo = _neo(nguyen_van, cau_chuan, cau_bo_dau)
-        if neo is not None:
-            for m in _cac_khop_ranh_tu(g, cau_chuan):
-                if any(a <= m.start() and m.end() <= b for a, b in neo.vi_tri):
-                    return gia_tri.strip()
-    if not isinstance(gia_kia, str):
+    if isinstance(phrase, str) and phrase.strip():
+        anchor = _neo(phrase, q_norm, q_plain)
+        if anchor is not None:
+            for m in _cac_khop_ranh_tu(digit, q_norm):
+                if any(a <= m.start() and m.end() <= b for a, b in anchor.vi_tri):
+                    return value.strip()
+    if not isinstance(other_value, str):
         return None
-    so_kia = re.findall(r"\d+", _chuan(gia_kia))
-    if not so_kia:
+    other_digits = re.findall(r"\d+", _chuan(other_value))
+    if not other_digits:
         return None
     try:
         from . import kieu_thoi_gian as _kt
         cfg = _kt._cau_hinh_gio()
     except Exception:
         return None
-    tu_noi = [str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()]
-    don_vi = [str(x).strip().lower() for k in ("gio", "phut") for x in ((cfg.get("gio") or {}).get(k) or []) if str(x).strip()]
-    if not tu_noi:
+    connectors = [str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()]
+    units = [str(x).strip().lower() for k in ("gio", "phut") for x in ((cfg.get("gio") or {}).get(k) or []) if str(x).strip()]
+    if not connectors:
         return None
-    for cau in (cau_chuan, cau_bo_dau):
-        for m in _cac_khop_ranh_tu(g, cau):
-            for d in so_kia:
-                for o in re.finditer(r"(?<!\d)" + re.escape(d) + r"(?!\d)", cau):
+    for q in (q_norm, q_plain):
+        for m in _cac_khop_ranh_tu(digit, q):
+            for od in other_digits:
+                for o in re.finditer(r"(?<!\d)" + re.escape(od) + r"(?!\d)", q):
                     lo, hi = (m.end(), o.start()) if m.end() <= o.start() else (o.end(), m.start())
                     if lo > hi:
                         continue
-                    ok, co_noi, _co_so = _gap_noi_khoang(cau[lo:hi], so_kia, don_vi, tu_noi)
-                    if ok and co_noi:
-                        return gia_tri.strip()
+                    ok, has_connector, _has_digit = _gap_noi_khoang(q[lo:hi], other_digits, units, connectors)
+                    if ok and has_connector:
+                        return value.strip()
     return None
 
 
@@ -1567,7 +1567,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                     # GS E628: a bare single-digit hour anchors only with
                     # range context (inside the anchored period phrase or
                     # across a clean gap to the other hour).
-                    doan = _neo_gio_tran(gia, cau_chuan, cau_bo_dau, tg.get(kia), tg.get('nguyen_van'))
+                    doan = _anchor_bare_hour(gia, cau_chuan, cau_bo_dau, tg.get(kia), tg.get('nguyen_van'))
                 if doan is None and isinstance(gia, str):
                     # SUA 2 A: the span itself may carry its range marker;
                     # strip it (same config source as _parse_gio) and

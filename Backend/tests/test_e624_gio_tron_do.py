@@ -117,12 +117,12 @@ def check():
         for cid, loc, cau, nv, gio_bat, gio_ket, kept in CASES:
             kieu, tr = run_case(cid, loc, cau, nv, gio_bat, gio_ket)
             if kept is True or isinstance(kept, tuple):
-                exp_tu, exp_den = kept if isinstance(kept, tuple) else ("08:00", "10:00")
-                ok = (kieu == "trong_ngay" and tr.get("gio_tu") == exp_tu
-                      and tr.get("gio_den") == exp_den
+                exp_from, exp_to = kept if isinstance(kept, tuple) else ("08:00", "10:00")
+                ok = (kieu == "trong_ngay" and tr.get("gio_tu") == exp_from
+                      and tr.get("gio_den") == exp_to
                       and tr.get("from") == "2026-10-21" and tr.get("to") == "2026-10-21")
                 got = "moc %s-%s" % (tr.get("gio_tu"), tr.get("gio_den"))
-                exp = "moc %s-%s" % (exp_tu, exp_den)
+                exp = "moc %s-%s" % (exp_from, exp_to)
             elif kept == "drop":
                 ok = (kieu is None and not tr.get("hoi_lai"))
                 got = "roi kieu=%s" % (kieu,)
