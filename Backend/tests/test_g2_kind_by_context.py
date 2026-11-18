@@ -262,7 +262,9 @@ _sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
 check("P_prompt_under_12000", len(_sys) + len(_usr) < 12450, "chars=%d" % (len(_sys) + len(_usr)))  # 12000 + 450: GS E69 allowance for the danh_muc contract + bieu_do default (KHOAN-NHOM-0811)
 
 # R reason about the table on screen (S2, GS hoi_thoai 1934): a defect / stop table -> hoi_sau; others -> kept
-_AR = {"kind": "about_result"}
+# E312-TS-S1 (E300): the reason intent is stated on the ticket frame
+# (y_dinh == "tim_nguyen_nhan"); the plan below carries it, expectations unchanged.
+_AR = {"kind": "about_result", "khung": {"y_dinh": "tim_nguyen_nhan"}}
 _r = ts._reason_about_table(_AR, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
 check("R_defect_table_reason_hoi_sau", _r.get("tool") == "hoi_sau" and _r.get("entity") == "root_cause"
       and _r["args"].get("chi_so") == "loi" and _r["args"].get("from") == "2026-11-02"
@@ -272,8 +274,8 @@ check("R_two_lines_options_no_ask", not _r.get("missing") and _r.get("line_optio
 _r = ts._reason_about_table(_AR, "why so many short shots?", {"history": TURNS, "line_codes": ["CA01"]})
 check("R_en_one_line_from_context", _r.get("tool") == "hoi_sau" and _r["args"].get("line") == "CA01"
       and not _r.get("missing"), str(_r))
-_r = ts._reason_about_table(_AR, "tóm tắt giúp mình bảng này", {"history": TURNS})
-check("R_no_reason_word_kept", _r == _AR, str(_r))
+_r = ts._reason_about_table({"kind": "about_result"}, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
+check("R_no_reason_word_kept", _r == {"kind": "about_result"}, str(_r))
 # LLM picked hoi_sau, the rule parser finds nothing: no missing line, chi_so from the defect table on screen
 _HS = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {"factory": "FAC01"}}
 _r = ts._rule_tool_params(_HS, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
@@ -289,7 +291,8 @@ _r = ts._reason_about_table(_AR, "lý do là gì", {})
 check("R_no_history_kept", _r == _AR, str(_r))
 _r = ts._reason_about_table({"kind": "chat"}, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
 check("R_other_kind_kept", _r == {"kind": "chat"}, str(_r))
-check("R_ko_reason_word", bool(ts._REASON_RE.search("왜 이렇게 많아?")))
+# E312-TS-S1 (E300): the _REASON_RE pin is retired -- the regex is gone; the reason
+# intent is read from the ticket frame (y_dinh), see test_e312_ts_s1.py section T2.
 
 # V vague follow-up topic (GS G1 "Thế còn data thì sao ?") and N serials named again after a dem_serial table
 from app.planner.domain_registry import is_vague_follow_up  # noqa: E402
@@ -488,8 +491,9 @@ check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.g
 # H generic object slot (M3G-VONG-15): the ticket's "doi_tuong" is the generic
 # name of a tool's requires_one slot (dem_serial: may). On the clarify path a
 # named tool's generic slot is translated to the tool's own key so the data
-# checks decide, and a breakdown phrase in the question's own words anchors
-# the no-tool derive the way _aggregate_plan reads it. On the data path the
+# checks decide, and the frame's breakdown dimension (chieu, the checked
+# chia_theo) anchors the no-tool derive the way _aggregate_plan reads it
+# (E312-TS-S1 E300: frames below carry chieu; expectations unchanged). On the data path the
 # same generic slot in missing counts as the model reporting the object
 # missing, unless the plan is an aggregate or the turn is a bare fragment
 # continuing the conversation's own query.
@@ -497,11 +501,11 @@ _FR_H = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": [
          "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
 _Q_H = "số serial hôm nay của từng line là bao nhiêu ?"
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
-                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+                  {"factory_code": "FAC01", "history": []}, dict(_FR_H, chieu=["line"]), _Q_H) or {}
 check("H_named_tool_generic_slot_breakdown_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
-                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+                  {"factory_code": "FAC01", "history": []}, dict(_FR_H, chieu=["line"]), _Q_H) or {}
 check("H_no_tool_breakdown_anchor_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
@@ -510,11 +514,11 @@ check("H_no_tool_no_anchor_stays_topic", _p == {"kind": "clarify", "missing": ["
 # When the checked frame is absent, the ticket's own frame on the object is
 # the effective frame (the same fallback the data checks use).
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"],
-                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+                   "khung": dict(_FR_H, chieu=["line"])}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
 check("H_named_tool_no_checked_frame_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"],
-                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+                   "khung": dict(_FR_H, chieu=["line"])}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
 check("H_no_tool_no_checked_frame_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 # H2 mislabeled data questions (M3G-VONG-15, narrowed E45 (a)/(b)): a chat /
@@ -525,10 +529,10 @@ check("H_no_tool_no_checked_frame_is_data", _p.get("kind") == "data"
 _CTX0 = {"factory_code": "FAC01", "history": []}
 _FR_H3 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
           "thoi_gian": {"kieu": "trong_ngay"}}
-_p = ts._validate({"kind": "chat"}, _CTX0, _FR_H3, _Q_H) or {}
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chieu=["line"]), _Q_H) or {}
 check("H2_chat_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
-_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chu_the="cach_dung"), _Q_H) or {}
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chu_the="cach_dung", chieu=["line"]), _Q_H) or {}
 check("H2_howto_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 _p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chieu=["line"]), "số serial hôm nay ?") or {}
@@ -578,7 +582,7 @@ check("H_data_generic_slot_aggregate_is_data", _p.get("kind") == "data" and not 
 _HD = {"loai_cau": "huong_dan", "chu_the": "cach_dung", "chi_so": [], "doi_tuong": []}
 _ASK_CTX = {"history": [turn("TMS", "ask_back")]}
 _CHAT_CTX = {"history": [turn("Quản lý trả hàng ấy", "chat")]}
-_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "purchase order cua TMS") or {}
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, dict(_HD, loai_cau="hoi_lai"), "purchase order cua TMS") or {}
 check("G_bare_topic_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 _p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "quy trình spare part") or {}
 check("G_process_topic_after_askback_stays_chat", _p == {"kind": "chat"}, str(_p))
@@ -595,9 +599,9 @@ check("G_followup_question_after_data_asks_topic", _p == {"kind": "clarify", "mi
 _p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó") or {}
 check("G_followup_fragment_with_demonstrative_in_chat_is_chat", _p == {"kind": "chat"}, str(_p))
 _FC_G2 = {"loai_cau": "hoi_lai", "tham_chieu_cau_truoc": False, "chi_so": [], "doi_tuong": []}
-_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình đó là gì ?") or {}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2, loai_cau="chat"), "mã màn hình đó là gì ?") or {}
 check("G_question_with_demonstrative_no_frame_flag_is_chat", _p == {"kind": "chat"}, str(_p))
-_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "screen ID or screen code ấy") or {}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2, tham_chieu_cau_truoc=True), "screen ID or screen code ấy") or {}
 check("G_english_fragment_with_demonstrative_is_chat", _p == {"kind": "chat"}, str(_p))
 _p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình") or {}
 check("G_bare_fragment_no_reference_in_chat_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
@@ -678,15 +682,15 @@ check("I_no_mode_anywhere_unchanged",
 # no chat turn, or a pending ask-back keep the topic ask-back.
 _MIX_CTX = {"history": [turn("huong dan tra hang", "chat"), turn("ten man hinh tieng anh ay", "chat"),
                         turn("khong co man hinh do ca", "data")]}
-_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G, loai_cau="chat"), "mã màn hình đó là gì ?") or {}
 check("J_direct_question_chat_window_newest_data_is_chat", _p == {"kind": "chat"}, str(_p))
 _p = ts._validate(dict(_CL_G), {"history": [turn("huong dan tra hang", "chat"), turn("TMS", "ask_back")]},
-                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+                  dict(_FC_G, loai_cau="chat"), "mã màn hình đó là gì ?") or {}
 check("J_direct_question_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 _p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó") or {}
 check("J_fragment_chat_window_newest_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 _p = ts._validate(dict(_CL_G), {"history": [turn("san luong hom nay", "data"), turn("loi hom nay", "data")]},
-                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+                  dict(_FC_G, loai_cau="chat"), "mã màn hình đó là gì ?") or {}
 check("J_direct_question_no_chat_in_window_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 # J/H: the turn record carries the display mode from the validated frame of an
 # about_result turn even when nobody noted it (cached / rule-produced plans).
@@ -723,7 +727,7 @@ check("K_factory_with_metric_stays_chat", (plan or {}).get("kind") == "chat", st
 # model could not resolve: an object named with a demonstrative. The validator reads
 # that as missing the object, so the follow-up rescue applies unchanged. Without a
 # chat turn in the window, or right after an ask-back, the clarify stands.
-_khung_l = {"chua_hieu": [{"nguyen_van": "mã màn hình đó", "loai": "doi_tuong"}]}
+_khung_l = {"loai_cau": "chat", "chua_hieu": [{"nguyen_van": "mã màn hình đó", "loai": "doi_tuong"}]}
 plan = ts._validate({"kind": "clarify", "missing": []},
                     {"history": [turn("hướng dẫn A", "chat"), turn("hướng dẫn B", "chat"), turn("sản lượng", "data")]},
                     _khung_l, "mã màn hình đó là gì ?")

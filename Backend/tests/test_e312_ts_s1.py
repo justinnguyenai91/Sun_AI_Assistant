@@ -16,7 +16,7 @@ Invariance is the main criterion: same ticket, reworded question ->
 same tool / plan. Zero LLM / MES / DB: _validate and the helpers are
 called directly with hand-written frames.
 Run: python tests/test_e312_ts_s1.py (from Backend).
-Last line "DAT - 0 loi / N ca"."""
+Last line "DAT \u2014 0 loi / N ca"."""
 import io
 import os
 import sys
@@ -142,5 +142,5 @@ try:
 finally:
     ts._khung_luot.set(None)
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
+print("DAT \u2014 0 loi / %d ca" % CA[0] if not LOI else "HONG \u2014 %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
 sys.exit(1 if LOI else 0)
