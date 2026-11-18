@@ -120,7 +120,9 @@ class Env:
             plan = {"filters": {"factoryCode": fac}, "args": args or {}, "text": text, "locale": locale,
                     "auth": {"mes_token": token}}
             if khung is not None:
-                plan["khung"] = khung
+                # E300 (E312): the ticket frame carries the machine the
+                # question names; the service never reads it from the text.
+                plan["khung"] = dict(khung, doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}])
             try:
                 from app.adapters import auth_plan as _ap
             except ImportError:

@@ -91,13 +91,20 @@ class Env:
     async def co_quyen(self, fac, args=None):
         return list(self.quyen)
 
-    def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia", khung=None):
+    def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia", khung=None, may="airleak test 1"):
         # E300 (V2): the window the old find stub used to supply now arrives
         # through args (a valid single-day time_window stub -> gio_tu/gio_den/
         # ngay), or through an explicit ticket frame (khung). Outputs unchanged.
         if args is None and khung is None and isinstance(self.find, dict) and self.find.get("key") == "time_window" \
                 and self.find.get("gio_tu") and self.find.get("gio_den") and self.find.get("from") == self.find.get("to"):
             args = {"gio_tu": self.find["gio_tu"], "gio_den": self.find["gio_den"], "ngay": self.find["from"]}
+        # E300 (E312): the machine the question names now arrives the same way,
+        # as khung.doi_tuong — the service never reads it from the text.
+        # `may` is the ticket's own phrase for this turn, written out by the
+        # case that wrote the question; None means the ticket names no machine.
+        # (After the V2 migration above, which still needs khung is None.)
+        if may is not None:
+            khung = dict(khung or {}, doi_tuong=[{"nguyen_van": may, "loai": "may"}])
         svc = get_oee_service()
         sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
               gio_vn.bay_gio, time_expressions.find)
@@ -189,16 +196,17 @@ e3b.run()
 check("3 gio_tu = 06:00 from = hom qua", e3b.calls and e3b.calls[0][2]["from"] == "2026-10-18", e3b.calls)
 
 # 4. tim may
-for cau in ("máy airleak test 1 bao nhiêu serial", "máy air leak test 1 bao nhiêu serial"):
+for cau, may in (("máy airleak test 1 bao nhiêu serial", "airleak test 1"),
+                 ("máy air leak test 1 bao nhiêu serial", "air leak test 1")):
     e4 = Env(DATA, find=tw())
-    r4 = e4.run(text=cau)
+    r4 = e4.run(text=cau, may=may)
     check("4 '%s' -> TMS-029-0001" % cau, "loi" not in r4 and "TMS-029-0001" in r4["chat_text"], r4["chat_text"])
 e4 = Env(DATA, find=tw())
-r4 = e4.run(text="airleak test bao nhiêu serial")
+r4 = e4.run(text="airleak test bao nhiêu serial", may="airleak test")
 check("4 hai may -> hoi lai liet ke, 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "TMS-030-0001" in r4["chat_text"]
       and not e4.calls, r4["chat_text"])
 e4 = Env(DATA, find=tw())
-r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial")
+r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
 check("4 khong co may -> hoi may (G4: tim_may khong_thay=False, khong noi 'khong thay may ban nhac'), 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "máy nào" in r4["chat_text"] and not e4.calls)
 e4 = Env(DATA, find=tw(), dm=[])
 r4 = e4.run()
