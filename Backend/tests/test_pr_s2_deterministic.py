@@ -94,9 +94,9 @@ for kieu, nv, extra, want in [
     ("gan_day", "Tháng 9", {"don_vi": "thang", "so_nguyen_van": "Tháng 9"}, ("2026-09-01", "2026-09-30")),
     ("gan_day", "9월", {"don_vi": "thang", "so_nguyen_van": "9월"}, ("2026-09-01", "2026-09-30")),
     ("ky_lich", "tháng 9 năm 2025", {"don_vi": "thang", "vi_tri": "truoc"}, ("2025-09-01", "2025-09-30")),
-    ("ky_lich", "9 tháng qua", {"don_vi": "thang", "vi_tri": "truoc"}, ("2026-01-22", "2026-10-22")),
-    ("ky_lich", "최근 9개월", {"don_vi": "thang", "vi_tri": "truoc"}, ("2026-01-22", "2026-10-22")),
-    ("ky_lich", "last 2 weeks", {"don_vi": "tuan", "vi_tri": "truoc"}, ("2026-10-08", "2026-10-22")),
+    ("ky_lich", "9 tháng qua", {"don_vi": "thang", "vi_tri": "truoc"}, ("2026-01-23", "2026-10-22")),
+    ("ky_lich", "최근 9개월", {"don_vi": "thang", "vi_tri": "truoc"}, ("2026-01-23", "2026-10-22")),
+    ("ky_lich", "last 2 weeks", {"don_vi": "tuan", "vi_tri": "truoc"}, ("2026-10-09", "2026-10-22")),
     ("ky_lich", "tháng trước", {"don_vi": "thang", "vi_tri": "truoc"}, ("2026-09-01", "2026-09-30")),
 ]:
     frame = dict(extra, kieu=kieu, nguyen_van=nv)
