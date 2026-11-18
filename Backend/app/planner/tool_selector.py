@@ -1118,8 +1118,6 @@ def _phrase_has_name(phrase, frame=None, args=None):
             rest = " ".join(tok for tok in rest.split() if tok.lower() not in _refs)
     return bool(re.search(r"[^\W_]", rest))
 
-_BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
-
 def _aggregate_plan(args, frame, ctx, tool=None, question=""):
     # A follow-up inherits the breakdown of the last data turn: of the same tool always, of
     # another tool only when the question carries a continuation word (ontology.follow_up_markers).
@@ -1129,15 +1127,9 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
         return True
     if isinstance(frame, dict) and frame.get("chieu"):
         return True
-    # The model left chieu out of "count serials ... by line": a breakdown word with a dimension after it.
-    # Only the "theo / by / per / each / tung / moi / byeol / mada" form: a bare "line CA01" is a filter, not a breakdown.
-    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-        from .domain_registry import get_registry
-        try:
-            if get_registry().parse_group_by(question):
-                return True
-        except Exception:  # noqa: BLE001 - registry unreadable: not sure -> no breakdown
-            pass
+    # E312: the breakdown comes only from the ticket frame (chieu, the
+    # checked form of the ticket's chia_theo). No chieu on the frame -> no
+    # breakdown here; the raw question is never re-read for one.
     follow = isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True
     # PR-S2 (E40, H64): a new question that states its own period and names no object asks about the whole
     # factory ("오늘 TMS에서 시리얼이 몇 개 스캔됐어?"); the service picks the machines. Callers reach this only
@@ -1239,40 +1231,31 @@ def _unique_metrics_tool(frame: Any) -> Optional[dict]:
             hits.append(cand)
     return hits[0] if len(hits) == 1 else None
 
-def _turn_breakdown(frame: Any, question: str) -> bool:
-    """The turn asks for a breakdown: the frame carries chieu, or the
-    question's own words carry a breakdown the registry reads (the reading
-    _aggregate_plan gives it). A period alone is not a breakdown: concept
-    and how-to questions name periods too ("OEE thang nay la gi")."""
-    if isinstance(frame, dict) and [c for c in (frame.get("chieu") or []) if str(c).strip()]:
-        return True
-    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-        try:
-            from .domain_registry import get_registry
-            return bool(get_registry().parse_group_by(question))
-        except Exception as e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-            logger.warning("[Schema] breakdown check failed: %s", e)
-    return False
+def _turn_breakdown(frame: Any, question: str = "") -> bool:
+    """The turn asks for a breakdown: the ticket frame carries chieu (the
+    checked form of the ticket's chia_theo). E312: the raw question is
+    never re-read for a breakdown the ticket did not state. A period alone
+    is not a breakdown: concept and how-to questions name periods too."""
+    return bool(isinstance(frame, dict)
+                and [c for c in (frame.get("chieu") or []) if str(c).strip()])
 
-# Interrogative words (accent-stripped) that make a follow-up a real question, not a bare fragment.
-_FRAGMENT_QUESTION_WORDS = {"sao", "gi", "nao", "baonhieu"}
-
-def _bare_fragment_followup(frame: Any, question: str) -> bool:
-    """A follow-up that is only a bare noun fragment: it refers to the previous turn, carries no
-    question mark and no interrogative word. The prompt's own follow-up rule (a bare metric name in
-    a follow-up asks for data) is what the model is echoing when it still files such a fragment as
-    an object ask-back; a full question ("cho 1 may thi sao ?") is not a fragment."""
+def _bare_fragment_followup(frame: Any, question: str = "") -> bool:
+    """A follow-up that is only a bare fragment, read from the ticket frame
+    alone (E312): the ticket marks the turn as referring to the previous
+    turn (tham_chieu_cau_truoc) and its frame names no object and no
+    breakdown dimension -- the turn only continues the previous query
+    with a bare metric / subject name. The prompt's own follow-up rule
+    (a bare metric name in a follow-up asks for data) is what the model
+    is echoing when it still files such a fragment as an object ask-back.
+    A turn whose frame names an object or a dimension is a full request
+    about it, not a fragment. The raw question is never re-read."""
     if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
         return False
-    q = str(question or "")
-    if "?" in q:
+    if [x for x in (frame.get("doi_tuong") or []) if x]:
         return False
-    from .domain_registry import _bo_dau
-    plain = _bo_dau(q.lower()).replace(" ", "")
-    if "baonhieu" in plain:
+    if [c for c in (frame.get("chieu") or []) if str(c).strip()]:
         return False
-    words = {_bo_dau(w) for w in q.lower().split()}
-    return not (words & _FRAGMENT_QUESTION_WORDS)
+    return True
 
 def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
     """The scope frame a new turn inherits from: the stored scope frame,
@@ -1341,13 +1324,12 @@ def _plan_with_frame(plan: Any, frame: Any) -> Any:
         plan["khung"] = frame
     return plan
 
-def _refers_to_conversation(khung: Any, question: str) -> bool:
-    """The turn points back at the subject already under discussion: the validated frame marks
-    it as a follow-up, or the question itself carries a demonstrative naming that subject."""
-    if isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True:
-        return True
-    words = {w.strip(".,;:!?") for w in str(question or "").lower().split()}
-    return bool(words & {"đó", "ấy"})
+def _refers_to_conversation(khung: Any, question: str = "") -> bool:
+    """The turn points back at the subject already under discussion: the
+    ticket's validated frame marks it as a follow-up
+    (tham_chieu_cau_truoc). E312: demonstrative words in the raw question
+    no longer decide this; the ticket flag is the only source."""
+    return isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True
 
 def _last_record_type(ctx: Any) -> Optional[str]:
     """question_type of the newest turn record in the selector window, else None."""
@@ -1369,20 +1351,17 @@ def _window_has_record_type(ctx: Any, kind: str) -> bool:
             return True
     return False
 
-def _direct_question(question: str) -> bool:
-    """The turn actually asks something (question mark or an interrogative word), as opposed
-    to a bare fragment naming a subject."""
-    q = str(question or "")
-    if "?" in q:
-        return True
-    from .domain_registry import _bo_dau
-    words = {_bo_dau(w.strip(".,;:!")) for w in q.lower().split()}
-    return bool(words & _FRAGMENT_QUESTION_WORDS)
-
-# How-to / process markers (accent-stripped, space-padded): a topic carrying one of these is a
-# guidance topic; a bare topic without any of them is only a named subject.
-_HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " dang ky ",
-                " cach ", " how to ", " how do ", " process ", " procedure ", " guide ")
+def _direct_question(khung: Any) -> bool:
+    """The turn actually asks something, as opposed to a bare fragment
+    naming a subject: the ticket files it under a question sentence kind
+    (loai_cau). Every known kind except the ask-back kind (hoi_lai)
+    states a question or a request; a turn the ticket itself files as
+    hoi_lai, or with no kind at all, is not a direct question. E312: the
+    raw question's punctuation and interrogative words no longer decide."""
+    if not isinstance(khung, dict):
+        return False
+    loai = str(khung.get("loai_cau") or "").strip().lower()
+    return bool(loai) and loai != "hoi_lai"
 
 def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
     """The turn names a factory and nothing else: the ticket's factory is
@@ -1401,21 +1380,20 @@ def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
     words = [w for w in words if w]
     return bool(words) and all(w in factory_words for w in words)
 
-def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) -> bool:
-    """A bare subject phrase (no question mark, no how-to or process wording, no metric, no tool)
-    said right after the system asked back for a topic. The user is naming the subject, not asking
-    how to do anything; a subject alone is still not a complete request, so the ask-back stands.
-    A topic headed by a process word, or one following a normal turn, is untouched."""
+def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str = "") -> bool:
+    """A bare subject said right after the system asked back for a topic:
+    the ticket carries no tool and no metric, and it does not file the
+    turn as a direct question (loai_cau) -- the user is naming the
+    subject, not asking how to do anything; a subject alone is still not
+    a complete request, so the ask-back stands. A turn the ticket files
+    as a question kind (a how-to / process question included), or one
+    following a normal turn, is untouched. E312: the raw question's
+    punctuation and how-to wording no longer decide this."""
     if not isinstance(khung, dict) or obj.get("tool"):
         return False
     if [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]:
         return False
-    q = str(question or "")
-    if "?" in q:
-        return False
-    from .domain_registry import _bo_dau
-    plain = " " + _bo_dau(q.lower()) + " "
-    if any(m in plain for m in _HOW_MARKERS):
+    if _direct_question(khung):
         return False
     return _last_record_type(ctx) == "ask_back"
 
@@ -1577,12 +1555,6 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
                 _bare_fragment_followup(_kf, question) or bool(_kf.get("chieu"))
                 or any(_named_items(_kf, _m) or _one_unnamed_item_in_question(question, _args0, _m)
                        for _m in _req))
-            if not _decidable and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-                try:
-                    from .domain_registry import get_registry as _get_reg3
-                    _decidable = bool(_get_reg3().parse_group_by(question))
-                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-                    logger.warning("[Schema] breakdown translate check failed: %s", _e)
             if _decidable:
                 obj = dict(obj, missing=list(_req))
                 _cm = list(_req)
@@ -1598,9 +1570,9 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
-            # A breakdown phrase in the question's own words ("cho tung line")
-            # is an aggregate frame too, under the same reading _aggregate_plan
-            # gives it, even when the model left chieu out of the frame.
+            # An aggregate frame is one whose ticket frame carries chieu (the
+            # checked chia_theo), the same reading _aggregate_plan gives it
+            # (E312: the raw question is never re-read for a breakdown).
             _anchored = _dk.get("tham_chieu_cau_truoc") is True or _turn_breakdown(_dk, question)
             if _cs and _anchored:
                 _all_t = tools()
@@ -1622,17 +1594,18 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             obj = dict(obj, tool=_ct["name"], missing=list(_req))
             _cm = list(_req)
         if not _ct and _cm and set(_cm) <= {"doi_tuong"} \
-                and _refers_to_conversation(khung, question) \
+                and (_refers_to_conversation(khung) or _direct_question(khung)) \
                 and (_last_record_type(ctx) == "chat"
-                     or (_direct_question(question) and _last_record_type(ctx) != "ask_back"
+                     or (_direct_question(khung) and _last_record_type(ctx) != "ask_back"
                          and _window_has_record_type(ctx, "chat"))):
             # A follow-up about the subject already under discussion in an ongoing guidance
-            # conversation (a question, or a fragment naming that subject with a demonstrative):
-            # the topic is in the history, so there is nothing to ask back for. The ask-back
-            # boundary only covers topics that cannot be resolved from history. A direct
-            # question also counts when the newest record is not the chat one (a guidance turn
-            # that re-ran a query is recorded as data), as long as the window still holds a
-            # chat turn and the system is not itself waiting for a topic.
+            # conversation: the ticket marks the reference (tham_chieu_cau_truoc) or files
+            # the turn as a direct question (loai_cau). The topic is in the history, so there
+            # is nothing to ask back for. The ask-back boundary only covers topics that
+            # cannot be resolved from history. A direct question also counts when the newest
+            # record is not the chat one (a guidance turn that re-ran a query is recorded as
+            # data), as long as the window still holds a chat turn and the system is not
+            # itself waiting for a topic.
             return {"kind": "chat"}
         _gen = _generic_frame_objects(_dk)
         _drop = False
@@ -3449,19 +3422,24 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
     logger.info("[Schema] tool aligned by frame metrics: %s -> %s for %s", plan.get("tool"), candidate.get("name"), ",".join(keys))
     return dict(plan, tool=candidate.get("name"), entity=candidate.get("entity"), args=args)
 
-# 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen ("lý do Chồng dây nhiều thế?") is a
-# root-cause question (tools.yaml hoi_sau: "VI SAO / LY DO loi"), not a comment on the table. Keyed by the tool of
+# 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen is a
+# root-cause question (tools.yaml hoi_sau), not a comment on the table. Keyed by the tool of
 # that table; hoi_sau analyses one line, so the line comes from the context or is asked back like hoi_sau_plan.
-_REASON_RE = re.compile(_HOI_SAU_RE.pattern + r"|(?<!\w)l[y\u00fd]\s*do(?!\w)|(?<!\w)reasons?(?!\w)|\uC774\uC720|\uC65C",
-                        re.IGNORECASE)
+# E312: the reason intent comes from the ticket frame (y_dinh == "tim_nguyen_nhan"), never from
+# reason words in the raw question.
 _REASON_TABLE_CHI_SO = {"loi": "loi", "dung_may": "dung"}
 
 def _reason_about_table(plan, question, ctx):
-    """about_result plan + a reason word + the table on screen comes from loi / dung_may -> hoi_sau plan.
-    Anything else (another kind, no reason word, no history, a table of another tool) -> the plan unchanged."""
+    """about_result plan + the ticket frame states the root-cause intent
+    (y_dinh == "tim_nguyen_nhan") + the table on screen comes from loi /
+    dung_may -> hoi_sau plan. The frame is the plan's own frame when it
+    carries one, else the current turn frame. Anything else (another
+    kind, no stated reason intent, no history, a table of another tool)
+    -> the plan unchanged. The raw question is never re-read."""
     if not isinstance(plan, dict) or plan.get("kind") != "about_result":
         return plan
-    if not isinstance(question, str) or not _REASON_RE.search(question):
+    _frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+    if not isinstance(_frame, dict) or str(_frame.get("y_dinh") or "").strip() != "tim_nguyen_nhan":
         return plan
     from . import turn_record as _tr
     ctx = ctx if isinstance(ctx, dict) else {}
@@ -4467,7 +4445,15 @@ def _chieu_top(user_input: Any) -> tuple:
     # Sau _chuan chu Viet da thanh ASCII; con chu > U+024F la chu viet khac (Han, Trung, ...) -> khong doc duoc chieu.
     chan = any(c.isalpha() and ord(c) > 0x24F for c in s)
     # "co it nhat 100 loi" la dieu kien loc (toi thieu), khong phai chieu; loc do Sun chua lam -> khong doan.
-    chan = chan or bool(_PHU_DINH.search(s) or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s)
+    # GS E567(4): when this turn's ticket frame states its ranking (sap_xep) or its metrics
+    # (chi_so), the frame decides the direction (the schema path reads it in _top_order_by /
+    # nhan_dien_tu_phieu), so a negation word in the raw text no longer blocks the direction.
+    # With no such frame the negation gate applies exactly as before.
+    _tf = khung_luot()
+    _has_frame = isinstance(_tf, dict) and (isinstance(_tf.get("sap_xep"), dict)
+                                            or bool([m for m in (_tf.get("chi_so") or []) if str(m).strip()]))
+    _phu_dinh = False if _has_frame else bool(_PHU_DINH.search(s))
+    chan = chan or bool(_phu_dinh or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s)
                         or _TOI_THIEU_RE.search(s) or _MO_HO_DON_RE.search(r) or _HON_RE.search(r))
     # "top 3 line giam nhieu nhat" hoi MUC THAY DOI, khong phai gia tri metric (B53b1 lo); "giam dan" la chieu sap.
     chan = chan or bool(_THAY_DOI_RE.search(_SAP_DAN_RE.sub(" ", raw)))
