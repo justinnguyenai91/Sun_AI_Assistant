@@ -17,7 +17,6 @@ bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
  `day_so_far_args` (H-2): a frame that is exactly today with no hours -> {"bat_dau": "dau_ca",
  "ket_thuc": "bay_gio"}, anything else None; dem_serial_service uses it to count from shift start to now.
 """
-import calendar
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -794,7 +793,7 @@ def _ngay_cuoi_thang(frame: Any, rg: Tuple[date, date]) -> Optional[date]:
         return None
     nam, thang = rg[0].year, rg[0].month
     try:
-        return date(nam, thang, calendar.monthrange(nam, thang)[1])
+        return time_expressions._month_range(nam, thang)[1]  # shared hub (B64-8)
     except ValueError:
         return None
 
