@@ -274,10 +274,9 @@ def phan_d():
           % [_ast.unparse(n)[:60] for n in _lenh],
           len(_fn) == 1 and len(_lenh) == 1 and _ast.unparse(_lenh[0]) == "_auth_plan.token_nguoi_hoi()")
     check("D2c app.py khong con _thieu_token", "_thieu_token(" not in src)
-    i_qa = src.find("_qa_resp = await _tra_loi_bang_cu()")
-    i_int = src.find("intent = await intent_parser.parse(effective_input)")
-    check("D3 mot cho goi nam giua _tra_loi_bang_cu() va intent parser (truoc planner)",
-          any(i_qa < g < i_int for g in goi))
+    # E554: intent parser removed (1 ca D3 cu retire, thay bang assert nay).
+    check("D3 app.py khong con goi intent parser (intent = {})",
+          "intent_parser" not in src and "intent = {}" in src)
     # luot 2: grep gac — regex thoi gian rieng da chuyen sang span time_expressions
     for ten in ("m_time", "_TIME_PHRASE", "_ABS_DATE_", "_RELATIVE_PERIOD", "followup_patt", "_day_tokens"):
         n = len(re.findall(r"(?<![A-Za-z0-9_])%s" % re.escape(ten) + (r"(?![A-Za-z0-9_])" if ten != "_ABS_DATE_" else ""),
