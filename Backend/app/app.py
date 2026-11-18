@@ -241,12 +241,26 @@ _CHI_SO_KHONG_LA_TOT = ("defect", "error", "fail", "reject", "scrap", "stop", "d
                         "loi", "lỗi", "hỏng", "dừng", "dung_may", "dungmay")
 
 
-def _chi_so_khong_la_tot(metric_col, question) -> bool:
+def _chi_so_khong_la_tot(metric_col, question=None, khung=None) -> bool:
+    # E312: the lower-is-better verdict comes from the metric column itself
+    # and from the checked frame metric keys (khung.chi_so) that name that
+    # column, never from the raw question wording. `question` is kept only
+    # so an old caller may pass a frame dict in its place.
+    if khung is None and isinstance(question, dict):
+        khung = question
     c = str(metric_col or "").lower()
-    q = str(question or "").lower()
-    # "ng" chi khop dau ten cot (ng / ng_qty / ngQty): chuoi con "ng_" / "ngqty" an nham "planning_qty", "longQty"
-    return (c == "ng" or c.startswith(("ng_", "ngqty")) or any(h in c for h in _CHI_SO_KHONG_LA_TOT)
-            or any(h in q for h in ("lỗi", "defect", "hỏng", "dừng", "downtime", "stop", "error", "reject")))
+    keys = [c]
+    if isinstance(khung, dict):
+        for x in (khung.get("chi_so") or []):
+            k = str(x or "").lower()
+            if k and c and (k in c or c in k):
+                keys.append(k)
+    for k in keys:
+        # "ng" only matches at the start of a name (ng / ng_qty / ngQty): a
+        # plain substring would also hit "planning_qty" / "longQty".
+        if k == "ng" or k.startswith(("ng_", "ngqty")) or any(h in k for h in _CHI_SO_KHONG_LA_TOT):
+            return True
+    return False
 
 
 def _dong_dien_thang(r) -> bool:
@@ -275,13 +289,23 @@ def _dong_dien_thang(r) -> bool:
     return co_khong and so_cot >= 2
 
 
-def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> str | None:
+def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi", khung=None) -> str | None:
     if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
         return None
-    q = str(question or "").lower()
-
-    worst = any(w in q for w in ("tệ nhất", "kém nhất", "thấp nhất", "xấu nhất", "worst", "lowest", "min"))
-    best = any(w in q for w in ("tốt nhất", "cao nhất", "nhiều nhất", "best", "highest", "max", "top"))
+    # E312: direction and metric come from the checked frame of the turn
+    # (khung.sap_xep.chieu / khung.chi_so) when the frame carries them; the
+    # raw question wording is only the fallback for a frame that does not.
+    # khung=None means the caller has no frame for this answer: the wording
+    # fallback below applies (the /analyze call site passes khung_luot()).
+    _sx = khung.get("sap_xep") if isinstance(khung, dict) else None
+    _chieu = str(_sx.get("chieu") or "").strip().lower() if isinstance(_sx, dict) else ""
+    if _chieu in ("tang", "giam"):
+        worst = _chieu == "tang"
+        best = not worst
+    else:
+        q = str(question or "").lower()
+        worst = any(w in q for w in ("tệ nhất", "kém nhất", "thấp nhất", "xấu nhất", "worst", "lowest", "min"))
+        best = any(w in q for w in ("tốt nhất", "cao nhất", "nhiều nhất", "best", "highest", "max", "top"))
     if not (worst or best):
         return None
 
@@ -290,9 +314,13 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     if not label_col:
         return None
 
-    # Uu tien cot ty le/KPI, neu khong thi lay cot so dau tien co y nghia
-    metric_col = next((c for c in cols if c.lower() in _RATE_HINTS or
-                       any(h in c.lower() for h in ("tỷ lệ", "pct", "rate", "%"))), None)
+    # The frame metric key that names a column wins; else rate/KPI columns,
+    # else the first meaningful numeric column.
+    _cs = {str(x).lower() for x in (khung.get("chi_so") or []) if isinstance(x, str)} if isinstance(khung, dict) else set()
+    metric_col = next((c for c in cols if c.lower() in _cs), None)
+    if not metric_col:
+        metric_col = next((c for c in cols if c.lower() in _RATE_HINTS or
+                           any(h in c.lower() for h in ("tỷ lệ", "pct", "rate", "%"))), None)
     if not metric_col:
         metric_col = next((c for c in cols
                            if c not in _LABEL_COLS and c.lower() not in ("factorycode", "ordercount")
@@ -308,7 +336,7 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     # B65-2 (luat B65-1 "top-N khong chen dong 0"): dong planner dien cho thang trong (toan 0 / None) khong phai so
     # do -> khong duoc la "thap nhat". Bo khoi xep hang va neu ten thang. Moi dong deu dang do -> khong chac
     # dong nao la dong dien -> giu nguyen hanh vi cu.
-    dien = [] if _chi_so_khong_la_tot(metric_col, question) else [r for r, _v in scored if _dong_dien_thang(r)]
+    dien = [] if _chi_so_khong_la_tot(metric_col, khung=khung) else [r for r, _v in scored if _dong_dien_thang(r)]
     if dien and len(dien) < len(scored):
         scored = [(r, v) for r, v in scored if not _dong_dien_thang(r)]
     else:
@@ -446,6 +474,55 @@ def _unknown_factory_in_text(text: str):
         if len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in known):
             continue
         return cand
+    return None
+
+
+def _unknown_factory_in_plan(plan):
+    """E312 A2: the unknown-factory guard reads the ticket, not the question.
+
+    Sources: the checked frame span (khung.nha_may_nguyen_van, a string or a
+    list of spans) and the ticket code fields (filters.factoryCode /
+    args.factoryCode). Each span is judged by the same registry comparison
+    as _unknown_factory_in_text; a code field is judged by is_factory_code
+    with the same prefix leniency as the typed-name check above. A ticket
+    that names no factory returns None: the session factory stands, exactly
+    as when the old text scan found no factory name.
+    """
+    if not isinstance(plan, dict):
+        return None
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    if khung is None:
+        try:
+            from app.planner import tool_selector as _ts_fac
+            khung = _ts_fac.khung_luot()
+        except Exception:  # noqa: BLE001 - no frame available -> only code fields can judge
+            khung = None
+    spans = []
+    if isinstance(khung, dict):
+        raw = khung.get("nha_may_nguyen_van")
+        if isinstance(raw, str) and raw.strip():
+            spans.append(raw)
+        elif isinstance(raw, (list, tuple)):
+            spans += [x for x in raw if isinstance(x, str) and x.strip()]
+    for span in spans:
+        found = _unknown_factory_in_text(span)
+        if found:
+            return found
+    codes = []
+    for src in (plan.get("filters"), plan.get("args")):
+        if isinstance(src, dict):
+            v = src.get("factoryCode")
+            if isinstance(v, str) and v.strip():
+                codes.append(v.strip().upper())
+    if codes:
+        from app.planner.scope_filters import is_factory_code, known_factory_codes
+        known = {str(k).upper() for k in (known_factory_codes() or [])}
+        for cand in codes:
+            if is_factory_code(cand):
+                continue
+            if len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in known):
+                continue
+            return cand
     return None
 
 
@@ -2516,8 +2593,8 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
                               chi_du_bao: bool = False) -> Optional[dict]:
     """B65-3 (tang 5b): ket qua phep_tinh.tinh cho phep nguoi dung xin tren `rows`, hoac None (khong xin phep nao).
 
-    Spec lay tu bo chon (plan["phep_tinh"]); cot khong co trong bang / spec hong -> bo spec (khong doi kind) roi
-    du phong tu khoa (phep_tinh.yaml). `chi_du_bao`: duong data chi tinh du bao cuoi ca (ke hoach B65-3) va thay
+    Spec lay tu bo chon (plan["phep_tinh"]); cot khong co trong bang / spec hong -> bo spec (khong doi kind).
+    E312: no keyword fallback from the raw question (phep_tinh.loai is a ticket field). `chi_du_bao`: duong data chi tinh du bao cuoi ca (ke hoach B65-3) va thay
     doi giua cac ky (B65-3e: "giảm bao nhiêu?" truy van lai ra bang theo ky).
     Du bao: lich ca chi doc khi du ca ba dieu kien (TMS, ky = ngay SX dang chay, nguoi dung hoi) — 1 luot MES.
     So deu do ma tinh va ghi nguon (tang 7). Loi -> None, khong lam hong cau tra loi."""
@@ -2539,27 +2616,20 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
             logger.info("[PhepTinh] bo spec %s: nguoi dung phu dinh", spec.get("loai"))
             return None
         tu_khoa = False
-        # B65-3e (H03.2): "giảm bao nhiêu?" sau bang theo ky = ky sau − ky truoc. Chi khi bang co >= 2 ky va cau
-        # khong so voi ke hoach ("giảm bao nhiêu so với kế hoạch" giu phep cu).
+        # E312 A4: the spec comes ONLY from plan["phep_tinh"] (loai and
+        # muc_tieu_nguyen_van are ticket fields; kiem_spec above is kept).
+        # No kind is guessed from the raw question any more: a ticket with
+        # no calculation kind means no calculation, and a period-diff kind
+        # on a table that is not a period table is dropped, not re-guessed.
+        # P (prompt candidates, kept because the ticket has no field for
+        # them): cot / dong - the adapter always emits them empty, so
+        # cot_theo_cau below still fills the period-diff column;
+        # bi_phu_dinh above - negation has no ticket field (H-437).
         _bang_ky = _pt.la_bang_ky(rows)
-        _so_kh = _pt.so_voi_ke_hoach(cau)
-        _bo = () if (_bang_ky and not _so_kh) else ("chenh_ky",)
-        if isinstance(spec, dict) and spec.get("loai") == "khac" and _pt.doan_loai(cau, bo_loai=_bo) == "chenh_ky":
-            spec = {"loai": "chenh_ky"}  # bo chon chua biet loai moi -> tu khoa ro rang thang
-        if spec is None:
-            _loai = _pt.doan_loai(cau, bo_loai=_bo)
-            if _loai is None and not _bo:
-                # Cung lop cau voi bo dinh tuyen B65-4e ("hơn bao nhiêu", "how much lower") -> mot dinh nghia
-                from app.planner.tool_selector import hoi_muc_doi as _hmd
-                if _hmd(cau) and not _pt.co_phu_dinh(cau):
-                    _loai = "chenh_ky"
-            spec = {"loai": _loai} if _loai else None
-            tu_khoa = True
         if spec is not None and spec.get("loai") in ("chenh_lech", "chenh_ky"):
-            if not _bang_ky or _so_kh:
+            if not _bang_ky:
                 if spec.get("loai") == "chenh_ky":
-                    _loai = _pt.doan_loai(cau, bo_loai=("chenh_ky",))
-                    spec = {"loai": _loai} if _loai else None
+                    spec = None
             elif not spec.get("dong") or _pt.la_ten_ky(rows, spec.get("dong")):
                 # Hieu hai dong cua bang theo ky = hieu hai ky: dung thu tu ky (khong theo thu tu dong) + % thay doi
                 spec = dict(spec, loai="chenh_ky")
@@ -4032,6 +4102,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ctx_ng = (await context_manager.get_context(session_id)) or {}
             _gd_cu = _ngd.chuan_luu(_ctx_ng.get("nguong_gia_dinh"))
             _nd_ng.dat_nguong_luot(_gd_cu)
+            # E312 A6 (P): the threshold value / metric cannot be read from
+            # khung.lenh_nguong - the checked frame carries only the
+            # threshold spans (nguong[].gia_tri), no metric key and no
+            # comparison direction - so phan_tich stays as it is.
             _lenh_ng = _ngd.phan_tich(user_input)
             if _lenh_ng and _lenh_ng.get("loai") == "dat":
                 from app.planner import tool_selector as _ts_ng
@@ -4174,7 +4248,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1B.5: out-of-scope / no-tool / capability gates removed (fixed texts decided by regex before the LLM). The
         # selector sees the tool catalogue and answers chat; _chat_via_llm gets the same catalogue. Kept: a factory
         # name the registry does not know is never answered with another factory's numbers (number lock).
-        _unknown_fac = _unknown_factory_in_text(user_input)
+        # E312 A2: with the selector on, this guard runs AFTER the selector
+        # and reads the ticket only (see _unknown_factory_in_plan below).
+        # With the selector off (E320) there is no ticket, so the guard
+        # keeps its old text behaviour here (G).
+        from app.planner import tool_selector as _ts_guard
+        _unknown_fac = None if _ts_guard.ENABLED else _unknown_factory_in_text(user_input)
         if _unknown_fac:
             _code = "unknown_factory"
             _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
@@ -4360,6 +4439,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
                 logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> busy reply (1B.6)", type(_e).__name__)
                 tool_plan = None
+        if tool_selector.ENABLED:
+            # E312 A2: the unknown-factory guard runs after the selector and
+            # reads the ticket fields only (frame span / factoryCode). A
+            # ticket that names no factory is not blocked: the session
+            # factory stands, as before.
+            _unknown_fac = _unknown_factory_in_plan(tool_plan)
+            if _unknown_fac:
+                _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
+                logger.info("[NgoaiPhamVi] unknown_factory | %s", _unknown_fac)
+                await _persist_exchange(_msg)
+                return JSONResponse(content={
+                    "user_input": user_input,
+                    "intent": {"intent": "chat", "source": "abstain"},
+                    "decision": {"mode": "abstain", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "abstain": {"reason": "unknown_factory"},
+                    "chat_text": _msg,
+                    "session_id": session_id,
+                })
         # 1B.4: what this turn decided, for the single save at the exit (_analyze_chinh)
         from app.planner import turn_record as _tr_sel
         _tr_sel.note_session(session_id, user_id)
@@ -4878,7 +4976,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _cols_avail = ", ".join(list(last_rows[0].keys())[:8]) if isinstance(last_rows[0], dict) else ""
                 # LLM ban (Groq 429) nhung BANG VAN CON: tra loi bang cong thuc.
                 # Truoc day roi ve hoi LLM chay -> no bao "khong thay bang nao".
-                qa_answer = _answer_from_rows_offline(user_input, last_rows, locale)
+                qa_answer = _answer_from_rows_offline(user_input, last_rows, locale,
+                                                      khung=tool_selector.khung_luot() if tool_selector.ENABLED else None)
                 if _kq_pt:
                     # LLM ban: so cua phep tinh van do ma tinh -> dua thang khoi ket qua (khong de mat)
                     from app.ai.synthesis import khoi_phep_tinh
