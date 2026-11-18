@@ -49,6 +49,27 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
 from app.ai import chi_ra_top as crt  # noqa: E402
+from app.planner import hieu_cau as _hc  # noqa: E402
+
+_TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
+
+
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+    # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    khung = {"loai_cau": "data"}
+    if chi_so:
+        khung["chi_so"] = list(chi_so)
+    if chieu:
+        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
+    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
+                           "khung": khung}, cau, {}) or {}
+
+
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+    if group_by:
+        plan["args"] = {"group_by": list(group_by)}
+    return mod.nhan_dien_tu_phieu(plan, entity)
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.locale_detect import effective_locale  # noqa: E402
@@ -136,13 +157,13 @@ def phan_b():
     # ma la (khoang trang / ky tu la) -> khong nho (se bi chen vao cau nguoi dung)
     check("B9 ma la -> None", crt.doi_tuong_top(SP_MAY, [dict(LOSS[0], equipment="TMS 022; DROP")]) is None)
     # line (tra_loi san luong) va OEE
-    sp_line = crt.nhan_dien("line nào có sản lượng thực tế cao nhất?")
+    sp_line = _spec(crt, "line nào có sản lượng thực tế cao nhất?", ["actual_production_qty"], "giam", "cao nhất")
     rows_sl = [{"lineCode": "CA01", "totalActualQty": 100}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line san luong cao nhat (%s)" % sp_line,
           crt.doi_tuong_top(sp_line, rows_sl) == {"loai": "line", "ma": "MO01"})
     rows_hoa = [{"lineCode": "CA01", "totalActualQty": 300}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line hoa -> None", crt.doi_tuong_top(sp_line, rows_hoa) is None)
-    sp_giam = crt.nhan_dien("line nào giảm sản lượng nhiều nhất?")
+    sp_giam = _spec(crt, "line nào giảm sản lượng nhiều nhất?", ["variance_qty"], "giam", "nhiều nhất")
     rows_g = [{"lineCode": "CA01", "month": "2026-07", "totalActualQty": 100},
               {"lineCode": "CA01", "month": "2026-08", "totalActualQty": 10},
               {"lineCode": "MO01", "month": "2026-07", "totalActualQty": 100},

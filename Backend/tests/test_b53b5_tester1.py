@@ -49,6 +49,27 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
 from app.ai import chi_ra_top as crt  # noqa: E402
+from app.planner import hieu_cau as _hc  # noqa: E402
+
+_TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
+
+
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+    # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    khung = {"loai_cau": "data"}
+    if chi_so:
+        khung["chi_so"] = list(chi_so)
+    if chieu:
+        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
+    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
+                           "khung": khung}, cau, {}) or {}
+
+
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+    if group_by:
+        plan["args"] = {"group_by": list(group_by)}
+    return mod.nhan_dien_tu_phieu(plan, entity)
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
@@ -67,7 +88,9 @@ def check(name, cond):
 
 
 def hoi(cau, rows, loc="vi", ky=None):
-    return crt.tra_loi(crt.nhan_dien(cau), copy.deepcopy(rows), loc, ky=ky)
+    # T1-T3 all ask the same question; its ranking frame (E574).
+    return crt.tra_loi(_spec(crt, cau, ["plan_attainment_percent"], "tang", "thấp nhất"),
+                       copy.deepcopy(rows), loc, ky=ky)
 
 
 # ============================================================================ T1-T3: ten cu hong "che" ten moi

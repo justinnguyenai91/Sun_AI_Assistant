@@ -44,13 +44,44 @@ def nap(duong, ten):
 
 crt = nap(GOC, "b53b5_decimal_goc")
 
+from app.planner import hieu_cau as _hc  # noqa: E402
+
+_TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
+
+
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+    # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    khung = {"loai_cau": "data"}
+    if chi_so:
+        khung["chi_so"] = list(chi_so)
+    if chieu:
+        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
+    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
+                           "khung": khung}, cau, {}) or {}
+
+
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+    if group_by:
+        plan["args"] = {"group_by": list(group_by)}
+    return mod.nhan_dien_tu_phieu(plan, entity)
+
+
+# Question -> (chi_so, chieu, nguyen_van): the ranking frame the LLM fills (E574).
+_KHUNG_CAU = {
+    "line nào đạt kế hoạch thấp nhất?": (["plan_attainment_percent"], "tang", "thấp nhất"),
+    "line nào có sản lượng thấp nhất?": (["actual_production_qty"], "tang", "thấp nhất"),
+    "line nào giảm nhiều nhất?": (["variance_qty"], "giam", "nhiều nhất"),
+}
+
 CAU_KH = "line nào đạt kế hoạch thấp nhất?"
 CAU_SL = "line nào có sản lượng thấp nhất?"
 CAU_GIAM = "line nào giảm nhiều nhất?"
 
 
 def hoi(m, cau, rows):
-    return m.tra_loi(m.nhan_dien(cau), copy.deepcopy(rows), "vi")
+    chi_so, chieu, nv = _KHUNG_CAU[cau]
+    return m.tra_loi(_spec(m, cau, chi_so, chieu, nv), copy.deepcopy(rows), "vi")
 
 
 def an_toan(m, v):

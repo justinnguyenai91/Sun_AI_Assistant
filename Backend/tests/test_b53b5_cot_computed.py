@@ -55,6 +55,27 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
 from app.ai import chi_ra_top as crt  # noqa: E402
+from app.planner import hieu_cau as _hc  # noqa: E402
+
+_TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
+
+
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+    # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    khung = {"loai_cau": "data"}
+    if chi_so:
+        khung["chi_so"] = list(chi_so)
+    if chieu:
+        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
+    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
+                           "khung": khung}, cau, {}) or {}
+
+
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+    if group_by:
+        plan["args"] = {"group_by": list(group_by)}
+    return mod.nhan_dien_tu_phieu(plan, entity)
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
@@ -116,9 +137,23 @@ def chi_mot(text, top, ma):
     return top in t and not any(k in t for k in ma if k != top)
 
 
+# Question -> (chi_so, chieu, nguyen_van): the ranking frame the LLM fills (E574).
+_KHUNG_CAU = {
+    "line nào thấp nhất so với kế hoạch?": (["plan_attainment_percent"], "tang", "thấp nhất"),
+    "line nào đạt kế hoạch thấp nhất?": (["plan_attainment_percent"], "tang", "thấp nhất"),
+    "which line has the lowest plan achievement?": (["plan_attainment_percent"], "tang", "lowest"),
+    "line nào đạt kế hoạch cao nhất?": (["plan_attainment_percent"], "giam", "cao nhất"),
+    "which line has the highest plan achievement?": (["plan_attainment_percent"], "giam", "highest"),
+    "line nào có sản lượng cao nhất?": (["actual_production_qty"], "giam", "cao nhất"),
+    "line nào sản lượng thấp nhất?": (["actual_production_qty"], "tang", "thấp nhất"),
+    "line nào giảm nhiều nhất?": (["variance_qty"], "giam", "nhiều nhất"),
+}
+
+
 def hoi(cau, rows, loc="vi", mod=None, ky=None):
     m = mod or crt
-    return m.tra_loi(m.nhan_dien(cau), copy.deepcopy(rows), loc, ky=ky)
+    chi_so, chieu, nv = _KHUNG_CAU[cau]
+    return m.tra_loi(_spec(m, cau, chi_so, chieu, nv), copy.deepcopy(rows), loc, ky=ky)
 
 
 # ============================================================================ A. so dap an tren rows that
@@ -248,11 +283,20 @@ def phan_c():
 
 # ============================================================================ D. giu hanh vi cu
 def phan_d():
-    for cau in ("top 3 line đạt kế hoạch thấp nhất", "line nào oee thấp nhất?", "line nào lỗi cao nhất?",
-                "line nào yield thấp nhất?", "which line has the highest yield?",
-                "line nào có tỷ lệ lỗi thấp nhất?", "line nào chưa đạt kế hoạch nhiều nhất?",
-                "which line missed the plan the most?", "which line has the lowest oee?"):
-        check("D1 nhan_dien None: %s" % cau, crt.nhan_dien(cau) is None)
+    # D1: the production frame must yield no spec for these questions (E574).
+    # CAN-S2 rows: the frame still yields a spec (top-N ignored; negation ignored).
+    for cau, chi_so, chieu, nv, can_s2 in (
+            ("top 3 line đạt kế hoạch thấp nhất", ["plan_attainment_percent"], "tang", "thấp nhất", True),
+            ("line nào oee thấp nhất?", ["oee"], "tang", "thấp nhất", False),
+            ("line nào lỗi cao nhất?", ["defect_count"], "giam", "cao nhất", False),
+            ("line nào yield thấp nhất?", ["yield"], "tang", "thấp nhất", False),
+            ("which line has the highest yield?", ["yield"], "giam", "highest", False),
+            ("line nào có tỷ lệ lỗi thấp nhất?", ["defect_percent"], "tang", "thấp nhất", False),
+            ("line nào chưa đạt kế hoạch nhiều nhất?", ["plan_attainment_percent"], "giam", "nhiều nhất", True),
+            ("which line missed the plan the most?", ["plan_attainment_percent"], "giam", "most", True),
+            ("which line has the lowest oee?", ["oee"], "tang", "lowest", False)):
+        check("D1 spec None%s: %s" % (" CAN-S2" if can_s2 else "", cau),
+              _spec(crt, cau, chi_so, chieu, nv) is None)
     # BAI56 vong 2: moi cau o khung_tra_loi (vi/en/ko); locale la -> en (C24L). Khong con None theo locale.
     for loc in ("ko", "ko-KR", "ja"):
         t = hoi("line nào đạt kế hoạch thấp nhất?", H05, loc) or ""

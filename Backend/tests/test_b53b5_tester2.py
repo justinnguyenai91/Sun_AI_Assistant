@@ -37,6 +37,27 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.ai import chi_ra_top as crt  # noqa: E402
+from app.planner import hieu_cau as _hc  # noqa: E402
+
+_TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
+
+
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+    # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    khung = {"loai_cau": "data"}
+    if chi_so:
+        khung["chi_so"] = list(chi_so)
+    if chieu:
+        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
+    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
+                           "khung": khung}, cau, {}) or {}
+
+
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+    if group_by:
+        plan["args"] = {"group_by": list(group_by)}
+    return mod.nhan_dien_tu_phieu(plan, entity)
 
 fails = 0
 total = 0
@@ -51,12 +72,20 @@ def check(name, cond):
 
 
 def hoi(cau, rows, ky=None):
-    return crt.tra_loi(crt.nhan_dien(cau), copy.deepcopy(rows), "vi", ky=ky)
+    chi_so, chieu, nv = _KHUNG_CAU[cau]
+    return crt.tra_loi(_spec(crt, cau, chi_so, chieu, nv), copy.deepcopy(rows), "vi", ky=ky)
 
 
 CAU_KH = "line nào đạt kế hoạch thấp nhất?"
 CAU_SL = "line nào có sản lượng thấp nhất?"
 CAU_GIAM = "line nào giảm nhiều nhất?"
+
+# Question -> (chi_so, chieu, nguyen_van): the ranking frame the LLM fills (E574).
+_KHUNG_CAU = {
+    CAU_KH: (["plan_attainment_percent"], "tang", "thấp nhất"),
+    CAU_SL: (["actual_production_qty"], "tang", "thấp nhất"),
+    CAU_GIAM: (["variance_qty"], "giam", "nhiều nhất"),
+}
 
 
 def t1():
