@@ -10,6 +10,12 @@ build_ticket_schema; see the guard at the end). Each case pins where
 the field lands after the adapter and after kiem_khung, so a later
 round that fixes a ROT field must move its expectation on purpose.
 
+Counts by verdict: 40 DI_TOI, 3 TIEU_THU_CO_CHU_DICH, 1 ROT (detail
+only; nha_may flipped to DI_TOI in round 2 via the env stub below).
+Factory routing keys (DJVN, TMS) only count when MES_FACTORY_BASE_URLS
+lists them (stubbed below before the first import); without that env
+the regex fallback drops them - see the nha_may cases.
+
 Verdicts: DI_TOI (lands on the validated frame / legacy obj as-is,
 possibly renamed), TIEU_THU_CO_CHU_DICH (the content reaches a
 consumer under another key), ROT (a consumer exists but the value
@@ -24,7 +30,7 @@ loai_cau | obj.loai_cau | frame.kind=data | tool_selector.py:1584 | DI_TOI
 cong_cu | obj.tool=loi | frame.tool=loi | tool_selector.py:172 | DI_TOI
 chi_so[] | khung.chi_so | frame.chi_so | tool_selector.py:1211 | DI_TOI
 y_dinh | khung.y_dinh | frame.y_dinh | tool_selector.py:2820 | DI_TOI
-nha_may | args.factory=DJVN | MAT (frame.args has no factory, no frame.nha_may) | tool_selector.py:689 | ROT (CAN-S2)
+nha_may | args.factory=DJVN | frame.args.factory=DJVN (env stub; TMS likewise) | tool_selector.py:689 | DI_TOI
 nha_may_nguyen_van | khung.nha_may_nguyen_van | frame.nha_may_nguyen_van + frame.nha_may=[DJVN1] | tool_selector.py:3174 | DI_TOI
 thoi_gian.kieu | khung.thoi_gian.kieu | frame.thoi_gian.kieu | tool_selector.py:1129 | DI_TOI
 thoi_gian.nguyen_van | khung.thoi_gian.nguyen_van + khung.cum_ky_nguyen_van | frame.thoi_gian.nguyen_van + frame.cum_ky_nguyen_van | app.py:496 | DI_TOI
@@ -52,7 +58,7 @@ thoi_gian.ket_thuc | khung.thoi_gian.ket_thuc | frame.thoi_gian.ket_thuc | tool_
 # pham_vi[].nguyen_van | khung.pham_vi.ca.nguyen_van | frame.pham_vi.ca.nguyen_van | tool_selector.py:575 | DI_TOI
 # chia_theo[] | args.group_by + khung.chieu | frame.args.group_by + frame.chieu | tool_selector.py:172 | DI_TOI
 # dims_mode | khung.dims_mode | frame.dims_mode | tool_selector.py:2972 | DI_TOI
-# detail | (nowhere: adapter drops it) | MAT | dem_serial_service.py:1373 args.detail | ROT (CAN-S2, no case: M3 lane)
+# detail | (nowhere: adapter drops it) | MAT | dem_serial_service.py:1373 args.detail | ROT (CAN-S2, no case: fixed on M3 branch, flips at dot-14 merge)
 # sap_xep.chieu | khung.sap_xep.chieu | frame.sap_xep.chieu | tool_selector.py:4538 | DI_TOI
 # sap_xep.so_luong_nguyen_van | args.top + khung.sap_xep.nguyen_van + khung.sap_xep.so_luong_nguyen_van | frame.args.top + frame.sap_xep.nguyen_van (literal key dropped) | tool_selector.py:4538 | TIEU_THU_CO_CHU_DICH
 # phep_tinh.loai | obj.phep_tinh.loai | frame.phep_tinh.loai | tool_selector.py:1688 | DI_TOI
@@ -85,11 +91,19 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.dirname(TESTS_DIR)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
+# Stub factory map: fake URLs, never fetched. Must be set BEFORE the
+# first import: scope_filters caches the known codes on first call.
+_FACTORY_ENV_STUB = (
+    '{"TMS": "http://stub.invalid", "DJVN": "http://stub.invalid", '
+    '"FAC01": "http://stub.invalid", "DJVN1": "http://stub.invalid"}'
+)
 os.environ.update({"DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false",
-                   "REDIS_ENABLED": "false"})
+                   "REDIS_ENABLED": "false",
+                   "MES_FACTORY_BASE_URLS": _FACTORY_ENV_STUB})
 
 from app.planner import ticket_adapter as ta  # noqa: E402
 from app.planner.hieu_cau import kiem_khung  # noqa: E402
+from app.planner import scope_filters as _sf  # noqa: E402
 from app.planner.ticket_schema import build_ticket_schema  # noqa: E402
 
 FAILS = []
@@ -159,16 +173,42 @@ _t["y_dinh"] = "theo_doi"
 _obj, _fr = run_path(_t, "loi tuan truoc")
 check("y_dinh-frame", (_fr or {}).get("y_dinh"), "theo_doi")
 
-# ROT (CAN-S2): the adapter writes args.factory=DJVN, but kiem_khung drops
-# it: is_factory_code only accepts API codes (DJVN1), while the ticket enum
-# holds routing keys (DJVN). The identity is lost unless the verbatim span
-# is also present (next case, via nha_may_nguyen_van).
+# DI_TOI (round 2): with the env stub above, known_factory_codes() holds
+# the routing keys (TMS, DJVN) as well as the API codes (FAC01, DJVN1),
+# so is_factory_code accepts them and kiem_khung keeps args.factory when
+# the question names the factory (its span is in the question).
+check("nha_may-known-codes", sorted(_sf.known_factory_codes()),
+      ["DJVN", "DJVN1", "FAC01", "TMS"])
 _t = base_ticket()
 _t["nha_may"] = "DJVN"
 _obj, _fr = run_path(_t, "loi tuan truoc o DJVN")
 check("nha_may-adapter-args-factory", (_obj.get("args") or {}).get("factory"), "DJVN")
-check("nha_may-frame-args-no-factory", "factory" not in frame_args(_fr), True)
-check("nha_may-frame-no-nha_may", "nha_may" not in (_fr or {}), True)
+check("nha_may-frame-args-factory", frame_args(_fr).get("factory"), "DJVN")
+_t = base_ticket()
+_t["nha_may"] = "TMS"
+_obj, _fr = run_path(_t, "loi tuan truoc o TMS")
+check("nha_may-tms-adapter-args-factory", (_obj.get("args") or {}).get("factory"), "TMS")
+check("nha_may-tms-frame-args-factory", frame_args(_fr).get("factory"), "TMS")
+# No env: the known set is empty, so is_factory_code falls back to the
+# regex [A-Z]{2,6}\d{1,4}, which drops a digit-less routing key like
+# 'DJVN'. This is test-only behaviour (not a prod path): on prod the map
+# always lists the routing keys. Reset the module cache so the next call
+# re-reads the (absent) env, then restore the stub for the cases below.
+_sf._FACTORY_CACHE = None
+os.environ.pop("MES_FACTORY_BASE_URLS", None)
+_sf._FACTORY_CACHE = None
+_t = base_ticket()
+_t["nha_may"] = "DJVN"
+_obj, _fr = run_path(_t, "loi tuan truoc o DJVN")
+check("nha_may-no-env-adapter-args-factory", (_obj.get("args") or {}).get("factory"), "DJVN")
+check("nha_may-no-env-frame-args-no-factory", "factory" not in frame_args(_fr), True)
+check("nha_may-no-env-frame-no-nha_may", "nha_may" not in (_fr or {}), True)
+os.environ["MES_FACTORY_BASE_URLS"] = _FACTORY_ENV_STUB
+_sf._FACTORY_CACHE = None
+_t = base_ticket()
+_t["nha_may"] = "DJVN"
+_obj, _fr = run_path(_t, "loi tuan truoc o DJVN")
+check("nha_may-restore-frame-args-factory", frame_args(_fr).get("factory"), "DJVN")
 
 _t = base_ticket()
 _t["nha_may_nguyen_van"] = "DJVN"
@@ -390,7 +430,8 @@ def schema_leaves(node, prefix):
 _leaves = set()
 for _key, _node in build_ticket_schema().get("properties", {}).items():
     _leaves |= schema_leaves(_node, _key)
-# 'detail' is the one leaf with no case here (M3 lane, brief item 5).
+# 'detail' is the one leaf with no case here (M3 lane; fixed on M3 branch,
+# flips at dot-14 merge).
 check("schema-leaves", _leaves, EXPECTED_LEAVES | {"detail"})
 check("schema-leaf-count", len(_leaves), 44)
 
