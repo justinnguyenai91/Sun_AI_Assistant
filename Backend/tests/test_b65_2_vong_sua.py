@@ -68,6 +68,12 @@ check("A6 _dong_dien_thang: 1 cot so 0 + nhan None -> khong chac",
 # Chi so loi / dung may voi >= 2 cot: 0 la so do that -> giu
 LOI2 = [{"month": "2026-04", "prodQty": 900, "defectQty": 12}, {"month": "2026-05", "prodQty": 0, "defectQty": 0},
         {"month": "2026-06", "prodQty": 800, "defectQty": 4}]
+# CAN-S2 (E300, brief item 3): A7 needs a checked frame whose chi_so names
+# the defectQty column, but kiem_khung keeps only ontology metric keys and
+# none of defect_qty / defectQty / defects / loi survives it (probe: frame
+# chi_so comes back empty for every candidate), so no lawful ticket input
+# can mark the defect column as the bad metric. The case stays red until GS
+# adds a defect metric key the frame can carry.
 out = f_off("tháng nào lỗi thấp nhất", LOI2) or ""
 check("A7 cot defect -> khong bo dong 0 (2026-05)", out.startswith("**2026-05**") and "Không xếp hạng" not in out, out)
 DUNG = [{"month": "2026-04", "stopMinutes": 30, "stopCount": 2}, {"month": "2026-05", "stopMinutes": 0, "stopCount": 0},

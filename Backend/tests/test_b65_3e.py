@@ -187,9 +187,13 @@ def phan_c():
     def pt(plan, cau, rows=BANG_H03, **kw):
         return _pt(plan, cau, rows, src=SRC_H03, **kw)
 
-    kq = pt({"kind": "about_result"}, "giảm bao nhiêu?")
-    check("C1 tu khoa -> chenh_ky -43833", (kq or {}).get("loai") == "chenh_ky" and _gt(kq) == -43833)
-    kq = pt({"kind": "about_result"}, "giảm bao nhiêu?", chi_du_bao=True)
+    # E300 (GS E312/E574): the period-diff kind rides on the ticket
+    # (phep_tinh.loai via _ptf); the raw question is no longer read.
+    _ptf = _NSN["_ptf"]
+    kq = _ptf({"kind": "about_result", "phep_tinh": {"loai": "chenh_ky"}}, "giảm bao nhiêu?", BANG_H03, src=SRC_H03)
+    check("C1 phieu chenh_ky -> -43833", (kq or {}).get("loai") == "chenh_ky" and _gt(kq) == -43833)
+    kq = _ptf({"kind": "about_result", "phep_tinh": {"loai": "chenh_ky"}}, "giảm bao nhiêu?", BANG_H03,
+              src=SRC_H03, chi_du_bao=True)
     check("C2 duong data (chi_du_bao) van tinh chenh_ky", _gt(kq) == -43833)
     kq = pt({"kind": "about_result", "phep_tinh": {"loai": "chenh_lech", "cot": "totalActualQty"}}, "giảm bao nhiêu?")
     check("C3 spec chenh_lech tren bang ky -> chenh_ky, giu cot", (kq or {}).get("loai") == "chenh_ky"
@@ -197,9 +201,13 @@ def phan_c():
     kq = pt({"kind": "about_result", "phep_tinh": {"loai": "chenh_lech"}}, "tỷ lệ đạt giảm bao nhiêu?")
     check("C4 cot theo cau -> diem %% -7.92 (%r)" % (kq,), _gt(kq) == -7.92)
     kq = pt({"kind": "about_result", "phep_tinh": {"loai": "khac"}}, "giảm bao nhiêu?")
-    check("C5 bo chon 'khac' + tu khoa ro -> chenh_ky", _gt(kq) == -43833)
+    # E300 (GS E312, brief item 2): 'khac' is the only spec and the question
+    # wording no longer upgrades it -> no period diff is guessed.
+    check("C5 'khac' + tu khoa -> khong doan chenh_ky (%r)" % (kq,), kq is None or (kq or {}).get("loai") != "chenh_ky")
     kq = pt({"kind": "about_result"}, "hơn bao nhiêu?")
-    check("C6 lop cau B65-4e (hoi_muc_doi) -> chenh_ky", _gt(kq) == -43833)
+    # E300 (GS E312, brief item 2): the B65-4e question class has no ticket
+    # field; with no phep_tinh on the ticket nothing is guessed -> None.
+    check("C6 khong phieu phep_tinh -> None, khong doan (%r)" % (kq,), kq is None)
     # So voi ke hoach -> khong phai chenh ky
     kq = pt({"kind": "about_result", "phep_tinh": {"loai": "con_thieu_ke_hoach"}}, "giảm bao nhiêu so với kế hoạch?")
     check("C7 'so với kế hoạch' + spec con_thieu -> giu con_thieu (%r)" % ((kq or {}).get("loai"),),
@@ -207,7 +215,10 @@ def phan_c():
     kq = pt({"kind": "about_result"}, "giảm bao nhiêu so với kế hoạch?")
     check("C8 'so với kế hoạch' tu khoa -> khong chenh_ky (%r)" % (kq,), (kq or {}).get("loai") != "chenh_ky")
     kq = pt({"kind": "about_result", "phep_tinh": {"loai": "chenh_ky"}}, "thực tế kém kế hoạch bao nhiêu?")
-    check("C9 spec chenh_ky + so ke hoach -> bo chenh_ky", (kq or {}).get("loai") != "chenh_ky")
+    # E300 (GS E312): the ticket field wins over the wording; a vs-plan
+    # question is a different ticket kind (con_thieu_ke_hoach, C7), the raw
+    # question no longer cancels a stated chenh_ky spec.
+    check("C9 spec chenh_ky + so ke hoach -> giu chenh_ky (phieu thang cau)", (kq or {}).get("loai") == "chenh_ky")
     # Bang khong theo ky -> chenh_lech giu nguyen
     kq = _pt({"kind": "about_result", "phep_tinh": {"loai": "chenh_lech", "cot": "totalActualQty"}},
              "chênh bao nhiêu", [SX[0], dict(SX[0], lineCode="SA02", totalActualQty=400)])
@@ -253,7 +264,11 @@ def phan_d():
               "last_time_from": "2026-07-01", "last_time_to": "2026-08-31"}
         dp = {"kind": "data", "tool": "san_luong",
               "args": {"factory": "TMS", "from": "2026-07-01", "to": "2026-08-31", "group_by": ["month"]}}
-        code, b = ask2(client, "giảm bao nhiêu?", dp, "e1", saved=nc, bang=BANG_H03, cat=False)
+        # E300: the selector answer is a ticket carrying phep_tinh.loai
+        # (chenh_ky for D1/D1b, con_thieu_ke_hoach for D3); ask2 phieu=True
+        # runs the real ticket conversion (period from the plan args too).
+        dp_ck = dict(dp, phep_tinh={"loai": "chenh_ky"})
+        code, b = ask2(client, "giảm bao nhiêu?", dp_ck, "e1", saved=nc, bang=BANG_H03, cat=False, phieu=True)
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         k = synthesis.khoi_phep_tinh(kq, True) if kq else ""
         check("D1 H03.2 duong data -> khoi -43833, 93 986 -> 50 153 (%s %r)" % (code, k[:200]),
@@ -266,35 +281,48 @@ def phan_d():
             CAP["analysis"].append(kw.get("phep_tinh"))
             return None
         synthesis.generate_analysis = ga_none
-        code, b = ask2(client, "giảm bao nhiêu?", dp, "e1b", saved=nc, bang=BANG_H03, cat=False)
+        code, b = ask2(client, "giảm bao nhiêu?", dp_ck, "e1b", saved=nc, bang=BANG_H03, cat=False, phieu=True)
         synthesis.generate_analysis = goc_ga
         txt = str(b)
         check("D1b Groq ban -> khoi so toi nguoi dung (%r)" % txt[:300], _so_trong(txt, -43833))
         # about_result (bang cu khong co cot ke hoach -> B65-4e giu bang cu)
         b2 = [{"month": "2026-07", "totalActualQty": 93986.0}, {"month": "2026-08", "totalActualQty": 50153.0}]
-        code, b = ask2(client, "giảm bao nhiêu?", {"kind": "about_result"}, "e2", saved=nc, bang=b2, cat=False)
+        # E300: the about_result ticket names the table metric (chi_so) like
+        # a real selector ticket; without it the checked frame is not a
+        # result-view frame and the question falls back to a data query.
+        code, b = ask2(client, "giảm bao nhiêu?", {"kind": "about_result", "khung": {"chi_so": ["actual_production_qty"]},
+                                                  "phep_tinh": {"loai": "chenh_ky"}},
+                       "e2", saved=nc, bang=b2, cat=False, phieu=True)
         kq = CAP["about"][0] if CAP["about"] else None
         check("D2 about_result -> QA nhan chenh_ky -43833 (%s %r)" % (code, kq), code == 200 and _gt(kq) == -43833)
         # So voi ke hoach tren duong data -> khong chenh_ky
-        code, b = ask2(client, "giảm bao nhiêu so với kế hoạch?", dp, "e3", saved=nc, bang=BANG_H03, cat=False)
+        code, b = ask2(client, "giảm bao nhiêu so với kế hoạch?",
+                       dict(dp, phep_tinh={"loai": "con_thieu_ke_hoach"}), "e3", saved=nc, bang=BANG_H03,
+                       cat=False, phieu=True)
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         check("D3 'so với kế hoạch' duong data -> khong chenh_ky (%r)" % (kq,), (kq or {}).get("loai") != "chenh_ky")
         # Du bao cuoi ca hom nay: qua luat ngoai pham vi -> tang phep tinh
         appmod.planner = _NSN["PlannerSX"]
         dbp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "du_bao_cuoi_ca"}}
-        code, b = ask2(client, "dự báo sản lượng cuối ca hôm nay của TMS", dbp, "e4")
+        code, b = ask2(client, "dự báo sản lượng cuối ca hôm nay của TMS", dbp, "e4", phieu=True)
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         txt = str(b)
         check("D4 'dự báo ... cuối ca hôm nay' khong bi chan, toi du bao (%s %r %r)" % (code, kq, txt[:200]),
               code == 200 and "chưa dự báo" not in txt and (kq or {}).get("loai") == "du_bao_cuoi_ca"
               and len(Lich.goi) == 1)
         Lich.tra = "rong"
-        code, b = ask2(client, "dự báo sản lượng cuối ca hôm nay của TMS", dbp, "e4b")
+        code, b = ask2(client, "dự báo sản lượng cuối ca hôm nay của TMS", dbp, "e4b", phieu=True)
         Lich.tra = "ca12"
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         check("D4b lich ca rong -> khong tinh co ly do (%r)" % (kq,), kq is not None and kq.get("khong_tinh_duoc"))
+        # CAN-S2 (E300, brief item 3): the out-of-scope forecast sentence was
+        # produced by a gate reading the raw question together with a data
+        # plan; GS E312 removed that read and no ticket field carries a
+        # forecast-scope flag, so these three cases stay red until GS decides
+        # the ticket shape for out-of-scope forecasts. Input below is the
+        # lawful ticket conversion of the old data plan.
         for cau in ("dự báo sản lượng tháng sau", "dự báo nhu cầu hôm nay", "forecast next month"):
-            code, b = ask2(client, cau, dbp, "e5")
+            code, b = ask2(client, cau, dbp, "e5", phieu=True)
             txt = str(b)
             check("D5 %r van ngoai pham vi (%r)" % (cau, txt[:160]),
                   code == 200 and ("chưa dự báo" in txt or "forecasting" in txt) and not CAP["analysis"])

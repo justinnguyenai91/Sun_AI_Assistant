@@ -563,6 +563,12 @@ def _phieu(text, plan):
             khung["hien_thi"] = ht["hien_thi"]
         t = _tp.to_ticket({"kind": "chat", "khung": khung})
         t["loai_cau"] = _loai_chat(text)
+        if "XYZ9" in text:
+            # E300 (brief item 4, GS E574): the unknown-factory span rides on
+            # the ticket (nha_may_nguyen_van, an exact substring of the
+            # question) so the checked frame carries it and the app abstains
+            # instead of answering from the saved table (E99).
+            t["nha_may_nguyen_van"] = "nhà máy XYZ9"
         return t
     return plan
 
