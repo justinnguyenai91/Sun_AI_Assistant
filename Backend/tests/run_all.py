@@ -276,6 +276,7 @@ UNIT = [
     ("B65-4 — định tuyến chung: bộ chọn quyết thì regex không đè (3 tin 13/10), chọn None giống 12273de (lưới "
      "~900 ca), E2 thu hẹp, [GopY] chỉ log, grep gác regex cũ chỉ ở dự phòng",
      ["tests/test_dinh_tuyen_chung.py"], ""),
+    ("E525 — du phong bo nhanh: khong phieu -> llm_busy, co phieu -> theo phieu, cau bait khong phieu van llm_busy", ["tests/test_du_phong_bo_nhanh.py"], ""),
     ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
      ["tests/test_b65_4_tester.py"], ""),
     # ~10 s, POST /analyze qua TestClient (Groq / planner / Redis / DB gia)

@@ -28,7 +28,6 @@ from app.planner import knowledge_gap
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
-from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: unreadable period word
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
@@ -2309,64 +2308,13 @@ def _followup_without_llm(text: str) -> bool:
     return False
 
 
-# Cau tro NGUOC ve bang vua xem ("trong bang vua roi", "ket qua tren") phai duoc tra loi TU DU LIEU DA CO,
-# khong hoi lai MES: rewriter tung phan loai nham thanh truy van moi va do lai mot bang khac.
-_TRO_BANG_CU_RE = re.compile(
-    r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
-    r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
-    r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
-
-
-def _tro_bang_cu(cau) -> bool:
-    """Cau tro ve bang vua xem. B69 v2: "vừa rồi" tran (khong kem "bảng"/"kết quả") ma nam trong cum chi ky
-    ("tuần vừa rồi", "hôm vừa rồi") la KY MOI, khong phai bang cu -> khong tinh; tra loi tu bang cu se dua so
-    cua ky khac. Cau khong co tu ky giu nguyen hanh vi cu."""
-    low = str(cau or "").lower()
-    co_ky = None
-    for m in _TRO_BANG_CU_RE.finditer(low):
-        # chi "vừa rồi" tran moi mo ho; "bảng vừa rồi", "ở trên", "vừa xem" van la bang cu
-        tran = m.group(4) or ""
-        if not (tran.startswith("vừa") and tran.endswith("rồi")):
-            return True
-        if co_ky is None:
-            co_ky = co_tu_chi_ky(low)
-        if not co_ky:
-            return True
-    return False
-
-
-def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
-    """B65-4: ba cong regex cu (truoc day chay SAU bo chon va de len no). Nay CHI chay khi bo chon tra None
-    (dinh_tuyen.dinh_tuyen goi) -> giu y nguyen hanh vi 12273de cho nhanh do.
-    ngu_canh: {"rewrite_meta", "needs_rewriter_ok", "strength"}. "nguon" giu intent.source cu (gate / rewriter)."""
-    nc = ngu_canh if isinstance(ngu_canh, dict) else {}
-    rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
-    kind = str((rm or {}).get("kind") or "")
-    _refers_to_last_table = _tro_bang_cu(cau)
-    if nc.get("bang_cu_khong_du") is True:
-        # B65-4c (E4): bo chon noi about_result nhung bang cu thieu chieu / chi so / nha may / ky duoc hoi ->
-        # rewriter / regex khong duoc keo lai ve bang cu (se tu choi "bang khong co cot line")
-        _refers_to_last_table = False
-        if kind == "question_about_result":
-            kind = "data_query"
-    if _refers_to_last_table:
-        kind = "question_about_result"
-    # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc thoi gian) DANG TIN hon phan
-    # doan cua rewriter: model local tung xep "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
-    _struct = _followup_without_llm(cau)
-    # HAM-CHET V4a (GS E516): the E3 warehouse-scan branch was removed; it read
-    # a context key whose only writer always passed False.
-    _needs = bool(nc.get("needs_rewriter_ok")) and not _struct
-    if _needs and kind not in ("data_query", "question_about_result"):
-        # Rewriter noi khong phai cau hoi du lieu, HOAC khong dung duoc (Groq 429/timeout) -> hoi thoai
-        return {"tuyen": "chat", "ly_do": "tin_hieu_yeu" if rm else "tin_hieu_yeu_rewriter_ban", "nguon": "gate"}
-    # strength "strong" = nguoi dung viet ro ma nha may / tu khoa nghiep vu: loi nguoi dung thang rewriter
-    if kind == "other" and not _struct and nc.get("strength") != "strong":
-        return {"tuyen": "chat", "ly_do": "rewriter_other", "nguon": "rewriter"}
-    if kind == "question_about_result":
-        return {"tuyen": "about_result", "ly_do": "tro_bang_cu" if _refers_to_last_table else "rewriter_qa",
-                "tro_bang_cu": _refers_to_last_table}
-    return {"tuyen": "data", "ly_do": "follow_up_cau_truc" if _struct else "mac_dinh"}
+# GS E525/E312: the raw-text fallback (_dinh_tuyen_du_phong, _tro_bang_cu and
+# _TRO_BANG_CU_RE) was removed; no live branch remained once the branches that
+# read the raw question were dropped. No ticket -> the 1B.6 branch answers
+# llm_busy / llm_unclear from select_failure before routing; a ticket ->
+# dinh_tuyen follows the ticket kind; no fallback -> tuyen None -> the default
+# planner path. _followup_without_llm stays: its only remaining product caller
+# is the rewriter allow_local decision below.
 
 
 def _label_for_locale(group, key, vi, en, locale):
@@ -4657,7 +4605,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
         # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E4, E5,
-        # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
+        # chay trong / ngay sau select). GS E525: bo chon None khong con du phong doc cau tho —
+        # nhanh 1B.6 o tren da tra llm_busy / llm_unclear truoc khi toi day.
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
         # _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
@@ -4672,11 +4621,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # "loai_cau". A missing frame labels nothing, never errors.
         _khung_dt = tool_selector.khung_luot() if tool_selector.ENABLED else None
         _loai_cau_dt = (_khung_dt.get("loai_cau") or _khung_dt.get("kind")) if isinstance(_khung_dt, dict) else None
-        # E5: a demoted chat ticket reaches dinh_tuyen as chon=None so the
-        # keyword backup runs. tool_plan is only lent as None for this one
-        # call and is restored right after: the rest of the turn still
-        # reads the original chat ticket. (The E7 guard pins the exact
-        # call text, so this block must not repeat it.)
+        # E5: a demoted chat ticket reaches dinh_tuyen as chon=None. GS E525:
+        # there is no keyword backup any more — no fallback is passed, so the
+        # route is tuyen None, the default planner path. tool_plan is only
+        # lent as None for this one call and is restored right after: the
+        # rest of the turn still reads the original chat ticket. (The E7
+        # guard pins the exact call text, so this block must not repeat it.)
         _tool_plan_goc_e5 = tool_plan
         if _e5_demoted:
             tool_plan = None
@@ -4685,8 +4635,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                               {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
                                "strength": _strength,
                                "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
-                               "loai_cau": _loai_cau_dt},
-                              _dinh_tuyen_du_phong)
+                               "loai_cau": _loai_cau_dt})
         finally:
             tool_plan = _tool_plan_goc_e5
         _tuyen = _dt.get("tuyen")
@@ -4755,8 +4704,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             rewrite_meta["kind"] = "question_about_result"
             rewrite_meta.setdefault("rewritten", user_input)
             rewrite_meta.setdefault("is_followup", True)
-            if _dt.get("tro_bang_cu"):
-                logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
 
         def _kiem_quyen_mes():
             """B111 (luat B1): tuyen du lieu sap goi MES -> luot phai co token MES cua nguoi hoi. Quyet o auth_plan
