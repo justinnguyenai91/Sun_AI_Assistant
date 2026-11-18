@@ -102,6 +102,21 @@ def turn(question, qtype, rows=None, day=None, tool=None, missing=None):
     return {"question": question, "answer": {"turn_record": rec}}
 
 
+def _khung_that(tool, tg, text, chi_so=None, chia_theo=None):
+    """KHOAN-E628 (E300): the real frame -- ticket_adapter.to_legacy_obj on an
+    LLM-shaped ticket, then hieu_cau.kiem_khung on that legacy obj (as in
+    test_ton_khong_ky._khung_that); the ticket's thoi_gian nguyen_van is in
+    the question's own language. A breakdown lives in the ticket's
+    chia_theo, never in a word of the raw question (E312)."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ticket = {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": list(chi_so or ["x"]), "thoi_gian": tg}
+    if chia_theo:
+        _ticket["chia_theo"] = list(chia_theo)
+    obj = _ta.to_legacy_obj(_ticket)
+    return _kk(obj, text, {}) or {}
+
+
 TODAY = tr.today_vn()
 CTX = {"factory_code": "FAC01"}
 CALC = {"loai": "khac"}
@@ -329,8 +344,13 @@ p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC
                  {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "bao nhiêu số serial ?") or {}
 check("J_no_marker_other_tool_asks", p.get("missing") == ["may"], str(p))
 # J3f: breakdown word in the question while the model left chieu out -> aggregate, data
+# KHOAN-E628: the breakdown lives in the ticket's chia_theo (real frame),
+# not in a word of the raw question (E312); a scripted frame without chieu
+# cannot carry it, so the case is re-built on a real frame.
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
-                 {"doi_tuong": []}, "Đếm số serial hôm nay chia theo line") or {}
+                 _khung_that("dem_serial", {"kieu": "trong_ngay", "nguyen_van": "hôm nay"},
+                             "Đếm số serial hôm nay chia theo line", ["so_serial"], ["line"]),
+                 "Đếm số serial hôm nay chia theo line") or {}
 check("J_breakdown_word_no_missing", "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
                  {"doi_tuong": []}, "line CA01 có bao nhiêu serial hôm nay") or {}
@@ -358,10 +378,16 @@ p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC
                  {"doi_tuong": []}, "bao nhiêu serial") or {}
 check("J_other_tool_breakdown_unflagged_asks", p.get("missing") == ["may"], str(p))
 # J2c: "each / từng / mỗi / 마다" + a dimension is a breakdown (GS G4 "cho từng line")
-for _q in ("Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?", "mỗi line bao nhiêu serial",
-           "serial count for each line", "라인마다 시리얼 몇 개"):
+# KHOAN-E628: the breakdown lives in the ticket's chia_theo (real frame),
+# not in the each-word of the raw question (E312); a scripted frame with a
+# generic doi_tuong phrase cannot carry it, so each case is re-built on a
+# real frame (thoi_gian nguyen_van in the question's own language).
+for _q, _tg in (("Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?", "hôm nay"),
+                ("mỗi line bao nhiêu serial", "hôm nay"),
+                ("serial count for each line", "today"),
+                ("라인마다 시리얼 몇 개", "오늘")):
     p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
-                     {"doi_tuong": [{"loai": "line", "nguyen_van": "từng line"}]}, _q) or {}
+                     _khung_that("dem_serial", {"kieu": "trong_ngay", "nguyen_van": _tg}, _q, ["so_serial"], ["line"]), _q) or {}
     check("J_each_word_breakdown_" + _q[:14], "may" not in (p.get("missing") or []), str(p))
 # J3c: dimensions in the frame -> aggregate, data
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "chieu": ["line"]}) or {}
