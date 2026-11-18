@@ -1,0 +1,13 @@
+KHOAN-E312-PHEP-TINH-KHOANH (M4) — KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+BOI CANH: luat E312 = khong suy nghia tu cau tho; nghia lay tu truong phieu (tool_plan / khung / args). Backend/app/ai/phep_tinh.py (+ config/phep_tinh.yaml) doc cau tho bang regex: _PHU_DINH (~:926), _RANH_MENH_DE, _cac_khop, co_phu_dinh. test_b09d2h con 1 SAI 'top 3 line loi khong thap thang 8/2026' (ky vong chieu sap xep theo phu dinh) — KHONG duoc sua bang cach noi regex.
+CAN TRA LOI (moi y kem file:dong):
+(1) Liet ke MOI noi goi ham doc cau tho cua phep_tinh (git grep 'phep_tinh\.' Backend/app; ca chi_ra_top.py, app.py, tool_selector...), moi noi: ham, cau vao lay tu dau (raw_query / text / message), quyet dinh gi (chieu top/bottom, phu dinh du bao, phep tinh...).
+(2) Moi quyet dinh: truong phieu nao DA mang nghia do (tools.yaml args vd sort/order/direction, khung.*, schema tool_select — git grep), hay CHUA co (can them truong prompt = DUYET PROMPT, S2/GS lo).
+(3) Ca b09d2h 'khong thap': phieu that (schema) co mang chieu khong? Neu co -> de xuat bo nhanh regex, test ghim -> E300 doi plan sang truong phieu; neu khong -> ghi CAN-S2.
+(4) Test ghim hanh vi regex (git grep -ln 'phep_tinh\|_PHU_DINH\|co_phu_dinh' Backend/tests): ten file + so ca; file cua lan khac ghi ro lan.
+(5) De xuat chia vong SUA: thu tu, FILE SO HUU tung vong (khong cham app.py/tool_selector.py = M3, planner.py = M1), uoc so dong.
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
