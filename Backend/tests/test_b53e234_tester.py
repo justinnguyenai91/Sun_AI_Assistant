@@ -66,12 +66,23 @@ check("2f top moi co thi thang top cu", appmod._top_sau_luot_du_lieu(MAY, LINE, 
 check("2g top moi hong -> khong rac",
       appmod._top_sau_luot_du_lieu(None, {"loai": "x", "ma": "A"}, {}) is None)
 # hoi_sau voi top khac nha may
+# E300 (E312/E554): ticket-first - the ticket names the machine, the
+# context carries the top; same expectations as the old text-path cases.
 ctx = {"factory_code": "DJVN", "last_time_from": "2026-07-01", "last_time_to": "2026-07-31", "doi_tuong_top": MAY}
-p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
+
+
+def _hs6(factory):
+    return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause",
+            "args": {"factory": factory} if factory else {},
+            "khung": {"chi_so": ["downtime_hours"],
+                      "doi_tuong": [{"loai": "may", "nguyen_van": "TMS-022-0001"}]}}
+
+
+p = ts._rule_tool_params(_hs6("DJVN"), "tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
 check("6a top TMS khi ngu canh DJVN -> khong dung line MO01 (%s)" % p,
       not p or p.get("missing") == ["line"] or (p.get("args") or {}).get("line") != "MO01")
 ctx2 = dict(ctx, factory_code=None)
-p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx2)
+p = ts._rule_tool_params(_hs6(None), "tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx2)
 check("6b khong ro nha may ngu canh, top co nha_may TMS -> khong sap (%s)" % (p and p.get("missing")), p is None or isinstance(p, dict))
 
 # --- 3. Redis tat

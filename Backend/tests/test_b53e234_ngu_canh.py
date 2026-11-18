@@ -7,9 +7,10 @@ B. chi_ra_top.doi_tuong_top: cung luat tra_loi / tra_loi_chi_so; hoa, NaN, 0 don
 C. HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section C called it directly
    and was removed with it.
 D. app._top_sau_luot_du_lieu: top moi thang; top cu chi giu khi luot loc dung ma; doi chu de / nha may -> xoa.
-E. tool_selector: reconcile buoc 1c (ma may tu cau) + to_semantic_plan -> equipmentCode (bo loc dong) dau-cuoi;
-   ma LLM tu bia khong loc; 2 ma -> khong doan; bang khong co chieu may -> khong dat.
-F. hoi_sau_plan dung line cua may top (H10.4); khong top / top khong line / khac nha may / cau khong nhac ma -> hoi line.
+E. tool_selector: the fake LLM ticket fills equipment (ticket contract: the LLM keeps the machine code);
+   reconcile keeps it and to_semantic_plan -> equipmentCode (row filter) end to end;
+   a code the LLM invents is not filtered; 2 codes -> no guess; a table with no machine dimension -> not set.
+F. hoi_sau ticket-first dung line cua may top (H10.4); khong top / top khong line / khac nha may / phieu khong nhac ma -> hoi line.
 G. HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller; section G called it directly and was removed with it.
 H. Qua /analyze (Groq / planner / Redis gia): chuoi H10 (top -> "may do" -> hoi sau khong hoi line -> doi chu de xoa
    top), H08 "why?" giu en, H07.4 ep chieu; Redis tat / Redis loi -> nhu cu.
@@ -271,28 +272,39 @@ def phan_e():
           "equipmentCode" not in sp["params"])
 
 
-# ============================================================================ F. hoi_sau_plan + top
+# ============================================================================ F. hoi_sau ticket-first + top
+# E300 (E312/E554): the old cases read the line from the question text via
+# hoi_sau_plan; the same expectations now run on hand tickets through
+# _rule_tool_params (the frame names the machine / line, the context
+# carries the top). hoi_sau_plan itself stays for the service fallback.
+def _hs_f(items, factory="TMS"):
+    return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause",
+            "args": {"factory": factory},
+            "khung": {"chi_so": ["downtime_hours"],
+                      "doi_tuong": [{"loai": k, "nguyen_van": v} for k, v in items]}}
+
+
 def phan_f():
     ctx = {"factory_code": "TMS", "last_time_from": "2026-07-01", "last_time_to": "2026-08-31",
            "doi_tuong_top": TOP_MAY}
-    p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-0001"),)), "tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
     check("F1 dung line cua may top (%s)" % p, p and p["args"].get("line") == "MO01" and not p.get("missing"))
-    p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", dict(ctx, doi_tuong_top=None))
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-0001"),)), "tại sao máy TMS-022-0001 dừng nhiều vậy?", dict(ctx, doi_tuong_top=None))
     check("F2 khong top -> hoi line (%s)" % p, p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?",
-                        dict(ctx, doi_tuong_top={"loai": "equipment", "ma": "TMS-022-0001"}))
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-0001"),)), "tại sao máy TMS-022-0001 dừng nhiều vậy?",
+                             dict(ctx, doi_tuong_top={"loai": "equipment", "ma": "TMS-022-0001"}))
     check("F3 top khong biet line -> hoi line", p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("tại sao máy TMS-024-0001 dừng nhiều vậy?", ctx)
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-024-0001"),)), "tại sao máy TMS-024-0001 dừng nhiều vậy?", ctx)
     check("F4 cau nhac may khac -> hoi line", p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", dict(ctx, factory_code="DJVN"))
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-0001"),), factory="DJVN"), "tại sao máy TMS-022-0001 dừng nhiều vậy?", dict(ctx, factory_code="DJVN"))
     check("F5 khac nha may -> hoi line", p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("tại sao line CA01 máy TMS-022-0001 dừng nhiều?", ctx)
+    p = ts._rule_tool_params(_hs_f((("line", "CA01"), ("may", "TMS-022-0001"))), "tại sao line CA01 máy TMS-022-0001 dừng nhiều?", ctx)
     check("F6 cau go line ro -> line cau thang", p and p["args"].get("line") == "CA01")
-    p = ts.hoi_sau_plan("tại sao máy TMS-022-00011 dừng nhiều vậy?", ctx)
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-00011"),)), "tại sao máy TMS-022-00011 dừng nhiều vậy?", ctx)
     check("F7 ma dai hon chua ma top -> khong dung top", p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("tại sao line đó dừng nhiều?", dict(ctx, doi_tuong_top=TOP_LINE))
+    p = ts._rule_tool_params(_hs_f(()), "tại sao line đó dừng nhiều?", dict(ctx, doi_tuong_top=TOP_LINE))
     check("F8 top la line -> khong dung o day (app.py da thay 'line do')", p and p.get("missing") == ["line"])
-    p = ts.hoi_sau_plan("why did machine TMS-022-0001 stop so much?", ctx)
+    p = ts._rule_tool_params(_hs_f((("may", "TMS-022-0001"),)), "why did machine TMS-022-0001 stop so much?", ctx)
     check("F9 tieng Anh", p and p["args"].get("line") == "MO01")
 
 
