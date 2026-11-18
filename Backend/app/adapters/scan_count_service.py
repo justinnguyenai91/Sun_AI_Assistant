@@ -22,7 +22,7 @@ resolver's job (app.planner.kg_station_resolver, E46/E47/E50); ``chay``
 calls it and ``count_scans`` receives the resolved stations / machines.
 """
 
-from datetime import datetime, time, timedelta
+from datetime import date as _date, datetime, time, timedelta
 
 from app.adapters import dw_reader, eq_raw_api
 from app.ai import khung_tra_loi as ktl
@@ -202,10 +202,15 @@ _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_st
                   "workstation": "work_station", "equipment": "equipment_id", "equipment_id": "equipment_id"}
 
 
-def _period_from_args(args, text):
-    import re as _re
-    from datetime import date as _date
+def _period_from_args(args):
+    """Production-day window from the ticket args only, never the question text.
 
+    Sources, in order: explicit t0/t1 datetimes, a single day/date, or the
+    reconciled from/to dates (tool_selector.reconcile_with_text sets those
+    from the ticket period frame). A from/to range spans whole production
+    days, from the start of the first day to the start of the day after
+    the last. No period in the args -> ScanClarify("missing_period").
+    """
     t0_raw, t1_raw = args.get("t0"), args.get("t1")
     if t0_raw and t1_raw:
         try:
@@ -219,24 +224,38 @@ def _period_from_args(args, text):
             day = _date.fromisoformat(str(raw_day)[:10])
         except ValueError:
             day = None
-    if day is None and text:
-        m = _re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
-        if m:
+    if day is None:
+        raw_from, raw_to = args.get("from"), args.get("to")
+        if raw_from and raw_to:
             try:
-                day = _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                first = _date.fromisoformat(str(raw_from)[:10])
+                last = _date.fromisoformat(str(raw_to)[:10])
             except ValueError:
-                day = None
-        if day is None:
-            m = _re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
-            if m:
-                try:
-                    day = _date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-                except ValueError:
-                    day = None
+                first = last = None
+            if first is not None and last is not None and first <= last:
+                hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
+                hour = hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR
+                start, _ = production_day_window(first, hour)
+                _, end = production_day_window(last, hour)
+                return start, end
     if day is None:
         raise ScanClarify("missing_period")
     hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
     return production_day_window(day, hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR)
+
+
+def _cum_doi_tuong(plan):
+    """Object phrases the LLM extracted: khung.doi_tuong nguyen_van items
+    (or a plain plan['doi_tuong'] list). Order kept, duplicates dropped."""
+    out = []
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
+        for item in src or []:
+            value = item.get("nguyen_van") if isinstance(item, dict) else item
+            value = str(value or "").strip()
+            if value and value not in out:
+                out.append(value)
+    return out
 
 
 
@@ -244,31 +263,51 @@ async def chay(plan, index_loader=None):
     """Entry point mirroring dem_serial_service.chay: plan -> {chat_text, rows, result}.
 
     plan = {"filters": {"factoryCode"}, "args": {...}, "text": ..., "locale": ...}.
-    Node identification: args["node_code"] when given, otherwise an exact node
-    code token in the text, resolved against the warehouse KG index of the
-    factory (FAC01 / DJVN1 stay separate even when a code exists in both).
+    Node identification: args["node_code"] (or equipmentCode / equipment)
+    when given, otherwise the ticket frame object phrases
+    (khung.doi_tuong nguyen_van), resolved against the warehouse KG index
+    of the factory (FAC01 / DJVN1 stay separate even when a code exists in
+    both). The question text is never scanned for a date or a node code.
     Raises ScanClarify when the period or the node cannot be pinned down.
     """
     filters = plan.get("filters") or {}
     factory = str(filters.get("factoryCode") or "").strip().upper()
     args = plan.get("args") or {}
-    text = str(plan.get("text") or "")
     locale = plan.get("locale") or "vi"
-    t0, t1 = _period_from_args(args, text)
+    t0, t1 = _period_from_args(args)
     if index_loader is None:
         index_loader = dw_reader.kg_index
     try:
         index = await _call(index_loader, factory)
     except dw_reader.DwUnavailable:
         raise ScanClarify("warehouse_unavailable")
-    code = str(args.get("node_code") or "").strip()
+    code = str(args.get("node_code") or args.get("equipmentCode") or args.get("equipment") or "").strip()
     # E46/E47/E50: node resolution goes through the shared KG resolver only.
     from app.planner import kg_station_resolver as _kg
     _lang_sc = _lang(locale)
     _wanted = _NODE_TYPE_MAP.get(str(args.get("node_type") or "").strip())
-    _res = _kg.resolve(index, text, node_code=code or None,
-                       line_code=str(args.get("line") or "").strip() or None,
-                       only_machine=(_wanted == "equipment_id"))
+    _line = str(args.get("line") or "").strip() or None
+    _only_machine = (_wanted == "equipment_id")
+    _res = None
+    if code:
+        _res = _kg.resolve(index, "", node_code=code, line_code=_line,
+                           only_machine=_only_machine)
+    else:
+        _suggest = None
+        for _phrase in _cum_doi_tuong(plan):
+            _cand = _kg.resolve(index, _phrase, line_code=_line,
+                                only_machine=_only_machine)
+            if _cand["status"] in ("single", "grouped", "stations_only"):
+                _res = _cand
+                break
+            if _cand["status"] == "ambiguous":
+                raise ScanClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", _lang_sc, typed=_cand["query"],
+                                                                     options=", ".join(_kg.describe(n) for n in _cand["nodes"][:5])))
+            if _cand["status"] == "suggest" and _suggest is None:
+                _suggest = _cand
+        if _res is None:
+            _res = _suggest or {"status": "not_found", "nodes": [], "stations": [],
+                                 "equipment": [], "suggestions": [], "parent": None, "query": ""}
     if _res["status"] == "suggest":
         raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
                                                          suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))

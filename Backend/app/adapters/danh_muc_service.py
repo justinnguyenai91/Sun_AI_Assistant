@@ -21,8 +21,10 @@ phrases (``khung.doi_tuong``) and the ``parent`` / ``list`` args of
 the danh_muc contract. The question text is never tokenised or
 resolved in that mode, so an ordinary word of the question cannot
 pose as a node name, and a listing question with no object phrase
-lists by ``list`` level instead of asking back. A plan with no frame
-at all (direct legacy callers) keeps the older text resolution.
+lists by ``list`` level instead of asking back. E312: the same rule
+now holds for a plan with no frame at all — only its ticket object
+phrases (``plan['doi_tuong']``) name a node; with no phrase the
+answer lists the factory lines.
 """
 
 import re
@@ -58,38 +60,52 @@ def _ntype(node):
     return "equipment_id" if text == "equipment" else text
 
 
-def _code_tokens(index, text):
-    """Nodes whose code appears as a token of the text (codes come from the KG)."""
+def _code_tokens(index, phrases):
+    """Nodes whose code is named by a ticket object phrase (codes come from the KG)."""
     wanted = {}
     for node in (index or {}).get("nodes") or []:
         code = str(node.get("code") or "").strip()
         if code:
             wanted.setdefault(code.upper(), node)
     out = []
-    for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(text or "")):
-        node = wanted.get(token.upper())
-        if node is not None and node not in out:
-            out.append(node)
+    for phrase in phrases or []:
+        for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(phrase or "")):
+            node = wanted.get(token.upper())
+            if node is not None and node not in out:
+                out.append(node)
     return out
 
 
-def _named_node_asked(text, index):
-    """True when the text types a station/machine name the KG does not have.
+def _named_node_asked(phrases, index):
+    """True when a ticket object phrase types a station/machine name the KG lacks.
 
-    A typed name from extract_typed_name counts; so does any type marker
-    — except the factory phrase "nhà máy", whose "máy" is not a machine
-    marker at all. Strip that phrase from the ORIGINAL text (accents
-    intact, so the question word "mấy" still cannot pose as "máy")
-    and see whether a real marker remains."""
-    if _kg.extract_typed_name(text, index) is not None:
-        return True
-    if not _kg.has_type_marker(text):
-        return False
-    stripped = re.sub(r"\bnh[aàáảãạ]\s+m[aáàảãạ]y\b", " ", str(text or ""), count=1,
+    The ticket object phrases (khung.doi_tuong nguyen_van) are the only
+    source. A phrase that resolves in the KG is not asked about; a typed
+    name from extract_typed_name counts; so does any type marker — except
+    the factory phrase, whose "may" is not a machine marker at all. Strip
+    that phrase from the phrase (the pattern covers its accented forms)
+    and see whether a real marker remains. A list noun ("danh muc",
+    "danh sach") has no marker and is not a named node; no phrase at all
+    means nothing was named.
+    """
+    phrases = [str(p or "").strip() for p in (phrases or []) if str(p or "").strip()]
+    for phrase in phrases:
+        if _code_tokens(index, [phrase]):
+            continue
+        if _kg.resolve(index, phrase)["status"] in ("single", "grouped", "ambiguous"):
+            continue
+        if _kg.extract_typed_name(phrase, index) is not None:
+            return True
+        if not _kg.has_type_marker(phrase):
+            continue
+        stripped = re.sub(r"\bnh[\u00e0\u00e1\u1ea3\u00e3\u1ea1]\s+m[\u00e1\u00e0\u1ea3\u00e3\u1ea1]y\b", " ", phrase, count=1,
                       flags=re.IGNORECASE)
-    if stripped != text:
-        return _kg.has_type_marker(stripped)
-    return True
+        if stripped != phrase:
+            if _kg.has_type_marker(stripped):
+                return True
+            continue
+        return True
+    return False
 
 
 def _row(kind, node, parent=None, line=None, machines=""):
@@ -287,7 +303,7 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
         raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
                                                        suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
     if res["status"] == "not_found":
-        if _named_node_asked(phrase, index) or _CODE_LIKE.search(phrase or ""):
+        if _named_node_asked([phrase], index) or _CODE_LIKE.search(phrase or ""):
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         return []
     nodes = list(res["nodes"])
@@ -301,22 +317,32 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
     return nodes
 
 
-def _answer_text(index, factory, args, text, lang):
-    """Legacy no-frame path: resolve the question text itself. Only
-    callers that supply no LLM frame reach this (see the module doc)."""
+def _answer_text(index, factory, args, phrases, lang):
+    """Legacy no-frame path: resolve only the ticket object phrases.
+
+    Only callers that supply no LLM frame reach this (see the module doc);
+    the question text itself is never read here — a node is named only by
+    an args code or by a doi_tuong phrase of the ticket, and no phrase at
+    all lists the factory lines.
+    """
     code = str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip()
     if code:
-        res = _kg.resolve(index, text, node_code=code)
+        res = _kg.resolve(index, phrases[0] if phrases else "", node_code=code)
     else:
-        coded = _code_tokens(index, text)
+        coded = _code_tokens(index, phrases)
         if coded:
             return _answer_nodes(index, coded, factory, lang)
-        res = _kg.resolve(index, text)
+        nodes = []
+        for phrase in phrases:
+            nodes.extend(_nodes_tu_cum(index, phrase, lang))
+        if nodes:
+            return _answer_nodes(index, nodes, factory, lang)
+        return _factory_lines(index, factory, lang)
     if res["status"] == "suggest":
         raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
                                                        suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
     if res["status"] == "not_found":
-        if code or _named_node_asked(text, index) or _CODE_LIKE.search(text or ""):
+        if code or _named_node_asked(phrases, index) or any(_CODE_LIKE.search(p or "") for p in phrases):
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         return _factory_lines(index, factory, lang)
     if res["status"] == "ambiguous":
@@ -419,7 +445,6 @@ async def chay(plan, index_loader=None):
     filters = plan.get("filters") or {}
     factory = str(filters.get("factoryCode") or "").strip().upper()
     args = plan.get("args") or {}
-    text = str(plan.get("text") or "")
     locale = plan.get("locale") or "vi"
     if not factory:
         raise DmClarify("missing_factory")
@@ -432,4 +457,4 @@ async def chay(plan, index_loader=None):
     lang = _lang(locale)
     if isinstance(plan.get("khung"), dict) or "doi_tuong" in plan:
         return _chay_theo_khung(plan, index, factory, args, lang)
-    return _answer_text(index, factory, args, text, lang)
+    return _answer_text(index, factory, args, _cum_doi_tuong(plan), lang)

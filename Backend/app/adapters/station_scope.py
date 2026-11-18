@@ -6,7 +6,7 @@ thin adapter-side bridge for the two tools whose station is optional:
 
 - find the signal in the plan (an equipment value the planner already
 extracted, or a may / tram / machine / station phrase followed by a name
-or code in the question text);
+or a ticket frame object phrase);
 - resolve it against the factory KG index;
 - return a scope (station / equipment / process codes to filter rows by),
 a clarify outcome (near name / several matches / not in the catalogue),
@@ -26,10 +26,9 @@ from app.ai import khung_tra_loi as ktl
 from app.planner import kg_station_resolver as kg
 
 # No marker word list, no stop-word list and no name regex live here.
-# Reading a station / machine name out of question text belongs to the
-# shared resolver (kg_station_resolver.extract_typed_name), whose marker
-# words come from the ontology and whose name boundary is decided by the
-# KG itself. This module only ever reads the plan.
+# A station / machine name is resolved by the shared resolver
+# (kg_station_resolver.resolve) from a ticket frame object phrase;
+# the question text is never scanned. This module only ever reads the plan.
 
 
 def _lang(locale: Any) -> str:
@@ -37,14 +36,28 @@ def _lang(locale: Any) -> str:
     return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
 
 
+def _cum_doi_tuong(plan: Dict[str, Any]):
+    """Object phrases the LLM extracted: khung.doi_tuong nguyen_van items
+    (or a plain plan['doi_tuong'] list). Order kept, duplicates dropped."""
+    out = []
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
+        for item in src or []:
+            value = item.get("nguyen_van") if isinstance(item, dict) else item
+            value = str(value or "").strip()
+            if value and value not in out:
+                out.append(value)
+    return out
+
+
 def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
     """(typed value, explicit) from the plan, or None.
 
     Only the plan speaks here: the equipment / equipmentCode filter
     and the equipment / node_code arguments, which the planner / LLM
-    set. Reading a station name out of the question text belongs to
-    the shared resolver (kg_station_resolver.extract_typed_name); this
-    module never does it. A non-dict ``filters`` / ``args`` (the B57
+    set, plus the ticket frame object phrases (see resolve_for_plan).
+    This module never reads a station name out of the question text.
+    A non-dict ``filters`` / ``args`` (the B57
     case, where ``filters`` may be a list or a string) is treated as
     no station signal instead of raising.
     """
@@ -105,17 +118,15 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
 async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Optional[Dict[str, Any]]:
     """Resolve the station signal of one adapter plan, or None.
 
-    The plan signal first; else the typed name in the question text,
-    read by the shared resolver against the factory KG index (loaded
-    once here and handed to resolve_scope already loaded). A non-dict
-    ``filters`` (B57) is treated as empty, never read with ``.get``.
-    A warehouse failure fails open to None; other errors propagate.
-    T6: the index is loaded only when the text types a station /
-    machine name after a type marker (kg.has_type_marker, the
-    no-index half of extract_typed_name, markers from the ontology).
-    No marker -> None without touching the warehouse, so a
-    station-less warehouse question (B09d3, BAI 54) never pays for a
-    KG index it cannot use.
+    The plan signal first; else the ticket frame object phrases
+    (khung.doi_tuong nguyen_van), read by the shared resolver against
+    the factory KG index (loaded once here and handed to resolve_scope
+    already loaded). A non-dict ``filters`` (B57) is treated as empty,
+    never read with ``.get``. A warehouse failure fails open to None;
+    other errors propagate. T6: the index is loaded only when the
+    ticket names an object phrase, so a station-less question (B09d3,
+    BAI 54) never pays for a KG index it cannot use. The question text
+    is never scanned for a station / machine name.
     """
     filters = plan.get("filters")
     if not isinstance(filters, dict):
@@ -127,13 +138,8 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
     line_code = str(filters.get("lineCode") or "").strip() or None
     found = station_query(plan)
     if found is None:
-        text = str(plan.get("raw_query") or plan.get("text") or "")
-        if not text.strip():
-            return None
-        # T6: no type marker, no index load. The marker scan needs no
-        # index, and without a marker (or with the marker last, so no
-        # name can follow) extract_typed_name cannot return a name.
-        if not kg.has_type_marker(text):
+        phrases = _cum_doi_tuong(plan)
+        if not phrases:
             return None
         loader = index_loader or dw_reader.kg_index
         try:
@@ -141,12 +147,12 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
             index = await loaded if asyncio.iscoroutine(loaded) else loaded
         except dw_reader.DwUnavailable:
             return None
-        found = kg.extract_typed_name(text, index)
-        if found is None:
-            return None
-        query, explicit = found
-        return await resolve_scope(factory, query, explicit, line_code=line_code,
-                                   locale=locale, index=index)
+        for phrase in phrases:
+            scope = await resolve_scope(factory, phrase, True, line_code=line_code,
+                                        locale=locale, index=index)
+            if scope is not None:
+                return scope
+        return None
     query, explicit = found
     return await resolve_scope(factory, query, explicit, line_code=line_code,
                                index_loader=index_loader, locale=locale)
