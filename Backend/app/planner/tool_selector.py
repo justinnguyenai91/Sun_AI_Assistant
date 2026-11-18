@@ -4293,7 +4293,8 @@ def _chieu_top(user_input: Any) -> tuple:
     Dung chung cho _top_order_by (duong schema) va semantic_resolver (duong regex) de hai duong doc chieu nhu nhau."""
     import unicodedata
 
-    from ..ai.chi_ra_top import _KHONG_RONG, _PHU_DINH, _chuan
+    from ..ai.chi_ra_top import _KHONG_RONG, _chuan
+    from ..ai.phep_tinh import _PHU_DINH
 
     raw = str(user_input or "")
     s = _chuan(raw)
