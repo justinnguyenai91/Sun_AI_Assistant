@@ -158,7 +158,10 @@ class Env:
             # an ask-back is returned as a result dict instead of escaping.
             a = {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-19"}
             a.update(args or {})
-            plan = {"filters": {"factoryCode": "TMS"}, "args": a, "text": CAU, "locale": "vi"}
+            # E300 (E312): the ticket frame carries the machine the question
+            # names; the service never reads it from the text.
+            plan = {"filters": {"factoryCode": "TMS"}, "args": a, "text": CAU, "locale": "vi",
+                    "khung": {"doi_tuong": [{"nguyen_van": "airleak test 1", "loai": "may"}]}} 
             from app.adapters import auth_plan as _ap
             khai = _ap.nguoi_hoi({"mes_token": token})
             with khai:
@@ -214,11 +217,13 @@ install11, restore11, ask11 = NS["install"], NS["restore"], NS["ask"]
 TestClient11, appmod11 = NS["TestClient"], NS["appmod"]
 # E300 (V2): the ticket also carries the window as a frame with explicit
 # hours (the service no longer reads the window from the question text).
+# E300 (E312): the ticket also carries the machine the question names.
 DS_DETAIL = fs.data("dem_serial", {"detail": True}, period={
     "kieu": "trong_ngay", "nguyen_van": "tu luc 19h04 den 20h04",
     "ngay": {"vi_tri": "nay"},
     "bat_dau": "gio", "gio_bat_dau_nguyen_van": "19h04",
-    "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "20h04"})
+    "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "20h04"},
+    doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}])
 MES11 = {"goi": 0}
 DATA11 = [row("2026-10-19T12:10:00Z", serial="S1"), row("2026-10-19T12:20:00Z", serial="S2"),
           row("2026-10-19T12:15:00Z", serial="S1")]

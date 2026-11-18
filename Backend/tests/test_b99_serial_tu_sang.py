@@ -151,8 +151,11 @@ class Env:
         gio_vn.bay_gio = lambda now=None: self.now if now is None else goc(now)
         # cache _fetch_all that bi thay nen khong can xoa; cache cua svc._cache khong dung toi
         try:
+            # E300 (E312): the ticket frame carries the machine the question
+            # names; the service never reads it from the text.
             plan = {"filters": {"factoryCode": fac}, "args": args, "text": text, "locale": locale,
-                    "auth": {"mes_token": "tok-gia"}}
+                    "auth": {"mes_token": "tok-gia"},
+                    "khung": {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}]}} 
             # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze) -> khai dich vu, token
             # trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:

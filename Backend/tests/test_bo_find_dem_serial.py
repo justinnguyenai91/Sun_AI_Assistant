@@ -146,7 +146,9 @@ class Env:
         try:
             plan = {"filters": {"factoryCode": "TMS"}, "args": args or {}, "text": text, "locale": "vi"}
             if khung is not None:
-                plan["khung"] = khung
+                # E300 (E312): the ticket frame carries the machine the
+                # question names; the service never reads it from the text.
+                plan["khung"] = dict(khung, doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}])
             from app.adapters import auth_plan as _ap
             with _ap.nguoi_hoi({"mes_token": token}):
                 try:
