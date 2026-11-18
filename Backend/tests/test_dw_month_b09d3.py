@@ -12,8 +12,8 @@ Chay OeeService.execute THAT; chi thay mes_gateway.request (kiem token + duong A
   (c) duong kho: 0 luot MES du lieu, 1 luot kiem token, ma goc, cot ra nhu API, loss_count = so doan that,
       work=0 -> availability None, ghi chu scope + khoang ngay + ban sao + so doan loai; DJVN ca rieng; vat nam
   (d) duong API: khong token / token rong / MES TEST / tat DW / token bi tu choi / thang mo / vat thang mo /
-      from-to rong / from > to / nhom ca / cong doan / view oee / kho rong / kho thieu thang (dung, lich) / kho loi /
-      NaN / phut am
+      from-to rong / from > to / nhom ca / view oee / kho rong / kho thieu thang (dung, lich) / kho loi /
+      NaN / phut am; nhom theo cong doan -> hoi lai loai loss (E312, GS E561): cong doan khong phai may/line
   (e) bao chung K11..K15 tren kho THAT (docker exec sun_dw, sun_reader, chi doc): rows that qua _view_loss_* ra
       dung so; dot bien SQL tren kho that ra so khac. Khong co docker / sun_dw -> BO QUA phan (e).
 Chay:  python tests/test_dw_month_b09d3.py   (tu thu muc Backend). Khong goi Groq / MES.
@@ -67,6 +67,7 @@ env()
 from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
 from app.dw import gio_vn  # noqa: E402  (B61: 'hom nay' cua app la ngay VN)
 from app.adapters import oee_service as oe  # noqa: E402
+from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 
 fails = 0
@@ -350,7 +351,7 @@ def case_dw_path():
           "dừng line (sản xuất)" in vi and "Đã loại 0 đoạn dừng" in vi)
 
     # Nhom theo thang (line + month) van doc kho
-    p = oplan("loss_line", ["month"])
+    p = oplan("loss_line", ["line", "month"])
     rows, _c, fetches, _l, _n = run(p)
     check("(c) line theo thang -> kho, khoa month 2026-08 %r" % (rows,),
           p.get("dw_source") == "sun_core" and not fetches and isinstance(rows, list)
@@ -421,7 +422,19 @@ def case_api_paths():
           type(rows).__name__ == "ThieuNhaMay" and not checks and not fetches and not lcalls)
     api("nhom theo ca (may)", oplan(gb=["equipment", "shift"]), expect_checks=0, expect_db=False)
     api("nhom theo ca (line)", oplan("loss_line", ["line", "shift"]), expect_checks=0, expect_db=False)
-    api("nhom theo cong doan", oplan("loss_line", ["process"]), expect_checks=0, expect_db=False)
+    rows, checks, fetches, lcalls, notes = run(oplan("loss_line", ["process"]))
+    check("(d) nhom theo cong doan -> hoi lai loai loss (CauLoi oee_hoi_loai_loss) %r"
+          % (type(rows).__name__,),
+          isinstance(rows, ktl.CauLoi)
+          and rows.vi == ktl.cau("oee_hoi_loai_loss", "vi")
+          and rows.en == ktl.cau("oee_hoi_loai_loss", "en")
+          and rows.ko == ktl.cau("oee_hoi_loai_loss", "ko"))
+    check("(d) nhom theo cong doan -> 0 luot MES du lieu, 0 doc kho",
+          not fetches and not lcalls)
+    check("(d) nhom theo cong doan -> 0 luot kiem token (hoi lai truoc khi lay du lieu)",
+          not checks)
+    check("(d) nhom theo cong doan -> khong ghi chu (cau hoi lai nam trong CauLoi)",
+          not notes)
     api("nhom la (model)", oplan("loss_line", ["line", "model"]), expect_checks=0, expect_db=False)
     # B09d4: view oee co cong kho rieng (kiem token 1 lan); kho gia o day khong co dong OEE -> API, khong doc dung
     api("view oee (B09d4, kho OEE rong)", oplan("oee", "line", raw="OEE line"), expect_checks=1, expect_db=False)
