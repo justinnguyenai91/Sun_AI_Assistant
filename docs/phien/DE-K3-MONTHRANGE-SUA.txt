@@ -1,0 +1,13 @@
+KHOAN-K3-MONTHRANGE-SUA (M1) — GS E534 K3. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay).
+DO SAN (tang 1 cay gop dot 10): test_b64_8_tester grep 'monthrange con o planner/kieu_thoi_gian.py:797' (`return date(nam, thang, calendar.monthrange(nam, thang)[1])`) va 'planner/semantic_resolver.py:33' (`_t.day == _hint_calendar.monthrange(...)[1]`). B64-8 (ranh gio VN/UTC): moi cho tu tinh bien thang phai qua hub chung, chi vai cho co ten duoc mien.
+SUA: 2 cho tren dung hub ngay CHUNG da co (doc test_b64_8_tester de biet danh sach mien + ham hub duoc chap nhan — vd cach 'ngay 1 thang sau lui 1 ngay' cua gio_vn / moc_noi_tai.py:477); KHONG them file vao danh sach mien, KHONG sua test b64_8. Ket qua ngay phai giong het (thang 2 nam nhuan / khong nhuan, thang 12, thang 30/31 ngay).
+TEST: chay test_b64_8_tester + test_b64_8* (goc do -> patch het do monthrange; dong .today() tool_selector:2543 da sua o vong E4 cua ban, neu con tren goc thi ghi). Them ca (file test moi nho hoac trong test san cua ban) so ngay cuoi thang cu/moi cho 2000-02, 2026-02, 2028-02, 2026-04, 2026-12.
+GUARD (goc vs patch, chay le, ghi so): test_ngay_tuan, test_pr_s2_deterministic, test_rv_32_G1_L2, test_b64_5_tuan_ky, test_1b_open_period_cut, test_bo_find_semantic, test_thoi_gian_chung*, test_b64_2*, test_b61*, test_pr_prompt_build — phai GIONG goc (cac bo nay dang co loi rieng cua cum K6, khong sua o day).
+DOT BIEN: tra monthrange o 1 cho -> b64_8 do; lech 1 ngay ham thay -> ca ngay cuoi thang do.
+FILE SO HUU (ca file, E475): Backend/app/planner/kieu_thoi_gian.py, Backend/app/planner/semantic_resolver.py (+ file test moi). KHONG cham app.py/tool_selector.py/dinh_tuyen.py, dw_reader.py, mes_api_adapter.py, test b64_8. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 3000 ky tu: file:dong truoc/sau; ham hub da dung; guard (goc/patch); dot bien; CAN-S2. Nop patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
