@@ -345,9 +345,10 @@ check("sentence_kind budget is 3245 (GS E239 for R2.10, supersedes GS E126 3176)
 # GS E372/E395: 2544 -> 2979 (R3.8); M3 R3.9 (no station) -> 3204; GS E514
 # keeps the 3204 parameters ceiling on the dot-10 merged tree. This third copy
 # reads the budget from prompt_spec.yaml, the same source as the build/lint pins.
+# KHOAN-E312-SAP-XEP-M4B-V1 (GS E567): 3204 -> 3539, R3.10 negated-direction rule.
 _par_v4 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "parameters"][0]
-check("V4 parameters budget is 3204 (GS E514, supersedes 2979/2544)",
-      _par_v4.get("budget_chars") == 3204, str(_par_v4.get("budget_chars")))
+check("V4 parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4B-V1 GS E567, supersedes 3204)",
+      _par_v4.get("budget_chars") == 3539, str(_par_v4.get("budget_chars")))
 # V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
 # the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
 # what it is is a data question about that object, not an H41 challenge. The
