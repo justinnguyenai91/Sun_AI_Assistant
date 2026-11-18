@@ -11,8 +11,10 @@ class DecisionEngine:
     """
 
     def decide(self, semantic_plan: Dict[str, Any]) -> Dict[str, Any]:
+        # E312: raw_query is carried through to the execution plan only
+        # (composite adapters read it); decide never derives entity, action
+        # or group_by from the question text.
         raw_query = semantic_plan.get("raw_query") or ""
-        raw_lc = str(raw_query).lower()
         params = dict(semantic_plan.get("params") or {})
 
         registry = get_registry()
@@ -60,53 +62,44 @@ class DecisionEngine:
         # -----------------------------
         # Canonicalize entity and action
         # -----------------------------
-        # LLM entity can be wrong (e.g., "date"); use combined text + fallback to metrics.
-        # Tu ngu NGUOI DUNG viet phai thang phan doan cua LLM: intent parser tung
-        # doan entity='san luong' cho cau "nhap kho ..." -> ghep chuoi lai lam
-        # "san luong" khop truoc va tra ve du lieu san xuat thay vi nhap kho.
-        # Resolver da chot entity theo tu uu tien trong LOI GOC nguoi dung (vd.
-        # "thoi gian van hanh" -> oee) thi khong doan lai tu cau da viet lai.
+        # E312: the entity comes from the plan's own entity field only. The
+        # resolver / selector already settled it (priority words in the
+        # original question included); re-deriving it here from the raw or
+        # rewritten text let the wording override that verdict. The field
+        # can still be wrong (e.g. "date"), so it is canonicalized on its
+        # own text, then accepted verbatim when it is a known entity name
+        # (a canonical name need not match its own synonym pattern:
+        # 'loss_time' has an underscore, its pattern is "loss time"), and
+        # finally the metric inference below remains as the fallback.
         if semantic_plan.get("entity_locked") and semantic_plan.get("entity"):
             entity = str(semantic_plan["entity"])
         else:
-            entity = registry.canonical_entity(str(raw_query), fallback=None)
-        if not entity:
-            entity_text = f"{semantic_plan.get('entity') or ''} {raw_query}".strip()
-            entity = registry.canonical_entity(entity_text, fallback=None)
-        if not entity:
-            # Ten chinh tac khong tu khop mau tu ngu cua chinh no ('loss_time' co
-            # gach duoi, mau la "loss time") -> chu de ke thua tu ngu canh bi vut
-            # bo khi nguoi dung chi doi nha may. Nhan lai truc tiep theo danh sach.
             _se = str(semantic_plan.get("entity") or "").strip()
-            if _se in registry.known_entities():
+            entity = registry.canonical_entity(_se, fallback=None)
+            if not entity and _se in registry.known_entities():
                 entity = _se
         if not entity:
             entity = inferred_entity
 
-        # intent from upstream (LLM/parser) is treated as action-like.
-        # "unknown" la ket qua fallback, khong phai mot hanh dong: dung no lam
-        # action_text se nuot mat dong tu that ("liet ke" -> action query).
+        # E312: the action comes from the intent field alone, through the
+        # existing action mapping. "unknown" is a fallback marker, not an
+        # action: it keeps decide's own text-free default (statistic)
+        # instead of re-reading the verb from the question text, and no
+        # wording rule flips the field's verdict afterwards (the old
+        # statistic<->query flips read raw_query on the fallback path).
         _intent = str(semantic_plan.get("intent") or "").strip().lower()
-        action_text = raw_query if _intent in ("", "unknown", "fallback") else semantic_plan.get("intent")
-        action = registry.canonical_action(str(action_text), fallback="statistic")
+        if _intent in ("", "unknown", "fallback"):
+            action = "statistic"
+        else:
+            action = registry.canonical_action(_intent, fallback="statistic")
 
         # Map high-level report intent to statistic templates
         if action == "report":
             action = "statistic"
 
-        # Intent parser gan het cau hoi du lieu la "report" -> dong tu that trong cau
-        # ("chi tiet", "liet ke", "tung lenh") bi nuot mat va ket qua bi gop lai.
         # 1B: a selector plan (_from_schema) carries the LLM verdict (detail -> query, else statistic, group_by from
-        # args); the word rules below were for the old intent parser and must not flip that verdict.
+        # args).
         from_selector = bool(semantic_plan.get("_from_schema"))
-        if not from_selector and action == "statistic" and registry.matches_action(raw_query, "query"):
-            action = "query"
-
-        # Nguoc lai: intent parser (LLM) doan "list" cho tu viet tat no khong biet
-        # ("cho minh xem sl hom qua") -> do bang PO thay vi thong ke. Chi chap nhan
-        # action=query khi cau THUC SU co dong tu liet ke.
-        if not from_selector and action == "query" and not registry.matches_action(raw_query, "query"):
-            action = "statistic"
 
         # -----------------------------
         # Group-by from semantic params
@@ -120,8 +113,10 @@ class DecisionEngine:
             # nhom tu cau da viet lai.
             action = "query"
             group_by = None
-        elif not group_by and not from_selector:
-            group_by = registry.parse_group_by(raw_query)
+        # E312: no group_by field -> no grouping (None). Dimensions are
+        # never re-read from the question text: the resolver already put
+        # them in params, and a period word in the text (e.g. the month of
+        # the date phrase) is not a grouping dimension.
 
         # normalize group_by into None | str | list
         if isinstance(group_by, list):
