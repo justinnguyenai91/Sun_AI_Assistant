@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """KHOAN-K6-C2-GAN-DAY-SUA-V1 (M1 round 1): scope of the E483 +1 day.
 
-GS E541 Q2: E483 (+1 day) is the standard INSIDE the scope 'N units past
-or recent' ('N ngay/tuan/thang qua' / 'gan nhat'). Outside that scope the
-old behaviour holds: a plain month shift (31/3 back 1 month -> 28/2) and a
-bare calendar period ('thang truoc' = the whole last month, E473) get no +1.
-
-The scope is read from frame FIELDS, never from the raw phrase: the +1
-applies only when vi_tri == "truoc" proves a counted past span. Ky_lich
-counted spans reach _doi_gan_day with vi_tri carried through; a direct
-gan_day frame has no vi_tri field (ontology), so it keeps the old start.
+GS E541 Q2, clarified by GS E628 (KHOAN-E628-D10M-GAN-DAY-V2): E483
+(+1 day) is the standard for EVERY counted span 'N units past or
+recent' ('N ngay/tuan/thang qua' / 'gan nhat'). A direct gan_day frame
+is itself that counted scope (the ontology examples for gan_day are
+all 'N ... past / last N'), so it gets the +1 with or without a vi_tri
+field; a ky_lich counted span reaches _doi_gan_day through the
+_la_khoang_dem bridge and gets the same result. Outside the counted
+scope there is no +1: a bare calendar period ('thang truoc' = the
+whole last month, E473) and a counted day span (today counted, E472
+#2) keep their own rules.
 
 Companion fix in the same round: a ngay_ten frame naming today ('hom nay'
 / 'today' / the Korean today word, vi_tri nay) resolves to today itself
@@ -20,7 +21,8 @@ expectations. No find() call, no LLM, no MES, no DB, no network.
 
 Reference day D = 2026-10-13 (Tuesday). Groups: A) E483 +1 in scope
 (vi/en/ko counted spans); B) bare last month, whole period, no +1;
-C) direct gan_day month shift, old behaviour (vi_tri gate); D) ngay_ten
+C) direct gan_day frames are the counted scope too (E300 GS E541 Q2:
+direct gan_day frame is the counted N-units scope); D) ngay_ten
 today in vi/en/ko, plus a yesterday control that must still ask back.
 
 Run: cd Backend && python3 tests/test_k6_c2_recent_scope.py
@@ -53,9 +55,8 @@ WEEK_7 = ("2026-08-26", "2026-10-13")   # today minus 7 weeks + 1 day (E483)
 MONTHS_7 = ("2026-03-14", "2026-10-13")  # shift 7 months (03-13) + 1 day
 LAST_MONTH = ("2026-09-01", "2026-09-30")  # whole last month (E473)
 TODAY = ("2026-10-13", "2026-10-13")
-SHIFT_1M = ("2026-02-28", "2026-03-31")  # 31/3 back 1 month, clamped, no +1
-WEEKS_2_OLD = ("2026-09-29", "2026-10-13")  # today-14, no +1 (out of scope)
-WEEKS_2_NEW = ("2026-09-30", "2026-10-13")  # today-13, +1 (vi_tri truoc)
+SHIFT_1M = ("2026-03-01", "2026-03-31")  # 31/3 back 1 month -> 28/2, +1 day (E483)
+WEEKS_2_NEW = ("2026-09-30", "2026-10-13")  # today-13, +1 (E483 counted scope)
 
 COUNTS = {"A": [0, 0], "B": [0, 0], "C": [0, 0], "D": [0, 0]}
 FAILURES = []
@@ -128,16 +129,17 @@ def main():
            "en whole last month")
     _check("B3 ko thang-truoc", "B", _calendar_frame(KO_LAST_MONTH, "thang"), LAST_MONTH,
            "ko whole last month")
-    # ---- Group C: direct gan_day without vi_tri keeps the old start ----
+    # ---- Group C: direct gan_day IS the counted N-units scope (E483) ----
     _check("C1 31/3 lui 1 thang", "C",
            _recent_frame("x", "thang", "1 thang"), SHIFT_1M,
-           "plain month shift, clamped, no +1", hom_nay=D31, now=NOW31)
+           "E300 GS E541 Q2: direct gan_day frame is the counted N-units scope",
+           hom_nay=D31, now=NOW31)
     _check("C2 gan_day 2 tuan khong vi_tri", "C",
-           _recent_frame("x", "tuan", "2 tuan"), WEEKS_2_OLD,
-           "no vi_tri: old back-N-weeks start")
+           _recent_frame("x", "tuan", "2 tuan"), WEEKS_2_NEW,
+           "E300 GS E541 Q2: direct gan_day frame is the counted N-units scope")
     _check("C3 gan_day 2 tuan vi_tri truoc", "C",
            _recent_frame("x", "tuan", "2 tuan", position="truoc"), WEEKS_2_NEW,
-           "vi_tri truoc proves the counted past scope: +1")
+           "same counted scope with vi_tri: same +1 result")
 
     # ---- Group D: ngay_ten naming today resolves to today ----
     _check("D1 hom-nay", "D", _named_day_frame("hom nay"), TODAY, "vi today")

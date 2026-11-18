@@ -83,7 +83,9 @@ check("bien qua nua dem 02:00 dau_ca -> HoiLai", is_hoilai(r), r)
 r = doi_moc({"kieu": "trong_ngay", "nguyen_van": "x", "ngay": {"a": {"b": {"c": [1, 2, {"d": None}]}}}, "bat_dau": "gio", "ket_thuc": "gio", "gio_bat_dau_nguyen_van": "8h", "gio_ket_thuc_nguyen_van": "10h"}, HOM_NAY, bg("10:30"), "san_xuat")
 check("bien rac long sau -> HoiLai", is_hoilai(r), r)
 r = doi_moc({"kieu": "gan_day", "nguyen_van": "x", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2026, 3, 31), bg("10:30", date(2026, 3, 31)), "san_xuat")
-check("bien 31/3 lui 1 thang -> 28/2", isinstance(r, dict) and r.get("from") == "2026-02-28" and r.get("to") == "2026-03-31", r)
+# E300 GS E541 Q2: direct gan_day frame is the counted N-units scope, so
+# E483 +1 day applies: 31/3 back 1 month clamps to 28/2, +1 day -> 01/3.
+check("bien 31/3 lui 1 thang -> 01/3", isinstance(r, dict) and r.get("from") == "2026-03-01" and r.get("to") == "2026-03-31", r)
 
 print("TONG: %d kiem, %d sai" % (total, fails))
 print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
