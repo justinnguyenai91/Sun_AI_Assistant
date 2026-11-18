@@ -2662,6 +2662,15 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     _yd = k.get("y_dinh")
     if isinstance(_yd, str) and _yd.strip():
         out["y_dinh"] = _yd.strip()
+    # E624: dims_mode rides the validated frame so reconcile_with_text
+    # can merge follow-up dimensions on the real path. Only the enum
+    # values read_dims_mode returns are carried; anything else leaves
+    # the key absent, exactly like the base behaviour.
+    from .follow_up_dims import read_dims_mode
+
+    _dims_mode = read_dims_mode(k)
+    if _dims_mode:
+        out["dims_mode"] = _dims_mode
     out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")

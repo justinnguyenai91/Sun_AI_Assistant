@@ -107,6 +107,14 @@ for name, sentence, follow_up, mode, requested, last_gb, want_gb, want_mode in C
             check(name + "-frame-gb", (frame.get("args") or {}).get("group_by"), requested)
     check(name, got, want_gb)
 
+# --- dims_mode key exists on the validated frame only for add/replace ---
+_dims_key_ok = True
+for _mode, _want_key in [("add", True), ("replace", True), ("", False), (None, False), ("merge", False)]:
+    _, _, _, _frame = run_path(VI_ADD, True, _mode, ["shift"], ["line"])
+    if ("dims_mode" in (_frame or {})) != _want_key:
+        _dims_key_ok = False
+check("dims-mode-key-only-add-replace", _dims_key_ok, True)
+
 # --- '' / missing / invalid mode behave exactly like the root --------
 # Same ticket with no dims_mode key at all must give the same group_by.
 for name, sentence, mode, requested in [
