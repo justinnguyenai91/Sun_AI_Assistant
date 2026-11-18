@@ -484,6 +484,51 @@ def phan_d():
     dec = body.get("decision") or {}
     check("D12 ngu canh thieu to + thieu nha may -> filters rong, khong bia (%s)" % dec.get("filters"),
           dec.get("filters") == {})
+    # D15. E530(3) huong (b): phien moi (history [], khong saved_ctx) hoi ve
+    # bang cu -> about_result ha xuong chat, khong filters, ca 3 ngon ngu.
+    for _q15 in ("giảm bao nhiêu?", "by how much did it drop?",
+                 "\uc5bc\ub9c8\ub098 \uc904\uc5c8\uc5b4\uc694?"):
+        code, body = ask(_q15, {"kind": "about_result"})
+        dec = body.get("decision") or {}
+        check("D15 phien moi %r -> chat, khong filters (%s %s)" % (_q15, dec.get("mode"), dec.get("filters")),
+              code == 200 and dec.get("mode") == "chat" and not dec.get("filters"))
+    # U1. Don vi table_on_screen, history rong + saved_ctx.
+    check("U1a [] -> {found False}", tr_mod.table_on_screen([]) == {"found": False})
+    check("U1b [] + saved_ctx -> None", tr_mod.table_on_screen([], dict(sv)) is None)
+    check("U1c [] + {} -> {found False}", tr_mod.table_on_screen([], {}) == {"found": False})
+    check("U1d [] + None -> {found False}", tr_mod.table_on_screen([], None) == {"found": False})
+    # U5/U6. History khong rong: hanh vi cu, saved_ctx khong doi.
+    _today = tr_mod.today_vn()
+    _data = {"question": "x", "answer": {"turn_record": {"question_type": "data", "rows": 5, "day": _today}}}
+    _chat = {"question": "y", "answer": {"turn_record": {"question_type": "chat", "day": _today}}}
+    check("U5 [data] + saved_ctx -> found",
+          (tr_mod.table_on_screen([_data], dict(sv)) or {}).get("found") is True)
+    check("U6 [data, chat] + saved_ctx -> {found False, last_kind chat}",
+          tr_mod.table_on_screen([_data, _chat], dict(sv)) == {"found": False, "last_kind": "chat"})
+    # U7-U9. E530(3) V6: _has_saved_ctx theo GIA TRI. Row phien moi THAT
+    # HINH (copy dung bo key get_context :575-593, gia tri rong, chi
+    # updated_at co gia tri) -> khong phai saved ctx.
+    _fresh = {"factory_code": None, "factory_codes": [], "last_time_from": None,
+              "last_time_to": None, "last_entity": None, "last_metrics": [],
+              "last_group_by": [], "line_codes": [], "model_codes": [],
+              "process_types": [], "nguong_gia_dinh": {}, "last_scope_frame": {},
+              "updated_at": "2026-11-18T01:00:00"}
+    check("U7 [] + row phien moi -> {found False}",
+          tr_mod.table_on_screen([], dict(_fresh)) == {"found": False})
+    check("U8 [] + row co last_time_from -> None",
+          tr_mod.table_on_screen([], dict(_fresh, last_time_from="2026-08-01")) is None)
+    check("U8b [] + row co last_entity -> None",
+          tr_mod.table_on_screen([], dict(_fresh, last_entity="production")) is None)
+    check("U8c [] + row co line_codes -> None",
+          tr_mod.table_on_screen([], dict(_fresh, line_codes=["MO01"])) is None)
+    check("U9 [] + {} -> {found False}", tr_mod.table_on_screen([], {}) == {"found": False})
+    # D15 chay lai voi saved_ctx = row phien moi -> ha about_result xuong chat.
+    for _q15r in ("giảm bao nhiêu?", "by how much did it drop?",
+                  "\uc5bc\ub9c8\ub098 \uc904\uc5c8\uc5b4\uc694?"):
+        code, body = ask(_q15r, {"kind": "about_result"}, saved=dict(_fresh))
+        dec = body.get("decision") or {}
+        check("D15 row phien moi %r -> chat, khong filters (%s %s)" % (_q15r, dec.get("mode"), dec.get("filters")),
+              code == 200 and dec.get("mode") == "chat" and not dec.get("filters"))
 
 
 # ============================================================================ E. dot bien
