@@ -804,6 +804,15 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_
         return None
     gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    if ngay is None and thang is None and nam is None:
+        # KHOAN-K6-C2 (GS E541 Q2): a ngay_ten frame naming today ('hom
+        # nay' / 'today' / the Korean today word, vi_tri nay) is today
+        # itself. The word comes from the shared ngay_tuong_doi config
+        # table, the position from the frame field; hom_nay is the VN
+        # today the caller passes, never a fresh datetime.now().
+        if (str(frame.get("vi_tri") or "").strip() == "nay"
+                and relative_day_position(frame.get("nguyen_van")) == "nay"):
+            return hom_nay, hom_nay
     if ngay is None:
         # GS E508: the whole phrase is one period shifted by a relative
         # year ('thang nay nam truoc', 'quy 4 nam truoc'): layer 1 has
@@ -1665,6 +1674,12 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
                 return _ket_qua(rg[0], rg[1], "gan_day:%s" % don_vi, "khung")
         raise HoiLai("so_la")
     n = so[0]
+    # KHOAN-K6-C2 (GS E541 Q2): the E483 +1 day applies ONLY to a counted
+    # past/recent span, proved by the frame field vi_tri == "truoc"
+    # (ky_lich counted spans arrive here with it; a direct gan_day frame
+    # has no vi_tri field, e.g. a plain month shift). Outside that scope
+    # the old behaviour holds: back N units from today, no +1.
+    qua = str(tg.get("vi_tri") or "").strip() == "truoc"
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
         # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
@@ -1675,14 +1690,24 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
         return _ket_qua(hom_nay - timedelta(days=n - 1), hom_nay, "gan_day:ngay", "khung")
     if don_vi == "tuan":
         # GS E483: back N calendar weeks + 1 day, same as last_n_range.
-        return _ket_qua(hom_nay - timedelta(days=7 * n - 1), hom_nay, "gan_day:tuan", "khung")
+        # Outside the counted past/recent scope the old back-N-weeks
+        # start holds (today - 7 * n).
+        bat = hom_nay - timedelta(days=7 * n - 1) if qua else hom_nay - timedelta(days=7 * n)
+        return _ket_qua(bat, hom_nay, "gan_day:tuan", "khung")
     if don_vi == "thang":
         # GS E483: back N calendar months + 1 day; _shift_months clamps a
         # short month (31/3 back 1 month -> 28/2, +1 day -> 1/3).
-        return _ket_qua(time_expressions._shift_months(hom_nay, -n) + timedelta(days=1), hom_nay, "gan_day:thang", "khung")
+        # Outside the scope the clamped shift date itself starts the span.
+        bat = time_expressions._shift_months(hom_nay, -n)
+        if qua:
+            bat = bat + timedelta(days=1)
+        return _ket_qua(bat, hom_nay, "gan_day:thang", "khung")
     if don_vi == "nam":
         # GS E483, same path as thang: back N calendar years + 1 day.
-        return _ket_qua(time_expressions._shift_months(hom_nay, -12 * n) + timedelta(days=1), hom_nay, "gan_day:nam", "khung")
+        bat = time_expressions._shift_months(hom_nay, -12 * n)
+        if qua:
+            bat = bat + timedelta(days=1)
+        return _ket_qua(bat, hom_nay, "gan_day:nam", "khung")
     raise HoiLai("don_vi_la")
 
 
@@ -1757,8 +1782,12 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                         return HoiLai("tuong_lai")
                     return _ket_qua(_ngay, _ngay, "ky_lich", "khung")
             if _la_khoang_dem(thoi_gian):
+                # KHOAN-K6-C2: carry vi_tri through so _doi_gan_day can
+                # tell a counted past span (vi_tri truoc, E483 +1) from a
+                # plain shift. _la_khoang_dem already proved vi_tri truoc.
                 return _doi_gan_day({"kieu": "gan_day", "nguyen_van": thoi_gian.get("nguyen_van"),
-                                     "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van")},
+                                     "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van"),
+                                     "vi_tri": thoi_gian.get("vi_tri")},
                                     hom_nay, bg)
             if _phan_tuyet_doi(thoi_gian):
                 rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)
