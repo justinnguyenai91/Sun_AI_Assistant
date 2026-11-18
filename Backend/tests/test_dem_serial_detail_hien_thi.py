@@ -135,7 +135,14 @@ class Env:
         time_expressions.find = lambda t, today=None: {"from": "2026-10-19", "to": "2026-10-19", "key": "time_window",
                                                        "gio_tu": "19:04", "gio_den": "20:04"}
         try:
-            plan = {"filters": {"factoryCode": "TMS"}, "args": args or {}, "text": CAU, "locale": "vi"}
+            # E300: the window and the machine now arrive as a real ticket (args +
+            # khung.doi_tuong), not through the time_expressions.find stub (B4
+            # removed that fallback) or by scanning the question text (DEM-SERIAL
+            # removed that path). Expectations below are unchanged.
+            _args = {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-19"}
+            _args.update(args or {})
+            plan = {"filters": {"factoryCode": "TMS"}, "args": _args, "text": CAU, "locale": "vi",
+                    "khung": {"doi_tuong": [{"nguyen_van": "airleak test 1", "loai": "may"}]}}
             from app.adapters import auth_plan as _ap
             khai = _ap.nguoi_hoi({"mes_token": token})
             with khai:
@@ -344,7 +351,20 @@ def analyze(plan_data, data_rows, sid, saved=None):
         restore8()
 
 
-_code_c, _b_c = analyze(fs.data("dem_serial", {"detail": True}), _big, "dt-cut", {"factory_code": "FAC01"})
+# E300 (E312): the canned ticket carries the window as a trong_ngay frame
+# and the machine as khung.doi_tuong, like test_liet_ke_serial section 11;
+# the service no longer reads either from the question text.
+def _plan8(args):
+    return fs.data("dem_serial", args, period={
+        "kieu": "trong_ngay", "nguyen_van": "tu luc 19h04 den 20h04",
+        "ngay": {"vi_tri": "nay"},
+        "bat_dau": "gio", "gio_bat_dau_nguyen_van": "19h04",
+        "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "20h04"},
+        doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}])
+
+
+
+_code_c, _b_c = analyze(_plan8({"detail": True}), _big, "dt-cut", {"factory_code": "FAC01"})
 _pr_c = _b_c.get("planner_result") or {}
 check("8 /analyze cut: 200 + 1000 detail rows", _code_c == 200 and len(_pr_c.get("data") or []) == 1000,
       (_code_c, len(_pr_c.get("data") or [])))
@@ -358,16 +378,15 @@ check("8 /analyze cut: chat_text carries tk_bi_cat n=1000",
 _txt_c = str(_b_c.get("chat_text") or "")
 check("8 /analyze cut: chat_text frame header carries the counted date",
       "2026-10-19" in _txt_c or "19/10/2026" in _txt_c, _txt_c[:200])
-_code_u, _b_u = analyze(fs.data("dem_serial", {"detail": True}), DATA, "dt-uncut", {"factory_code": "FAC01"})
+_code_u, _b_u = analyze(_plan8({"detail": True}), DATA, "dt-uncut", {"factory_code": "FAC01"})
 _pr_u = _b_u.get("planner_result") or {}
 check("8 /analyze uncut detail: 2 rows, no truncated flag", _code_u == 200 and len(_pr_u.get("data") or []) == 2
       and "truncated_detail" not in _pr_u, (_code_u, _pr_u))
-_code_n, _b_n = analyze(fs.data("dem_serial", {}), DATA, "dt-nodetail", {"factory_code": "FAC01"})
+_code_n, _b_n = analyze(_plan8({}), DATA, "dt-nodetail", {"factory_code": "FAC01"})
 _pr_n = _b_n.get("planner_result") or {}
-# The canned plan carries no period, so the /analyze frame (and the summary
-# row's gio_tu/gio_den) follows the frame the question resolves to, not the
-# 19:04-20:04 window Env patches in — only the window-independent fields are
-# pinned here; the window itself is covered by the service-level checks.
+# The canned plan carries the trong_ngay period (19:04-20:04 today), so the
+# /analyze frame and the summary row's window follow it; the window itself is
+# also covered by the service-level checks in section 6.
 _row_n = (_pr_n.get("data") or [{}])[0] if isinstance(_pr_n.get("data"), list) else {}
 check("8 /analyze no detail: summary row only, no truncated flag",
       _code_n == 200 and len(_pr_n.get("data") or []) == 1 and _row_n.get("may") == "TMS-029-0001"

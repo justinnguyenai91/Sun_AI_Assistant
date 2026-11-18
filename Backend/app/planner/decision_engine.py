@@ -24,12 +24,6 @@ class DecisionEngine:
         # -----------------------------
         metrics = params.pop("metrics", None)
         frame_metrics = params.pop("_frame_metrics", None)
-        # KHOAN-3258-TANG1-V2: remember whether a frame verdict was given
-        # at all. Normalisation below collapses [] to None, but an empty
-        # frame (frame present, no metric asked) is a verdict too: the
-        # defect_percent default below must not fire for it, only when
-        # no frame was given (None, the semantic path).
-        frame_present = frame_metrics is not None
         if isinstance(metrics, str) and metrics.strip():
             metrics = [metrics.strip()]
         if not isinstance(metrics, list):
@@ -124,14 +118,15 @@ class DecisionEngine:
             group_by = _period_unit_group_by(entity, action, metrics, params)
 
         # -----------------------------
-        # Hoi LOI theo LINE/MODEL: template API quality.defect_rate.* tra ve ban ghi
-        # loi tho, roi bi gop bang bo gop "theo line" von danh cho lenh san xuat ->
-        # ra dung 1 dong rong. Duong tinh (metrics) join san luong dung va co
-        # defect_count + defect_percent, nen mac dinh dung duong do.
-        # Trieu chung: "thong ke loi thang 3/2026 theo line" -> bang trong,
-        # trong khi "loi thang 3/2026 theo line" -> 5 dong dung.
-        # Ty le loi khong dinh nghia duoc theo tung dang loi: san luong khong co
-        # chieu symptom. De nguyen se ra bang RONG thay vi top loi.
+        # E312-XOA (GS E589(b)): decide never invents a defect metric. A
+        # defect ticket that asked for no metric runs the plain defect-count
+        # template for its dimension; the rate (defect_percent, the computed
+        # production join) runs only when the ticket asked for it (its frame
+        # metrics, handled above). The old default that silently upgraded
+        # every by-line/model/process defect plan to defect_percent is
+        # removed. A rate is also undefined per symptom (production has no
+        # symptom dimension), so a percent/rate metric grouped by symptom
+        # is dropped to a plain defect count below.
         if entity == "defect" and metrics:
             _gb_sym = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
             if "symptom" in _gb_sym and any("percent" in str(m) or "rate" in str(m) for m in metrics):
@@ -165,21 +160,6 @@ class DecisionEngine:
             _lg3.getLogger(__name__).info(
                 "Dung may: bo metric %s, dung template loss time", metrics)
             metrics = None
-
-        # A frame that already named its metrics (frame_metrics, from the
-        # selector path) is a verdict: the defect_percent default below must
-        # not override it (a frame asking only defect_count stays one plain
-        # defect run, not a computed percent join). An empty frame is a
-        # verdict too. No frame verdict -> the default still applies, as
-        # on the semantic path.
-        if entity == "defect" and not metrics and not frame_present:
-            _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
-            # N9-B93C: the canonical dimension name is processType, not process.
-            if any(g in ("line", "model", "process", "processType") for g in _gb) and "symptom" not in _gb:
-                metrics = ["defect_percent"]
-                import logging
-                logging.getLogger(__name__).info(
-                    "Defect theo %s: dung metric defect_percent de join dung san luong", _gb)
 
         # Build execution plan (config-driven)
         # -----------------------------

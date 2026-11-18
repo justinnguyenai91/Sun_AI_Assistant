@@ -21,7 +21,6 @@ import test_dw_month_b09d2 as H  # noqa: E402  (boc lai sys.stdout utf-8)
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
 from app.adapters import mes_api_adapter as maa  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 from app.planner import tool_selector  # noqa: E402
 
 fails = 0
@@ -74,11 +73,8 @@ def case_scope():
 
 
 # ---------------------------------------------------------------- (2) tact qua planner that
-def _decide_semantic(q):
-    sp = SemanticResolver().resolve({"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}})
-    return DecisionEngine().decide(sp)
-
-
+# E300B: _decide_semantic retired with the deleted resolver; the schema path
+# below (hand-written tool plan -> to_semantic_plan) is the live one.
 def _decide_schema(q, group_by):
     tp = {"entity": "production", "args": {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31",
                                            "group_by": group_by}}
@@ -106,11 +102,9 @@ def case_tact():
     r = H.run(_as_dw_plan(ep), snap=SNAP)
     check("(2) schema '%s' -> kho (B09d4b kho co tact): %s" % (q, po_path(r)), po_path(r) == "kho")
 
-    ep = _decide_semantic(q + " TMS")
-    r = H.run(_as_dw_plan(ep, ep.get("template_id") or "prod.stat.month.line", ep.get("group_by") or "line"),
-              snap=SNAP)
-    check("(2) semantic '%s' (tid=%s) -> kho (B09d4b): %s" % (q, ep.get("template_id"), po_path(r)),
-          po_path(r) == "kho")
+    ep = _decide_schema(q + " TMS", ["line"])
+    r = H.run(_as_dw_plan(ep), snap=SNAP)
+    check("(2) schema '%s' -> kho (B09d4b): %s" % (q, po_path(r)), po_path(r) == "kho")
 
     p = H.splan("prod.stat.line", "line")
     p["metrics"] = ["takt_time"]
@@ -126,9 +120,9 @@ def case_tact():
     ep = _decide_schema("thống kê sản xuất theo line tháng 8/2026", ["line"])
     r = H.run(_as_dw_plan(ep), snap=SNAP)
     check("(2) cau thuong prod.stat.line thang dong -> kho: %s" % po_path(r), po_path(r) == "kho")
-    ep = _decide_semantic("thống kê sản xuất theo line tháng 8/2026 TMS xếp theo tact")
+    ep = _decide_schema("thống kê sản xuất theo line tháng 8/2026 TMS xếp theo tact", ["line"])
     r = H.run(_as_dw_plan(ep), snap=SNAP)
-    check("(2) 'xep theo tact' (order_by avgTactTime) -> kho (B09d4b): %s" % po_path(r), po_path(r) == "kho")
+    check("(2) 'xep theo tact' schema -> kho (B09d4b): %s" % po_path(r), po_path(r) == "kho")
 
 
 # ---------------------------------------------------------------- (3) do phu

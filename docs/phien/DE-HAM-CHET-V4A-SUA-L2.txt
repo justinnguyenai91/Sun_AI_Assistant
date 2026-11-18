@@ -1,0 +1,14 @@
+KHOAN-HAM-CHET-V4A-SUA (M3) — LUOT 2, SUA 0$ (GS E516/E521). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= goc luot 1 aae2c1d86aaa + commit V4A luot 1 cua ban 0bee00aa + de nay). KHONG lam lai luot 1.
+S2 CHAM LUOT 1 (doc, GS E519): noi dung 9 muc dung de; KHONG AP duoc nguyen trang vi chinh ban khai 2 bo ngoai so huu gay TypeError. GS E521 cho them 2 file.
+VIEC LUOT 2 (chi 2 file moi):
+- Backend/tests/test_e5_phieu.py: ca (16) va dong ~:161 goi route_chat_by_ticket(..., stock_only=True) -> bo doi so; (16) thanh ca 'factory differs -> demote' theo E509/E510 (ticket chat co factory khac bang -> ve data/planner) — kiem hanh vi song, KHONG ghim nhanh da xoa; (21) tuong tu. Comment 'HAM-CHET V4a (GS E516): stock_only removed, no production caller'.
+- Backend/tests/test_b70a_tester2.py: R1b goi _ly_do_chan_ca(..., None, False) -> bo False thua (chu ky moi). R2b do san (HONG 1/33 tren goc) GIU nguyen.
+KET QUA CAN: test_e5_phieu goc DAT 0/34 -> patch DAT (so ca giu hoac giai thich); test_b70a_tester2 goc HONG 1/33 (R2b) -> patch dung 1 SAI R2b.
+GUARD (luot 1 + 2 bo nay; goc = aae2c1d86aaa sach, patch = luot 1 + luot 2): test_dinh_tuyen_chung, test_e138r5a_chi_kho, test_b65_4d, test_b65_4c, test_b65_4e, test_b70a_ca, test_b70a_tester3, test_b70a_tester2, test_e5_phieu, test_e4_phieu, test_muse_q1, test_ruleonly_dem_serial, test_g2_kind_by_context, test_select_schema, test_pr_prompt_build, test_32r_acceptance, test_b65_4_tester. Ngoai ra grep TOAN Backend/tests cho stock_only, chi_kho=, _ly_do_chan_ca(, hoi_thong_tin, _HOI_THONG_TIN_RE, e3_chi_kho: moi cho con lai phai la comment/tombstone — neu con caller test khac -> CAN-S2 (khong sua ngoai so huu).
+DOT BIEN: goi stock_only=True tam trong test_e5_phieu -> TypeError bi bat; hoan nguyen.
+FILE SO HUU (ca file): 7 file luot 1 + Backend/tests/test_e5_phieu.py, Backend/tests/test_b70a_tester2.py (GS E521). KHONG: test_b53e234_ngu_canh, test_b65_4_tester, test_hieu_cau_thoi_gian (M2), test_b53b2_* (M4), domain_registry.py, ontology/tools/prompt_*. Ngoai danh sach -> DUNG, CAN-S2.
+NOP: 1 patch gop luot 1 + luot 2 tren aae2c1d86aaa (git format-patch aae2c1d86aaa..HEAD, 2 commit hoac 1). XONG.txt <= 4000 ky tu: thay doi luot 2, guard bang goc|patch, grep, dot bien, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -1,0 +1,12 @@
+KHOAN-G12-KY-VONG-SUA (M2) — vong SUA 0$, CHI FILE TEST (GS E300; GS-QUYET 18/11 02:22 G12-THONG-SO-KHOANH). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + AP G2-M2-DO-SUA + AP HAM-CHET-V1 + de nay).
+BOI CANH: test_b65_4d con HONG 3 ca G12: 2 ca G12a/b '/analyze san luong line CA01 tu 8:00-17:30' (ky vong cu: 'chua ho tro', 0 Groq) va G12c 'thong so may ep 3 hom nay'.
+LUAT S2 DA PHAN (A, GS E300 chi test): G12a/b — gate _ly_do_chan_ca dung (abstain chua_co_cong_cu:khung_gio, planner 0, MES 0). Groq=1 la DUNG thiet ke (1B one-brain: select LLM chay truoc gate; E320). Text theo template cau_khung_gio (nguon chung khung_tra_loi), KHONG ep chu 'chua ho tro'.
+VIEC: 1) Doi ky vong G12a/b: abstain ly do chua_co_cong_cu:khung_gio, planner 0, MES 0, Groq <= 1, text == render template cau_khung_gio (lay tu nguon chung, KHONG chep chuoi cung). Comment 'GS E300 (G12a/b): one-brain select runs before the gate (E320); reply from cau_khung_gio template'. 2) G12c GIU DO (san pham hong — vong THONG-SO rieng); KHONG sua cho xanh.
+TEST: test_b65_4d con dung 1 do (G12c). Guard goc vs patch giong het: test_b65_4c, test_b65_4e, test_e4_phieu, test_e5_phieu, test_dinh_tuyen_chung, test_1b56_one_brain_busy, test_select_schema.
+DOT BIEN: bo abstain (cho planner chay) -> G12a/b HONG; hoan nguyen (chi trong ban sao tam).
+FILE SO HUU (ca file): Backend/tests/test_b65_4d.py. KHONG: tools.yaml, tool_selector.py, app.py, khung_tra_loi. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt <= 3500 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh.

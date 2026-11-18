@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B64-1 tester vong 1 — ca co tinh lam hong. Mong doi TINH TAY bang calendar (doc lap voi _shift_months).
 
-Moi ngay ranh gioi x N thang/nam phai khop o 4 duong: te.find, SemanticResolver, QueryBuilder, adapter (template + PO).
+Moi ngay ranh gioi x N thang/nam phai khop o 4 duong: te.find, reconcile_with_text (khung), QueryBuilder, adapter (template + PO).
 Khong Groq / MES. Chay: python tests/test_b64_1_tester.py (tu Backend).
 """
 import asyncio
@@ -29,7 +29,6 @@ from app.dw import gio_vn  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402  # E301: dat khung_luot cho ca resolver phan_1
 from app.planner.query_builder import QueryBuilder  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -120,15 +119,50 @@ NGAY = [date(2026, 1, 31), date(2026, 2, 28), date(2028, 2, 29), date(2026, 3, 3
 NTHANG = (1, 2, 6, 12, 13, 24)
 
 
+def _live_range(text, frame=None, saved=None, entity="defect"):
+    # E300B (b): duong song thay SemanticResolver: khung (dau ra cua LLM,
+    # da kiem) -> reconcile_with_text cho args from/to; khong_co/khong_ro -> None.
+    if frame is None:
+        try:
+            _cur = ts._khung_luot.get()
+        except LookupError:
+            _cur = None
+        frame = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+    try:
+        _truoc = ts._khung_luot.get()
+    except LookupError:
+        _truoc = None
+    try:
+        ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
+        plan = {"kind": "data", "entity": entity, "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
+    finally:
+        ts._khung_luot.set(_truoc)
+    args = out.get("args") or {}
+    if args.get("from") and args.get("to"):
+        return {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return None
+
+
+def _khoang(f, t):
+    # Khung khoang tuyet doi tu mot khoang da biet (INPUT only, mau E301/B5).
+    def _ngay(s):
+        y, m, d = (int(x) for x in s.split("-"))
+        return {"kieu": "ngay_ten", "ngay_nguyen_van": str(d),
+                "thang_nguyen_van": str(m), "nam_nguyen_van": str(y)}
+    return {"kieu": "khoang", "tu": _ngay(f), "den": _ngay(t)}
+
+
 def phan_1():
-    R = SemanticResolver()
     qb = QueryBuilder()
     goc = gio_vn.hom_nay
     try:
         for today in NGAY:
             gio_vn.hom_nay = lambda now=None, t=today: t
             def tr_res(q):
-                return (R.resolve({"context": {}, "user_input": q}).get("params") or {}).get("time_range")
+                return _live_range(q)  # khung khoang da dat o ts._khung_luot phia tren
             def qq(tr):
                 r = qb._time_range_to_from_to(tr)
                 return (r["from"], r["to"]) if r else None
@@ -155,7 +189,7 @@ def phan_1():
                             "thang_nguyen_van": str(_tm), "nam_nguyen_van": str(_ty)}}})
                 r = tr_res("lỗi " + q)
                 ts._khung_luot.set(None)
-                check("resolver " + tag, isinstance(r, dict) and (r.get("from"), r.get("to")) == want, r)
+                check("live khung " + tag, isinstance(r, dict) and (r.get("from"), r.get("to")) == want, r)
                 check("qb " + tag, qq(tr) == want, qq(tr))
                 check("adapter template " + tag, adapter_template(tr) == want, adapter_template(tr))
                 check("adapter po " + tag, adapter_po(tr) == want, adapter_po(tr))
@@ -188,15 +222,14 @@ def phan_2():
 def phan_3():
     D = date(2026, 10, 13)
     SC = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30", "last_entity": "defect"}
-    R = SemanticResolver()
     goc = gio_vn.hom_nay
     gio_vn.hom_nay = lambda now=None: D
     try:
         for q in ("lỗi 6 tháng", "sản lượng 2 năm", "12 tháng", "6 months", "3개월", "LỖI 6 THÁNG", "6 thang",
                   "LOI 6 THANG", "6 THÁNG", "6 MONTHS", "3 YEARS", "2 NĂM", "lỗi 6 tháng của line 2"):
             check("(3) find None %r" % q, te.find(q, D) is None, te.find(q, D))
-            t = (R.resolve({"context": {}, "user_input": q}).get("params") or {}).get("time_range")
-            check("(3) resolver None %r" % q, t is None, t)
+            t = _live_range(q, {"kieu": "khong_ro", "nguyen_van": q})
+            check("(3) live None %r" % q, t is None, t)
             check("(3) app hoi ky co ctx cu %r" % q,
                   appmod._needs_period_question({"kind": "data", "entity": "defect",
                                                  "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}, SC) is True)

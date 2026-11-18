@@ -18,7 +18,6 @@ from app.planner import nhieu_line as nl  # noqa: E402
 import types  # noqa: E402
 NAP_GOC = nn.nap_danh_muc_line_pk
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
 
 fails = 0
@@ -341,7 +340,7 @@ class AdapterGia:
 
 def chay(text, rows, nhieu, tool="san_luong", args=None):
     ad = AdapterGia(rows)
-    p = Planner(SemanticResolver(), DecisionEngine(), ad)
+    p = Planner(None, DecisionEngine(), ad)
     data_notes.begin()
     a = {"from": "2026-10-01", "to": "2026-10-31", "group_by": ["line"]}
     a.update(args or {})

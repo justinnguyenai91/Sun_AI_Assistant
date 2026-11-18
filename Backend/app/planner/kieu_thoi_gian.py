@@ -331,6 +331,34 @@ def _ky_lich_range(don_vi: Any, vi_tri: Any, hom_nay: date) -> Optional[Tuple[da
     return None
 
 
+def _future_ky_lich_range(don_vi: Any, vi_tri: Any, hom_nay: date) -> Optional[Tuple[date, date]]:
+    """Range of a whole future calendar period (vi_tri sau/sau_nua).
+
+    The target period is the current period of a reference date shifted
+    forward by the same step (1 for sau, 2 for sau_nua), read with the
+    existing _ky_lich_range: shifting by one period and taking "nay"
+    yields the next period for every unit (day/week/month/quarter/year).
+    No new calendar arithmetic is introduced. Unknown unit or position
+    returns None, so the caller keeps its old ask-back.
+    """
+    step = {"sau": 1, "sau_nua": 2}.get(str(vi_tri or "").strip())
+    if step is None:
+        return None
+    if don_vi == "ngay":
+        ref = hom_nay + timedelta(days=step)
+    elif don_vi == "tuan":
+        ref = hom_nay + timedelta(weeks=step)
+    elif don_vi == "thang":
+        ref = time_expressions._shift_months(hom_nay, step)
+    elif don_vi == "quy":
+        ref = time_expressions._shift_months(hom_nay, 3 * step)
+    elif don_vi == "nam":
+        ref = time_expressions._shift_months(hom_nay, 12 * step)
+    else:
+        return None
+    return _ky_lich_range(don_vi, "nay", ref)
+
+
 
 def _thang_tu_ten(s: str) -> Optional[int]:
     cfg = _cau_hinh_gio()
@@ -1881,7 +1909,15 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             # KHOAN-NGAY-TUAN (GS E472 #5): a ky_lich period wholly after
             # today (vi_tri sau/sau_nua) is a future period: no data is
             # guessed, the existing HoiLai "tuong_lai" mechanism answers.
+            # KHOAN-K6-C7A (GS E552): the ask-back now carries the whole
+            # period span in tham_so, so the caller can name it (e.g.
+            # next year -> 2027-01-01..2027-12-31). Other HoiLai
+            # "tuong_lai" paths (an hour still ahead today, a weekday
+            # still ahead in its week) keep their old tham_so.
             if str(thoi_gian.get("vi_tri") or "").strip() in ("sau", "sau_nua"):
+                _rg = _future_ky_lich_range(thoi_gian.get("don_vi"), thoi_gian.get("vi_tri"), hom_nay)
+                if _rg is not None:
+                    return HoiLai("tuong_lai", **{"from": _rg[0].isoformat(), "to": _rg[1].isoformat()})
                 return HoiLai("tuong_lai")
             rg = _pham_vi_ky_lich(thoi_gian, hom_nay, cat, nam_thieu)
             if rg is None:

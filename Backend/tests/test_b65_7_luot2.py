@@ -458,13 +458,13 @@ def phan_e():
 
 # ============================================================================ F. grep gac
 def phan_f():
-    for f in ("app/app.py", "app/planner/semantic_resolver.py", "app/services/data_freshness.py",
+    # E300B: app/planner/semantic_resolver.py da xoa, bo khoi danh sach gac.
+    for f in ("app/app.py", "app/services/data_freshness.py",
               "app/planner/tool_selector.py"):
         s = open(os.path.join(BACKEND, f), encoding="utf-8").read()
         check("F1 %s: 0 vong re.findall [A-Z][A-Z0-9_]{1,15}" % f,
               not re.search(r"re\.findall\(r\"\[A-Z\]\[A-Z0-9_\]\{1,15\}", s))
     for f, ham in (("app/app.py", "def _first_factory_code"), ("app/app.py", "def _unknown_factory_in_text"),
-                   ("app/planner/semantic_resolver.py", "def _find_factory"),
                    ("app/services/data_freshness.py", "def factories_in"),
                    ("app/planner/tool_selector.py", "def _ten_nha_may_trong"), ("app/ca_nhan.py", "def _la_nha_may")):
         s = open(os.path.join(BACKEND, f), encoding="utf-8").read()

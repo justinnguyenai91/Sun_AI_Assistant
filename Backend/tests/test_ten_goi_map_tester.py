@@ -364,11 +364,11 @@ check("ten sau ky tu 500 khong bi bo qua im lang (%s)" % r, not rong(r), known=T
 check("tu loai xa hon 40 ky tu khong chon loai", mh(tim("công đoạn " + "a " * 25 + "shaft", "TMS")) == ["06S1", "10101-C02"])
 check("tu loai trong 40 ky tu van chon loai", tim("công đoạn   shaft", "TMS")["filters"] == {"processCode": "06S1"})
 # hai nha may trong cau: app.py dung _first_factory_code, resolver dung _find_factory — phai cung regex, cung "lay dau"
-rs_src = open(os.path.join(BACKEND, "app", "planner", "semantic_resolver.py"), encoding="utf-8").read()
-# B65-7 luot 2: ca hai qua MOT cua thuc_the.ten_nha_may_go (thay cho cung regex)
+# B65-7 luot 2: mot cua thuc_the.ten_nha_may_go (thay cho cung regex); E300B:
+# semantic_resolver.py da xoa nen chi kiem phia app.py con lai.
 _rx = "thuc_the.ten_nha_may_go("
 fn = src[src.index("def _first_factory_code"):src.index("def _keep_user_factory")]
-check("app._first_factory_code va resolver._find_factory cung mot cua", _rx in fn and _rx in rs_src)
+check("app._first_factory_code qua mot cua thuc_the.ten_nha_may_go", _rx in fn)
 check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in thuc_the.ten_nha_may_go" in fn)
 # reviewer B07b2 (b): bo lan doc phien thua — merge_context_with_request da dua factory_code cua phien vao
 # context.factoryCode (tests/test_ten_goi_map.py kiem). Kiem con (E138-R2): args.factory > context, KHONG
@@ -387,7 +387,7 @@ import logging  # noqa: E402
 from app.intent.llm_intent_parser import LLMIntentParser  # noqa: E402
 from app.planner import scope_filters as _sf  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+from app.planner import tool_selector as _ts  # noqa: E402
 
 _kfc = _sf.known_factory_codes
 _sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
@@ -403,9 +403,14 @@ try:
         r = tim(q, fac)
         req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)),
                "context": {"factoryCode": fac}}
+        # E312: Planner no longer recomputes the set key; pass it like app.py.
+        req["_ten_goi_bo"] = dict(r.get("bo") or {})
         if r["filters"]:
             req["_ten_goi"] = dict(r["filters"])
-        sp = SemanticResolver().resolve(req)
+        # E300B (b): duong song thay SemanticResolver: phieu schema thang 8/2026
+        # (dau ra cua LLM) -> to_semantic_plan, roi _merge_ten_goi nhu cu.
+        sp = _ts.to_semantic_plan({"kind": "data", "entity": "production", "tool": "san_luong",
+                                    "args": {"factory": fac, "from": "2026-08-01", "to": "2026-08-31"}}, q)
         Planner._merge_ten_goi(sp, req)
         fl = DecisionEngine().decide(sp).get("filters") or {}
         notes = [g[0] for g in r.get("ghi_chu") or []]
@@ -438,11 +443,15 @@ try:
         req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)), "context": {"factoryCode": fac}}
         if r["filters"]:
             req["_ten_goi"] = dict(r["filters"])
-        if mode == "app":
-            req["_ten_goi_bo"] = dict(r.get("bo") or {})
+        # E312: Planner no longer recomputes the set key from the sentence, so even
+        # the "direct" caller passes _ten_goi_bo the way app.py does. Same expectations.
+        req["_ten_goi_bo"] = dict(r.get("bo") or {})
         if bo_gia is not None:
             req["_ten_goi_bo"] = bo_gia
-        sp = SemanticResolver().resolve(req)
+        # E300B (b): duong song thay SemanticResolver: phieu schema thang 8/2026
+        # (dau ra cua LLM) -> to_semantic_plan, roi _merge_ten_goi nhu cu.
+        sp = _ts.to_semantic_plan({"kind": "data", "entity": "production", "tool": "san_luong",
+                                    "args": {"factory": fac, "from": "2026-08-01", "to": "2026-08-31"}}, q)
         Planner._merge_ten_goi(sp, req)
         fl = DecisionEngine().decide(sp).get("filters") or {}
         return r, fl, [n[0] for n in data_notes.snapshot()["notes"]]
@@ -514,7 +523,7 @@ check("reviewer o du lieu co khoang trang / chu thuong van khop nguyen ma", len(
 
 # Duong tool-schema: LLM dua model la TEN ("ROTOR BELL") du ten goi da biet ma 10101-R01. setdefault giu ten cua LLM ->
 # loc nguyen ma "ROTOR BELL" tren cot model -> bang RONG, khong ghi chu ("khong co du lieu" la sai).
-_P = Planner(SemanticResolver(), None, None)
+_P = Planner(None, None, None)
 _rows = [{"model": "10101-R01", "lineCode": "RA01", "totalActualQty": 10},
          {"model": "10101-R01-BTP", "lineCode": "RA01", "totalActualQty": 5}]
 logging.disable(logging.CRITICAL)

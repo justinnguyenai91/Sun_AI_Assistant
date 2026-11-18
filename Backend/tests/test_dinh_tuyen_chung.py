@@ -3,14 +3,14 @@
 
 A. dinh_tuyen thuan: kind hop le -> tuyen = kind, KHONG goi du_phong; None / kind la / JSON la -> du_phong;
    du_phong thieu / nem loi / tra rac -> tuyen None, khong nem loi; cau rong / ky tu dac biet / surrogate.
-   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E2/E3/E4/E5, moi muc co ly do + viec goc.
-B. chon=None: _dinh_tuyen_du_phong ra DUNG tuyen + nguon nhu ba cong regex cua 12273de (ban chep lai o day)
-   tren luoi cau x rewrite_meta x needs_rewriter_ok x strength.
+   gop_y chi khi about_result + cau khong hoi so. BANG_UU_TIEN co R0/E2/E4/E5, moi muc co ly do + viec goc.
+B. chon=None: GS E525/E312: raw-text branch removed — khong con du phong, tuyen None tren toan luoi
+   cau x rewrite_meta x needs_rewriter_ok x strength (ban cu ghim ba cong regex cua 12273de, da retire).
 C. E2 thu hep (tool_selector.select, Groq gia): select giu about_result khi ctx khong co history;
    ha chi o lop bang khi co history. _RULES co dong gop y / phan bien.
 D. Qua /analyze (Groq / planner / Redis gia): 3 tin 13/10 + "theo model thi sao?" (E1) + "cam on nhe" + chon None;
    select that bai -> 200 llm_busy / llm_unclear, tuyen chat, 0 planner; log [GopY]; intent.tuyen.
-E. Grep gac: regex cu chi trong ham du phong; khong con _names_data( trong tool_selector; duong song E5 la route_chat_by_ticket.
+E. Grep gac: GS E525 — ham du phong + regex cu da xoa khoi app.py; khong con _names_data( trong tool_selector; duong song E5 la route_chat_by_ticket.
 F. Luot 2: bo chon chay TRUOC cong tu khoa (T15 toi duoc bo chon; xa giao phien moi +1 luot select — dem in
    ra); select None / loi / timeout / khong khoa Groq -> 200 llm_busy, 0 planner; R0 (do moi B58v, hoi sau)
    truoc bo chon; B11b2v2(2) may chu / Sun loi; token MES chi cho tuyen data; H44=b answer_kind gop_y.
@@ -104,9 +104,10 @@ def phan_a():
                    (lambda c, n: {"tuyen": "planner"}, "tuyen la"), (lambda c, n: None, "None"), ("x", "khong goi duoc")):
         r = dt.dinh_tuyen("abc", None, None, f)
         check("A3 du phong %s -> tuyen None, khong nem loi" % ten, isinstance(r, dict) and r["tuyen"] is None)
+    # GS E525/E312: raw-text branch removed — no fallback is passed any more.
     for cau in ("", "   ", "???!!!", "\x00\x07", "\ud800abc", None, 123, "a" * 20000, "🙂🙂"):
         try:
-            r = dt.dinh_tuyen(cau, None, None, appmod._dinh_tuyen_du_phong)
+            r = dt.dinh_tuyen(cau, None, None, None)
             r2 = dt.dinh_tuyen(cau, {"kind": "about_result"}, None, None)
             check("A4 cau %r -> khong nem loi" % (str(cau)[:12],), r["tuyen"] in dt.TUYEN + (None,)
                   and r2["tuyen"] == "about_result")
@@ -114,7 +115,7 @@ def phan_a():
             check("A4 cau %r nem %s" % (str(cau)[:12], type(e).__name__), False)
     # ngu canh thieu khoa / None / sai kieu
     for nc in (None, {}, {"rewrite_meta": "x"}, {"rewrite_meta": {"kind": None}}, [], "abc"):
-        r = dt.dinh_tuyen("cảm ơn nhé", None, nc, appmod._dinh_tuyen_du_phong)
+        r = dt.dinh_tuyen("cảm ơn nhé", None, nc, None)  # GS E525/E312: raw-text branch removed
         check("A5 ngu canh %r -> khong nem loi" % (nc,), r["tuyen"] in dt.TUYEN + (None,))
     # gop y: about_result tu cau khong hoi so
     # 1B-G2: gop_y comes only from the turn frame, never from the text.
@@ -129,7 +130,7 @@ def phan_a():
                 "tinh" * 4000, " " * 20000 + "x"):
         t0 = _time.process_time()
         dt.dinh_tuyen(xau, {"kind": "about_result"})
-        dt.dinh_tuyen(xau, None, {"needs_rewriter_ok": True}, appmod._dinh_tuyen_du_phong)
+        dt.dinh_tuyen(xau, None, {"needs_rewriter_ok": True}, None)  # GS E525/E312: raw-text branch removed
         check("A15 ReDoS %r... < 1s" % xau[:12], _time.process_time() - t0 < 1.0)
     # ky tu trang la / hoa thuong / khong dau
     check("A16 ZWSP / NBSP / hoa thuong khong doi gop y",
@@ -138,45 +139,18 @@ def phan_a():
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
     ma = [m.get("ma") for m in dt.BANG_UU_TIEN]
-    check("A10 BANG_UU_TIEN = R0, E1, E2, E3, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E2", "E3", "E4", "E5"])
+    # HAM-CHET V4a (GS E516): the E3 row of BANG_UU_TIEN was removed with the
+    # dinh_tuyen E3 gate, no production caller; A10 now pins the shorter table.
+    check("A10 BANG_UU_TIEN = R0, E2, E4 (B65-4c), E5 (B65-4d)", ma == ["R0", "E2", "E4", "E5"])
     check("A11 moi muc co ly do + viec goc + o dau",
           all(str(m.get(k) or "").strip() for m in dt.BANG_UU_TIEN for k in ("ly_do", "viec_goc", "o_dau", "ten")))
-    # E3: chat + chu de chi kho (luot quet) -> du phong (khoi B10s2b2g); chi True dung kieu moi tinh
-    goi.clear()
-    r = dt.dinh_tuyen("số lượt quét tháng 9 theo line", {"kind": "chat"}, {"chu_de_chi_kho": True}, dp)
-    check("A12 E3 chat + chi kho -> du phong", r["tuyen"] == "data" and goi and r["ly_do"].startswith("du_phong"))
-    for v in (False, None, 1, "true", [True]):
-        goi.clear()
-        r = dt.dinh_tuyen("cảm ơn nhé", {"kind": "chat"}, {"chu_de_chi_kho": v}, dp)
-        check("A13 E3 co %r (khong phai True) -> chat" % (v,), r["tuyen"] == "chat" and not goi)
-    for k in ("data", "about_result"):
-        r = dt.dinh_tuyen("số lượt quét", {"kind": k}, {"chu_de_chi_kho": True}, dp)
-        check("A14 E3 chi ap cho chat (%s giu)" % k, r["tuyen"] == k)
+    # HAM-CHET V4a (GS E516): dinh_tuyen E3 gate removed, no production caller
+    # A12-A14 called the E3 gate directly and were removed with it.
 
 
-# ============================================================================ B. chon=None == 12273de
-_CU_RE = re.compile(
-    r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
-    r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
-    r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
-
-
-def _cu(cau, rewrite_meta, needs, strength):
-    """Chep y nguyen ba cong app.py:1885-1951 cua 12273de -> (tuyen, source)."""
-    if _CU_RE.search(str(cau).lower()):
-        rewrite_meta = dict(rewrite_meta or {})
-        rewrite_meta["kind"] = "question_about_result"
-    struct = appmod._followup_without_llm(cau)
-    if needs and struct:
-        needs = False
-    if needs and (not rewrite_meta or str(rewrite_meta.get("kind") or "") not in
-                  ("data_query", "question_about_result")):
-        return "chat", "gate"
-    if rewrite_meta and rewrite_meta.get("kind") == "other" and not struct and strength != "strong":
-        return "chat", "rewriter"
-    if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
-        return "about_result", None
-    return "data", None
+# ============================================================================ B. chon=None, no fallback
+# GS E525/E312: raw-text branch removed — the _cu copy of the 12273de gates and
+# the _CU_RE table-reference regex were retired with _dinh_tuyen_du_phong.
 
 
 def phan_b():
@@ -187,18 +161,22 @@ def phan_b():
             "từ 5/9 đến 20/9 mỗi ca quét bao nhiêu lượt", "lượt quét tháng 9 theo PO", "", "???"]
     rms = [None, {"kind": "data_query"}, {"kind": "question_about_result"}, {"kind": "other"},
            {"kind": "other", "rewritten": "x", "is_followup": True}, {}]
+    # GS E525/E312: raw-text branch removed — the old grid pinned the fallback
+    # against a copy of the 12273de gates; with no fallback passed, every cell
+    # of the same grid must now route to tuyen None (no ticket -> no route;
+    # at /analyze level the 1B.6 branch answers llm_busy, see phan F and
+    # test_du_phong_bo_nhanh.py).
     n = 0
     for c in caus:
         for rm in rms:
             for needs in (True, False):
                 for st in ("strong", "weak", "followup", ""):
                     r = dt.dinh_tuyen(c, None, {"rewrite_meta": copy.deepcopy(rm), "needs_rewriter_ok": needs,
-                                                "strength": st}, appmod._dinh_tuyen_du_phong)
-                    cu = _cu(c, copy.deepcopy(rm), needs, st)
+                                                "strength": st})
                     moi = (r["tuyen"], r.get("nguon"))
                     n += 1
-                    check("B chon=None giong 12273de: %r rm=%r needs=%s st=%s -> %r (cu %r)"
-                          % (c[:30], rm, needs, st, moi, cu), moi == cu)
+                    check("B chon=None, no fallback -> tuyen None: %r rm=%r needs=%s st=%s -> %r"
+                          % (c[:30], rm, needs, st, moi), moi == (None, None))
     check("B luoi du lon (%d ca)" % n, n >= 800)
 
 
@@ -604,11 +582,11 @@ def phan_e():
     app_src = open(os.path.join(goc, "app.py"), encoding="utf-8").read()
     ts_src = open(os.path.join(goc, "planner", "tool_selector.py"), encoding="utf-8").read()
     dt_src = open(os.path.join(goc, "planner", "dinh_tuyen.py"), encoding="utf-8").read()
-    dp = _than_ham(app_src, "_dinh_tuyen_du_phong")
-    ngoai = app_src.replace(dp, "")
-    check("E1 ham du phong ton tai", "_followup_without_llm(" in dp and "_refers_to_last_table" in dp)
-    check("E2 _refers_to_last_table chi trong du phong", "_refers_to_last_table" not in ngoai)
-    goi_fw = [ln for ln in ngoai.splitlines() if "_followup_without_llm(" in ln and "def _followup_without_llm" not in ln]
+    # GS E525/E312: raw-text branch removed — the fallback function and its
+    # _refers_to_last_table state are gone from app.py entirely.
+    check("E1 ham du phong da xoa", "def _dinh_tuyen_du_phong" not in app_src and "_tro_bang_cu(" not in app_src)
+    check("E2 _refers_to_last_table da xoa", "_refers_to_last_table" not in app_src)
+    goi_fw = [ln for ln in app_src.splitlines() if "_followup_without_llm(" in ln and "def _followup_without_llm" not in ln]
     # Ngoai le duy nhat: rewriter quyet dinh co cho model local khong (khong phai cong dinh tuyen)
     check("E3 _followup_without_llm( ngoai du phong chi o allow_local cua rewriter (%d)" % len(goi_fw),
           len(goi_fw) == 1 and "allow_local" in goi_fw[0])
@@ -733,14 +711,8 @@ def phan_f():
     code, b = ask(client, T15, {"kind": "chat"}, "f4")
     check("F4 T15 phien moi -> qua bo chon (goi=%d), khong router (%s)" % (Groq.goi, _intent(b)),
           code == 200 and Groq.goi == 1 and _intent(b).get("source") != "router")
-    nc_e3 = {"rewrite_meta": {"kind": "other"}, "needs_rewriter_ok": True, "strength": "", "chu_de_chi_kho": True}
-    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
-    check("F4b T15 E3 + co ky -> data (%s)" % r, r["tuyen"] == "data" and "e3_chi_kho_co_ky" in r["ly_do"])
-    for cau in ("lượt quét là gì", "hướng dẫn quét tem", "đang quét tem"):
-        r = dt.dinh_tuyen(cau, {"kind": "chat"}, dict(nc_e3), appmod._dinh_tuyen_du_phong)
-        check("F4c E3 khong ky %r -> chat nhu cu (%s)" % (cau, r), r["tuyen"] == "chat")
-    r = dt.dinh_tuyen(T15, {"kind": "chat"}, dict(nc_e3, chu_de_chi_kho=False), appmod._dinh_tuyen_du_phong)
-    check("F4d T15 nhung khong phai E3 -> bo chon chat thang", r["tuyen"] == "chat")
+    # HAM-CHET V4a (GS E516): _dinh_tuyen_du_phong E3 branch removed, no production caller
+    # F4b-F4d called the E3 branch directly and were removed with it.
     # X01 / cau du lieu thuong: bo chon data -> planner, cong tu khoa khong chay
     code, b = ask(client, "sản lượng hôm qua theo line", {"kind": "data", "tool": "san_luong",
                                                           "args": {"factory": "TMS"}}, "f4e")

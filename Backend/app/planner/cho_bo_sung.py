@@ -14,6 +14,11 @@ ticket's structured fields (kind, tool, args, missing, khung.tham_chieu_
 cau_truoc, khung.thoi_gian, khung.doi_tuong) plus the waiting item (tool,
 thieu, luc, factory). A merge runs the ticket with the waiting question's
 object when the ticket names none; any other ticket runs as a new question.
+One narrow exception (GS E544): a ticket that does not refer to the
+previous question still merges when it passes every other gate, carries a
+concrete window for the missing "khung_gio" slot and names no object at
+all — the window-only reply is filled with the waiting question's object
+and every other ticket field is kept exactly as the selector wrote it.
 The waiting key is deleted on the next turn either way (app.py).
 
 Expiry is het_han_phut from config/cho_bo_sung.yaml; a different factory
@@ -145,10 +150,14 @@ def apply_ticket(muc: Any, ticket: Any, bay_gio: Any = None,
 
     Merge needs all of: a well-formed waiting item whose missing parameter
     is "khung_gio"; the reply inside het_han_phut and from the same factory;
-    a data ticket for the same tool that refers to the previous question
-    (khung.tham_chieu_cau_truoc) and carries a concrete time window for the
-    missing parameter; and no different object: a ticket object that differs
-    from the waiting question's object is a new question.
+    a data ticket for the same tool that carries a concrete time window for
+    the missing parameter; and no different object: a ticket object that
+    differs from the waiting question's object is a new question. The
+    ticket normally also refers to the previous question
+    (khung.tham_chieu_cau_truoc); without that reference it merges only as
+    a window-only fill (GS E544): it must name no object at all and a
+    waiting object must exist to fill in, and no ticket field — the
+    reference flag included — is rewritten.
 
     Pure function: no LLM, no raw-sentence regex, no tool_selector call.
     A ticket that lacks a field the decision needs is a new question, and
@@ -201,12 +210,30 @@ def apply_ticket(muc: Any, ticket: Any, bay_gio: Any = None,
         logger.info("[ChoBoSung] no merge: ticket tool=%s differs from waiting tool=%s", ticket_tool, tool)
         return None
     khung = ticket.get("khung") if isinstance(ticket.get("khung"), dict) else {}
-    if khung.get("tham_chieu_cau_truoc") is not True:
-        logger.info("[ChoBoSung] no merge: ticket does not refer to the previous question")
-        return None
     if _ticket_window(ticket) is None:
         logger.info("[ChoBoSung] no merge: ticket carries no time window for the missing parameter")
         return None
+    if khung.get("tham_chieu_cau_truoc") is not True:
+        # GS E544 window-only fill: every gate above has already passed
+        # (waiting item inside its expiry, same factory, a data ticket for
+        # the same tool, a concrete window for the missing khung_gio slot).
+        # A ticket that fills exactly that slot and names no object at all
+        # merges by filling the waiting question's object; the ticket's own
+        # fields are kept as they are, tham_chieu_cau_truoc included (never
+        # rewritten). A ticket naming any object, or no waiting object to
+        # fill, stays a new question.
+        if khung.get("doi_tuong"):
+            logger.info("[ChoBoSung] no merge: window-only ticket names an object, not a plain slot fill")
+            return None
+        if not (isinstance(doi_tuong_cho, list) and doi_tuong_cho):
+            logger.info("[ChoBoSung] no merge: window-only ticket and no waiting object to fill")
+            return None
+        merged = dict(ticket)
+        merged_khung = dict(khung)
+        merged_khung["doi_tuong"] = [dict(d) for d in doi_tuong_cho if isinstance(d, dict)]
+        merged["khung"] = merged_khung
+        logger.info("[ChoBoSung] merged window-only reply into waiting question: tool=%s (kept waiting question object)", tool)
+        return merged
     doi_tuong_phieu = khung.get("doi_tuong") or []
     if doi_tuong_phieu:
         cho = _norm_doi_tuong(doi_tuong_cho)

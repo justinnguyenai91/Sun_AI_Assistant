@@ -11,7 +11,7 @@ ngay dung dinh dang khong, chieu nhom co nam trong danh sach cho phep khong).
 Sai mot cho -> bo ca ket qua, quay ve duong cu. Nho vay LLM khong the "bia" ra
 thu khong ton tai, va so tham so sai do luong duoc bang bo eval.
 
-Tra ve None = khong dung duoc -> goi y dung luong cu (semantic_resolver).
+Tra ve None = khong dung duoc -> goi y hoi lai.
 """
 from __future__ import annotations
 
@@ -483,8 +483,8 @@ def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
 def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> Dict[str, Any]:
     """H67 (owner 18/10): an open period of actual figures ends today, whichever path read it.
 
-    doi_moc already cuts the frame path; the plain time_expressions.find path (frame without
-    thoi_gian) returned the whole month / week. Same rule, same table (ontology cat_ky_mo):
+    doi_moc already cuts the frame path; a period inherited from the saved context
+    is cut by the same rule, same table (ontology cat_ky_mo):
     planned figures keep the full period, unknown kinds are left as read."""
     loai_so = _loai_so_tang2(plan, tool, reg)
     if loai_so is None:
@@ -1118,8 +1118,6 @@ def _phrase_has_name(phrase, frame=None, args=None):
             rest = " ".join(tok for tok in rest.split() if tok.lower() not in _refs)
     return bool(re.search(r"[^\W_]", rest))
 
-_BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
-
 def _aggregate_plan(args, frame, ctx, tool=None, question=""):
     # A follow-up inherits the breakdown of the last data turn: of the same tool always, of
     # another tool only when the question carries a continuation word (ontology.follow_up_markers).
@@ -1129,15 +1127,9 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
         return True
     if isinstance(frame, dict) and frame.get("chieu"):
         return True
-    # The model left chieu out of "count serials ... by line": a breakdown word with a dimension after it.
-    # Only the "theo / by / per / each / tung / moi / byeol / mada" form: a bare "line CA01" is a filter, not a breakdown.
-    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-        from .domain_registry import get_registry
-        try:
-            if get_registry().parse_group_by(question):
-                return True
-        except Exception:  # noqa: BLE001 - registry unreadable: not sure -> no breakdown
-            pass
+    # E312: the breakdown comes only from the ticket frame (chieu, the
+    # checked form of the ticket's chia_theo). No chieu on the frame -> no
+    # breakdown here; the raw question is never re-read for one.
     follow = isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True
     # PR-S2 (E40, H64): a new question that states its own period and names no object asks about the whole
     # factory ("오늘 TMS에서 시리얼이 몇 개 스캔됐어?"); the service picks the machines. Callers reach this only
@@ -1239,40 +1231,31 @@ def _unique_metrics_tool(frame: Any) -> Optional[dict]:
             hits.append(cand)
     return hits[0] if len(hits) == 1 else None
 
-def _turn_breakdown(frame: Any, question: str) -> bool:
-    """The turn asks for a breakdown: the frame carries chieu, or the
-    question's own words carry a breakdown the registry reads (the reading
-    _aggregate_plan gives it). A period alone is not a breakdown: concept
-    and how-to questions name periods too ("OEE thang nay la gi")."""
-    if isinstance(frame, dict) and [c for c in (frame.get("chieu") or []) if str(c).strip()]:
-        return True
-    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-        try:
-            from .domain_registry import get_registry
-            return bool(get_registry().parse_group_by(question))
-        except Exception as e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-            logger.warning("[Schema] breakdown check failed: %s", e)
-    return False
+def _turn_breakdown(frame: Any, question: str = "") -> bool:
+    """The turn asks for a breakdown: the ticket frame carries chieu (the
+    checked form of the ticket's chia_theo). E312: the raw question is
+    never re-read for a breakdown the ticket did not state. A period alone
+    is not a breakdown: concept and how-to questions name periods too."""
+    return bool(isinstance(frame, dict)
+                and [c for c in (frame.get("chieu") or []) if str(c).strip()])
 
-# Interrogative words (accent-stripped) that make a follow-up a real question, not a bare fragment.
-_FRAGMENT_QUESTION_WORDS = {"sao", "gi", "nao", "baonhieu"}
-
-def _bare_fragment_followup(frame: Any, question: str) -> bool:
-    """A follow-up that is only a bare noun fragment: it refers to the previous turn, carries no
-    question mark and no interrogative word. The prompt's own follow-up rule (a bare metric name in
-    a follow-up asks for data) is what the model is echoing when it still files such a fragment as
-    an object ask-back; a full question ("cho 1 may thi sao ?") is not a fragment."""
+def _bare_fragment_followup(frame: Any, question: str = "") -> bool:
+    """A follow-up that is only a bare fragment, read from the ticket frame
+    alone (E312): the ticket marks the turn as referring to the previous
+    turn (tham_chieu_cau_truoc) and its frame names no object and no
+    breakdown dimension -- the turn only continues the previous query
+    with a bare metric / subject name. The prompt's own follow-up rule
+    (a bare metric name in a follow-up asks for data) is what the model
+    is echoing when it still files such a fragment as an object ask-back.
+    A turn whose frame names an object or a dimension is a full request
+    about it, not a fragment. The raw question is never re-read."""
     if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
         return False
-    q = str(question or "")
-    if "?" in q:
+    if [x for x in (frame.get("doi_tuong") or []) if x]:
         return False
-    from .domain_registry import _bo_dau
-    plain = _bo_dau(q.lower()).replace(" ", "")
-    if "baonhieu" in plain:
+    if [c for c in (frame.get("chieu") or []) if str(c).strip()]:
         return False
-    words = {_bo_dau(w) for w in q.lower().split()}
-    return not (words & _FRAGMENT_QUESTION_WORDS)
+    return True
 
 def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
     """The scope frame a new turn inherits from: the stored scope frame,
@@ -1341,13 +1324,12 @@ def _plan_with_frame(plan: Any, frame: Any) -> Any:
         plan["khung"] = frame
     return plan
 
-def _refers_to_conversation(khung: Any, question: str) -> bool:
-    """The turn points back at the subject already under discussion: the validated frame marks
-    it as a follow-up, or the question itself carries a demonstrative naming that subject."""
-    if isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True:
-        return True
-    words = {w.strip(".,;:!?") for w in str(question or "").lower().split()}
-    return bool(words & {"đó", "ấy"})
+def _refers_to_conversation(khung: Any, question: str = "") -> bool:
+    """The turn points back at the subject already under discussion: the
+    ticket's validated frame marks it as a follow-up
+    (tham_chieu_cau_truoc). E312: demonstrative words in the raw question
+    no longer decide this; the ticket flag is the only source."""
+    return isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True
 
 def _last_record_type(ctx: Any) -> Optional[str]:
     """question_type of the newest turn record in the selector window, else None."""
@@ -1369,20 +1351,31 @@ def _window_has_record_type(ctx: Any, kind: str) -> bool:
             return True
     return False
 
-def _direct_question(question: str) -> bool:
-    """The turn actually asks something (question mark or an interrogative word), as opposed
-    to a bare fragment naming a subject."""
-    q = str(question or "")
-    if "?" in q:
-        return True
-    from .domain_registry import _bo_dau
-    words = {_bo_dau(w.strip(".,;:!")) for w in q.lower().split()}
-    return bool(words & _FRAGMENT_QUESTION_WORDS)
+def _direct_question(khung: Any) -> bool:
+    """The turn actually asks something, as opposed to a bare fragment
+    naming a subject: the ticket files it under a question sentence kind.
+    Every known kind except the ask-back kind (hoi_lai) states a question
+    or a request; a turn the ticket itself files as hoi_lai, or with no
+    kind at all, is not a direct question. E312: the raw question's
+    punctuation and interrogative words no longer decide.
 
-# How-to / process markers (accent-stripped, space-padded): a topic carrying one of these is a
-# guidance topic; a bare topic without any of them is only a named subject.
-_HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " dang ky ",
-                " cach ", " how to ", " how do ", " process ", " procedure ", " guide ")
+    The frame that reaches validation (hieu_cau._kiem_khung) carries no
+    loai_cau: it carries the kind / chu_the pair sentence_kind mapped the
+    sentence kind to, and hoi_lai maps to no frame at all. So a checked
+    frame is a direct question when its kind is one of the frame kinds
+    sentence_kind's table produces. A raw ticket frame that still carries
+    loai_cau keeps the old reading."""
+    if not isinstance(khung, dict):
+        return False
+    loai = str(khung.get("loai_cau") or "").strip().lower()
+    if loai:
+        return loai != "hoi_lai"
+    kind = str(khung.get("kind") or "").strip().lower()
+    if not kind:
+        return False
+    from .sentence_kind import SENTENCE_KIND_MAP
+
+    return kind in {fk for _pk, fk, _ct in SENTENCE_KIND_MAP.values() if fk}
 
 def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
     """The turn names a factory and nothing else: the ticket's factory is
@@ -1401,23 +1394,51 @@ def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
     words = [w for w in words if w]
     return bool(words) and all(w in factory_words for w in words)
 
-def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) -> bool:
-    """A bare subject phrase (no question mark, no how-to or process wording, no metric, no tool)
-    said right after the system asked back for a topic. The user is naming the subject, not asking
-    how to do anything; a subject alone is still not a complete request, so the ask-back stands.
-    A topic headed by a process word, or one following a normal turn, is untouched."""
+def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str = "") -> bool:
+    """A bare subject said right after the system asked back for a topic:
+    the ticket carries no tool and no metric, and it does not file the
+    turn as a direct question (loai_cau) -- the user is naming the
+    subject, not asking how to do anything; a subject alone is still not
+    a complete request, so the ask-back stands. A turn the ticket files
+    as a question kind (a how-to / process question included), or one
+    following a normal turn, is untouched. E312: the raw question's
+    punctuation and how-to wording no longer decide this."""
     if not isinstance(khung, dict) or obj.get("tool"):
         return False
     if [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]:
         return False
-    q = str(question or "")
-    if "?" in q:
-        return False
-    from .domain_registry import _bo_dau
-    plain = " " + _bo_dau(q.lower()) + " "
-    if any(m in plain for m in _HOW_MARKERS):
+    if _direct_question(khung):
         return False
     return _last_record_type(ctx) == "ask_back"
+
+def _pending_askback_tool(ctx: Any) -> Optional[dict]:
+    """The tool the newest ask-back turn in the selector window was about,
+    or None. Turn records carry the plan's tool (turn_record.build), so an
+    ask-back that asked for an object of one tool names that tool here; an
+    ask-back about a topic (or with no tool) names nothing, and an older
+    ask-back behind a newer one is never used."""
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == "ask_back":
+            name = str(rec.get("tool") or "").strip()
+            return tool_by_name(name) if name else None
+    return None
+
+
+def _period_fragment(khung: Any) -> bool:
+    """A follow-up fragment that only restates a period: the frame refers
+    to the previous turn, names no object and no breakdown dimension (the
+    bare-fragment reading), and states a period -- a time kind other than
+    khong_co / khong_ro, with no frame time error. Guidance wording never
+    decides this; only the checked frame's fields do."""
+    if not _bare_fragment_followup(khung):
+        return False
+    tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    if not isinstance(tg, dict) or tg.get("loi"):
+        return False
+    return str(tg.get("kieu") or "").strip() not in ("", "khong_co", "khong_ro")
+
 
 def _ontology_metrics() -> dict:
     """ontology.metrics, through the same stamp cache _ontology_khung keeps."""
@@ -1514,9 +1535,26 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     kind = str(obj.get("kind") or "").strip().lower()
     if kind not in ("data", "about_result", "chat", "clarify"):
         return None
+    # E312-TS-S3 (B): a period-only fragment after an ask-back about one
+    # tool continues that tool's question -- the same continuation the
+    # bare-fragment rule below applies when the ticket itself names the
+    # tool. It is not guidance chat and not a new topic, whichever kind
+    # the model filed the fragment under. Route it as a data plan of the
+    # asked tool with its requires_one keys missing; the data checks
+    # below decide the object (named / inherited / ask back again).
+    _continued = False
+    if kind in ("chat", "clarify") or (kind == "data"
+                                        and isinstance(khung, dict)
+                                        and str(khung.get("chu_the") or "").strip().lower() == "cach_dung"):
+        _pend = _pending_askback_tool(ctx) if _period_fragment(khung) else None
+        if _pend is not None and str(obj.get("tool") or "").strip() in ("", _pend["name"]):
+            logger.info("[Schema] period fragment after %s ask-back -> continue %s", _pend["name"], _pend["name"])
+            obj = dict(obj, tool=_pend["name"], missing=[str(x).strip() for x in (_pend.get("requires_one") or []) if str(x).strip()])
+            kind = "data"
+            _continued = True
     # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
     # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
-    if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
+    if not _continued and isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
         if kind == "chat" and _factory_only_turn(question, khung):
             # The turn names only a factory; that is not a how-to topic, so
             # the topic ask-back stands (see the helper).
@@ -1577,12 +1615,6 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
                 _bare_fragment_followup(_kf, question) or bool(_kf.get("chieu"))
                 or any(_named_items(_kf, _m) or _one_unnamed_item_in_question(question, _args0, _m)
                        for _m in _req))
-            if not _decidable and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-                try:
-                    from .domain_registry import get_registry as _get_reg3
-                    _decidable = bool(_get_reg3().parse_group_by(question))
-                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-                    logger.warning("[Schema] breakdown translate check failed: %s", _e)
             if _decidable:
                 obj = dict(obj, missing=list(_req))
                 _cm = list(_req)
@@ -1598,9 +1630,9 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
-            # A breakdown phrase in the question's own words ("cho tung line")
-            # is an aggregate frame too, under the same reading _aggregate_plan
-            # gives it, even when the model left chieu out of the frame.
+            # An aggregate frame is one whose ticket frame carries chieu (the
+            # checked chia_theo), the same reading _aggregate_plan gives it
+            # (E312: the raw question is never re-read for a breakdown).
             _anchored = _dk.get("tham_chieu_cau_truoc") is True or _turn_breakdown(_dk, question)
             if _cs and _anchored:
                 _all_t = tools()
@@ -1622,17 +1654,18 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             obj = dict(obj, tool=_ct["name"], missing=list(_req))
             _cm = list(_req)
         if not _ct and _cm and set(_cm) <= {"doi_tuong"} \
-                and _refers_to_conversation(khung, question) \
+                and (_refers_to_conversation(khung) or _direct_question(khung)) \
                 and (_last_record_type(ctx) == "chat"
-                     or (_direct_question(question) and _last_record_type(ctx) != "ask_back"
+                     or (_direct_question(khung) and _last_record_type(ctx) != "ask_back"
                          and _window_has_record_type(ctx, "chat"))):
             # A follow-up about the subject already under discussion in an ongoing guidance
-            # conversation (a question, or a fragment naming that subject with a demonstrative):
-            # the topic is in the history, so there is nothing to ask back for. The ask-back
-            # boundary only covers topics that cannot be resolved from history. A direct
-            # question also counts when the newest record is not the chat one (a guidance turn
-            # that re-ran a query is recorded as data), as long as the window still holds a
-            # chat turn and the system is not itself waiting for a topic.
+            # conversation: the ticket marks the reference (tham_chieu_cau_truoc) or files
+            # the turn as a direct question (loai_cau). The topic is in the history, so there
+            # is nothing to ask back for. The ask-back boundary only covers topics that
+            # cannot be resolved from history. A direct question also counts when the newest
+            # record is not the chat one (a guidance turn that re-ran a query is recorded as
+            # data), as long as the window still holds a chat turn and the system is not
+            # itself waiting for a topic.
             return {"kind": "chat"}
         _gen = _generic_frame_objects(_dk)
         _drop = False
@@ -2391,13 +2424,12 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
     return requery, reason
 
 
-def route_chat_by_ticket(plan, ctx, stock_only=False, frame=None):
+def route_chat_by_ticket(plan, ctx, frame=None):
     """Route a chat ticket against the prior table (E5, GS E509/E510).
 
     plan: the selector's ticket (kind/khung). ctx: the saved session
     context (factory_code, last_time_from/to, last_group_by,
-    last_entity). stock_only: the warehouse-scan topic flag app.py
-    already computed (E3); a scan topic stays chat. frame: the turn
+    last_entity). frame: the turn
     frame (khung_luot) when the ticket itself carries no frame; a
     chat ticket validated by _validate carries none, so the caller
     passes the turn frame. When frame is not a dict, the ticket's
@@ -2422,8 +2454,8 @@ def route_chat_by_ticket(plan, ctx, stock_only=False, frame=None):
         return False, None
     if str(plan.get("kind") or "").strip().lower() != "chat":
         return False, None
-    if stock_only is True:
-        return False, "stock_only"
+    # HAM-CHET V4a (GS E516): the stock_only parameter was removed; its only
+    # production caller (app.py) always passed False.
     c = ctx if isinstance(ctx, dict) else {}
     eff_frame = frame if isinstance(frame, dict) else (
         plan.get("khung") if isinstance(plan.get("khung"), dict) else {})
@@ -2711,132 +2743,140 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         elif isinstance(tg, dict):
             loai_so = _loai_so_tang2(plan, tool, reg)
             if loai_so is None:
+                # E312-TS-S2-FIX3 (GS E582): an entity the figure-kind
+                # table does not classify still has its frame resolved by
+                # doi_moc on the warehouse calendar axis; the counter and
+                # the log keep the missing table entry visible, and the
+                # frame is never read from the question text. Entities
+                # are classified only through ontology.khung.
+                # thoi_gian_loai_so, never by name in this code.
                 DEM_THOI_GIAN_BAT["thieu_loai_so"] += 1
-                logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> duong cu", plan.get("entity"))
-            else:
+                _ent_fb = plan.get("entity") if isinstance(plan, dict) else None
+                if not _ent_fb and isinstance(tool, dict):
+                    _ent_fb = tool.get("entity")
+                loai_so = "kho"
+                logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> truc lich %s", _ent_fb, loai_so)
+            try:
+                from .kieu_thoi_gian import doi_moc
+            except Exception:
+                doi_moc = None
+            if doi_moc is not None:
                 try:
-                    from .kieu_thoi_gian import doi_moc
+                    bay_gio = gio_vn.bay_gio()
+                    raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
                 except Exception:
-                    doi_moc = None
-                if doi_moc is not None:
-                    try:
-                        bay_gio = gio_vn.bay_gio()
-                        raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
-                    except Exception:
-                        raw = None
-                    if isinstance(raw, dict) and raw.get("from") and raw.get("to"):
-                        moc_bat = raw
-                        time_result = dict(raw)
-                        DEM_THOI_GIAN_BAT["dung_moc"] += 1
-                    elif raw is not None and hasattr(raw, "ly_do"):
-                        phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
-                        reason = str(raw.ly_do)
-                        # 3.2-R v3: a schedule-dependent reason is NOT a
-                        # question when the frame alone builds a complete
-                        # symbolic window (dau_ca -> het_ca, with or
-                        # without a calendar, same-day or overnight:
-                        # tier 4 resolves het_ca from the MES calendar).
-                        # The mark-like time_result carries only the day
-                        # (from/to), so the gate sees a valid mark and
-                        # does not ask; HH:MM stays symbolic in the
-                        # window. If no symbolic window can be built
-                        # (e.g. gio -> het_ca, whose start needs a mark),
-                        # the reason stays a question, as in v2.
-                        _win0 = None
-                        if reason in _schedule_dependent_reasons():
-                            try:
-                                _win0 = _time_window_for_frame(tg, None, bay_gio.date())
-                            except Exception:
-                                _win0 = None
-                        if _win0 is not None:
-                            symbolic_time = _win0
-                            time_result = {"from": _win0["day"], "to": _win0["day"],
-                                           "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
-                                           "nguyen_van": phrase, "phrase": phrase}
-                            logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
-                        else:
-                            time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
-                            # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
-                            # carry the period span in tham_so (C7a: a whole
-                            # future calendar period); forward from/to so
-                            # the caller can name the period. Only the keys
-                            # the exception itself carries are copied; the
-                            # calendar is never recomputed here.
-                            _tham_so = getattr(raw, "tham_so", None)
-                            if isinstance(_tham_so, dict):
-                                for _key in ("from", "to"):
-                                    if _tham_so.get(_key):
-                                        time_result[_key] = _tham_so[_key]
-                            DEM_THOI_GIAN_BAT["khong_moc"] += 1
+                    raw = None
+                if isinstance(raw, dict) and raw.get("from") and raw.get("to"):
+                    moc_bat = raw
+                    time_result = dict(raw)
+                    DEM_THOI_GIAN_BAT["dung_moc"] += 1
+                elif raw is not None and hasattr(raw, "ly_do"):
+                    phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
+                    reason = str(raw.ly_do)
+                    # 3.2-R v3: a schedule-dependent reason is NOT a
+                    # question when the frame alone builds a complete
+                    # symbolic window (dau_ca -> het_ca, with or
+                    # without a calendar, same-day or overnight:
+                    # tier 4 resolves het_ca from the MES calendar).
+                    # The mark-like time_result carries only the day
+                    # (from/to), so the gate sees a valid mark and
+                    # does not ask; HH:MM stays symbolic in the
+                    # window. If no symbolic window can be built
+                    # (e.g. gio -> het_ca, whose start needs a mark),
+                    # the reason stays a question, as in v2.
+                    _win0 = None
+                    if reason in _schedule_dependent_reasons():
+                        try:
+                            _win0 = _time_window_for_frame(tg, None, bay_gio.date())
+                        except Exception:
+                            _win0 = None
+                    if _win0 is not None:
+                        symbolic_time = _win0
+                        time_result = {"from": _win0["day"], "to": _win0["day"],
+                                       "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
+                                       "nguyen_van": phrase, "phrase": phrase}
+                        logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
                     else:
+                        time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
+                        # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
+                        # carry the period span in tham_so (C7a: a whole
+                        # future calendar period); forward from/to so
+                        # the caller can name the period. Only the keys
+                        # the exception itself carries are copied; the
+                        # calendar is never recomputed here.
+                        _tham_so = getattr(raw, "tham_so", None)
+                        if isinstance(_tham_so, dict):
+                            for _key in ("from", "to"):
+                                if _tham_so.get(_key):
+                                    time_result[_key] = _tham_so[_key]
+                        # KHOAN-E312-TS-KY-TUONG-LAI (GS E585(2)): a whole
+                        # future calendar period is a stated period, not a
+                        # missing one: its span is assigned to args below
+                        # (the _tr_period path accepts a "tuong_lai" mark
+                        # that carries from/to). A planning turn (planning
+                        # figure kind, a schedule / inbound tool, or a
+                        # plan-check intent on the frame) runs the whole
+                        # span, so the ask-back mark is dropped and only
+                        # the span stays; an actual-figures turn keeps the
+                        # mark so app._cau_ky_tuong_lai answers with the
+                        # fixed not-yet sentence instead of a period
+                        # question. A "tuong_lai" HoiLai without a span
+                        # (an hour still ahead today, a weekday still
+                        # ahead this week) keeps the old shape exactly.
+                        if reason == "tuong_lai" and time_result.get("from") and time_result.get("to"):
+                            _kh_tl = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+                            _yd_tl = _kh_tl.get("y_dinh") if isinstance(_kh_tl, dict) else None
+                            if loai_so == "ke_hoach" or str(plan.get("tool") or "") in ("lich_san_xuat", "hang_dang_ve") \
+                                    or _yd_tl == "kiem_tra_ke_hoach":
+                                time_result = {"from": time_result["from"], "to": time_result["to"],
+                                               "nguon": "ky_tuong_lai", "nguyen_van": phrase, "phrase": phrase}
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
-    # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
-    _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
+                else:
+                    DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # KHOAN-DANHMUC-GUARD-V1 (GS E243 1B.5): the LLM's tool stands — the old
     # guard that rewrote danh_muc -> san_luong on a period in the text, a
     # metric in the frame, or a production follow-up is removed. A catalogue
     # turn has no period (B): no period from the text, the frame, or the
     # previous turn is ever written into its args below.
     _dm_no_period = str(plan.get("tool") or "") == "danh_muc"
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less. A continuation turn mints no today basis from the "now" key either (GS E105, same rule as the adapter and the frame check): its period comes from the conversation, or the period gate asks.
-    _hieu_la_hom_nay = False
-    if moc_bat:
-        period = None
-    elif _llm_no_period:
-        _p_now = time_expressions.find(str(text))
-        period = _p_now if isinstance(_p_now, dict) and _p_now.get("key") == "now" else None
-        _hieu_la_hom_nay = period is not None
-    else:
-        period = time_expressions.find(str(text))
-    if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
-        time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}; period, _hieu_la_hom_nay = None, False
-    if _dm_no_period:
-        # (B) 'dang' / 'now' is the catalogue's present-tense existence, not a
-        # data period: it never becomes from/to for a danh_muc turn.
-        period = None
-        _hieu_la_hom_nay = False
-    # KHOAN-BO-DOC-GIO-HOI-SAU (E458): a "latest" frame's inner period comes
-    # only from doi_moc, which already cut that period to today and stored its
-    # key in moc_bat["latest_within"]. reconcile never re-reads the question
-    # text for it: without latest_within the plain 90-day latest window stands
-    # (moc_bat unchanged). A ticket whose nguyen_van is only "gan nhat" while
-    # the question names a month is a ticket gap (needs the M4 pham_vi field),
-    # not a reason to read the text here.
-    # SUA 2 (C): a ticket that stated hours the engine could not anchor or
-    # read (time_result carries hoi_lai) must ask back, never silently take
-    # the deterministic text period for the whole day: find() reads 'today'
-    # while the hour window is lost (en3: args from/to today, tw null). A
-    # certain hour window from the text is not a whole-day downgrade, so
-    # it still applies; the rule names no sentence and adds no connector.
-    if (isinstance(time_result, dict) and time_result.get("hoi_lai") and period
-            and not period.get("gio_tu") and not period.get("gio_den")
-            and period.get("key") != "time_window"):
-        period = None
-    if moc_bat and not _dm_no_period:
-        args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
+    # E312-TS-S2: the period comes only from the ticket frame (khung.thoi_gian,
+    # resolved above by doi_moc). The raw question text is never read here
+    # for a period or a "latest" fallback: with no frame period the plan
+    # keeps the existing behaviour below (inherit the saved period when the
+    # frame states none, otherwise leave the period empty so the period gate
+    # asks back). A "latest" frame's inner period likewise comes only from
+    # doi_moc (time_result["latest_within"]); without it the plain latest
+    # window from doi_moc stands.
+    # E312-TS-S2-FIX: the assigned period is the frame's resolved result
+    # (time_result carrying from/to, never a hoi_lai or a frame error): it
+    # goes through the same _cut_open_period and the same "[Schema] moc thoi
+    # gian" log the removed text period went through. A latest result keeps
+    # the marking doi_moc set on it (do_chi_tiet latest_day_with_data), so
+    # the period gate and the planner treat it exactly as on the old path.
+    # KHOAN-E312-TS-KY-TUONG-LAI (GS E585(2)): the one exception is a
+    # "tuong_lai" mark that carries its whole future span (from/to set by
+    # the HoiLai branch above): the span is a stated period and is assigned
+    # like any resolved result; the mark stays on time_result so the app
+    # layer answers with the fixed not-yet sentence, never a period
+    # question. Every other hoi_lai keeps the old exclusion.
+    _tr_period = time_result if (isinstance(time_result, dict) and time_result.get("from")
+                                 and time_result.get("to")
+                                 and (not time_result.get("hoi_lai") or time_result.get("hoi_lai") == "tuong_lai")
+                                 and not time_result.get("loi")) else None
+    if _tr_period is not None and not _dm_no_period:
+        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10]}, plan, tool, reg)
+        if (args.get("from"), args.get("to")) != (_cut["from"], _cut["to"]):
+            logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
+                        time_expressions.safe_log_text(str(_tr_period.get("nguyen_van") or _tr_period.get("phrase") or "")),
+                        _cut["from"], _cut["to"])
+        args["from"], args["to"] = _cut["from"], _cut["to"]
         if _tg_inherited and not _stated_period:
             # K4-E4: this period was computed from the prior turn's frame
             # kind (1B.4), not from a period this ticket stated.
             _mark_inherited_period(plan)
-    elif period:
-        period = _cut_open_period(period, plan, tool, reg)
-        if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
-            logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
-                        time_expressions.safe_log_text(period["text"]), period["from"], period["to"])
-        args["from"], args["to"] = period["from"], period["to"]
-        if period.get("key") == "latest_day_with_data":
-            # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
-            # "latest" / "최근" read from the text. The 90-day window is already in
-            # args from/to above; mark time_result so the period gate (app.py
-            # _needs_period_question) does not ask back on a stale hoi_lai, and so
-            # the planner knows to filter the fetched rows to the nearest day with
-            # data (do_chi_tiet). Same overwrite precedent as _hieu_la_hom_nay below.
-            time_result = {"from": args["from"], "to": args["to"],
-                           "do_chi_tiet": "latest_day_with_data", "nguon": "moc"}
     else:
         args.pop("from", None)
         args.pop("to", None)
-        time_expressions.log_if_unmatched(str(text))
         # Cau tiep noi khong neu thoi gian -> GIU ky cua cau truoc ("thong ke theo
         # line di" sau khi dang xem thang 8). Khong co ky nao -> app.py hoi lai.
         c_from, c_to = ctx.get("last_time_from"), ctx.get("last_time_to")
@@ -2861,14 +2901,32 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             # this ticket; mark it so E4 does not flip on the match.
             if not _stated_period:
                 _mark_inherited_period(plan)
-    if _hieu_la_hom_nay and args.get("from") and args.get("to"):
-        # The period-ask gate reads time_result before the text, so mark the
-        # resolved day here.
-        time_result = {"from": args["from"], "to": args["to"], "nguon": "hieu_la_hom_nay"}
+        elif tg is None and _khong_ky and not _dm_no_period and isinstance(time_result, dict) \
+                and time_result.get("kieu") == "khong_co":
+            # GS E576: a khong_co frame with no saved period to inherit
+            # defaults to today for a period-optional entity, the day read
+            # from the VN clock (gio_vn) -- never from the question text
+            # and never from find('now'). The entity set is the ontology
+            # period_optional flag, the same single source app.py reads.
+            # An entity whose ontology entry sets default_period to
+            # snapshot is excepted: its own default is a no-period
+            # current snapshot, so it keeps the empty period. The flag
+            # is read from the ontology entity entry (GS E582), never
+            # from the entity name in this code.
+            _ent_kc = plan.get("entity") if isinstance(plan, dict) else None
+            if not _ent_kc and isinstance(tool, dict):
+                _ent_kc = tool.get("entity")
+            _ents_kc = ((getattr(reg, "_doc", None) or {}).get("entities") or {}) if reg is not None else {}
+            _flag_kc = _ents_kc.get(_ent_kc) if isinstance(_ents_kc, dict) else None
+            if isinstance(_flag_kc, dict) and _flag_kc.get("period_optional") is True \
+                    and _flag_kc.get("default_period") != "snapshot":
+                _today_kc = gio_vn.hom_nay().isoformat()
+                args["from"], args["to"] = _today_kc, _today_kc
+                time_result = {"from": _today_kc, "to": _today_kc, "nguon": "hieu_la_hom_nay"}
     if time_result is not None:
         plan["time_result"] = time_result
     # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
-    # overrides the old find / inherited dates: its day IS the day asked.
+    # overrides the inherited dates: its day IS the day asked.
     if symbolic_time is not None and not _dm_no_period:
         args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
         args["time_window"] = symbolic_time
@@ -3450,19 +3508,24 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
     logger.info("[Schema] tool aligned by frame metrics: %s -> %s for %s", plan.get("tool"), candidate.get("name"), ",".join(keys))
     return dict(plan, tool=candidate.get("name"), entity=candidate.get("entity"), args=args)
 
-# 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen ("lý do Chồng dây nhiều thế?") is a
-# root-cause question (tools.yaml hoi_sau: "VI SAO / LY DO loi"), not a comment on the table. Keyed by the tool of
+# 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen is a
+# root-cause question (tools.yaml hoi_sau), not a comment on the table. Keyed by the tool of
 # that table; hoi_sau analyses one line, so the line comes from the context or is asked back like hoi_sau_plan.
-_REASON_RE = re.compile(_HOI_SAU_RE.pattern + r"|(?<!\w)l[y\u00fd]\s*do(?!\w)|(?<!\w)reasons?(?!\w)|\uC774\uC720|\uC65C",
-                        re.IGNORECASE)
+# E312: the reason intent comes from the ticket frame (y_dinh == "tim_nguyen_nhan"), never from
+# reason words in the raw question.
 _REASON_TABLE_CHI_SO = {"loi": "loi", "dung_may": "dung"}
 
 def _reason_about_table(plan, question, ctx):
-    """about_result plan + a reason word + the table on screen comes from loi / dung_may -> hoi_sau plan.
-    Anything else (another kind, no reason word, no history, a table of another tool) -> the plan unchanged."""
+    """about_result plan + the ticket frame states the root-cause intent
+    (y_dinh == "tim_nguyen_nhan") + the table on screen comes from loi /
+    dung_may -> hoi_sau plan. The frame is the plan's own frame when it
+    carries one, else the current turn frame. Anything else (another
+    kind, no stated reason intent, no history, a table of another tool)
+    -> the plan unchanged. The raw question is never re-read."""
     if not isinstance(plan, dict) or plan.get("kind") != "about_result":
         return plan
-    if not isinstance(question, str) or not _REASON_RE.search(question):
+    _frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+    if not isinstance(_frame, dict) or str(_frame.get("y_dinh") or "").strip() != "tim_nguyen_nhan":
         return plan
     from . import turn_record as _tr
     ctx = ctx if isinstance(ctx, dict) else {}
@@ -4445,7 +4508,7 @@ _HON_RE = re.compile(r"(?<!\w)(?:hơn|hon|than)(?!\w)")
 def _chieu_top(user_input: Any) -> tuple:
     """(tang, giam, chan) cua cau xep hang. chan=True: co dau hieu khong chac (phu dinh, so sanh, mo ho, toi
     thieu, muc thay doi, chu khong phai Latin) -> nguoi goi khong duoc dat chieu theo tang/giam.
-    Dung chung cho _top_order_by (duong schema) va semantic_resolver (duong regex) de hai duong doc chieu nhu nhau."""
+    Dung chung cho _top_order_by (duong schema) de doc chieu thong nhat."""
     import unicodedata
 
     from ..ai.chi_ra_top import _KHONG_RONG, _chuan
@@ -4468,7 +4531,15 @@ def _chieu_top(user_input: Any) -> tuple:
     # Sau _chuan chu Viet da thanh ASCII; con chu > U+024F la chu viet khac (Han, Trung, ...) -> khong doc duoc chieu.
     chan = any(c.isalpha() and ord(c) > 0x24F for c in s)
     # "co it nhat 100 loi" la dieu kien loc (toi thieu), khong phai chieu; loc do Sun chua lam -> khong doan.
-    chan = chan or bool(_PHU_DINH.search(s) or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s)
+    # GS E567(4): when this turn's ticket frame states its ranking (sap_xep) or its metrics
+    # (chi_so), the frame decides the direction (the schema path reads it in _top_order_by /
+    # nhan_dien_tu_phieu), so a negation word in the raw text no longer blocks the direction.
+    # With no such frame the negation gate applies exactly as before.
+    _tf = khung_luot()
+    _has_frame = isinstance(_tf, dict) and (isinstance(_tf.get("sap_xep"), dict)
+                                            or bool([m for m in (_tf.get("chi_so") or []) if str(m).strip()]))
+    _phu_dinh = False if _has_frame else bool(_PHU_DINH.search(s))
+    chan = chan or bool(_phu_dinh or _TOP_SO_SANH_RE.search(s) or _TOP_MO_HO_RE.search(s)
                         or _TOI_THIEU_RE.search(s) or _MO_HO_DON_RE.search(r) or _HON_RE.search(r))
     # "top 3 line giam nhieu nhat" hoi MUC THAY DOI, khong phai gia tri metric (B53b1 lo); "giam dan" la chieu sap.
     chan = chan or bool(_THAY_DOI_RE.search(_SAP_DAN_RE.sub(" ", raw)))
@@ -4631,7 +4702,12 @@ def to_semantic_plan(plan: dict, user_input: str, ctx: dict = None) -> Dict[str,
             # frame shadows the setting and the executed plan loses it.
             _kh = dict(_kh, hien_thi=_ht2)
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
-    if _cs:
+    # E312-XOA (GS E589(b)): a present frame that asked for no metric is a
+    # verdict too, so the empty list still rides on the plan; DecisionEngine
+    # must not invent a metric (the removed defect_percent default) for a
+    # ticket that never asked for one. No frame at all (the non-ticket
+    # path) keeps the old shape: no _frame_metrics key.
+    if _cs or _kh:
         params["_frame_metrics"] = _cs
     # 1B-G6b: the frame scope and name/code display ride next to _frame_metrics.
     params.update(frame_scope_params(_kh, plan.get("tool") or plan.get("entity")))
