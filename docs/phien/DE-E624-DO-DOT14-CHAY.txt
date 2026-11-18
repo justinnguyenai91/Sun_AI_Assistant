@@ -1,0 +1,15 @@
+KHOAN-E624-DO-DOT14-CHAY (M2) — tiep DO-DOT14-DS V1 cua ban (S2 cham DAT, AP bace61b5). Tra CAN-S2 gia: Groq dang dung goi mien phi — khong tinh $, gioi han la TOKEN/ngay; S2 chay that va do. Viec cua ban: de S2 chay 3 bien the trong MOT lenh, khong phai checkout tay. CHI script test, KHONG goi LLM. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi 2 file DO cua ban.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc DO-DOT14-DS + commit cua ban.
+VIEC:
+1. do_dot14_chay.py: them --goc <thu_muc_Backend> (lap lai duoc, moi bien the 1 thu muc): nap prompt/schema/ham select tu thu muc do trong TIEN TRINH CON rieng (subprocess, sys.path = thu muc do) — khong tron module giua bien the. In bang: ca | nhom | bien the 1/2/3 | DUNG/SAI tung truong ky_vong.
+2. --nhom a,b,c,d (loc), --gioi-han-token N (dem truoc bang ham dem cua ban; vuot thi dung TRUOC khi goi, in so token), --ghi <file.jsonl> (ket qua tung luot, khong ghi khoa/env).
+3. Uoc token in theo bien the va nhom (giu chars/4 cua ban, ghi ro la uoc).
+4. --kho mac dinh van khong goi LLM: kiem 3 thu muc --goc nap duoc (tien trinh con), dem ca/token.
+5. Test tests/test_do_dot14_chay.py: stub ham select (khong mang) -> bang dung, loc nhom dung, gioi han token dung truoc khi goi, tien trinh con khong ro ri module.
+DOI CHUNG: test_e624_p_dot14_gon 0/39, test_pr_prompt_build 0/97.
+FILE SO HUU: tests/do_dot14_chay.py, tests/do_dot14_ds.json (chi neu sua ca hong), tests/test_do_dot14_chay.py (moi). KHONG cham Backend/app/*.
+XONG.txt <= 1200: lenh S2 chay (3 --goc); uoc token tung nhom; test; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
