@@ -1764,6 +1764,7 @@ UNIT = [
      "none -> difflib suggestions capped at 10; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_station_suggest.py"], ""),
     ("KHOAN-E312-C-STATION-SUA-V1: station scope from the ticket only (E312/E554): ticket field + match -> scope, + no match -> clarify, absent -> None, same ticket + changed raw text -> same result; 17 cases", ["tests/test_e312_station_from_ticket.py"], ""),
+    ("KHOAN-E312-E-DANHMUC-SUA-V1: danh_muc from the ticket only (E312/E554): frameless plan answers from list/parent/code args, frameless plan with no ticket object asks back (missing_object), framed behaviour unchanged, same ticket + changed text -> same result; 19 cases", ["tests/test_e312_danhmuc_ticket_only.py"], ""),
     ("E201-2: one current-shift frame (line calendar -> factory calendar -> K1 -> default) for san_luong intraday, dem_serial dau_ca and lich_ca; same source sentence; 3 mutants (0 Groq / MES)",
      ["tests/test_e201_shift_frame.py"], ""),
     ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
