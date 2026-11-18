@@ -207,7 +207,10 @@ def _scope_from_plan(plan: Any) -> Dict[str, Any]:
 # ticket fields. Production loss and machine loss are mutually exclusive
 # (kho-du-lieu-MES.md: production = a whole line stops, machine = one
 # machine stops, never summed together), so the question text is never
-# read here and there is no default kind.
+# read here and there is no default kind. The ticket view decides
+# first (templates.yaml declares fixed_params.view loss_machine /
+# loss_line); only a view naming neither kind falls through to the
+# other ticket fields.
 _MACHINE_OBJECT_KINDS = frozenset(("may", "tram"))
 _LINE_OBJECT_KINDS = frozenset(("line",))
 
@@ -215,16 +218,25 @@ _LINE_OBJECT_KINDS = frozenset(("line",))
 def _loss_scope_from_plan(plan: Any, dims: Any, scope: Any) -> Optional[str]:
     """"machine" / "line" / None, from ticket fields only.
 
-    Machine signals, in order: a resolved station / machine scope, a
-    named equipment value in filters / args (station_query), group_by
-    equipment, a khung.doi_tuong object of kind may / tram. Line
-    signals: a line value in filters / args, group_by line, a
-    khung.doi_tuong object of kind line. A machine signal wins when
-    both kinds are present, as before. None means the ticket names
-    neither kind, so the caller asks the user back.
+    The ticket view decides first: fixed_params.view loss_machine
+    means machine loss, loss_line means line loss (the same view
+    names execute() already uses). Only when the view names neither
+    kind (e.g. oee) do the other ticket fields decide, in order: a
+    resolved station / machine scope, a named equipment value in
+    filters / args (station_query), group_by equipment, a
+    khung.doi_tuong object of kind may / tram, then a line value in
+    filters / args, group_by line, a khung.doi_tuong object of kind
+    line. A machine signal wins when both kinds are present, as
+    before. None means the ticket names neither kind, so the caller
+    asks the user back.
     """
     if not isinstance(plan, dict):
         return None
+    view = str((plan.get("fixed_params") or {}).get("view") or "")
+    if view == "loss_machine":
+        return "machine"
+    if view == "loss_line":
+        return "line"
     if isinstance(scope, dict) and scope.get("kind") == "scope":
         if scope.get("equipment_codes") or scope.get("station_codes"):
             return "machine"
