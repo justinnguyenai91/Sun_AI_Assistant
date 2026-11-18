@@ -1,0 +1,12 @@
+KHOAN-E312-TS-S2-SUA (M3) — E312 vong S2 theo KHOANH M3 CON-LAI (muc T1). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + TS-S1 2 patch).
+SUA (chi tool_selector.py): T1 (:2636, :2785 reconcile): find(text) doan ky / latest tu cau tho khi thieu khung -> chi theo khung.thoi_gian cua phieu; vang -> hanh vi day du / hoi lai co san (git grep CauLoi / HoiLai thoi gian trong file), KHONG doc cau. Ham/regex chi con phuc vu duong nay -> xoa khi git grep = 0.
+E300/E558 (commit RIENG): test ghim (32r_a_v2 va test khac — git grep): phieu mang khung.thoi_gian, ky vong giu; phai doi ky vong -> CAN-S2 tung ca; file test lan khac -> CAN-S2.
+BAT BIEN: cung phieu, cau doi chu -> cung plan (>= 10 phieu that tu fixture).
+TEST MOI Backend/tests/test_e312_ts_s2.py: co khung.thoi_gian -> theo khung; vang -> day du/hoi lai; bat bien cau.
+CHAP NHAN (goc vs patch, chay le): test moi; test_e312_ts_s1; dinh_tuyen_chung; pr_prompt_build (van tay KHONG doi); test_32r_a_v2; moi test import tool_selector giong het hoac tot hon; liet ke so.
+DOT BIEN: tra lai find(text) -> test moi do.
+FILE SO HUU: tool_selector.py, test moi, test E300 lien quan. KHONG app.py (cho E561), KHONG planner/semantic_resolver/hieu_cau/kieu_thoi_gian. Patch <= ~200 dong. XONG.txt <= 2000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
