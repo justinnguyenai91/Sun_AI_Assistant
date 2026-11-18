@@ -93,18 +93,18 @@ _r = doi({"kieu": "ngay_ten", "nguyen_van": "cuối tháng 10", "thang_nguyen_va
 check("Oct + chot kho detail/source", isinstance(_r, dict) and _r.get("do_chi_tiet") == "ngay_ten" and _r.get("nguon") == "khung", _r)
 
 # ---- kiem_khung_thoi_gian: the new ontology examples pass; chot-less frames stay
-_vi = {"kieu": "ngay_ten", "nguyen_van": "cuối tháng 3 năm 2025", "thang_nguyen_van": "tháng 3", "nam_nguyen_van": "năm 2025", "chot": "cuoi"}
-_r = kiem_khung_thoi_gian(_vi, "vật tư còn lại trong kho vào cuối tháng 3 năm 2025")
+_vi = {"kieu": "ngay_ten", "nguyen_van": "cuối tháng 8 năm 2024", "thang_nguyen_van": "tháng 8", "nam_nguyen_van": "năm 2024", "chot": "cuoi"}
+_r = kiem_khung_thoi_gian(_vi, "thành phẩm tồn chốt sổ cuối tháng 8 năm 2024")
 check("kiem_khung vi chot example keeps kieu", _r.get("kieu") == "ngay_ten", _r)
 check("kiem_khung vi chot example keeps chot", _r.get("chot") == "cuoi", _r)
-check("vi chot example frame via hieu_cau + doi_moc kho -> 2025-03-31",
-      frm_to(_r, "kho") == ("2025-03-31", "2025-03-31"), _r)
-_en = {"kieu": "ngay_ten", "nguyen_van": "at the end of March 2025", "thang_nguyen_van": "March", "nam_nguyen_van": "2025", "chot": "cuoi"}
-_r = kiem_khung_thoi_gian(_en, "remaining materials in stock at the end of March 2025")
+check("vi chot example frame via hieu_cau + doi_moc kho -> 2024-08-31",
+      frm_to(_r, "kho") == ("2024-08-31", "2024-08-31"), _r)
+_en = {"kieu": "ngay_ten", "nguyen_van": "at the end of August 2024", "thang_nguyen_van": "August", "nam_nguyen_van": "2024", "chot": "cuoi"}
+_r = kiem_khung_thoi_gian(_en, "finished goods left at the end of August 2024")
 check("kiem_khung en chot example keeps kieu", _r.get("kieu") == "ngay_ten", _r)
 check("kiem_khung en chot example keeps chot", _r.get("chot") == "cuoi", _r)
-_ko = {"kieu": "ngay_ten", "nguyen_van": "2025\ub144 3\uc6d4 \ub9d0", "thang_nguyen_van": "3\uc6d4", "nam_nguyen_van": "2025\ub144", "chot": "cuoi"}
-_r = kiem_khung_thoi_gian(_ko, "2025\ub144 3\uc6d4 \ub9d0 \ucc3d\uace0\uc5d0 \ub0a8\uc544 \uc788\ub294 \uc790\uc7ac")
+_ko = {"kieu": "ngay_ten", "nguyen_van": "2024\ub144 8\uc6d4 \ub9d0", "thang_nguyen_van": "8\uc6d4", "nam_nguyen_van": "2024\ub144", "chot": "cuoi"}
+_r = kiem_khung_thoi_gian(_ko, "2024\ub144 8\uc6d4 \ub9d0 \uc644\uc81c\ud488 \uc7ac\uace0")
 check("kiem_khung ko chot example keeps kieu", _r.get("kieu") == "ngay_ten", _r)
 check("kiem_khung ko chot example keeps chot", _r.get("chot") == "cuoi", _r)
 _r = kiem_khung_thoi_gian({"kieu": "ngay_ten", "nguyen_van": "tháng 9", "thang_nguyen_van": "tháng 9"}, "sản lượng tháng 9 của nhà máy")
@@ -213,7 +213,7 @@ check("_flat_time_example still flattens nested tu_moc moc dict (no moc/chot key
 _txt = PB.time_examples_text()
 check("time_examples_text renders a chot example", '"chot": "cuoi"' in _txt, _txt)
 check("time_examples_text renders the vi chot example once",
-      _txt.count('"chot": "cuoi"') == 1 and "vật tư còn lại trong kho vào cuối tháng 3 năm 2025" in _txt)
+      _txt.count('"chot": "cuoi"') == 1 and "thành phẩm tồn chốt sổ cuối tháng 8 năm 2024" in _txt)
 _onto_no_dk = copy.deepcopy(_ONTO_DOC)
 for _ex in (_onto_no_dk["khung"]["thoi_gian_kieu"]["ngay_ten"].get("examples") or []):
     (_ex.get("frame") or {}).pop("chot", None)
