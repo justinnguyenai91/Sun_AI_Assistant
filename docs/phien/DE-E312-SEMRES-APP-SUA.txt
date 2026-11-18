@@ -1,0 +1,11 @@
+KHOAN-E312-SEMRES-APP-SUA (M3) — theo M1 CON-LAI-KHOANH muc V1. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + chuoi TS + TS-S3).
+VIEC: semantic_resolver.py (M1) chet tren chat tru app.py. Go moi tham chieu trong app.py: :33 import SemanticResolver; :162 PlannerClass(SemanticResolver(), ...) -> truyen None (planner.__init__ chi luu tham so, planner.py:605-611 — KHONG sua planner.py, M1 xoa sau); :6830 nhanh debug planner.semantic_resolver.resolve(...) -> xoa nhanh (debug tra semantic_plan tu tool_plan hien co neu can, khong goi resolver). git grep 'semantic_resolver\|SemanticResolver' trong app/ (tru chinh file + planner.py + comment) = 0 sau sua; con -> liet ke CAN-S2.
+TEST MOI Backend/tests/test_e312_semres_app.py: app.py khong import semantic_resolver (ast); nhanh debug khong goi resolve (stub planner.semantic_resolver = object nem loi neu bi goi); planner khoi tao voi None van chay execute (fixture san co — git grep PlannerClass trong tests).
+E300 (commit RIENG): test nao stub/assert planner.semantic_resolver tu app -> ky vong moi, liet ke; file lan khac -> CAN-S2 (E558).
+CHAP NHAN (goc vs patch, chay le): test moi; moi test import app (git grep 'from app.app import\|import app.app' tests, chon <=25 bo, ghi ten) giong goc hoac tot hon; dinh_tuyen_chung; pr_prompt_build (van tay khong doi).
+DOT BIEN: tra lai import -> test moi do.
+FILE SO HUU: app.py, test moi, test E300 lien quan. KHONG planner.py/semantic_resolver.py (M1). XONG.txt <= 1500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
