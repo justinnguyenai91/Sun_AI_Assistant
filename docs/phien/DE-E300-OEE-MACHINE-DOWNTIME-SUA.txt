@@ -2,7 +2,7 @@ KHOAN-E300-OEE-MACH-DOWN (M4) — vong noi tiep OEE-LOSS V5 (da AP). 0$. Khong D
 MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
 GOC: <S2 dien luc giao>.
 S2 TRA LOI CAN-S2 V5: ca 'machine downtime' (test_dw_month_b09d3_tester.py) plan view loss_line + raw 'machine' ky vong 'm' = ghim duong raw_query cu. Theo E312 (nghia tu truong phieu) ky vong DUNG = theo fixed_params.view (loss_line -> line). S2 cho phep (E558) doi ky vong ca nay.
-SUA (E300, commit RIENG, chi test_dw_month_b09d3_tester.py): doi ky vong ca do sang ket qua theo truong phieu; ghi chu thich tieng Anh 'E312: loss kind from ticket view, raw wording ignored'. Neu muon ca van kiem 'may' thi doi PLAN sang view loss_machine (khong doi cau) — chon 1, neu ro ly do trong XONG. Khong doi ca nao khac.
+SUA (E300, commit RIENG, chi test_dw_month_b09d3_tester.py) — GS E569 CHOT CACH 2: doi PLAN cua ca 'machine downtime' sang fixed_params.view loss_machine (phieu that cho cau noi 'machine' se ghi may); ky vong 'm' GIU NGUYEN, KHONG doi cau. KHONG ghim ket qua 'line' cho cau noi 'machine'. Chu thich tieng Anh: 'E312: loss kind from ticket view; real ticket for this wording carries loss_machine'. Khong doi ca nao khac.
 KHONG sua Backend/app.
 CHAP NHAN (goc vs patch, chay le): b09d3_tester 1 SAI -> 0; test_e312_oee_loss_scope, test_dw_month_b09d3, test_dw_month_b09d3_tester2, test_oee_loss_valid_b09d3b, test_oee_loss_valid_b09d3b_tester1 giong het.
 FILE SO HUU: test_dw_month_b09d3_tester.py. XONG.txt <= 1200 ky tu.
