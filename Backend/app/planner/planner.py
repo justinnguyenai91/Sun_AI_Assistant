@@ -372,6 +372,12 @@ def apply_display_columns(rows, display):
 _OEE_SLOW_UNTIL: Dict[tuple, float] = {}
 _OEE_SLOW_COOLDOWN = float(os.getenv("PROD_TABLE_REAL_OEE_COOLDOWN", "300"))
 
+# Metric ids of the OEE tool (tools.yaml: oee, metrics): the user asked for OEE
+# when the plan names one of them. OA/OP/OQ have no short ids in ontology.yaml
+# metrics; their canonical ids are availability_rate / performance_rate /
+# quality_rate (ontology.yaml metrics).
+_OEE_METRICS = ("oee", "availability_rate", "performance_rate", "quality_rate")
+
 _PO_SEARCH = "/productionOrder/search"
 
 
@@ -1066,9 +1072,15 @@ class Planner:
             "group_by": dims,
             "fixed_params": {"view": "oee"},
         }
-        # Nguoi dung noi ro "OEE" thi ho cho duoc; con lai chi cho mot khoang ngan.
-        _asked_oee = bool(re.search(r"\b(oee|oa|op|oq)\b",
-                                    str(execution_plan.get("raw_query") or ""), re.IGNORECASE))
+        # The user asked for OEE (or one of its parts) when the plan names one
+        # of the OEE metrics; otherwise the graft is only a bonus column and
+        # gets a short wait. Read from the plan fields, never from the raw wording.
+        _asked_oee = any(
+            str(m).strip().lower() in _OEE_METRICS
+            for _field in ("frame_metrics", "metrics")
+            for m in (execution_plan.get(_field) or [])
+            if isinstance(m, str)
+        )
         budget = float(os.getenv("PROD_TABLE_REAL_OEE_TIMEOUT", "180" if _asked_oee else "90"))
         try:
             oee_rows = await asyncio.wait_for(get_oee_service().execute(oee_plan), timeout=budget)
