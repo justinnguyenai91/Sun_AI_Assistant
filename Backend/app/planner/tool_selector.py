@@ -483,8 +483,8 @@ def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
 def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> Dict[str, Any]:
     """H67 (owner 18/10): an open period of actual figures ends today, whichever path read it.
 
-    doi_moc already cuts the frame path; the plain time_expressions.find path (frame without
-    thoi_gian) returned the whole month / week. Same rule, same table (ontology cat_ky_mo):
+    doi_moc already cuts the frame path; a period inherited from the saved context
+    is cut by the same rule, same table (ontology cat_ky_mo):
     planned figures keep the full period, unknown kinds are left as read."""
     loai_so = _loai_so_tang2(plan, tool, reg)
     if loai_so is None:
@@ -2742,73 +2742,29 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                             DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
-    # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
-    _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
     # KHOAN-DANHMUC-GUARD-V1 (GS E243 1B.5): the LLM's tool stands — the old
     # guard that rewrote danh_muc -> san_luong on a period in the text, a
     # metric in the frame, or a production follow-up is removed. A catalogue
     # turn has no period (B): no period from the text, the frame, or the
     # previous turn is ever written into its args below.
     _dm_no_period = str(plan.get("tool") or "") == "danh_muc"
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less. A continuation turn mints no today basis from the "now" key either (GS E105, same rule as the adapter and the frame check): its period comes from the conversation, or the period gate asks.
-    _hieu_la_hom_nay = False
-    if moc_bat:
-        period = None
-    elif _llm_no_period:
-        _p_now = time_expressions.find(str(text))
-        period = _p_now if isinstance(_p_now, dict) and _p_now.get("key") == "now" else None
-        _hieu_la_hom_nay = period is not None
-    else:
-        period = time_expressions.find(str(text))
-    if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
-        time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}; period, _hieu_la_hom_nay = None, False
-    if _dm_no_period:
-        # (B) 'dang' / 'now' is the catalogue's present-tense existence, not a
-        # data period: it never becomes from/to for a danh_muc turn.
-        period = None
-        _hieu_la_hom_nay = False
-    # KHOAN-BO-DOC-GIO-HOI-SAU (E458): a "latest" frame's inner period comes
-    # only from doi_moc, which already cut that period to today and stored its
-    # key in moc_bat["latest_within"]. reconcile never re-reads the question
-    # text for it: without latest_within the plain 90-day latest window stands
-    # (moc_bat unchanged). A ticket whose nguyen_van is only "gan nhat" while
-    # the question names a month is a ticket gap (needs the M4 pham_vi field),
-    # not a reason to read the text here.
-    # SUA 2 (C): a ticket that stated hours the engine could not anchor or
-    # read (time_result carries hoi_lai) must ask back, never silently take
-    # the deterministic text period for the whole day: find() reads 'today'
-    # while the hour window is lost (en3: args from/to today, tw null). A
-    # certain hour window from the text is not a whole-day downgrade, so
-    # it still applies; the rule names no sentence and adds no connector.
-    if (isinstance(time_result, dict) and time_result.get("hoi_lai") and period
-            and not period.get("gio_tu") and not period.get("gio_den")
-            and period.get("key") != "time_window"):
-        period = None
+    # E312-TS-S2: the period comes only from the ticket frame (khung.thoi_gian,
+    # resolved above into moc_bat by doi_moc). The raw question text is never
+    # read here for a period or a "latest" fallback: with no frame period the
+    # plan keeps the existing behaviour below (inherit the saved period when
+    # the frame states none, otherwise leave the period empty so the period
+    # gate asks back). A "latest" frame's inner period likewise comes only
+    # from doi_moc (moc_bat["latest_within"]); without it the plain latest
+    # window from doi_moc stands.
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
         if _tg_inherited and not _stated_period:
             # K4-E4: this period was computed from the prior turn's frame
             # kind (1B.4), not from a period this ticket stated.
             _mark_inherited_period(plan)
-    elif period:
-        period = _cut_open_period(period, plan, tool, reg)
-        if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
-            logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
-                        time_expressions.safe_log_text(period["text"]), period["from"], period["to"])
-        args["from"], args["to"] = period["from"], period["to"]
-        if period.get("key") == "latest_day_with_data":
-            # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
-            # "latest" / "최근" read from the text. The 90-day window is already in
-            # args from/to above; mark time_result so the period gate (app.py
-            # _needs_period_question) does not ask back on a stale hoi_lai, and so
-            # the planner knows to filter the fetched rows to the nearest day with
-            # data (do_chi_tiet). Same overwrite precedent as _hieu_la_hom_nay below.
-            time_result = {"from": args["from"], "to": args["to"],
-                           "do_chi_tiet": "latest_day_with_data", "nguon": "moc"}
     else:
         args.pop("from", None)
         args.pop("to", None)
-        time_expressions.log_if_unmatched(str(text))
         # Cau tiep noi khong neu thoi gian -> GIU ky cua cau truoc ("thong ke theo
         # line di" sau khi dang xem thang 8). Khong co ky nao -> app.py hoi lai.
         c_from, c_to = ctx.get("last_time_from"), ctx.get("last_time_to")
@@ -2833,14 +2789,10 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             # this ticket; mark it so E4 does not flip on the match.
             if not _stated_period:
                 _mark_inherited_period(plan)
-    if _hieu_la_hom_nay and args.get("from") and args.get("to"):
-        # The period-ask gate reads time_result before the text, so mark the
-        # resolved day here.
-        time_result = {"from": args["from"], "to": args["to"], "nguon": "hieu_la_hom_nay"}
     if time_result is not None:
         plan["time_result"] = time_result
     # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
-    # overrides the old find / inherited dates: its day IS the day asked.
+    # overrides the inherited dates: its day IS the day asked.
     if symbolic_time is not None and not _dm_no_period:
         args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
         args["time_window"] = symbolic_time
