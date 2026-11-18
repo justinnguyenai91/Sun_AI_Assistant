@@ -1,0 +1,13 @@
+KHOAN-GO-FB-PLANNER (M1, sau GO-INTENT-PARSER) — GS E564/E565(2): GO HAN nhanh fallback planner (khong _tool_plan). Mot nhom. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+SO DO S2: 132/132 luot prod co LLM tool_select; 0 luot di semantic_resolver; 36/36 luot nguoi that llm_calls >= 1.
+VIEC: Planner._semantic_phase (~planner.py:1421): request khong co _tool_plan (entity) -> KHONG goi semantic_resolver.resolve nua; tra loi qua co che hoi lai / loi co san (khung_tra_loi CauLoi.tu_ma ma da co nghia 'chua hieu cau hoi, hoi lai' — tim trong catalog, khong them ma neu da co; khong co -> them DUNG 1 ma, cau vi/en/ko). Sau do: moi tham chieu semantic_resolver con lai (git grep -n: app.py debug, auth_plan, mes_token, tool_selector, thuc_the, time_expressions, analysis_service, yaml) -> liet ke bang trong XONG: (i) chet sau GO -> xoa trong file cua ban; (ii) file cua lan khac (app.py M3, tool_selector M3, adapters M2) -> KHONG sua, ghi CAN-S2 tung dong; chi xoa semantic_resolver.py khi git grep = 0 ngoai file do.
+BAT BIEN: request co _tool_plan -> plan giong het truoc/sau (test moi tren >= 10 tool_plan that/da co).
+E300: test ghim semantic_resolver -> commit rieng; retire kem ly do 'duong fallback da go (E564: 0/132 luot prod)'; doi ky vong nghiep vu -> CAN-S2.
+E300 them (GS E567(3)): test_b09d2h.py:331 (duong regex semantic_resolver._chieu_top, ca 'khong thap') -> RETIRE cung vong nay, KHONG viet lai; KHONG dung :283 (vong M4 SAP-XEP da doi).
+E300 them (S2 tra CAN-S2 intent V2): test_kiem_so_chung.py E99 ky vong nguon 'b65-2' chi do fake intent_parser sinh (module da xoa) -> bo 'b65-2' khoi ky vong, ghi ly do; cac nguon khac giu. S2 cho phep file nay (E558).
+CHAP NHAN: test moi; test_dinh_tuyen_chung, test_pr_prompt_build (van tay), moi test import planner giong het hoac chi khac o ca fallback da retire (liet ke).
+FILE SO HUU: planner.py, semantic_resolver.py, test moi, test E300 (gom test_b09d2h.py:331, test_kiem_so_chung.py E99). KHONG app.py / tool_selector.py / adapters.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
