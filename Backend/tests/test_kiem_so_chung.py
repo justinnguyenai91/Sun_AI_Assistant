@@ -429,10 +429,8 @@ class LLM:
     chat = "Chào bạn."
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b65-2"}
-
-
+# E554: intent parser removed; the turn is driven by the selector ticket
+# (Groq.plan, built by _phieu from the suite's plan). No fake intent.
 async def fake_analysis(**kw):
     return LLM.analysis
 
@@ -469,7 +467,7 @@ class TV:
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
-        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
         "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
         "analysis": synthesis.generate_analysis, "about": synthesis.answer_about_result,
         "request": mes_gateway.request, "planner": appmod.planner, "tv": truy_vet_service.chay}
@@ -479,7 +477,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
     llm_router.route_llm = fake_route
@@ -496,7 +493,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
     llm_router.route_llm = REAL["route"]

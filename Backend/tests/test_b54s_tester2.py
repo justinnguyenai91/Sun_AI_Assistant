@@ -163,19 +163,20 @@ class Ctx:
         return None
 
     async def merge_context_with_request(self, session_id, request):
+        if KHO_ERR["exc"] is not None:
+            raise KHO_ERR["exc"]
         return request
 
     async def extract_and_save_context(self, *a, **kw):
         return None
 
 
-INTENT_ERR = {"exc": None}
-
-
-async def fake_intent(query):
-    if INTENT_ERR["exc"] is not None:
-        raise INTENT_ERR["exc"]
-    return {"intent": "statistic", "source": "v2"}
+# E554: intent parser removed; the turn is driven by the selector ticket
+# (fake_chat_async answers the one tool_select call with the ton_kho plan).
+# A secret-carrying failure is injected at merge_context_with_request (the
+# step right after the selector ticket, where intent used to be parsed), so
+# it still escapes _analyze_impl into the /analyze error handler.
+KHO_ERR = {"exc": None}
 
 
 async def fake_record(**kw):
@@ -189,7 +190,7 @@ async def fake_analysis(**kw):
 REAL = {
     "AsyncClient": mes_gateway.httpx.AsyncClient, "closed_period": dw_reader.closed_period,
     "stock_month": dw_reader.stock_month, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange,
 }
 
@@ -200,7 +201,6 @@ def install():
     dw_reader.stock_month = fake_stock_month
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = fake_chat_async
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -212,7 +212,6 @@ def restore():
     dw_reader.stock_month = REAL["stock_month"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
@@ -288,11 +287,11 @@ def _boom(kind):
 # ---------------------------------------------------------------- (s)(t) nhanh loi /analyze
 def case_error_paths():
     for kind, want in (("500", 500), ("503", 503), ("504", 504)):
-        INTENT_ERR["exc"] = _boom(kind)
+        KHO_ERR["exc"] = _boom(kind)
         try:
             r, body, log = ask("v2-loi-" + kind)
         finally:
-            INTENT_ERR["exc"] = None
+            KHO_ERR["exc"] = None
         whole = r.text + "\n" + _hdr_txt(r)
         check("(s) %s: HTTP %s (%s)" % (kind, want, r.status_code), r.status_code == want)
         check("(s) %s: body+header khong lo %r" % (kind, leaks(whole)), not leaks(whole))
@@ -309,11 +308,11 @@ def case_error_paths():
         check("(s) %s: detail la cau co dinh (khong chua 'GET ')" % kind,
               isinstance(body.get("detail"), str) and "GET " not in body.get("detail", ""))
     # x-request-id do client gui: body phai mang dung ma do (FE/MES tra log bang ma minh gui)
-    INTENT_ERR["exc"] = _boom("500")
+    KHO_ERR["exc"] = _boom("500")
     try:
         r, body, log = ask("v2-loi-rid", headers_extra={"x-request-id": "mes-rid-v2-0001"})
     finally:
-        INTENT_ERR["exc"] = None
+        KHO_ERR["exc"] = None
     note("(t) NEN SUA SAU: x-request-id client gui khong ve body.request_id (%r)" % body.get("request_id"),
           body.get("request_id") == "mes-rid-v2-0001")
     # Loi o buoc luu tin nhan (nhanh hoi lai / smalltalk deu goi save_message)
