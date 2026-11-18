@@ -1,0 +1,15 @@
+KHOAN-E624-QUET-TRUONG-PHIEU (M1) — sau DIMS-MODE V2 (DAT): loi dims_mode (adapter mang, _kiem_khung lam rot) la 1 LOP loi. Vong nay QUET CA LOP: moi truong trong ticket_schema gui LLM -> co toi duoc khung da kiem (out cua kiem_khung) / plan khong, hay bi rot im. CHI test + bang, KHONG sua code. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong 2 cua ban + commit 32d789c (dims_mode qua _kiem_khung).
+VIEC:
+1. Liet ke TU DONG moi truong la (leaf path) trong json schema phieu (ticket_schema, ham build co san) — khong liet ke tay.
+2. Voi moi truong: dung 1 phieu toi thieu hop le co truong do mang gia tri hop le (enum -> 1 gia tri, boolean -> true, chuoi nguyen_van -> chuoi con cua cau gia tu viet), chay to_legacy_obj(question=cau) -> kiem_khung -> ghi: truong co mat o dau (khung out key / args / thoi_gian / doi_tuong / ... ) hay MAT.
+3. Bang: truong schema | adapter dat vao (khoa) | sau kiem_khung (khoa hoac MAT) | noi tieu dung (grep khoa trong tool_selector/app/adapters: file:dong dau tien) | ket luan: DI_TOI / TIEU_THU_CO_CHU_DICH (vd thoi_gian chuyen thanh moc) / ROT (co tieu dung nhung khong toi) / KHONG_AI_DUNG (khong noi nao doc).
+4. tests/test_e624_quet_truong_phieu.py: ghim bang (moi truong 1 ca); truong ROT ghi ky vong = hanh vi HIEN TAI va danh dau '# ROT (CAN-S2)' de vong sau sua thi doi co chu dich. Schema them truong moi -> test do (truong chua co trong bang).
+5. Rieng 'detail' (M3 dang kiem duong that rieng): chi ghi dong bang, khong viet test sau.
+CAN-S2: moi truong ROT -> 'file:dong | 1-2 dong can sua'; KHONG_AI_DUNG -> liet ke (co the la truong thua trong schema = ton ky tu prompt).
+DOI CHUNG giong goc: test_e624_dims_mode_real_path 0/63, test_ticket_schema, test_ticket_adapter, test_pr_prompt_build, test_e312_adapter_dot12 (3 do san).
+FILE SO HUU: chi tests/test_e624_quet_truong_phieu.py (moi). KHONG cham Backend/app/*.
+XONG.txt <= 2000: bang (rut gon, ROT/KHONG_AI_DUNG truoc); so truong moi loai; CAN-S2. Commit file test de patch outbox co du.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
