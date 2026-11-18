@@ -28,19 +28,36 @@ from app.planner import hieu_cau as _hc  # noqa: E402
 _TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
 
 
-def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production",
+           so_luong=None, phu_dinh=False, pham_vi=None, doi_tuong=None, chua_hieu=None):
     # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    # Extra fields are the ticket fields the live path carries (E312): a stated
+    # count span, a negation flag, a scope, a named object, or an unmapped
+    # scope / object span (symptom / cause no ontology scope key covers).
     khung = {"loai_cau": "data"}
     if chi_so:
         khung["chi_so"] = list(chi_so)
     if chieu:
-        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
-    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
-                           "khung": khung}, cau, {}) or {}
+        _sx = {"chieu": chieu, "nguyen_van": nguyen_van}
+        if so_luong:
+            _sx["so_luong_nguyen_van"] = so_luong
+        khung["sap_xep"] = _sx
+    if pham_vi:
+        khung["pham_vi"] = pham_vi
+    if doi_tuong:
+        khung["doi_tuong"] = doi_tuong
+    if chua_hieu:
+        khung["chua_hieu"] = chua_hieu
+    _obj = {"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {}, "khung": khung}
+    if phu_dinh:
+        _obj["phep_tinh"] = {"phu_dinh": True}
+    return _hc.kiem_khung(_obj, cau, {}) or {}
 
 
-def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
-    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None,
+          so_luong=None, phu_dinh=False, pham_vi=None, doi_tuong=None, chua_hieu=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity, so_luong, phu_dinh,
+                           pham_vi, doi_tuong, chua_hieu)}
     if group_by:
         plan["args"] = {"group_by": list(group_by)}
     return mod.nhan_dien_tu_phieu(plan, entity)
@@ -109,6 +126,21 @@ _CAN_S2_A = {
 }
 _CHI_TU_METRIC = {"loss_minutes": "loss_minutes", "loss_count": "loss_count",
                   "defect_count": "defect_count", "oee_pct": "oee"}
+# E312: extra ticket fields per CAN-S2 row (the live frame for that question).
+# Symptom / cause have no ontology pham_vi key, so the frame carries the span
+# as chua_hieu loai pham_vi (unmapped scope span).
+_KHUNG_THEM = {
+    ("máy nào không dừng nhiều nhất?", "loss_time"): {"phu_dinh": True},
+    ("which machine did not stop the most?", "loss_time"): {"phu_dinh": True},
+    ("which machine never stopped the most", "loss_time"): {"phu_dinh": True},
+    ("máy nào dừng nhiều nhất line PR01", "loss_time"): {
+        "doi_tuong": [{"nguyen_van": "PR01", "loai": "line"}]},
+    ("line nào lỗi nhiều nhất do trầy xước", "defect"): {
+        "chua_hieu": [{"nguyen_van": "trầy xước", "loai": "pham_vi"}]},
+    ("line nào OEE thấp nhất top 3", "oee"): {"so_luong": "top 3"},
+    ("máy nào chưa dừng nhiều nhất", "loss_time"): {"phu_dinh": True},
+    ("không có line nào lỗi nhiều nhất", "defect"): {"phu_dinh": True},
+}
 _METRIC_TU_ENTITY = {"loss_time": "loss_minutes", "defect": "defect_count", "oee": "oee_pct"}
 
 
@@ -160,7 +192,8 @@ def _spec_nhan(cau, ent, want, mod=None):
         plan = {"khung": khung}
     else:
         chi_so, chieu, nv, group_by = fr
-        plan = {"khung": _khung(cau or "", chi_so, chieu, nv, ent or "production")}
+        plan = {"khung": _khung(cau or "", chi_so, chieu, nv, ent or "production",
+                               **_KHUNG_THEM.get((cau, ent), {}))}
         if group_by:
             plan["args"] = {"group_by": list(group_by)}
     return m.nhan_dien_tu_phieu(plan, ent)

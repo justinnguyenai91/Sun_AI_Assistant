@@ -60,22 +60,47 @@ from app.planner import hieu_cau as _hc  # noqa: E402
 _TOOL = {"production": "san_luong", "loss_time": "dung_may", "defect": "loi", "oee": "oee"}
 
 
-def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production"):
+def _khung(cau, chi_so, chieu=None, nguyen_van=None, entity="production",
+           so_luong=None, phu_dinh=False, pham_vi=None, doi_tuong=None, chua_hieu=None):
     # Frame as the LLM would fill it for this question, validated by kiem_khung (E574).
+    # Extra fields are the ticket fields the live path carries (E312): a stated
+    # count span, a negation flag, a scope, a named object, or an unmapped
+    # scope / object span (symptom / cause no ontology scope key covers).
     khung = {"loai_cau": "data"}
     if chi_so:
         khung["chi_so"] = list(chi_so)
     if chieu:
-        khung["sap_xep"] = {"chieu": chieu, "nguyen_van": nguyen_van}
-    return _hc.kiem_khung({"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {},
-                           "khung": khung}, cau, {}) or {}
+        _sx = {"chieu": chieu, "nguyen_van": nguyen_van}
+        if so_luong:
+            _sx["so_luong_nguyen_van"] = so_luong
+        khung["sap_xep"] = _sx
+    if pham_vi:
+        khung["pham_vi"] = pham_vi
+    if doi_tuong:
+        khung["doi_tuong"] = doi_tuong
+    if chua_hieu:
+        khung["chua_hieu"] = chua_hieu
+    _obj = {"kind": "data", "tool": _TOOL.get(entity, "san_luong"), "args": {}, "khung": khung}
+    if phu_dinh:
+        _obj["phep_tinh"] = {"phu_dinh": True}
+    return _hc.kiem_khung(_obj, cau, {}) or {}
 
 
-def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None):
-    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity)}
+def _spec(mod, cau, chi_so, chieu, nguyen_van, entity="production", group_by=None,
+          so_luong=None, phu_dinh=False, pham_vi=None, doi_tuong=None, chua_hieu=None):
+    plan = {"khung": _khung(cau, chi_so, chieu, nguyen_van, entity, so_luong, phu_dinh,
+                           pham_vi, doi_tuong, chua_hieu)}
     if group_by:
         plan["args"] = {"group_by": list(group_by)}
     return mod.nhan_dien_tu_phieu(plan, entity)
+
+
+# E312: extra ticket fields per CAN-S2 row of phan_d (the live frame).
+_D1_THEM = {
+    "top 3 line đạt kế hoạch thấp nhất": {"so_luong": "top 3"},
+    "line nào chưa đạt kế hoạch nhiều nhất?": {"phu_dinh": True},
+    "which line missed the plan the most?": {"phu_dinh": True},
+}
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
@@ -296,7 +321,7 @@ def phan_d():
             ("which line missed the plan the most?", ["plan_attainment_percent"], "giam", "most", True),
             ("which line has the lowest oee?", ["oee"], "tang", "lowest", False)):
         check("D1 spec None%s: %s" % (" CAN-S2" if can_s2 else "", cau),
-              _spec(crt, cau, chi_so, chieu, nv) is None)
+              _spec(crt, cau, chi_so, chieu, nv, **_D1_THEM.get(cau, {})) is None)
     # BAI56 vong 2: moi cau o khung_tra_loi (vi/en/ko); locale la -> en (C24L). Khong con None theo locale.
     for loc in ("ko", "ko-KR", "ja"):
         t = hoi("line nào đạt kế hoạch thấp nhất?", H05, loc) or ""

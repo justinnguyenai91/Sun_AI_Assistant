@@ -806,11 +806,20 @@ def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
         missing.append("topic")
     out["missing"] = missing
     phep_tinh = ticket.get("phep_tinh") if isinstance(ticket.get("phep_tinh"), dict) else {}
+    # E312 live path: the ticket's negation flag must survive the conversion
+    # (kiem_khung re-attaches it to the validated frame; chi_ra_top reads it
+    # there). It rides along even with no calculation kind, so a bare
+    # negation is not silently dropped.
+    _phu_dinh = phep_tinh.get("phu_dinh") is True
     if _str(phep_tinh.get("loai")):
         num = _first_number_text(_str(phep_tinh.get("muc_tieu_nguyen_van")))
         out["phep_tinh"] = {"loai": _str(phep_tinh.get("loai")), "cot": "",
                              "dong": [],
                              "muc_tieu": float(num.replace(",", ".")) if num else None}
+        if _phu_dinh:
+            out["phep_tinh"]["phu_dinh"] = True
+    elif _phu_dinh:
+        out["phep_tinh"] = {"phu_dinh": True}
     out["khung"] = _build_frame(ticket, ontology_doc)
     return out
 

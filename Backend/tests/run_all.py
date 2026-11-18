@@ -227,6 +227,7 @@ UNIT = [
      ["tests/test_oee_loss_valid_b09d3b_tester1.py"], ""),
     ("OEE: ca, body MES lạ, thiếu lượt quét, lỗi ghép (B08e1)", ["tests/test_oee_b08e.py"], ""),
     ("E312: loai loss may/line chi theo truong phieu, khong regex raw_query; vang truong -> hoi lai", ["tests/test_e312_oee_loss_scope.py"], ""),
+    ("E312 CHI-RA-TOP SONG: fresh vi/en/ko cases per group (top-N, negation, scope/object, loss_count), control + frame-only proof", ["tests/test_e312_chi_ra_top_song.py"], ""),
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
