@@ -6431,6 +6431,35 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "planner_result": {"data": [], "count": 0},
                     "needs_factory": True,
                 }
+            except ktl.CauLoi as e:
+                # GS E554/E556: a plain CauLoi from an adapter (a ticket that
+                # lacks a field, e.g. a warehouse scope) is an ask-back turn,
+                # not an unhandled error. This branch stays AFTER every
+                # specific CauLoi subclass above (HoiSau/TraKho classes), so
+                # their behaviour is unchanged. The sentence comes from the
+                # catalog code carried by the exception (e.cau), never from
+                # the raw question text (E312). When the exception names the
+                # missing slot (ly_do), record the waiting item with the
+                # existing cho_bo_sung mechanism so the next turn's reply
+                # ticket can merge into the waiting question.
+                logger.info("[CauLoi] ask-back: %s", e.ly_do)
+                msg = e.cau(locale)
+                kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
+                _thieu_cl = str(getattr(e, "ly_do", "") or "").strip()
+                if _thieu_cl:
+                    try:
+                        from app.planner import cho_bo_sung as _cho_bs_cl
+                        await context_manager.update_context(
+                            session_id, {"cho_bo_sung": _cho_bs_cl.ghi(
+                                str(tool_plan.get("tool") or "") if isinstance(tool_plan, dict) else "",
+                                user_input, _thieu_cl)})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_cho_cl:
+                        logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho_cl).__name__)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                        "intent": {"intent": "chat", "source": "cau_loi"}}
             except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise
             except MesAuthError as e:
