@@ -90,10 +90,10 @@ DW_STOCK = [{"material_code": "M1", "material_name": "mat 1", "scope": "warehous
 def run_ton_kho(key, code):
     svc = ss.SupplyService()
     scope = {"nguon_ton": code}
-    rows_w = svc._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", "", scope)
-    rows_w_dw = svc._view_stock_dw(DW_STOCK, "TMS", "", scope)
-    rows_wo = svc._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", "", None)
-    rows_wo_dw = svc._view_stock_dw(DW_STOCK, "TMS", "", None)
+    rows_w = svc._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", scope)
+    rows_w_dw = svc._view_stock_dw(DW_STOCK, "TMS", scope)
+    rows_wo = svc._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", None)
+    rows_wo_dw = svc._view_stock_dw(DW_STOCK, "TMS", None)
     check("ton_kho %s: API rows differ with scope" % _key_of(key, code), rows_w != rows_wo, rows_w)
     check("ton_kho %s: DW rows differ with scope" % _key_of(key, code), rows_w_dw != rows_wo_dw, rows_w_dw)
     return rows_w + rows_w_dw, [], rows_wo + rows_wo_dw, []
@@ -101,11 +101,12 @@ def run_ton_kho(key, code):
 
 # Wording alone must not decide the stock source (the old regex is gone).
 _svc0 = ss.SupplyService()
-_base = _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", "", None)
-check("ton_kho: raw wording 'ton tren line' alone does not filter",
-      _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", "ton tren line", None) == _base)
-check("ton_kho: raw wording 'ton nha cung cap' alone does not filter",
-      _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", "ton nha cung cap", None) == _base)
+_base = _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", None)
+# E312: wording khong con la tham so — chi scope moi loc duoc nguon ton.
+check("ton_kho: scope line loc duoc (khong phai wording)",
+      _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", {"nguon_ton": "line-stock-report"}) != _base)
+check("ton_kho: scope ncc loc duoc (khong phai wording)",
+      _svc0._view_stock(STOCK_WH, STOCK_LINE, STOCK_SUP, "TMS", {"nguon_ton": "supplier-stock-report"}) != _base)
 
 
 # --------------------------------------------------------------- nguon_nhu_cau / can_doi_vat_tu, nhu_cau

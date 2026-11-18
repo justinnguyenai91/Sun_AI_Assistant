@@ -405,7 +405,7 @@ def _plan(routing, tok=USER_TOK, **kw):
 
 # BAI 54 v4: token nguoi hoi chi o khai bao -> tham so `token` de _chay_dich_vu khai nguoi hoi (plan["auth"] bi bo qua)
 async def _p_stock(routing, frm, to, token=USER_TOK):
-    return await ss.get_supply_service()._stock_from_dw(_plan(routing, tok=token), routing, frm.strftime("%Y-%m"), "tồn kho")
+    return await ss.get_supply_service()._stock_from_dw(_plan(routing, tok=token), routing, frm.strftime("%Y-%m"))
 
 
 async def _p_inout(routing, frm, to, token=USER_TOK):

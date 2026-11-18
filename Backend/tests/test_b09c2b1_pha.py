@@ -3,7 +3,7 @@
 
 Thay mes_gateway.request va asyncpg.connect (khong goi MES / Groq / sun_dw). Nhom:
   (G) gating: token TEST / routing test / token rong / sai / khong phai ASCII / ma la -> KHONG doc kho
-  (R) regex _stock_inout qua execute (cau viet hoa) va truc tiep
+  (R) chon bao cao qua execute theo view (E312: khong doc cau)
   (P) cot Chenh lech: o rat nho, am, chi mot dong, +/- triet tieu khi gop nhan
   (N) so am, lam tron 3 chu so, -0.0
   (S) start_known NULL / tron
@@ -190,9 +190,10 @@ def env():
     os.environ.pop("DW_READ_TIMEOUT_S", None)
 
 
-def plan(raw="nhập xuất tồn kho tháng 8/2026", factory="TMS", token=TOKEN, month="2026-08", auth=None):
+def plan(raw="nhập xuất tồn kho tháng 8/2026", factory="TMS", token=TOKEN, month="2026-08", auth=None, view="inout"):
+    # E312: mac dinh inout vi hau het ca trong bo nay kiem bao cao bien dong; ca ton truyen view="stock" ro rang.
     p = {"filters": {"factoryCode": factory, "from": month + "-01", "to": month + "-28"},
-         "fixed_params": {"view": "stock"}, "raw_query": raw}
+         "fixed_params": {"view": view}, "raw_query": raw}
     if auth is not None:
         p["auth"] = auth
     elif token is not None:
@@ -280,23 +281,12 @@ def main():
         out, _ = run(plan(raw=q, token=None), api_rows=API)
         a1 = by(out, "A1")
         check("(R) execute %r -> bang nhap/xuat/ton (%r)" % (q, a1), a1 is not None and "grToWH" in a1)
-    for q in ("nhập xuất tồn", "xuất nhập tồn", "biến động tồn kho", "bien dong cua ton kho t8",
-              "nhập xuất tồn kho tháng 12/2026", "nhập xuất tồn kho từ 31/12 đến 01/01"):
-        check("(R) nhan %r" % q, S._stock_inout(q))
-    for q in ("nhập kho tháng 8", "xuất kho", "xuất kho tháng 8 còn tồn bao nhiêu", "tồn kho tháng 8",
-              "nhập kho, xuất kho tháng 8", "", "tồn kho sau khi nhập hàng", "biến động giá tháng 8",
-              "stock in out august", "입출고 8월"):
-        check("(R) khong nhan %r" % q, not S._stock_inout(q))
+    # E312: phan biet hai bao cao theo TRUONG PHIEU, khong theo cau hoi
     for q in ("nhập kho tháng 8", "xuất kho tháng 8"):
-        out, _ = run(plan(raw=q, token=None), api_rows=API)
+        out, _ = run(plan(raw=q, token=None, view="stock"), api_rows=API)
         check("(R) execute %r -> bang ton cu 3 bao cao (%s)" % (q, MES.fetches), len(MES.fetches) == 3)
     # B09c2b3 (a): viet tat NXT va "nhap xuat kho" (khong chu ton)
-    for q in ("NXT tháng 8/2026", "nxt t8", "báo cáo NXT", "nhập xuất kho tháng 8", "xuất nhập kho tháng 8",
-              "Nhập/Xuất kho T8", "NHẬP XUẤT KHO THÁNG 8", "xuất, nhập kho tháng 8"):
-        check("(R) B09c2b3 nhan %r" % q, S._stock_inout(q))
-    for q in ("nhập kho, xuất kho tháng 8", "nhập kho tháng 8", "xuất kho", "mã NXT01 tháng 8", "nxtx",
-              "xuất kho cho line, nhập kho lại"):
-        check("(R) B09c2b3 khong nhan %r" % q, not S._stock_inout(q))
+    # E312: cac cau NXT / nhap xuat kho nay chi ra bao cao bien dong khi phieu mang view=inout
     for q in ("NXT tháng 8/2026", "nhập xuất kho tháng 8/2026"):
         out, _ = run(plan(raw=q, token=None), api_rows=API)
         a1 = by(out, "A1")
@@ -473,8 +463,7 @@ def main():
     # ------------------------------------------------------------ (U) B09c2b3 (g) NFC o cua vao
     nfd = unicodedata.normalize("NFD", "nhập xuất tồn kho tháng 8/2026")
     check("(U) chuoi NFD khac NFC (tien de ca thu)", nfd != unicodedata.normalize("NFC", nfd))
-    check("(U) NFD truot regex -> ly do phai chuan hoa", not S._stock_inout(nfd))
-    check("(U) sau NFC -> nhan", S._stock_inout(unicodedata.normalize("NFC", nfd)))
+    # E312: _stock_inout da xoa — nhan dien cau la viec cua prompt (CAN-S2); chi giu chuan hoa NFC o cua vao.
     check("(U) _analyze_impl chuan hoa NFC user_input ngay sau khi doc body", _nfc_at_entry())
     out, _ = run(plan(token=None), api_rows=[lab(None, closingQty=5), lab("", closingQty=5)])
     check("(M) API material null / ma rong -> bo, bang rong (%r)" % out, out == [])

@@ -234,7 +234,7 @@ def main():
     # auth khong phai dict: execute() (ma cu, dong _REQ_TOKEN.set) no truoc; rieng _stock_from_dw phai tra None
     for auth in ("tok", ["tok"]):
         FAKE.reset()
-        r = _chay_dich_vu(ss.SupplyService()._stock_from_dw({"auth": auth}, "TMS", "2026-07", ""))
+        r = _chay_dich_vu(ss.SupplyService()._stock_from_dw({"auth": auth}, "TMS", "2026-07"))
         check("[token] _stock_from_dw auth=%r -> None, khong noi kho" % (auth,), r is None and FAKE.connects == 0)
     rows, mes, _ = run(plan(auth={"token": "abc"}))
     check("[token] khoa 'token' cung duoc -> doc kho", mes == 0 and FAKE.connects == 2)
@@ -345,7 +345,7 @@ def main():
     qcols = {"stock_qty", "line_stock_qty", "supplier_stock_qty"}
     both = [{"material_code": "A", "material_name": "a", "scope": "line", "unit": "EA", "closing_qty": 1},
             {"material_code": "A", "material_name": "a", "scope": "supplier", "unit": "EA", "closing_qty": 2}]
-    rows = ss.SupplyService()._view_stock_dw(both, "FAC01", "tồn trên line và nhà cung cấp tháng 7")
+    rows = ss.SupplyService()._view_stock_dw(both, "FAC01")
     check("[loc] 'tren line va NCC': moi dong con it nhat mot cot so luong (%s)" % rows,
           all(qcols & set(r) for r in rows))
 
