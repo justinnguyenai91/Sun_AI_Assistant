@@ -280,7 +280,7 @@ F_CASES = [
     # khong chac -> None
     ("production", "top 3 line kế hoạch thấp và cao", None),                 # hai chieu
     ("production", "top 3 lines with low and high actual output", None),
-    ("production", "top 3 line kế hoạch không thấp", None),                  # phu dinh
+    ("production", "top 3 line kế hoạch không thấp", _PL_DESC),             # phu dinh: LLM ghi giam + 'khong thap', _sap_xep giu giam (GS E567)
     ("production", "top 3 line kế hoạch thấp hơn 100", None),                # so sanh / loc
     ("production", "top 3 lines with more than 100 actual output", None),
     ("production", "top 3 line kế hoạch tốt", None),                         # chieu phu thuoc chi so
