@@ -1287,7 +1287,8 @@ chua_co_cong_cu:
 #     ca_dau_hieu (BAI 40 SUA): nguyen_van phai co chu ca (tu_ca); khoa *_12h <=> nguyen_van noi 12 gio (tu_12h);
 #     khoa trong "rieng" chi nhan khi nguyen_van chua mot cum cua dung khoa do. Cum chu Han / Hangul so chuoi con,
 #     cum Latin so nguyen tu.
-#   - sap_xep_tu: nguyen_van cua sap_xep phai chua cum chi huong DUNG chieu va khong chua cum chieu nguoc lai.
+#   - sap_xep (GS E567): chieu comes from the LLM-written khung; code keeps it when it is in the category and
+#     nguyen_van is a substring of the question — no keyword check.
 #   - lenh_nguong.so_sanh: tu so sanh — nguyen_van mot nguong co nhieu cum so ("line 2 OEE duoi 80%") chi lay cum
 #     ngay sau (vi/en) / ngay truoc (ko) tu so sanh; van khong dung mot cum -> bo.
 #   - doi_tuong nhan / lo / serial (null: ontology khong co chieu lo / nhan / serial): ma toan so CHI nhan khi la chuoi con nguyen van cua cau, >= so_toi_thieu chu so,
@@ -1560,16 +1561,8 @@ khung:
     don_vi_nhan: [k, m, b, nghìn, nghin, ngàn, ngan, triệu, trieu, tr, tr., tỷ, tỉ, ty, ti, trăm, tram, thousand, million,
                   billion, hundred, "백", "천", "만", "억"]
   sap_xep: [tang, giam]
-  sap_xep_tu:
-    giam: [giảm dần, giam dan, cao nhất, cao nhat, nhiều nhất, nhieu nhat, lớn nhất, lon nhat, lâu nhất, lau nhat, top, highest, most,
-           largest, descending, "가장 높은", "높은순", "많은순", "높은 순", "많은 순", "상위"]
-    tang: [tăng dần, tang dan, thấp nhất, thap nhat, ít nhất, it nhat, nhỏ nhất, nho nhat, bottom, lowest, least,
-           smallest, ascending, "가장 낮은", "낮은순", "적은순", "낮은 순", "적은 순", "하위"]
-  # BAI 40 SUA 2: cum yeu (khong tu noi chieu khi cau co cum ro: "top 3 line thấp nhất" la tang) va cum co tu huong
-  # nhung khong noi sap xep (bi bo truoc khi so)
-  sap_xep_yeu: [top]
-  sap_xep_khong: [at least, at most, most recent, không cao nhất, khong cao nhat, không thấp nhất, khong thap nhat,
-                  chưa cao nhất, chua cao nhat]
+  # GS E567: the sort direction comes from the LLM-written khung.sap_xep.chieu; code keeps it as-is and never
+  # re-derives it from question keywords, so no direction word lists live here anymore.
   ca_dau_hieu:
     # BAI 40 SUA 2: bo "교대" — "2교대" / "3교대" la CHE DO 2 / 3 ca, khong phai ca so 2 / 3
     tu_ca: [ca, shift, "조"]

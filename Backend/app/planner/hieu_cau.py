@@ -1091,53 +1091,17 @@ def _cau_noi_12h(cau: str, cfg: Any) -> bool:
 
 
 def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
-    """Huong sap xep (tang = thap -> cao / bottom, giam = cao -> thap / top): chieu trong danh muc VA nguyen_van chuoi
-    con cua cau. BAI 40 SUA: nguyen_van phai chua cum chi huong DUNG chieu (ontology.khung.sap_xep_tu) va khong chua
-    cum chieu nguoc — "line" / "tháng 9" khong noi huong, tang + "cao nhất" la nguoc."""
+    """Sort direction (tang = low -> high / bottom, giam = high -> low / top): keep the LLM-written direction
+    as-is (GS E567). It is accepted only when it belongs to the category and nguyen_van is a substring of the
+    question; code never re-derives or flips the direction from question keywords."""
     if not isinstance(v, dict):
         return {}
     c = v.get("chieu")
     c = c.strip().lower() if isinstance(c, str) else ""
     nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
-    if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):
-        return {}
-    # BAI 40 SUA 2: nv trung tinh ("top") khong duoc di nguoc cum huong ro cua CA CAU ("top 3 line thấp nhất")
-    if nv and not _cau_dung_huong(c, cau_chuan, _khung_ontology()):
-        return {}
     if c not in _chuoi_list(danh_muc) or not nv:
         return {}
     return {"chieu": c, "nguyen_van": nv}
-
-
-def _bo_cum_khong_huong(n: str) -> str:
-    """Bo cum co tu huong ma khong noi sap xep ("at least", "most recent", "không cao nhất") — ontology
-    khung.sap_xep_khong."""
-    for p in sorted(_chuoi_list(_khung_ontology().get("sap_xep_khong")), key=len, reverse=True):
-        for i in reversed(_vi_tri_cum(p, n)):
-            n = n[:i] + " | " + n[i + len(_chuan(p)):]
-    return n
-
-
-def _cau_dung_huong(c: str, cau: str, kh: dict) -> bool:
-    """Chieu c khop moi cum huong RO trong ca cau (bo cum yeu ontology.khung.sap_xep_yeu: "top"). Cau co cum ro cua
-    chieu khac -> False; khong cum ro nao -> chi can cau con cum cua c sau khi bo cum khong noi huong ("at least")."""
-    tu = kh.get("sap_xep_tu")
-    if not isinstance(tu, dict):
-        return False
-    yeu = {_chuan(str(p)) for p in _chuoi_list(kh.get("sap_xep_yeu"))}
-    n = _bo_cum_khong_huong(cau)
-    co = {k for k in tu for p in _chuoi_list(tu.get(k)) if _co_cum(p, n)}
-    ro = {k for k in tu for p in _chuoi_list(tu.get(k)) if _chuan(p) not in yeu and _co_cum(p, n)}
-    return c in co and (not ro or ro == {c})
-
-
-def _dung_huong(c: str, nv: str, tu: Any) -> bool:
-    if not isinstance(tu, dict):
-        return False
-    n = _bo_cum_khong_huong(_chuan(nv))
-    if not any(_co_cum(p, n) for p in _chuoi_list(tu.get(c))):
-        return False
-    return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))
 
 
 def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
