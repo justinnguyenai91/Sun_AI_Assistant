@@ -1632,51 +1632,6 @@ def _clarify_missing(source=None, field=None):
     return [slot] if slot else None
 
 
-def _scan_count_follow_up_group_by(tool_plan, saved_ctx):
-    """E622 (GS E609): merged group_by for a follow-up scan_count plan.
-
-    The scan_count branch of _analyze_chinh calls the service directly
-    and never passes tool_selector.reconcile_with_text, where the DOT12
-    merge lives; measured on the root, a scan_count plan through
-    reconcile loses its group_by instead (the tool entry in tools.yaml
-    carries an empty group_by list). So the merge is applied here, from
-    the plan frame only: the frame must refer to the previous turn
-    (tham_chieu_cau_truoc) and state dims_mode 'add' (follow_up_dims
-    contract). Any other turn returns None and the caller leaves the
-    plan exactly as today. Allowed dimensions are the dimension
-    vocabulary read at runtime from tools.yaml (the union of every
-    tool's group_by list, the same vocabulary ticket_schema unions
-    into chia_theo); nothing is listed in code. Only the plan frame,
-    the plan args and the saved screen dimensions (last_group_by) are
-    read; the question text is never read.
-    """
-    if not isinstance(tool_plan, dict):
-        return None
-    frame = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
-    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
-        return None
-    from app.planner.follow_up_dims import merge_follow_up_dims, read_dims_mode
-
-    if read_dims_mode(frame) != "add":
-        return None
-    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
-    ticket_dims = args.get("group_by")
-    if ticket_dims is None and isinstance(frame.get("args"), dict):
-        ticket_dims = frame["args"].get("group_by")
-    if ticket_dims is None:
-        ticket_dims = tool_plan.get("group_by")
-    screen_dims = saved_ctx.get("last_group_by") if isinstance(saved_ctx, dict) else []
-    from app.planner import tool_selector as _ts_sc
-
-    allowed = []
-    for _tool_sc in _ts_sc.tools():
-        if isinstance(_tool_sc, dict):
-            for _dim_sc in _tool_sc.get("group_by") or []:
-                if str(_dim_sc) not in allowed:
-                    allowed.append(str(_dim_sc))
-    return merge_follow_up_dims(ticket_dims, screen_dims, allowed, "add")
-
-
 def _restore_pending_serial_objects(record, tool_plan, frame):
     """E622 (GS E608): restore the asked turn's objects into this frame.
 
@@ -5278,20 +5233,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
-            # E622 (GS E609): a follow-up plan whose frame states
-            # dims_mode 'add' merges the screen dimensions into the
-            # plan group_by before the service runs (see
-            # _scan_count_follow_up_group_by); every other turn passes
-            # its args unchanged, exactly as today.
-            _args_sc = dict(tool_plan.get("args") or {})
-            _gb_sc = _scan_count_follow_up_group_by(tool_plan, saved_ctx)
-            if _gb_sc is not None:
-                if _gb_sc:
-                    _args_sc["group_by"] = _gb_sc
-                else:
-                    _args_sc.pop("group_by", None)
             try:
-                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": _args_sc,
+                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale})
                 _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
