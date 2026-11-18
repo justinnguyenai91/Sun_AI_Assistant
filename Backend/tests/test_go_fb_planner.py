@@ -25,7 +25,6 @@ from app.adapters import data_notes  # noqa: E402
 from app.ai.khung_tra_loi import CauLoi  # noqa: E402
 from app.planner import scope_filters as sf  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 cases = 0
@@ -58,7 +57,7 @@ class _RecordingResolver:
 
 _STUB = _RecordingResolver()
 P = Planner(_STUB, None, None)
-P_REAL = Planner(SemanticResolver(), None, None)
+P_REAL = Planner(None, None, None)  # E312: no resolver module remains; None is the only slot value
 _MISSING = object()
 FROM = "2026-08-01"
 TO = "2026-08-31"

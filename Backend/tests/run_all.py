@@ -145,9 +145,6 @@ UNIT = [
     ("B64-1: 'N tháng/năm gần nhất' theo tháng lịch (cuối tháng, 29/02) ở resolver/query_builder/2 đường adapter, "
      "'N tháng/năm' trơn → hỏi lại kể cả có kỳ cũ, 'line 2 tháng 9' / '2 năm 2025' không đọc nhầm, hết 30/365 ngày",
      ["tests/test_b64_1_thang_lich.py"], ""),
-    ("BO-FIND-SEMANTIC B5: resolver đọc kỳ từ khung_luot qua doi_moc (B1 Aug, B2 Aug + 'hôm nay' viết lại, B3 Sep), "
-     "không khung/khung khong_co/khong_ro → hỏi lại, passthrough/kế thừa giữ nguyên, find bị cấm, group_by theo chieu của phiếu",
-     ["tests/test_bo_find_semantic.py"], ""),
     ("B10g: thiếu mã nhà máy → hỏi lại, 4 dịch vụ + _resolve_base_url không lùi về FAC01/MES TEST, 0 lượt HTTP",
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
@@ -1745,6 +1742,7 @@ UNIT = [
     ("KHOAN-E312-TS-S2: reconcile_with_text takes the period / latest only from the ticket frame khung.thoi_gian (doi_moc); no frame period -> no period from the raw text, inherit or ask back as before; same ticket with reworded question gives the same plan, 28 cases", ["tests/test_e312_ts_s2.py"], ""),
     ("KHOAN-E312-SEMRES-APP: app.py has no semantic_resolver import or call (AST); the debug payload is built from the turn tool plan without calling resolve; Planner(None, ...) still executes a schema plan, 14 cases", ["tests/test_e312_semres_app.py"], ""),
     ("KHOAN-E312-APP-S3: unknown-factory guard after the selector reads the ticket frame span / factoryCode (vi/en/ko); _phep_tinh_cho_bang takes the spec only from plan phep_tinh; offline ranking reads khung.sap_xep / khung.chi_so, 26 cases", ["tests/test_e312_app_s3.py"], ""),
+    ("KHOAN-E312-SEMRES-XOA: the deleted regex resolver module is absent and no Backend/app source imports it (AST); Planner still imports and builds with None, 6 cases", ["tests/test_e312_semres_xoa.py"], ""),
     ("KHOAN-GO-FB-DE-ENGINE: decide keeps only the schema path (GS E564); 15 schema plans byte-identical to the pre-change root, non-schema plans get schema behaviour with no entity rescue, fallback identifiers gone from the source", ["tests/test_go_fb_decision_engine.py"], ""),
     ("KHOAN-4203-CUM-TEN: window-only reply fills the waiting khung_gio slot and keeps the waiting station name (GS E544), vi/en/ko", ["tests/test_4203_cum_ten.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
