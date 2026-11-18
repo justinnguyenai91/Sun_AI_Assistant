@@ -1457,7 +1457,7 @@ def ky_theo_hom_nay(key: Optional[str]) -> bool:
 
 
 # ------------------------------------------------------------------ moi cum trong cau (B64-0)
-# find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py, semantic_resolver,
+# find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py,
 # tool_selector) vi the tu viet regex "theo tuan", "tuan nay"... moi noi mot kieu, lech nhau
 # (B10s2b2f: "theo tuan ngoai" bi coi la xin chia). hieu_thoi_gian tra MOI cum, co vi tri va
 # loai, de cac lop do (B64-1..8) doc mot cho thay vi tu doan.

@@ -11,7 +11,7 @@ ngay dung dinh dang khong, chieu nhom co nam trong danh sach cho phep khong).
 Sai mot cho -> bo ca ket qua, quay ve duong cu. Nho vay LLM khong the "bia" ra
 thu khong ton tai, va so tham so sai do luong duoc bang bo eval.
 
-Tra ve None = khong dung duoc -> goi y dung luong cu (semantic_resolver).
+Tra ve None = khong dung duoc -> goi y hoi lai.
 """
 from __future__ import annotations
 
@@ -4455,7 +4455,7 @@ _HON_RE = re.compile(r"(?<!\w)(?:hơn|hon|than)(?!\w)")
 def _chieu_top(user_input: Any) -> tuple:
     """(tang, giam, chan) cua cau xep hang. chan=True: co dau hieu khong chac (phu dinh, so sanh, mo ho, toi
     thieu, muc thay doi, chu khong phai Latin) -> nguoi goi khong duoc dat chieu theo tang/giam.
-    Dung chung cho _top_order_by (duong schema) va semantic_resolver (duong regex) de hai duong doc chieu nhu nhau."""
+    Dung chung cho _top_order_by (duong schema) de doc chieu thong nhat."""
     import unicodedata
 
     from ..ai.chi_ra_top import _KHONG_RONG, _chuan

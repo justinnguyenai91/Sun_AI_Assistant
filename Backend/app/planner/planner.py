@@ -602,6 +602,9 @@ class Planner:
         decision_engine,
         data_adapter,
     ):
+        # E312: the regex resolver module is deleted; this slot is kept
+        # for call-site compatibility only (app.py builds Planner(None, ...)
+        # and the slot is always None at runtime). Nothing calls it.
         self.semantic_resolver = semantic_resolver
         self.decision_engine = decision_engine
         self.data_adapter = data_adapter

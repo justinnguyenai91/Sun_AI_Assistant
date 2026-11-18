@@ -4,7 +4,6 @@
 #   - lop chon cong cu (tool_selector): ghi de ngay LLM tu dien bang ngay tinh o day
 #   - loi nhac cho LLM: cac moc san (hom nay, tuan nay...) sinh tu chinh file nay
 #   - buoc quyet dinh co HOI LAI nguoi dung hay khong (app.py)
-#   - luong cu du phong (semantic_resolver)
 # Them mot cach noi o day = moi lop cung hieu. Khong viet regex thoi gian o cho khac.
 #
 # QUY UOC
@@ -295,7 +294,7 @@ expressions:
         # So tran "08/2026 den 09/2026": chi nhan khi CA HAI dau co nam 4 so; thieu nam
         # thi "08 den 09/2026" lan voi ngay/thang -> khong khop, de Sun hoi lai.
         - '(?<![\d/])(?:t[uừ]\s*)?(?P<m1>1[0-2]|0?[1-9])\s*/\s*(?P<y1>\d{4})(?!\d)\s*@NOI_THANG@\s*(?P<m2>1[0-2]|0?[1-9])\s*/\s*(?P<y2>\d{4})(?![\d/])'
-        # Thang ISO "tu 2026-01 den 2026-03" (B64-5, truoc o semantic_resolver). (?![\d-]) sau
+        # Thang ISO "tu 2026-01 den 2026-03" (B64-5). (?![\d-]) sau
         # thang: "2026-01-15" la NGAY, khong phai thang 1. Chi dau noi KHOANG (khong NOI_THANG):
         # "2020-01, 2026-05" / "2026-07 va 2026-08" trong cau la liet ke, gop thanh khoang 6 nam la sai.
         - '(?<![\d-])(?:t[uừ]@KT@)?(?P<y1>\d{4})-(?P<m1>1[0-2]|0?[1-9])(?![\d-])@KT@(?:-+>|→|@GACH@|[dđ][eế]n|t[oớ]i)@KT@(?P<y2>\d{4})-(?P<m2>1[0-2]|0?[1-9])(?![\d-])'
@@ -633,7 +632,7 @@ expressions:
       ko: ['(?<!재)(?<!지)(?:작년|지난해)\s*(?P<month>1[0-2]|0?[1-9])\s*월']
   # "T1 nam nay", "thang 12 nam nay": phai dat truoc muc "nam nay", neu khong ra CA NAM.
   # year_offset 0 = nam nay that, khong lui ve nam truoc du thang chua toi.
-  # Dung chung khoa month_year: cac lop doc khoa (semantic_resolver) da coi la ky THANG.
+  # Dung chung khoa month_year: cac lop doc khoa da coi la ky THANG.
   - key: month_year
     rule: month
     params: {year_offset: 0}
