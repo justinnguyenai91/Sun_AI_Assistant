@@ -1,0 +1,13 @@
+KHOAN-K6-C6-HOILAI-NAM-SUA (<L>) — GS E534 K6 / E541 cum C6. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/<L>-TICHHOP + de nay).
+DO SAN (S2 do tren cay gop dot 10): test_32r_a_v2 124/125 — 'v2-2 ontology table covers exactly the tier-2 reasons -> missing=[nam_tuong_doi_la]'. kieu_thoi_gian.py:728/734/... raise HoiLai("nam_tuong_doi_la") (vong NAM-TUONG-DOI) nhung Backend/app/config/ontology.yaml khung.thoi_gian_hoi_lai (~:1632) khong co khoa nay -> app._hoi_ky roi ve hoi_ky_khong_ro trong code.
+SUA: them 1 dong 'nam_tuong_doi_la: hoi_ky_khong_ro' vao thoi_gian_hoi_lai (dung thu tu chu cai). KHONG dung hoi_ky_nam_mo_ho (cau do noi 'hai nam gan ngang nhau' — sai nghia). KHONG them cau moi trong khung_tra_loi. Hanh vi nguoi dung KHONG doi (truoc va sau deu hoi_ky_khong_ro) — ghi bang chung: goi duong hoi ky voi 'so lieu 300 nam truoc' (vi), '300 years ago' (en), '300년 전' (ko viet \u) goc vs patch -> cung khoa cau hoi.
+TEST: test_32r_a_v2 125/125. Them ca nho (trong file test moi Backend/tests/test_k6_c6_year_reason.py) kiem 3 cau tren ra hoi_ky_khong_ro qua bang ontology (khong qua fallback).
+GUARD (goc vs patch, chay le, ghi so): test_32r_a*, test_32r_*hoi*, test_nam_tuong_doi*, test_pr_prompt_build (GHI van tay truoc/sau: neu DOI -> ghi ro, S2 gop DUYET PROMPT dot 10 theo E541, KHONG tu sua test van tay), test_khung_tra_loi*.
+DOT BIEN: bo dong moi -> 32r_a_v2 do; doi sang hoi_ky_nam_mo_ho -> ca moi do.
+FILE SO HUU (ca file, E475): Backend/app/config/ontology.yaml, Backend/tests/test_k6_c6_year_reason.py (+1 dong run_all.py neu file moi chua dang ky). KHONG cham kieu_thoi_gian.py, semantic_resolver.py, hieu_cau.py, app.py/tool_selector.py/dinh_tuyen.py, khung_tra_loi.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500 ky tu: dong them; bang chung hanh vi khong doi (3 ngon ngu); van tay prompt truoc/sau; guard; dot bien; CAN-S2. Nop patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
