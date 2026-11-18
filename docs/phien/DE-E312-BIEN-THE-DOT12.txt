@@ -1,0 +1,17 @@
+KHOAN-E312-BIEN-THE-DOT12 (M2) — GS E603: viet bo BIEN THE vi/en/ko cho tieu chi chap nhan dot 12. 0$. KHONG DO/LLM/MES that, KHONG sua code.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>. DOC TRUOC: docs/phien/P-DOT12-CHAP-NHAN-CHI-RA-TOP.md, docs/phien/P-DOT12-CHAP-NHAN-AGG-FOLLOW.md (co trong goc); mau dinh dang: /srv/muse/cau_noi/bien_the/m3_ct1411_cungky.yaml (hoi thoai nhieu luot = cung so hoi_thoai), s2_dot10_e593.yaml.
+SAN PHAM: 1 file /srv/muse/cau_noi/bien_the/m2_dot12_chap_nhan.yaml (ban ghi duoc thu muc nay). thoi_diem_vn '2026-11-19 09:30:00' (thu nam); ky mo cat ve hom nay (E580).
+NHOM (theo thu tu uu tien GS E603), moi nhom >= 1 hoi thoai MOI ngon ngu vi/en/ko:
+(1) doi cong cu tiep noi: luot 1 bang theo line (vd san luong theo line), luot 2 hoi chi so KHAC co tu tiep noi -> ke thua line; them 1 hoi thoai luot 2 KHONG tu tiep noi, cong cu khac, thieu may -> hoi_lai. 'tung/moi/each/마다 <chieu>' trong cau dau -> group_by [<chieu>].
+(2) dims_mode: luot 1 loi theo line; luot 2 'di sau' (chi tiet tung line / loi gi o moi line) -> group_by [line, symptom]; luot 2 doi chieu ro (theo trieu chung thoi, bo line) -> group_by [symptom].
+(3) top-N / so nhieu ('3 may nao', 'nhung line nao') va phu dinh ('chua bao gio', 'khong ... nhieu nhat') -> du_lieu dung cong cu, KHONG ghi chieu top-1.
+(4) so lan dung nhieu nhat -> cong_cu dung_may.
+(5) gioi han trong cau 'nao nhieu nhat' (trieu chung / line / ca) -> doi_tuong [{nguyen_van: ...}].
+ky_vong CHI dung khoa bridge da doc: loai, cong_cu, nha_may, from, to, group_by, chieu, doi_tuong(nguyen_van). Truong moi (dims_mode, phu_dinh, so_luong) KHONG co khoa -> ghi trong comment '# muon: dims_mode add' de GS doc; KHONG tu dat khoa moi.
+KHAC KHUON (bat buoc): moi cau phai grep = 0 (chuoi con >= 12 ky tu) trong Backend/tests, /srv/muse/cau_noi/bien_the (file khac), ~/giam_sat/cau_noi/fixture_duyet, ~/giam_sat/kho_cht neu doc duoc; khong doc duoc -> ghi CAN-S2 (S2 grep lai). KHONG dung cau tu chat that hay test hien co (doi tu, doi cau truc, doi ma line/may: dung ma co that trong ontology/test fixture nhung cau moi).
+Tu kiem: yaml.safe_load duoc; id duy nhat (v_d12_<nhom>_<ngu>_<n>); so hoi_thoai 9912xx; dem cau theo nhom x ngon ngu.
+XONG.txt <= 1500: bang nhom | vi | en | ko | so luot; ket qua grep khac khuon; CAN-S2.
+FILE SO HUU: chi file yaml tren. Khong commit code; commit rong/ghi chu duoc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
