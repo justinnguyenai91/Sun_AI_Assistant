@@ -203,6 +203,57 @@ def _scope_from_plan(plan: Any) -> Dict[str, Any]:
     return {}
 
 
+# E312 (E554): which loss kind a question asks about is decided ONLY by
+# ticket fields. Production loss and machine loss are mutually exclusive
+# (kho-du-lieu-MES.md: production = a whole line stops, machine = one
+# machine stops, never summed together), so the question text is never
+# read here and there is no default kind.
+_MACHINE_OBJECT_KINDS = frozenset(("may", "tram"))
+_LINE_OBJECT_KINDS = frozenset(("line",))
+
+
+def _loss_scope_from_plan(plan: Any, dims: Any, scope: Any) -> Optional[str]:
+    """"machine" / "line" / None, from ticket fields only.
+
+    Machine signals, in order: a resolved station / machine scope, a
+    named equipment value in filters / args (station_query), group_by
+    equipment, a khung.doi_tuong object of kind may / tram. Line
+    signals: a line value in filters / args, group_by line, a
+    khung.doi_tuong object of kind line. A machine signal wins when
+    both kinds are present, as before. None means the ticket names
+    neither kind, so the caller asks the user back.
+    """
+    if not isinstance(plan, dict):
+        return None
+    if isinstance(scope, dict) and scope.get("kind") == "scope":
+        if scope.get("equipment_codes") or scope.get("station_codes"):
+            return "machine"
+    from app.adapters import station_scope as _ss
+    if _ss.station_query(plan) is not None:
+        return "machine"
+    dim_list = [str(d) for d in (dims or [])]
+    if "equipment" in dim_list:
+        return "machine"
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    items = khung.get("doi_tuong") if isinstance(khung.get("doi_tuong"), list) else []
+    kinds = {str(it.get("loai") or "").strip()
+             for it in items if isinstance(it, dict)}
+    if kinds & _MACHINE_OBJECT_KINDS:
+        return "machine"
+    filters = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    for container in (filters, args):
+        for key in ("line", "lineCode", "line_code"):
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                return "line"
+    if "line" in dim_list:
+        return "line"
+    if kinds & _LINE_OBJECT_KINDS:
+        return "line"
+    return None
+
+
 _PHAM_VI_GIA_TRI: Optional[Dict[str, Any]] = None
 
 
@@ -1396,18 +1447,29 @@ class OeeService:
         gb = plan.get("group_by")
         dims = [gb] if isinstance(gb, str) else [str(x) for x in (gb or [])]
         dims = ["process" if d == "processType" else d for d in dims]
-        # Machine vs line view: group-by parsing only sees text after the first
-        # "theo", so also look at the original wording ("loss time máy ...").
-        raw = str(plan.get("raw_query") or "").lower()
-        raw_wo_factory = re.sub(r"nh[àa]\s*m[áa]y", " ", raw)  # drop "nhà máy" (= factory)
-        mentions_machine = bool(re.search(r"(m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])", raw_wo_factory))
+        # Machine vs line view: only ticket fields decide (E554, see
+        # _loss_scope_from_plan). The question text is never read here.
+        # No field names either kind -> ask back instead of defaulting
+        # to line loss: the two kinds must never be summed. Ask-back
+        # uses the existing generic ambiguity sentence plus an empty
+        # result, the same shape as the station clarify above: no
+        # catalogue code exists for the loss-kind question, and app.py
+        # has no handler for an OEE CauLoi subclass, so raising one
+        # would surface as an error. The dedicated code is proposed
+        # in CAN-S2 (oee_hoi_loai_loss) for S2 to approve.
         if view in ("loss_line", "loss_machine"):
-            if mentions_machine or "equipment" in dims:
-                view = "loss_machine"
-            else:
-                view = "loss_line"
-                if "line" not in dims and "process" not in dims:
-                    dims = ["line"] + dims
+            resolved = _loss_scope_from_plan(plan, dims, _scope)
+            if resolved is None:
+                data_notes.ghi_cau(
+                    "ask_back_nhap_nhang",
+                    cum=lambda lg: ktl.cau("ask_back_thieu_loai_so_lieu", lg),
+                    lua_chon=lambda lg: ktl.cau("ask_back_hoac", lg).join(
+                        [ktl.cau("oee_dung_may", lg), ktl.cau("oee_dung_line", lg)]),
+                    dau=True)
+                return []
+            view = "loss_machine" if resolved == "machine" else "loss_line"
+            if view == "loss_line" and "line" not in dims and "process" not in dims:
+                dims = ["line"] + dims
         data = None
         if view in ("loss_line", "loss_machine") and filters.get("from") and filters.get("to"):
             # B09d3: thang lich da dong -> kho (0 luot MES lay du lieu); khong du dieu kien -> API nhu cu.
