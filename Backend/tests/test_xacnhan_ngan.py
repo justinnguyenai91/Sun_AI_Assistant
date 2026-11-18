@@ -56,9 +56,13 @@ def check(name, cond, extra=""):
         print("DUNG", name)
 
 
-BASE_SPEC_LEN = 20399
-BASE_SPEC_SHA256 = "c0d4acc53874f36536a06539b778a0c55cbfe709e748d163b568bf7d1d2de8f8"
-LEGACY_HASH = "bb1f7eb8957a321d2e2e656a90601d79c247e564ffc9869f2117342c7a5bf774"
+# E616 re-baseline: stacked dot11+12+13 candidate (system prompt 24072 chars).
+# The revert base is the stacked prompt minus R4.4 and the ack-sentence delta,
+# and the legacy hash is the stacked legacy prompt (same value as the M3 E300
+# re-pin of _PROMPT_HASH in test_pr_tool_contracts.py).
+BASE_SPEC_LEN = 23697
+BASE_SPEC_SHA256 = "c9e95e5d6666900853dc1131d7a50821c88f9a7e33177df1b287b8ca05865dc6"
+LEGACY_HASH = "e01f2cd836deaf6785bafd6f12957ddb5461d7be5af3978e1f563340cb5d2c08"
 R44_TEXT = ("A brief confirmation to go ahead, with no new subject, only when the "
             "immediately preceding turn is a data turn: `du_lieu` with that turn's "
             "tool, factory, period and group_by. If the immediately preceding turn "
@@ -68,9 +72,11 @@ R44_TEXT = ("A brief confirmation to go ahead, with no new subject, only when th
 R42_TEXT = ("After an ask-back, a message giving only a period, factory or filter continues the asked question: `du_lieu`, same tool, factory and filters, plus the new value, even if the asked value is still missing. A new question or chat (another metric, object or topic) ignores the ask-back.")
 OLD_ACK = ("An acknowledgement alone is not a question: `chao_hoi` (R2.4), "
            "never `hoi_lai`.")
+# E616: DOT11-SPEC-SUA cut the "; a confirmation asking to go ahead after a
+# data turn follows R4.4" clause from R2.10, so the pinned sentence is the
+# remaining acknowledgement sentence verbatim.
 NEW_ACK = ("A plain acknowledgement or thanks, with no request, is `chao_hoi` "
-           "(R2.4), never `hoi_lai`; a confirmation asking to go ahead after "
-           "a data turn follows R4.4.")
+           "(R2.4), never `hoi_lai`.")
 
 # --- 1. New rule R4.4 in the spec -------------------------------------------
 doc = pb.load_spec()
