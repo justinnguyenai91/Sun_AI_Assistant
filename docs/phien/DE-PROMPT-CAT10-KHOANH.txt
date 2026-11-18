@@ -1,0 +1,13 @@
+KHOAN-PROMPT-CAT10-KHOANH (M1) — KHOANH, CHI DOC, KHONG sua file, KHONG patch (GS E579). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> = cay gop dot 10 (17cf13fd, da co cat E514) + 2 UNG VIEN chua duyet: 83d6a853 (supply inout template + ton_kho contract), 8ee6c91e (R3.10 phu dinh chieu sap_xep).
+TRAN (GS E514/E521): legacy <= 12450 (muc tieu GS E578: 12000), contract <= 11400, spec <= 24100, time_examples <= 4000.
+CAN TRA LOI:
+(1) Do so ky tu tung che do (legacy/contract/spec/time_ex) tai 17cf13fd, sau 83d6a853, sau 8ee6c91e — bang ham build that (git grep 'def build_prompt\|prompt_len\|P_prompt_under' Backend/app Backend/tests; test_pr_prompt_build in van tay). Ghi van tay (hash) tung moc.
+(2) Do tung KHOI prompt legacy (rules, khung_rules, factory, tools desc, examples, ...): ten khoi, file:dong nguon, so ky tu.
+(3) Danh sach CAT de legacy -> <= 12000: chi TRUNG LAP (cung luat noi >= 2 cho), vi du thua cung khuon, mo ta tool lap lai contract; KHONG doi nghia luat. Moi muc: file:dong, nguyen van truoc/sau (<= 200 ky tu), so ky tu giam, van tay sau khi ap muc (tinh tren ban sao tam trong /tmp cua ban, KHONG commit), test ghim co the do (git grep chuoi trong tests).
+(4) nam_tuong_doi (GS E578): git grep nam_tuong_doi trong prompt_spec/ontology/templates cua goc — da co trong prompt chua, chiem bao nhieu ky tu; chua co -> ghi.
+(5) Muc nao nam trong prompt_spec.yaml: CHI liet ke (M4 giu file), khong de xuat sua o day neu co cach cat o file khac.
+XONG.txt <= 2500 ky tu, chi bang + file:dong + so.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
