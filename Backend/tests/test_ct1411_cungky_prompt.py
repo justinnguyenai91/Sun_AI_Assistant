@@ -87,8 +87,8 @@ check("A11 time_examples section stays inside its budget",
 today = gio_vn.hom_nay().isoformat()
 frame_l1 = {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"}
 history = [
-    {"question": "L1", "answer": {"turn_record": {"question_type": "data", "period": {"frame": frame_l1}}}},
-    {"question": "L2", "answer": {"turn_record": {"question_type": "data", "period": {"frame": frame_l1}}}},
+    {"question": "L1", "answer": {"turn_record": {"question_type": "data", "period": {"kind": "ky_lich", "from": today, "to": today, "frame": frame_l1, "inherited": False}}}},
+    {"question": "L2", "answer": {"turn_record": {"question_type": "data", "period": {"kind": "ky_lich", "from": today, "to": today, "frame": frame_l1, "inherited": False}}}},
 ]
 ctx = {"history": history, "last_time_from": today, "last_time_to": today}
 
