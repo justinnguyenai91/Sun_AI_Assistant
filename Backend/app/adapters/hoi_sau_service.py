@@ -181,23 +181,17 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         raise HoiSauVeDuongCu.tu_ma("hs_thieu_nm", "thieu_nha_may")
     routing = routing.strip().upper()
     chi_so = str(f.get("chiSo") or "").strip().lower()
-    if chi_so not in ("loi", "dung"):
-        # LLM chon hoi_sau ma khong dien chi_so -> doc lai tu cau goc bang cung luat cua tool_selector
-        from app.planner.tool_selector import hoi_sau_plan
-
-        # KHOAN-BO-DOC-GIO-HOI-SAU (E459): forward the turn frame when the
-        # execution plan carries one, so this path does not lose the period.
-        # (to_semantic_plan drops khung today, so this is None for now; the
-        # period itself lives in filters from/to, and only chi_so is read here.)
-        _kh_hs = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
-        p = hoi_sau_plan(str(plan.get("raw_query") or ""), {}, _kh_hs)
-        chi_so = ((p or {}).get("args") or {}).get("chi_so") or ""
     line = f.get("lineCode")
     line = line.strip().upper() if isinstance(line, str) else line
     model = f.get("modelCode")
     model = model.strip() if isinstance(model, str) and model.strip() else None
     d0, d1 = _ngay(f.get("from")), _ngay(f.get("to"))
-    if chi_so not in ("loi", "dung") or not ma_hop_le(line) or (model is not None and not ma_hop_le(model)) \
+    if chi_so not in ("loi", "dung"):
+        # E312 (GS E554): args.chi_so is the only source for the metric. A missing
+        # or invalid metric is asked back with the fixed hs_tham_so reply;
+        # the raw question text is never re-read for it (E312 forbids it).
+        raise HoiSauTraLoi.tu_ma("hs_tham_so", "tham_so")
+    if not ma_hop_le(line) or (model is not None and not ma_hop_le(model)) \
             or d0 is None or d1 is None or d0 > d1:
         # app.py da hoi lai thieu line / ky truoc khi toi day; con lot la tham so hong -> duong cu, khong 500
         raise HoiSauVeDuongCu.tu_ma("hs_tham_so", "tham_so")
