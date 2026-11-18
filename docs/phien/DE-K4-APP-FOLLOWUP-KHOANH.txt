@@ -1,0 +1,10 @@
+KHOAN-K4-APP-FOLLOWUP-KHOANH (M3) — cum K4 con do phan app.py (khoanh M2 18/11: b102 loi_ke_thua, b108 F1 rerun). KHOANH: chi doc + chay test, KHONG sua file. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + 4203 V1 (AP tay E515) + de nay; KHONG co C7).
+CA 1 test_b102 (3/225): SAI 'loi_ke_thua.1 error mes_http_error (None), goi MES TMS Sep []' — luot 1 'san luong' follow=True ke thua dung ctx nhung khong toi data phase/MES. Ung vien M2 ghi: app.py ~:4615/~:4963 get_last_result (hoi tren bang cu) hoac turn_record.has_prior_table. (Phan git archive 16eff9e cua b102 = MOI TRUONG, GS E548d -> M2 hang B; BO QUA.)
+CA 2 test_b108_rerun (1/41): SAI 'F1 rerun fetches fresh numbers, no replay' — sc_fresh doi MES_ROWS 100->200, rerun tra rows khong dong BA01 (ke_hoach None) du R3 chung to MES duoc goi lai. Ung vien: duong rerun app.py ~:4479-4503.
+MOI CA: chuoi goi that tu POST /analyze (file:dong tung buoc), gia tri tool_plan/ctx tai cho re nhanh, dong dau tien lech; phan loai LOI SAN PHAM / LOI TEST (ky vong trai luat nao — trich nguon) / MOI TRUONG; de xuat sua 1 file + ham (ghi lan so huu: app.py/tool_selector.py/dinh_tuyen.py = M3, turn_record.py = M4 B4, kieu_thoi_gian.py = M1). Neu can B102_TRACE: bat bien moi truong trong lan chay le cua ban (khong sua file).
+KHONG sua file. KHONG chay tang1/run_all. Moi bo chay le, ghi so.
+XONG.txt <= 3000 ky tu: bang 2 ca (chuoi goi, dong lech, loai, de xuat file:ham); CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
