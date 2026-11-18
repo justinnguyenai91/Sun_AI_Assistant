@@ -30,7 +30,6 @@ from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
-from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
 from app.planner.multi_metric import load_period_optional_entities
 from app.adapters.mes_api_adapter import ApiDataAdapter
@@ -158,8 +157,10 @@ async def lifespan(app: FastAPI):
     logger.info("Sun Gateway stopped")
 
 
-# instantiate runtime planner with components (mock adapter for API-first testing)
-planner = PlannerClass(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+# Instantiate the runtime planner. E312: the regex resolver path is retired;
+# the schema tool plan is the only semantic source, so the resolver slot is None
+# (Planner only stores it; the schema branch never calls it).
+planner = PlannerClass(None, DecisionEngine(), ApiDataAdapter())
 app = FastAPI(title="Sun Gateway", version="0.1", lifespan=lifespan)
 attach_cors(app)
 app.add_middleware(RequestIDMiddleware)
@@ -6826,9 +6827,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         debug_payload = None
         if isinstance(context, dict) and context.get("debug") is True:
             try:
-                if 'semantic_plan' not in locals():
-                    semantic_plan = planner.semantic_resolver.resolve(planner_request)
-                if 'execution_plan' not in locals():
+                if not isinstance(locals().get("semantic_plan"), dict):
+                    # E312: no resolver fallback. The debug plan comes from this
+                    # turn's schema tool plan when one was chosen.
+                    semantic_plan = None
+                    if isinstance(tool_plan, dict) and tool_plan.get("entity"):
+                        from app.planner import tool_selector as _tool_selector_dbg
+                        semantic_plan = _tool_selector_dbg.to_semantic_plan(tool_plan, user_input or "")
+                if not isinstance(locals().get("execution_plan"), dict):
                     execution_plan = planner.decision_engine.decide(semantic_plan)
                 # QueryBuilder enriches template fields; decision engine already runs it,
                 # but keep this defensive in case wiring changes.
