@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.yaml_chat import nap_chat
 
 from . import time_expressions
+from .follow_up_dims import merge_follow_up_dims, read_dims_mode
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 
@@ -2974,7 +2975,14 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     # default_dimensions only fills a plan that carries none.
     _req_gb = [str(x).strip() for x in (args.get("group_by") or []) if str(x).strip()] \
         if isinstance(args.get("group_by"), list) else ([str(args.get("group_by")).strip()] if args.get("group_by") else [])
-    gb = _req_gb or default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
+    # E312 dot 12 (GS E603): a follow-up whose frame states dims_mode
+    # 'add' merges the screen dimensions (last_gb) with the requested
+    # ones; every other turn keeps the line below unchanged. The mode
+    # comes from the frame only, never from the question text.
+    if follow_up and read_dims_mode(_khung) == "add":
+        gb = merge_follow_up_dims(_req_gb, last_gb, allowed, "add")
+    else:
+        gb = _req_gb or default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
     if gb:
         args["group_by"] = gb[:2]
     else:

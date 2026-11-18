@@ -1100,6 +1100,19 @@ metrics:
     entity: loss_time
     missing_as_zero: true
 
+  # Number of stoppage events, from the loss_count column of dung_may.
+  loss_count:
+    canonical: loss_count
+    synonyms:
+      - stop count
+      - number of stops
+      - số lần dừng
+      - so lan dung
+    unit: count
+    rollup: count
+    entity: loss_time
+    missing_as_zero: true
+
   # -----------------------------
   # Downtime & Loss Metrics
   # -----------------------------
