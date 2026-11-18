@@ -147,10 +147,14 @@ for _gb in _DIMS:
     _p = _decide("production", _gb, None)
     check("production %s no frame -> no defect default" % (_gb,),
           _p.get("metrics") is None, _p.get("metrics"))
+# E300 (GS E589(b), KHOAN-E312-DECISION-ENGINE-XOA-V1): the D1 default is
+# removed -- decide never invents defect_percent, with or without a frame;
+# a metric-less defect plan runs the plain defect-count template.
 for _gb in (["line"], ["model"], ["processType"]):
     _p = _decide("defect", _gb, None)
-    check("defect %s no frame -> defect_percent default" % (_gb,),
-          _p.get("metrics") == ["defect_percent"], _p.get("metrics"))
+    check("defect %s no frame -> no invented metric (D1 removed)" % (_gb,),
+          _p.get("metrics") is None and _p.get("template_id") is not None
+          and _computed_steps(_p) is None, (_p.get("metrics"), _p.get("template_id")))
 _p = _decide("defect", None, None)
 check("defect no dim no frame -> no default", _p.get("metrics") is None, _p.get("metrics"))
 
