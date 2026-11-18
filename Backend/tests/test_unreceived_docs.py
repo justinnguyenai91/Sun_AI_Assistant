@@ -149,10 +149,22 @@ if _E2E_ERR is None:
     _wh.WhService._fetch = fake_fetch
     _hoi_lib("khoi tao")
 
-    def scripted(metrics, tool="nhap_kho"):
+    # GS E579 (E300): the ticket's thoi_gian nguyen_van is written in the
+    # question's own language, so the real hieu_cau.kiem_khung inside the
+    # selector can anchor it in the sentence (the old single Vietnamese
+    # span was dropped for the en/ko questions and the period was lost).
+    TG_THEO_LOCALE = {
+        "vi": ({"kieu": "ky_lich", "nguyen_van": "thang 11", "don_vi": "thang", "vi_tri": "nay"}, "thang 11"),
+        "en": ({"kieu": "ngay_ten", "nguyen_van": "November", "thang_nguyen_van": "November"}, "November"),
+        "ko": ({"kieu": "ngay_ten", "nguyen_van": "11\uc6d4", "thang_nguyen_van": "11\uc6d4"}, "11\uc6d4"),
+    }
+
+    def scripted(metrics, tool="nhap_kho", tg=None, cum=None):
+        if tg is None:
+            tg, cum = TG_THEO_LOCALE["vi"]
         return {"kind": "data", "tool": tool, "args": {},
-                "khung": {"loai_cau": "data", "chi_so": list(metrics), "cum_ky_nguyen_van": "thang 11",
-                          "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang 11", "don_vi": "thang", "vi_tri": "nay"}}}
+                "khung": {"loai_cau": "data", "chi_so": list(metrics), "cum_ky_nguyen_van": cum,
+                          "thoi_gian": tg}}
 
     ASK_SEP = ("hỏi riêng", "ask separately", "별도 질문")
 
@@ -165,7 +177,7 @@ if _E2E_ERR is None:
 
     def run_case(tag, marker, question):
         LLM.xoa()
-        LLM.dat(marker, scripted(["unreceived_docs", "variance_qty"]))
+        LLM.dat(marker, scripted(["unreceived_docs", "variance_qty"], tg=TG_THEO_LOCALE[tag][0], cum=TG_THEO_LOCALE[tag][1]))
         r = _hoi_lib(question, loc=tag, fac="TMS", khung="bat", sid="unreceived-" + tag)
         body = r.get("body") or {}
         text = str(body.get("chat_text") or "")
@@ -215,7 +227,7 @@ if _E2E_ERR is None:
 
     def run_lock(tag, marker, question):
         LLM.xoa()
-        LLM.dat(marker, scripted(["plan_qty"], tool="nhap_kho"))
+        LLM.dat(marker, scripted(["plan_qty"], tool="nhap_kho", tg=TG_THEO_LOCALE[tag][0], cum=TG_THEO_LOCALE[tag][1]))
         r = _hoi_lib(question, loc=tag, fac="TMS", khung="bat", sid="unreceived-lock-" + tag)
         body = r.get("body") or {}
         text = str(body.get("chat_text") or "")
