@@ -1,0 +1,13 @@
+KHOAN-E312-DECISION-ENGINE-KHOANH (M3) — GS E589(b). KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= dong M3 co TS-KY-TUONG-LAI neu da AP, khong thi FIX3).
+LUAT (GS E589, 'mot bo nao'): code KHONG ghi de quyet dinh cua phieu LLM. Chi so / chieu / tool lay tu phieu (khung.chi_so, args.group_by, tool); code chi chay va kiem chong bia.
+CA THAT (S2 mo ta, khong du lieu): luot 2 trong phien 'thong ke loi theo line hom nay' -> 'cho minh thong tin chi tiet tung line': phieu y het luot 1 nhung KHONG mang chi_so -> decision_engine (nhanh entity==defect and not metrics, group_by line/model/process) tu dat metrics=['defect_percent'] va join san luong; app.py nhanh rerun_previous gan 'Chay lai cau truoc' (phieu tham_chieu_cau_truoc + khong doi tham so, hoac rerun.is_rerun(user_input) doc cau). Dung theo GS: 'chi tiet tung line' phai ra detail theo phieu, khong chay lai, khong tu nang ty le.
+CAN TRA LOI (moi y kem file:dong):
+(1) Liet ke MOI cho decision_engine.py doi metrics / group_by / entity / template / viz ma phieu khong mang (toi thieu: defect -> defect_percent; bo ty le khi group_by symptom; production + oee bo metric; loss_time bo metric; _ensure_time_range/_clamp_time_range neu doi ky). Moi cho: ly do lich su (chu thich), phieu da co truong tuong ung chua (khung.chi_so? args.chi_so? tools.yaml/ontology git grep), con can khong (template nao se rong neu bo).
+(2) rerun: app.py nhanh rerun_previous + planner/rerun.py is_rerun / plan_same_tool / plan_changes_parameter — cho nao doc cau tho (E312), cho nao doc phieu. 'chi tiet' (di sau) hien phieu khong co truong -> ghi P (luat di sau da vao UNG-VIEN-P dot 11, GS E589c).
+(3) Test ghim moi cho (git grep Backend/tests, ten file + so ca; ca chat that *_tester*/bct-/CT/luot ghi nguon, E583).
+(4) Xep loai X (xoa ngay, phieu da mang) / P (can truong prompt) / G (giu: chi chong bia hoac sua loi API, neu ly do) + de xuat vong XOA (FILE SO HUU, uoc dong, test E300 rieng).
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
