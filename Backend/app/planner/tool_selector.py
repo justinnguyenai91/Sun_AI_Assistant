@@ -2755,6 +2755,17 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                             logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
                         else:
                             time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
+                            # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
+                            # carry the period span in tham_so (C7a: a whole
+                            # future calendar period); forward from/to so
+                            # the caller can name the period. Only the keys
+                            # the exception itself carries are copied; the
+                            # calendar is never recomputed here.
+                            _tham_so = getattr(raw, "tham_so", None)
+                            if isinstance(_tham_so, dict):
+                                for _key in ("from", "to"):
+                                    if _tham_so.get(_key):
+                                        time_result[_key] = _tham_so[_key]
                             DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1

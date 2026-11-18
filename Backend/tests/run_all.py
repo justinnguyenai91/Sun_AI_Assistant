@@ -108,6 +108,8 @@ UNIT = [
      ["tests/test_ngay_tuan.py"], ""),
     ("KHOAN-K6-C7A-DOI-MOC-TUONG-LAI-SUA-V1: ky lich tron tuong lai (ngay/tuan/thang/quy/nam, vi_tri sau/sau_nua) hoi lai tuong_lai kem span from/to; ky qua khu va gio trong ngay chua toi giu nguyen (GS E552)",
      ["tests/test_k6_c7a_future_span.py"], ""),
+    ("KHOAN-K6-C7B-TIME-RESULT-THAM-SO-SUA-V1: HoiLai tuong_lai cua ky lich tron (C7a) mang span from/to vao time_result cua reconcile; HoiLai khong tham_so giu nguyen dang cu (GS E552)",
+     ["tests/test_k6_c7b_future_time_result.py"], ""),
     ("KHOAN-NAM-TUONG-DOI-SUA-V1: nam tuong doi trong doi_moc (vi/en/ko ngoai/nay/sau/kia, dem so N nam truoc) - so thang/so dem khong bi lay lam nam; dem bang chu / nam khong doc duoc hoi lai nam_tuong_doi_la (GS E488)",
      ["tests/test_nam_tuong_doi_doi_moc.py"], ""),
     ("KHOAN-THANG-NAY-NAM-TRUOC-M3-SUA-V1: thang/quy nay + nam truoc = cung ky nam truoc tron ky (GS E508); lech khac -1 hoi lai; tuan + nam tuong doi hoi lai khong_ro; _parse_truong khong doc lai so thang/ngay lam nam 000N",
