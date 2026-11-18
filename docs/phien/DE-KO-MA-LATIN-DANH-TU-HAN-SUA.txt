@@ -1,0 +1,22 @@
+KHOAN-KO-MA-LATIN-DANH-TU-HAN-SUA (M3) — vong SUA, hang A, tiep KHOAN-KO-MA-LATIN-DANH-TU-HAN-KHOANH-V1 (XONG-BO DAT 17/11). Mot nhom (E84).
+GOC: muse/M3-TICHHOP + de nay (S2 ghi commit luc giao).
+SU KIEN (vong khoanh M3, S2 chay lai probe 24/24):
+- Cau ko co ma Latin/so dinh danh tu Han khong phai tieu tu ('CA01라인', 'PRC07공정', 'DJVN설비', '153호기', 'PLASMA1설비'...) -> span cua phieu LLM MAT o hieu_cau._cac_khop_ranh_tu (:185-204, nhanh E158-B102 chi nhan chuoi tro tu ontology) -> truong bi bo / Sun hoi lai.
+- E312: lop _neo/kiem_khung chi NEO span phieu LLM (kieu E296), khong suy nghia tu cau tho -> sua RANH, khong bo duong doc.
+VIEC:
+1) Ranh doi chu viet (CUNG dinh nghia voi M4, docs/phien/DE-KO-TACH-TOKEN-LATIN-HAN.txt): Hangul = AC00-D7A3 + 1100-11FF + 3130-318F + A960-A97F + D7B0-D7FF, xac dinh bang khoang ma Unicode (stdlib) — KHONG regex cau tho, KHONG mo rong tro_tu_han.
+2) _cac_khop_ranh_tu: gia tri ket thuc bang chu Latin/chu so -> ranh phai dat khi ky tu ke tiep khong phai \w HOAC thuoc lop Hangul. Nhanh cum 2 ky tu ket thuc Hangul (:193-195) GIU NGUYEN ('생산' trong '생산량' van MAT).
+3) Ranh trai DOI XUNG (GS E433 = CO): gia tri bat dau bang Latin/so, ky tu truoc thuoc lop Hangul -> ranh dat ('라인CA01' GIU).
+4) Ham kiem Hangul theo khoang dat trong hieu_cau.py (canh tro_tu_han_nhom). Dong bo thuc_the._la_chu_han (:268) ve cung 5 khoang. KHONG sua tool_selector.py (M4); gop ham dung chung voi M4 la hang B sau khi ca hai vong ap.
+5) Giu E296: ma bia / dai hon / dinh Latin van MAT (CA02, CA011, 'A1' trong 'A1B', 'CA01' trong 'CA011라인' va 'XCA01라인'). Phia trai (GS E433): 'CA01' khi cau la '라인CA011' van MAT.
+TEST: file moi Backend/tests/test_ko_latin_han_boundary.py — 24 ca bang probe vong khoanh (10 MAT->GIU, 7 doi chung GIU, 6 MAT dung, ranh trai theo GS) qua _la_chuoi_con + it nhat 3 ca qua kiem_khung voi phieu viet tay (line, may, nha may). Dot bien M1-M5 nhu XONG vong khoanh: bo lop Hangul -> 10 ca do; nhan moi \w -> ca A1B/CA011 do; them '라인' vao tro_tu_han thay vi sua ranh -> test ontology khong doi do; bo nhanh 2 ky tu -> '생산량' do. Cau ko trong .py dung \u escape (BAI 59).
+GUARD (xen ke goc/patch, ghi bang): test_b62y, test_b62y_tester, test_b65_5_schema, test_b65_5_schema_tester4, test_b65_5_schema_tester5, test_hieu_cau_tester, test_thoi_gian_chung*, test_32r*, test_b93b, test_bai59_chap_nhan, test_koen_serial_window. Do san ghi ro la do san.
+DO (S2 gui sau XONG-BO DAT): bien the ko 'CA01라인 오늘 생산량', 'PLASMA1설비 ...', 'DJVN1공장 ...' + canary vi/en, LAP 3, tran 0,10$.
+FILE SO HUU: Backend/app/planner/hieu_cau.py (chi _cac_khop_ranh_tu + ham Hangul moi), Backend/app/planner/thuc_the.py (chi _la_chu_han), test moi. Giao nhau: M4 tool_selector.py, M1 truy_vet/khung_tra_loi, M2 ontology/tools.yaml -> 0 file chung.
+KHONG: prompt / yaml / ontology / fixtures / run_all; goi LLM / MES / DB; them thu vien.
+CHI PHI: 0$ phan Muse; DO 0,10$ do S2 gui.
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+PHIEU CAU NOI: AP_PATCH chi sau XONG-BO DAT; dong PATCH chi ghi duong dan .patch.
+XONG.txt: bang truoc/sau, dot bien, guard, CAN-S2 (neu co), chi phi.
+GS E433: DUYET (E312 NEO span, 0 chong M4; ranh trai doi xung = CO; them dot bien '라인CA011' MAT). No hang B: gom 2 ban cai ranh Latin|Hangul (tool_selector M4 + hieu_cau M3) thanh 1 ham chung sau khi ca 2 gop.

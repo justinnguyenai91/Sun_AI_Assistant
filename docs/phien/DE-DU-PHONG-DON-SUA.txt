@@ -1,0 +1,14 @@
+KHOAN-DU-PHONG-DON-SUA (M3) — vong SUA nho sau AP DU-PHONG-BO-NHANH (GS E525). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + 2 commit DU-PHONG-BO-NHANH cua ban AP tay theo E512/E515 (199e200b, eb2784e1) + de nay). KHOANH 4203 cua ban DAT (S2 cham, cho GS chon huong sua) — vong nay KHONG lam 4203.
+S2 CHAM DU-PHONG-BO-NHANH: DAT (24 bo guard 3 cay, dot bien dung). Con 3 viec nho:
+ 1) Backend/tests/test_b65_4b.py D7 'patt / patt_ascii / _TRO_BANG_CU_RE con nguyen (chuyen B65-5)' ghim regex da xoa (CAN-S2 (2) cua ban): retire D7 trong commit E300 RIENG, ly do 'GS E525/E312: raw-text branch removed'. Ca khac cua b65_4b giu nguyen.
+ 2) Backend/app/app.py: 2 dong chu thich MOI con tieng Viet trong patch ('chay trong / ngay sau select). GS E525: bo chon None khong con du phong doc cau tho —' va 'nhanh 1B.6 o tren da tra llm_busy / llm_unclear truoc khi toi day.') -> viet lai tieng Anh (chi doan ban them/sua; chu thich cu khac khong dong).
+ 3) Backend/app/planner/dinh_tuyen.py:47: chu muc E2 BANG_UU_TIEN con noi 'fallback law stays in app._dinh_tuyen_du_phong' -> sua chu cho dung hien trang (ham da xoa; khong phieu -> 1B.6 llm_busy/llm_unclear; khong du phong -> tuyen None). CHI sua chu, khong doi logic/thu tu bang.
+GUARD (goc vs patch, chay le): test_b65_4b (HONG 1 -> DAT), test_du_phong_bo_nhanh, test_dinh_tuyen_chung, test_b65_4c, test_pr_prompt_build (van tay khong doi — neu chu dinh_tuyen.py:47 vao prompt thi DUNG, CAN-S2).
+DOT BIEN: khong can (chi doi chu + retire ca ghim ham da xoa); ghi ro.
+FILE SO HUU (ca file, E475): Backend/app/app.py, Backend/app/planner/dinh_tuyen.py, Backend/tests/test_b65_4b.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 3000 ky tu: file:dong truoc/sau; guard; CAN-S2. Nop patch tren goc (2 commit: sua chu, E300 D7).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B10f — ca co tinh lam hong (tester): token nguoi hoi tren duong schema vs duong regex (semantic_resolver)
+"""B10f — ca co tinh lam hong (tester): token nguoi hoi tren duong schema (duong regex semantic_resolver da xoa, E300)
 vs app._mes_user_token, va cach cac adapter dung token do (Bearer, cache).
 
 Khong goi Groq / MES / DB. Chay: python tests/test_b10f_pha.py (tu thu muc Backend).
@@ -19,7 +19,6 @@ from app.adapters import oee_service as oee  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import wh_service as wh  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -57,7 +56,7 @@ def check(name, cond, known=False):
 
 
 TP = {"entity": "inventory", "tool": "ton_kho", "args": {"from": "2026-08-01", "to": "2026-08-31"}}
-P = Planner(SemanticResolver(), None, None)
+P = Planner(None, None, None)
 APP_KEYS = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
 
 
@@ -84,17 +83,13 @@ def schema_auth(ctx):
                                                           "user_input": "tồn kho tháng 8/2026"}))
 
 
-def resolver_auth(ctx):
-    return _tok_qua_khai(ctx, lambda: SemanticResolver().resolve({"context": ctx, "user_input": "tồn kho tháng 8/2026"}))
-
-
 def app_user_token(context):
     # vong 2: app.py goi thang mes_token.pick_user_token (kiem ma nguon o ca 0 ben duoi)
     from app.adapters.mes_token import pick_user_token
     return pick_user_token(context)
 
 
-# 0. ca ba noi (planner / resolver / app) dung CUNG mot ham chon token, khong tu viet lai
+# 0. ca hai noi con lai (planner / app) dung CUNG mot ham chon token, khong tu viet lai
 _APP_SRC = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
 # BAI 54 v5: app khong tu chon token lan hai tu context; doc lai nguoi hoi DA KHAI (gan_nguoi_hoi -> pick_user_token,
 # kiem o dong "auth_plan.gan_nguoi_hoi" ben duoi) -> mot luat chon token, mot nguon.
@@ -110,7 +105,7 @@ check("0 app: kiem thieu token dung lai khai bao (_kiem_quyen_mes -> token_nguoi
       and _APP_SRC.split("def _kiem_quyen_mes():", 1)[1].split("\n\n", 1)[0].rstrip().endswith(
           "_auth_plan.token_nguoi_hoi()"))
 # BAI 54 v4: planner / resolver KHONG con tu chon token (ban chep vao plan); mot ham chon = auth_plan.gan_nguoi_hoi
-for _f in ("planner.py", "semantic_resolver.py"):
+for _f in ("planner.py",):
     _s = open(os.path.join(os.path.dirname(__file__), "..", "app", "planner", _f), encoding="utf-8").read()
     check("0 %s khong tu chon token (khong pick_user_token)" % _f, "pick_user_token(" not in _s)
 _s = open(os.path.join(os.path.dirname(__file__), "..", "app", "adapters", "auth_plan.py"), encoding="utf-8").read()
@@ -124,39 +119,32 @@ def eff(auth):
 # 1. mesToken va mes_token cung co, khac nhau -> ca ba noi phai chon mesToken
 ctx = {"factoryCode": "TMS", "mesToken": "A-camel", "mes_token": "B-snake"}
 check("1 schema uu tien mesToken", eff(schema_auth(ctx)) == "A-camel")
-check("1 resolver uu tien mesToken", eff(resolver_auth(ctx)) == "A-camel")
 check("1 app uu tien mesToken", app_user_token(ctx) == "A-camel")
 
 # 2. khoang trang / xuong dong dau-cuoi duoc cat
 ctx = {"factoryCode": "TMS", "mesToken": "  tok-x\n"}
 check("2 schema strip", eff(schema_auth(ctx)) == "tok-x")
-check("2 resolver strip", eff(resolver_auth(ctx)) == "tok-x")
 
-# 3. mesToken toan khoang trang + mes_token that: schema/app lay mes_token; resolver?
+# 3. mesToken toan khoang trang + mes_token that: schema/app lay mes_token
 ctx = {"factoryCode": "TMS", "mesToken": "   ", "mes_token": "real-tok"}
 check("3 schema bo qua mesToken rong -> real-tok", eff(schema_auth(ctx)) == "real-tok")
 check("3 app bo qua mesToken rong -> real-tok", app_user_token(ctx) == "real-tok")
-check("3 resolver khop schema (mesToken='   ', mes_token=real) -> real-tok (duoc %r)"
-      % eff(resolver_auth(ctx)), eff(resolver_auth(ctx)) == "real-tok")
 
 # 4. mesToken khong phai chuoi (so) + mes_token that
 ctx = {"factoryCode": "TMS", "mesToken": 12345, "mes_token": "real-tok"}
 check("4 schema bo qua mesToken so -> real-tok", eff(schema_auth(ctx)) == "real-tok")
-check("4 resolver khop schema (mesToken=12345) -> real-tok (duoc %r)" % eff(resolver_auth(ctx)),
-      eff(resolver_auth(ctx)) == "real-tok")
 check("4 app bo qua mesToken so -> real-tok", app_user_token(ctx) == "real-tok")
 
 # 5. chi co context.token: schema dua vao auth.token (thanh Bearer), resolver/app thi khong
 ctx = {"factoryCode": "TMS", "token": "chi-token"}
-s5, r5, a5 = eff(schema_auth(ctx)), eff(resolver_auth(ctx)), app_user_token(ctx)
-# Vong 2: chon cach chung = bo khoa `token` tron o ca ba noi (frontend chi gui mesToken)
-check("5 context.token: schema(%r) == resolver(%r)" % (s5, r5), s5 == r5)
+s5, a5 = eff(schema_auth(ctx)), app_user_token(ctx)
+# Vong 2: chon cach chung = bo khoa `token` tron o ca hai noi con lai (frontend chi gui mesToken)
 check("5 context.token: neu schema goi MES bang token nay thi app phai coi la token nguoi dung (app=%r)" % a5,
       not s5 or bool(a5))
-check("5 context.token: ca ba noi deu khong coi la token nguoi dung", s5 is None and r5 is None and a5 is None)
+check("5 context.token: ca hai noi deu khong coi la token nguoi dung", s5 is None and a5 is None)
 # B111: khong co token nguoi dung -> luot MES phai nem CanDangNhapMes (khong xuong token dich vu)
 check("5 context.token: khai khong token -> CanDangNhapMes",
-      schema_auth(ctx).get("can_dang_nhap") is True and resolver_auth(ctx).get("can_dang_nhap") is True)
+      schema_auth(ctx).get("can_dang_nhap") is True)
 
 # 6. context khong phai dict (Planner goi truc tiep, khong qua app.py)
 for bad in (["mesToken", "x"], "mesToken=x", 7):
@@ -168,19 +156,12 @@ for bad in (["mesToken", "x"], "mesToken=x", 7):
         a = type(e).__name__
     check("6 schema context=%r khong vang (%s)" % (bad, a), ok)
     check("6 schema context=%r -> khong co token" % (bad,), ok and not eff(a))
-    try:
-        resolver_auth(bad)
-        ok = True
-    except Exception as e:  # noqa: BLE001
-        ok = False
-    check("6 resolver context=%r khong vang" % (bad,), ok)
 
 # 7. externalApiBearer dang "Bearer xxx": header Authorization cua cac adapter
 ctx = {"factoryCode": "TMS", "externalApiBearer": "Bearer xyz"}
 a7 = eff(schema_auth(ctx))
 # Vong 2: tien to "Bearer " bi bo ngay luc dua vao auth (mes_token.clean) -> moi noi sau nhan token tran
 check("7 schema chep externalApiBearer, bo tien to Bearer (%r)" % a7, a7 == "xyz")
-check("7 resolver giong schema (%r)" % eff(resolver_auth(ctx)), eff(resolver_auth(ctx)) == "xyz")
 check("7 app giong schema", app_user_token(ctx) == "xyz")
 for raw in ("  bearer   xyz ", "BEARER xyz", "Bearer\txyz"):
     check("7 schema %r -> 'xyz'" % raw, eff(schema_auth({"mesToken": raw})) == "xyz")
@@ -273,7 +254,7 @@ finally:
 from app.adapters.mes_token import TokenHong  # noqa: E402
 
 ctx = {"factoryCode": "TMS", "mesToken": "ab\ncd"}
-for _ten, _f in (("schema", schema_auth), ("resolver", resolver_auth)):
+for _ten, _f in (("schema", schema_auth),):
     try:
         _f(ctx)
         _kq = "khong nem"
@@ -304,7 +285,7 @@ try:
         from _khai_auth import khai_auth  # BAI 54 v4: token = khai bao, khong doc plan
         with khai_auth({"mes_token": raw}):
             try:
-                asyncio.run(svc._stock_from_dw({}, "TMS", "2026-08", ""))
+                asyncio.run(svc._stock_from_dw({}, "TMS", "2026-08"))
             except TokenHong:
                 pass  # 12345: khai hong -> khong kiem token (seen rong), luot MES sau se TokenHong
         check("11 _stock_from_dw mes_token=%r -> kiem token bang %r (duoc %r)" % (raw, want, seen),

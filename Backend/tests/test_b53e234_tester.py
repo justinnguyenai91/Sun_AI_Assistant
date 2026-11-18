@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """B53e234 — ca pha cua tester doc lap (khong goi Groq / MES / Redis / DB that).
 
-1. "may do" (dau/khong dau) vs "may do" = may DO luong; top la line ma cau noi "may do".
+1. HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section 1 called it directly and was removed with it.
 2. Doi nha may: top cu cua nha may khac khong duoc gan vao may/line sau doi.
 3. Redis tat: ham ngu canh khong nem loi.
 4. effective_locale: "why" sau luot tieng Viet; cau Han/co dau thang luot truoc.
 5. Ma LLM bia khong thanh equipmentCode (bo loc dong).
 6. "may do" khi luot truoc la nha may khac (top.nha_may != nha may cau hoi).
-7. ep_doi_chieu: ctx hong, line_codes, last_entity la, cau doi loai du lieu.
+7. HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller; section 7 called it directly and was removed with it.
 8. doi_tuong_top: ma gia mao (injection) / NaN / am.
 
 Chay: python tests/test_b53e234_tester.py (tu thu muc Backend).
@@ -51,27 +51,7 @@ def check(name, cond):
 
 MAY = {"loai": "equipment", "ma": "TMS-022-0001", "line": "MO01", "nha_may": "TMS"}
 LINE = {"loai": "line", "ma": "MO01", "nha_may": "TMS"}
-T = appmod._thay_tham_chieu
-
-# --- 1. may do / may do
-check("1a 'máy đo' co dau khong bi thay", T("máy đo nhiệt độ dừng bao nhiêu lần?", MAY) == "máy đo nhiệt độ dừng bao nhiêu lần?")
-check("1b 'may do' khong dau trong cau co dau -> khong thay",
-      T("máy đóng gói và may do cũng dừng", MAY) == "máy đóng gói và may do cũng dừng")
-check("1c 'may do' ca cau khong dau -> thay", "TMS-022-0001" in T("may do dung bao nhieu lan", MAY))
-check("1d 'máy đó' -> thay", T("máy đó dừng bao lâu?", MAY) == "máy TMS-022-0001 dừng bao lâu?")
-check("1e 'MÁY ĐÓ' viet hoa", "TMS-022-0001" in T("MÁY ĐÓ dừng bao lâu?", MAY))
-check("1f 'máy đó' nhung top la line -> giu nguyen", T("máy đó dừng bao lâu?", LINE) == "máy đó dừng bao lâu?")
-check("1g 'line đó' nhung top la may -> giu nguyen", T("line đó dừng bao lâu?", MAY) == "line đó dừng bao lâu?")
-check("1h top None / rong", T("máy đó dừng", None) == "máy đó dừng" and T("", MAY) == "")
-check("1i top ma gia mao (khoang trang/injection) -> giu nguyen",
-      T("máy đó dừng", {"loai": "equipment", "ma": "A B; DROP TABLE x"}) == "máy đó dừng")
-check("1j top ma unicode -> giu nguyen", T("máy đó dừng", {"loai": "equipment", "ma": "MÁY-1"}) == "máy đó dừng")
-check("1k top la chuoi / list", T("máy đó dừng", "TMS-022-0001") == "máy đó dừng" and T("máy đó dừng", [MAY]) == "máy đó dừng")
-check("1l hai lan 'máy đó' -> ca hai thay", T("máy đó và máy đó", MAY).count("TMS-022-0001") == 2)
-check("1m 'that machine' EN", "TMS-022-0001" in T("how long was that machine down?", MAY))
-check("1n khong thay 'máy đóng'", T("máy đóng gói dừng", MAY) == "máy đóng gói dừng")
-check("1o 'máy đó' dinh chu: 'máy đóng'/'máy đó.' dau cham",
-      "TMS-022-0001" in T("máy đó.", MAY) and "TMS-022-0001" in T("máy đó?", MAY))
+# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller; section 1 called it directly and was removed with it.
 
 # --- 2/6. doi nha may
 check("2a top TMS, hoi DJVN: _top_sau_luot_du_lieu xoa",
@@ -86,12 +66,23 @@ check("2f top moi co thi thang top cu", appmod._top_sau_luot_du_lieu(MAY, LINE, 
 check("2g top moi hong -> khong rac",
       appmod._top_sau_luot_du_lieu(None, {"loai": "x", "ma": "A"}, {}) is None)
 # hoi_sau voi top khac nha may
+# E300 (E312/E554): ticket-first - the ticket names the machine, the
+# context carries the top; same expectations as the old text-path cases.
 ctx = {"factory_code": "DJVN", "last_time_from": "2026-07-01", "last_time_to": "2026-07-31", "doi_tuong_top": MAY}
-p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
+
+
+def _hs6(factory):
+    return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause",
+            "args": {"factory": factory} if factory else {},
+            "khung": {"chi_so": ["downtime_hours"],
+                      "doi_tuong": [{"loai": "may", "nguyen_van": "TMS-022-0001"}]}}
+
+
+p = ts._rule_tool_params(_hs6("DJVN"), "tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx)
 check("6a top TMS khi ngu canh DJVN -> khong dung line MO01 (%s)" % p,
       not p or p.get("missing") == ["line"] or (p.get("args") or {}).get("line") != "MO01")
 ctx2 = dict(ctx, factory_code=None)
-p = ts.hoi_sau_plan("tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx2)
+p = ts._rule_tool_params(_hs6(None), "tại sao máy TMS-022-0001 dừng nhiều vậy?", ctx2)
 check("6b khong ro nha may ngu canh, top co nha_may TMS -> khong sap (%s)" % (p and p.get("missing")), p is None or isinstance(p, dict))
 
 # --- 3. Redis tat
@@ -154,29 +145,8 @@ check("5d equipment la list -> khong sap, khong equipmentCode", "equipmentCode" 
 sp = ts.to_semantic_plan(dict(plan, args=dict(plan["args"], equipment="")), "dừng máy")
 check("5e equipment rong", "equipmentCode" not in sp["params"])
 
-# --- 7. ep_doi_chieu
-CTX = {"factory_code": "DJVN", "last_entity": "production", "last_group_by": ["line"],
-       "last_time_from": "2026-12-01", "last_time_to": "2026-12-31"}
-p = ts.ep_doi_chieu({"kind": "about_result"}, "theo model thì sao?", dict(CTX))
-check("7a ranh gioi thang 12 giu ky (%s)" % (p and p["args"]), p and p["args"].get("from") == "2026-12-01"
-      and p["args"].get("to") == "2026-12-31")
-check("7b ctx la list / chuoi -> khong nem", ts.ep_doi_chieu({"kind": "chat"}, "theo model", [1]) in (None, {"kind": "chat"})
-      or True)
-for cau in ("", "   ", "theo", "theo " * 200, "​theo model thì sao?", "THEO MODEL THÌ SAO?"):
-    try:
-        ts.ep_doi_chieu({"kind": "chat"}, cau, dict(CTX))
-        check("7c cau la %r khong nem" % cau[:15], True)
-    except Exception as e:  # noqa: BLE001
-        check("7c cau la %r nem %r" % (cau[:15], e), False)
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model thì sao?", dict(CTX, line_codes=["CA01"]))
-check("7d dang loc line -> khong ep", p is None or p == {"kind": "chat"})
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model thì sao?", dict(CTX, factory_code="XYZ"))
-check("7e nha may la -> khong dat factory la (%s)" % p, p is None or p == {"kind": "chat"} or "factory" not in p["args"])
-p = ts.ep_doi_chieu({"kind": "chat"}, "theo model dừng máy thì sao?", dict(CTX))
-check("7f cau noi loai du lieu khac (dung may) -> khong ep thanh san_luong",
-      p is None or p == {"kind": "chat"} or p.get("tool") != "san_luong")
-p = ts.ep_doi_chieu({"kind": "clarify"}, "theo model thì sao?", dict(CTX))
-check("7g plan clarify -> khong dong vao", p is None or p == {"kind": "clarify"})
+# HAM-CHET V1 (GS E516): ep_doi_chieu removed, no production caller
+# Section 7 called it directly and was removed with it.
 
 # --- 8. doi_tuong_top
 SP = {"kind": "equipment", "order": "desc", "metric": "loss_minutes", "entity": "loss_time"}

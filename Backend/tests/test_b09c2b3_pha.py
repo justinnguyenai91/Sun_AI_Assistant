@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """B09c2b3 — ca pha doc lap cua sun-tester (khong goi MES / Groq / sun_dw).
 
-  (W) regex _stock_inout: "nxt" chi bat khi dung rieng; "nhap xuat khau" / "nhap kho, xuat kho" khong nhan
+  (W) E312: adapter khong doc cau — view=inout chi khi phieu mang; khong cau nao ra view inout
   (O) ontology: moi cau trong tests/eval/cases_*.yaml khong bi tu uu tien moi keo sang inventory (tru cau NXT/nhap xuat kho)
   (V) _view_inout_dw: bang trong, None, ba dong trung, ten khac nhau, start_known lan lon
   (F) stock_period: -Infinity, Decimal qua lon (1E+400 -> inf) -> DwUnavailable; so binh thuong van doc
@@ -48,23 +48,23 @@ def soft(name, cond):
         print("NEN SUA SAU ", name)
 
 
-def decide(q):
-    return DecisionEngine().decide({"raw_query": q, "intent": "unknown",
+def decide(q, entity=None):
+    # E300 (KHOAN-E312-DE-ENGINE): decide no longer derives the entity from
+    # raw_query (E312/E554); the caller passes the entity field it expects,
+    # the way SemanticResolver puts it on the semantic plan. The business
+    # expectations below are unchanged.
+    return DecisionEngine().decide({"raw_query": q, "intent": "statistic", "entity": entity,
                                     "params": {"from": "2026-08-01", "to": "2026-08-31", "factoryCode": "TMS"}})
 
 
-# ---------------------------------------------------------------- (W) regex
-for q in ("next month stock", "show me the next shipment", "anxt tháng 8", "nxtx tháng 8", "mã NXT001 tháng 8",
-          "nxt_t8", "xuất nhập khẩu tháng 8", "nhập xuất khẩu tháng 8", "nhập kho, xuất kho tháng 8",
-          "nhập kho và xuất kho tháng 8", "nhập kho xuất kho tháng 8", "phiếu nhập kho tháng 8",
-          "xuất kho cho line tháng 8", "tồn kho tháng 8", "", "8월 재고 입출고"):
-    check("(W) khong nhan %r" % q, not S._stock_inout(q))
-for q in ("NXT tháng 8", "nxt t8", "báo cáo NXT tháng 8/2026", "NXT-T8", "(NXT) tháng 8", "NHẬP XUẤT KHO tháng 8",
-          "nhap xuat kho thang 8", "Xuất Nhập Kho tháng 8", "nhập xuất tồn tháng 8"):
-    check("(W) nhan %r" % q, S._stock_inout(q))
-# Ma vat tu co doan "NXT" dung rieng (vd NXT-01) bi hieu la bao cao NXT: chi ghi nhan, chua chan
-soft("(W) ma vat tu 'NXT-01' khong nen bat cau thanh bao cao nhap/xuat/ton",
-     not S._stock_inout("vật tư NXT-01 tồn kho tháng 8"))
+# ---------------------------------------------------------------- (W) E312: adapter khong doc cau
+# Khong cau nao duoc quyet dinh thanh bao cao bien dong o adapter: view=inout
+# chi khi phieu mang. Phan biet ma vat tu "NXT-01" / viet tat "NXT" gio la
+# viec cua prompt (CAN-S2).
+check("(W) adapter khong con _stock_inout", not hasattr(S, "_stock_inout"))
+for q in ("next month stock", "NXT tháng 8", "nhập xuất tồn tháng 8", "vật tư NXT-01 tồn kho tháng 8"):
+    check("(W) %r -> khong ra view inout (%s)" % (q, decide(q).get("fixed_params")),
+          (decide(q).get("fixed_params") or {}).get("view") != "inout")
 
 # ---------------------------------------------------------------- (O) ontology tren cau eval
 reg = get_registry()
@@ -85,24 +85,24 @@ for f in sorted(glob.glob(os.path.join(here, "eval", "cases_*.yaml"))):
             check("(O) %s %r: tu uu tien moi khong keo sang inventory (prio=%s)" % (c.get("id"), q,
                                                                                     reg.priority_entity(q)),
                   reg.priority_entity(q) != "inventory" or not has_new)
-            d = decide(q)
+            d = decide(q, exp)
             check("(O) %s %r: khong ra view nhap/xuat/ton (%s)" % (c.get("id"), q, d.get("entity")),
-                  not (d.get("entity") == "inventory" and S._stock_inout(q)) or exp == "inventory")
+                  (d.get("fixed_params") or {}).get("view") != "inout" or exp == "inventory")
 check("(O) doc duoc cau eval (%d cau)" % n_q, n_q >= 40)
 for q, ent in (("nhập kho tháng 8", "goods_receipt"), ("xuất kho tháng 8", "goods_issue"),
                ("phiếu nhập kho tháng 8", "goods_receipt"), ("xuất kho cho line tháng 8", "goods_issue"),
                ("nhập kho, xuất kho tháng 8", "goods_receipt"), ("tồn kho tháng 8", "inventory"),
                ("nhập xuất tồn tháng 8", "inventory"), ("next month production", "production")):
-    d = decide(q)
+    d = decide(q, ent)
     check("(O) %r -> %s (%s)" % (q, ent, d.get("entity")), d.get("entity") == ent)
 for q in ("NXT tháng 8", "nhập xuất kho thành phẩm tháng 8", "NHẬP XUẤT KHO tháng 8"):
-    d = decide(q)
+    d = decide(q, "inventory")
     check("(O) %r -> inventory view=stock (%s)" % (q, d.get("entity")),
           d.get("entity") == "inventory" and (d.get("fixed_params") or {}).get("view") == "stock")
 # regex nhan nhung ontology chua: cau nhieu khoang trang / gach noi / "xuat nhap ton" -> entity None (khong phai hoi quy)
 for q in ("nhập  xuất   kho tháng 8", "nhập-xuất-kho tháng 8", "xuất nhập tồn tháng 8"):
-    soft("(O) %r: regex nhan nhung ontology ra entity %s" % (q, decide(q).get("entity")),
-         decide(q).get("entity") == "inventory")
+    soft("(O) %r: regex nhan nhung ontology ra entity %s" % (q, reg.canonical_entity(q)),
+         reg.canonical_entity(q) == "inventory")
 
 # ---------------------------------------------------------------- (V) _view_inout_dw
 svc = S()
@@ -167,9 +167,7 @@ for s in ("nhập xuất tồn kho tháng 8/2026", "8월 재고 입출고 보고
 ko = "8월 재고"
 check("(N) Hangul NFD (jamo) -> NFC ghep lai dung", unicodedata.normalize("NFC", unicodedata.normalize("NFD", ko)) == ko)
 emo = "nhập xuất tồn 👍🏽 tháng 8"
-check("(N) emoji + NFD -> NFC van nhan bao cao", S._stock_inout(unicodedata.normalize("NFC", unicodedata.normalize("NFD", emo))))
-soft("(N) NXT toan chieu rong (ＮＸＴ) khong nhan — NFC khong doi fullwidth (chi NFKC)",
-     S._stock_inout(unicodedata.normalize("NFC", "ＮＸＴ tháng 8")))
+# E312: _stock_inout da xoa — nhan dien cau la viec cua prompt (CAN-S2).
 
 # ---------------------------------------------------------------- (H) auth
 class _Stop(Exception):

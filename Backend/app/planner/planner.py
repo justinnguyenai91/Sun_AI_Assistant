@@ -372,6 +372,12 @@ def apply_display_columns(rows, display):
 _OEE_SLOW_UNTIL: Dict[tuple, float] = {}
 _OEE_SLOW_COOLDOWN = float(os.getenv("PROD_TABLE_REAL_OEE_COOLDOWN", "300"))
 
+# Metric ids of the OEE tool (tools.yaml: oee, metrics): the user asked for OEE
+# when the plan names one of them. OA/OP/OQ have no short ids in ontology.yaml
+# metrics; their canonical ids are availability_rate / performance_rate /
+# quality_rate (ontology.yaml metrics).
+_OEE_METRICS = ("oee", "availability_rate", "performance_rate", "quality_rate")
+
 _PO_SEARCH = "/productionOrder/search"
 
 
@@ -602,6 +608,9 @@ class Planner:
         decision_engine,
         data_adapter,
     ):
+        # E312: the regex resolver module is deleted; this slot is kept
+        # for call-site compatibility only (app.py builds Planner(None, ...)
+        # and the slot is always None at runtime). Nothing calls it.
         self.semantic_resolver = semantic_resolver
         self.decision_engine = decision_engine
         self.data_adapter = data_adapter
@@ -1066,9 +1075,15 @@ class Planner:
             "group_by": dims,
             "fixed_params": {"view": "oee"},
         }
-        # Nguoi dung noi ro "OEE" thi ho cho duoc; con lai chi cho mot khoang ngan.
-        _asked_oee = bool(re.search(r"\b(oee|oa|op|oq)\b",
-                                    str(execution_plan.get("raw_query") or ""), re.IGNORECASE))
+        # The user asked for OEE (or one of its parts) when the plan names one
+        # of the OEE metrics; otherwise the graft is only a bonus column and
+        # gets a short wait. Read from the plan fields, never from the raw wording.
+        _asked_oee = any(
+            str(m).strip().lower() in _OEE_METRICS
+            for _field in ("frame_metrics", "metrics")
+            for m in (execution_plan.get(_field) or [])
+            if isinstance(m, str)
+        )
         budget = float(os.getenv("PROD_TABLE_REAL_OEE_TIMEOUT", "180" if _asked_oee else "90"))
         try:
             oee_rows = await asyncio.wait_for(get_oee_service().execute(oee_plan), timeout=budget)
@@ -1418,10 +1433,12 @@ class Planner:
             self._merge_ten_goi(plan, request)
             logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], sorted(plan["params"]))
             return plan
-        result = self.semantic_resolver.resolve(request)
-        self._merge_ten_goi(result, request)
-        logger.debug("Planner.semantic.done", extra={"semantic_plan": self._redact_for_log(result)})
-        return result
+        # GO-FB-PLANNER (E564/E565): no schema ticket, no regex fallback.
+        # The request is not understood: ask back with the existing
+        # catalog entry instead of answering from a guessed plan.
+        from app.ai.khung_tra_loi import CauLoi
+
+        raise CauLoi.tu_ma("llm_unclear", "no_tool_plan")
 
     @staticmethod
     def _merge_ten_goi(plan: Dict[str, Any], request: Dict[str, Any]) -> None:
@@ -1535,9 +1552,9 @@ class Planner:
 
     @staticmethod
     def _ten_goi_bo(request: Any, params: Dict[str, Any]) -> Dict[str, List[str]]:
-        """{khoa: [ma...]} ten goi bo. app.py LUON dua san _ten_goi_bo (ke ca rong) -> duong chat khong bao gio tinh lai.
-        Nhanh tinh lai ben duoi CHI danh cho nguoi goi Planner truc tiep (khong qua app.py: script, kiem thu) — re, chi
-        la tra YAML da nap."""
+        """{key: [code...]} set keys. app.py ALWAYS supplies _ten_goi_bo (even empty), so the chat path never
+        recomputes it from the sentence. A direct Planner caller without _ten_goi_bo gets {} here (plus typed
+        codes merged by _gop_ma_go_thang); name lookup from the sentence is app.py's job, not Planner's."""
         if not isinstance(request, dict):
             return {}
         text = request.get("original_input") or request.get("user_input")
@@ -1546,16 +1563,6 @@ class Planner:
             bo = bo if isinstance(bo, dict) else {}
         else:
             bo = {}
-            ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
-            fac = params.get("factoryCode") or ctx.get("factoryCode") or ctx.get("factory")
-            if text and fac:
-                from .ten_goi_map import tim_ten_goi
-
-                try:
-                    bo = tim_ten_goi(text, fac, chon=ctx.get("ten_goi")).get("bo") or {}
-                except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
-                    logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
-                    bo = {}
         return Planner._gop_ma_go_thang(bo, text, request.get("_ma_go"))
 
     @staticmethod

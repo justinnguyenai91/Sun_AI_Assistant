@@ -1,0 +1,12 @@
+KHOAN-RECONCILE-HUU-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file (probe tam xoa truoc XONG).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: KHOANH M3 GUARD-DO-SAN (S2 tom) — test_reconcile do 3 ca hang B: 'PO dang chay -> lich san xuat'; 'loi nhieu nhat moi line -> line+symptom'; 'cau kep -> line+symptom'. tool_selector.reconcile_with_text (~:2222-2478) khong con doi sang lich_san_xuat, khong con them symptom (grep 0), trong khi tools.yaml (~:50 san_luong chi khi khong hoi lenh nao dang chay; ~:66 loi co symptom) va tai lieu (kho-du-lieu-MES / GS-QUYET) co the van giu y do. Chua biet: bo co chu dich (luat moi, vd E312 Mot bo nao: khong doc lai cau tho sau LLM) hay mat do sua nham.
+CAU HOI:
+1) Duong that hien nay cho 3 cau tren (phieu khung LLM -> ticket_adapter -> hieu_cau -> _validate): LLM tu chon lich_san_xuat / chia_theo symptom duoc khong (prompt/ontology/contract tools.yaml co noi)? Ghi file:dong, probe phieu tay 0 LLM.
+2) Tim luat: grep docs/phien/GS-QUYET-0411.md, docs/kho-du-lieu-MES.md, docs/LUAT-*, test_* cung ten ca cho 'reconcile', 'lich_san_xuat', 'symptom', 'E312', 'doc lai cau'. Ket luan moi ca: (A) bo co chu dich -> test_reconcile can cap nhat ky vong (ghi ma luat) | (B) mat that -> sua o dau (KHONG duoc la regex doc cau tho trong reconcile neu trai E312; dua ve phieu/contract) | (D) khong du bang chung -> CAN-S2.
+3) Neu B: phuong an + FILE SO HUU ca file + anh huong prompt (so ky tu, tran test_pr_tool_contracts 11400 / test_scan_count (f) 12400) + test du kien vi/en/ko.
+FILE SO HUU: khong (chi doc).
+XONG.txt: muc 1-3 dang bang (ca | duong that | luat | ket luan | de xuat), CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

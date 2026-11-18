@@ -1,0 +1,28 @@
+KHOAN-KO-BUOI-PHIEU-THIETKE (M4) — THIET KE 0$, CHI DOC. GS E443 (huong Q16 dong y, E177 so huu).
+GOC: muse/M4-TICHHOP hien tai (cf450fde = goc dcb2e3b1 + KIEM-PHIEU-SUA-V1 da AP).
+
+BOI CANH
+- Q16 (kho-du-lieu-MES): "7-9 chieu/toi nay" phai tra 19:00-21:00. Vong KIEM-PHIEU (da AP) chi chan doc sai: gio tran < 12 + buoi khong-phai-sang o span -> HOI LAI. Buoc dung = LLM ghi buoi vao phieu, code doi gio tu phieu (KHONG BAO GIO tu cau tho, E312/E442).
+- Hop dong HIEN CO (ontology.yaml ~dong 1396, mo ta truong): gio_bat_dau_nguyen_van = "Start-hour span, as typed, with the day-part word next to the hour ... '7h toi' is copied whole"; gio_ket_thuc_nguyen_van "as for the start hour". Probe vong khoanh (tests/probe_ko_khoang_gio_chieu.py, cot ticket_with_daypart): ko3/ko8 phieu {"gio_bat_dau_nguyen_van": "오후 7시", "gio_ket_thuc_nguyen_van": "9시"} -> kiem giu trong_ngay; vi/en phieu mang buoi van ra khong_ro. Chua do gio cuoi cung adapter dua MES.
+
+VIEC (chi doc + 1 file probe moi; KHONG sua code/yaml/prompt)
+1) DUONG DI: voi phieu trong_ngay bat_dau/ket_thuc = gio, lan tu phieu LLM -> ticket_adapter._legacy_thoi_gian -> hieu_cau.kiem_khung_thoi_gian (_chuan_hoa_khung_that, _trong_ngay_lech_buoi) -> kieu_thoi_gian (_parse_gio, day_part_kind, _la_cum_buoi_sang, dong ~1048) -> adapter/neo ra gio_tu/gio_den -> tham so MES. Ghi file:dong tung buoc, buoc nao doc buoi, doc tu truong nao.
+2) BANG DO (probe moi, 0 LLM/MES/DB that): cho moi cau duoi day, 3 dang phieu viet tay: (A) gio tran ca hai; (B) buoi chi o gio bat dau ("오후 7시" / "9시"); (C) buoi o ca hai. Cot: ket qua kiem_khung, gio_tu/gio_den cuoi cung (hoac hoi lai), dung/sai so voi ky vong.
+   Cau (KHONG trung fixture/bien the da co — S2 da grep probe_ko_khoang_gio_chieu.py ko1-ko8/vi1-vi3/en1-en3, m1_b98_t1c_gio.yaml; ban grep lai test_32r*, CT-*, fixture_duyet, bien_the/ truoc khi chot, trung thi doi cau):
+   vi: "san luong tu 6 den 8 gio toi qua" (18-20), "tu 1 den 3 gio chieu nay" (13-15), "tu 9 den 11 gio sang nay" (09-11)
+   en: "output from 6 to 8 pm yesterday" (18-20), "between 1 and 3 in the afternoon today" (13-15)
+   ko: "어제 저녁 6시부터 8시까지 생산량" (18-20), "오늘 오후 1시~3시 생산량" (13-15), "오늘 오전 9시부터 11시까지" (09-11)
+   Ca bien: "tu 11 gio sang den 1 gio chieu" (11-13, buoi khac nhau 2 dau), "12 gio trua den 2 gio chieu" (12-14), "tu 10 gio toi den 2 gio sang" (qua nua dem -> ky vong HOI LAI hoac ghi CAN-S2).
+3) THIET KE (ghi trong XONG.txt, de xuat, KHONG lam):
+   a) Truong phieu nao mang buoi: giu 2 truong *_nguyen_van hien co hay them truong rieng (vd buoi_bat_dau/buoi_ket_thuc enum lay tu ontology) — so sanh 2 cach theo: LLM de ghi dung, neo span kiem duoc, khong nuoi bo doc thu 2, VA so token prompt them (GS E444: dem token phan mo ta/examples them vao so voi tran prompt hien co — ghi so do, cach dem). UU TIEN cach KHONG them truong neu LLM da chep buoi trong *_nguyen_van (hop dong hien co) va adapter chi can doc dung.
+   b) Luat "buoi lan sang dau kia": dang (B) dau cuoi tran — ai quyet (LLM ghi ca hai dau theo hop dong, hay code ap buoi dau cho dau cuoi khi cuoi > dau)? Neu code: chi tu PHIEU, neu ra ca bien 11-1, qua nua dem.
+   c) Adapter doi gio: dung ham nao co san (kieu_thoi_gian._parse_gio / day_part_kind / thoi_gian_ghep.yaml hau_to_gio), KHONG viet danh sach tu moi.
+   d) Neo span: kiem buoi trong truong gio co nam trong cau goc (E312: chi span + tu ke).
+   e) Dong tho can doi: liet ke file:dong o ontology (mo ta truong, examples trong_ngay), prompt (neu co), adapter — de S2 chot so huu khung.thoi_gian giua M2 (TON-CUOI-THANG) va M4 MOT LAN.
+   f) Uoc DO: so bien the (cau x vi/en/ko) cho vong SUA, uoc $ theo gia DO gan nhat (s2-m3-komsua-do: ghi so that tu ket_qua/), tran $ de xuat.
+4) KHONG: sua ontology.yaml (dang thuoc M1 TON-MIEN-KY), prompt, hieu_cau, kieu_thoi_gian, adapter; chay LLM/MES/DB that; doi test cu.
+
+FILE SO HUU: Backend/tests/probe_ko_buoi_phieu.py (moi, KHONG dang ky run_all).
+DAU RA (XONG.txt): bang duong di file:dong; bang do 11 cau x 3 dang phieu (goc cf450fde); thiet ke a-f voi lua chon de xuat + ly do + phuong an bi loai; danh sach dong can sua cho vong SUA; uoc DO + tran; CAN-S2.
+Code + comment tieng Anh; khong chu Hangul that trong .py (\u escape). 0$.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.

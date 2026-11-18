@@ -1,0 +1,12 @@
+KHOAN-HIEU-CAU-CTX-SUA (M1) — vong SUA hang B (KHOANH GUARD-DO-SAN muc B1). Mot nhom (E84). 0$ (khong doi prompt).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay).
+LOI (M3 do, S2 xac nhan): test_hieu_cau_chung sap TypeError/None o ca ctx='FAC01' (chuoi) vong factory a_args (test ~:275). hieu_cau._args (~:486) goi (ctx or {}).get(...) khong kiem kieu -> AttributeError; wrapper kiem_yeu_cau (~:554) nuot thanh None -> ca fuzz 'khong nem loi, khong None' do va phan sau cua bo khong chay toi.
+VIEC: o _args (va moi cho khac trong hieu_cau.py doc ctx bang .get — grep het, sua cung loai): ctx khong phai dict -> coi nhu khong co ngu canh (giu nguyen ket qua nhu ctx=None). KHONG doan ma nha may tu chuoi ctx (khong chac -> khong lam). Khong doi hanh vi voi ctx dict/None.
+TEST: test_hieu_cau_chung chay het (ghi so ca truoc -> sau; ca phan sau a_args luc truoc khong chay toi — neu lo ra do moi, ghi tung ca + phan loai, KHONG sua ngoai file so huu, ghi CAN-S2). Them 3 ca vi/en/ko ctx chuoi/so/list -> ket qua bang ctx=None, khong None/khong loi.
+DOT BIEN: (a) bo kiem kieu -> ca ctx chuoi HONG; (b) doan nha may tu chuoi -> ca 'bang ctx=None' HONG.
+GUARD (goc vs patch): test_hieu_cau_chung, test_hieu_cau_tester, test_hieu_cau_thoi_gian, test_ticket_args, test_select_schema, test_dem1_generic_object, test_1b_ask_back_unclear, test_g2_kind_by_context, test_e138c0_loi_line, test_dinh_tuyen_chung, test_multi_metric_acceptance. Van tay prompt truoc = sau.
+FILE SO HUU (ca file, GS E475): Backend/app/planner/hieu_cau.py, Backend/tests/test_hieu_cau_chung.py. KHONG: tool_selector.py, ticket_adapter.py, ontology.yaml, prompt_*, kieu_thoi_gian.py/thoi_gian_ghep.yaml (M4), semantic_resolver.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: file:dong; test truoc/sau; dot bien; guard; van tay; CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

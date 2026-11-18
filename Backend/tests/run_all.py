@@ -86,6 +86,8 @@ UNIT = [
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
     ("KHOAN-GAN-NHAT: ngay gan nhat co du lieu trong 90 ngay (GS E249, #3174/#3175)",
      ["tests/test_latest_day_with_data.py"], ""),
+    ("KHOAN-BO-DOC-GIO-HOI-SAU: ky hoi sau tu khung luot, khong doc cau tho (GS E458/E459)",
+     ["tests/test_bo_doc_gio_hoi_sau.py"], ""),
     ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
      ["tests/test_kiem_bi_mat.py"], ""),
     ("1.4 aidev post-deploy probe (Tools/aidev_probe.py): login body email+password, no removeSession, login file kept, secret scan",
@@ -98,14 +100,30 @@ UNIT = [
      ["tests/test_koen_serial_window.py"], ""),
     ("KHOAN-KO-CHONCAP-V2: choice labels vi/en/ko at 6 sites from shared ontology labels, no parallel source",
      ["tests/test_ko_choncap.py"], ""),
+    ("KHOAN-KO-KHOANG-GIO-KIEM-PHIEU-SUA-V1: lop kiem phieu trong_ngay - khoang gio < 12 tran ma span neo buoi khong-phai-sang -> hoi lai (GS E439)",
+     ["tests/test_ko_khoang_gio_kiem_phieu.py"], ""),
+    ("KHOAN-KO-BUOI-PHIEU-SUA-V1-L2: buoi cua khoang gio toi MES - buoi viet 1 lan o cuoi khoang ap cho ca 2 dau (L1), 12 gio trua = 12:00 (L2), jeonyeok/evening = chieu-toi (L3), qua dem hoi lai (L4) (GS E447)",
+     ["tests/test_ko_buoi_phieu_sua.py"], ""),
+    ("KHOAN-NGAY-TUAN-SUA-V1-L2: ngay trong tuan (ngay_tuan) tren ky_lich tuan - thu 7 tuan truoc la 1 ngay, khong phai 7 tuan; N ngay qua tinh ca hom nay; thu chua toi / ky sau hoi lai tuong_lai (GS E472/E476)",
+     ["tests/test_ngay_tuan.py"], ""),
+    ("KHOAN-K6-C7A-DOI-MOC-TUONG-LAI-SUA-V1: ky lich tron tuong lai (ngay/tuan/thang/quy/nam, vi_tri sau/sau_nua) hoi lai tuong_lai kem span from/to; ky qua khu va gio trong ngay chua toi giu nguyen (GS E552)",
+     ["tests/test_k6_c7a_future_span.py"], ""),
+    ("KHOAN-K6-C7B-TIME-RESULT-THAM-SO-SUA-V1: HoiLai tuong_lai cua ky lich tron (C7a) mang span from/to vao time_result cua reconcile; HoiLai khong tham_so giu nguyen dang cu (GS E552)",
+     ["tests/test_k6_c7b_future_time_result.py"], ""),
+    ("KHOAN-NAM-TUONG-DOI-SUA-V1: nam tuong doi trong doi_moc (vi/en/ko ngoai/nay/sau/kia, dem so N nam truoc) - so thang/so dem khong bi lay lam nam; dem bang chu / nam khong doc duoc hoi lai nam_tuong_doi_la (GS E488)",
+     ["tests/test_nam_tuong_doi_doi_moc.py"], ""),
+    ("KHOAN-THANG-NAY-NAM-TRUOC-M3-SUA-V1: thang/quy nay + nam truoc = cung ky nam truoc tron ky (GS E508); lech khac -1 hoi lai; tuan + nam tuong doi hoi lai khong_ro; _parse_truong khong doc lai so thang/ngay lam nam 000N",
+     ["tests/test_thang_nay_nam_truoc_doi_moc.py"], ""),
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
-    ("MUSE-C16 v2 tester S2: khung vắt ngày 24h/12am/đêm/cuối tháng-năm-nhuận/cùng giờ/ReDoS 20k/fuzz 6000 (120 ca)",
-     ["tests/test_c16v2_tester.py"], ""),
-    ("MUSE-C16 tester vòng 1 (B70b): khung vắt ngày — giờ không hợp lệ, buổi tối, cache, ReDoS (215 ca)",
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # test_c16v2_tester.py deleted (all cases pinned khung_vat_ngay).
+    # test_muse_c16_tester.py trimmed to 5 cases (hieu_thoi_gian stability only).
+    ("MUSE-C16 tester (trimmed, HAM-CHET V3B): time_expressions.hieu_thoi_gian stable across repeated calls (5 ca)",
      ["tests/test_muse_c16_tester.py"], ""),
-    ("MUSE-C16 (Beam, B70b): khung giờ vắt ngày 'từ 22h hôm qua đến 6h sáng nay' → hai ngày (160 ca)",
+    # test_b70b_vat_ngay_muse.py trimmed to 2 cases (ReDoS guard for kept time_window_vat_ngay YAML only).
+    ("MUSE-C16 (Beam, B70b) (trimmed, HAM-CHET V3B): ReDoS guard for kept time_window_vat_ngay YAML patterns (2 ca)",
      ["tests/test_b70b_vat_ngay_muse.py"], ""),
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
@@ -133,6 +151,8 @@ UNIT = [
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
      ["tests/test_b07f_nhieu_ma.py"], ""),
+    ("GO-FB-PLANNER (E564/E565): request without _tool_plan asks back (llm_unclear) instead of the regex fallback; _tool_plan tickets keep the identical plan",
+     ["tests/test_go_fb_planner.py"], ""),
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
@@ -172,6 +192,9 @@ UNIT = [
      ["tests/test_b54s2_tester2.py"], ""),
     ("OEE theo ngày quét (B08d)", ["tests/test_oee_scan_date.py"], ""),
     ("B66: đếm số serial của một máy trong khung giờ theo kết quả sản xuất (biên [từ,đến), +7h, DISTINCT/MANUAL, hỏi lại)", ["tests/test_b66_dem_serial.py"], ""),
+    ("KHOAN-LIET-KE-SERIAL-SUA-V1: liet_ke serial chi tiet sau dem_serial detail=true (DISTINCT gio dau, sap gio VN, cot whitelist, tran 1000, /analyze)", ["tests/test_liet_ke_serial.py"], ""),
+    ("KHOAN-LIET-KE-SERIAL-P2-SUA-V1: dem_serial detail hien thi (schema detail, nhan 6 cot x 3 ngon ngu, cau tk_bi_cat, co truncated_detail, ngay khung)", ["tests/test_dem_serial_detail_hien_thi.py"], ""),
+    ("KHOAN-BO-FIND-DEM-SERIAL-SUA-V1: dem_serial bo find — cua so tu args/khung phieu qua doi_moc, khong khung thi hoi lai (20 ca)", ["tests/test_bo_find_dem_serial.py"], ""),
     ("B66 tester S3: đếm serial — biên, định tuyến không nuốt câu khác, 3 ngôn ngữ (1072 ca)", ["tests/test_b66_tester.py"], ""),
     ("B66-noi: câu đếm serial vào được nhánh dem_serial qua /analyze, cổng chưa-có-công-cụ + B70a không chặn (32 ca)", ["tests/test_b66_noi.py"], ""),
     ("B66-noi tester S1T: dương tính giả, đầu-cuối biến thể, MES lỗi, tương tác ca B70a (53 ca)", ["tests/test_b66_noi_tester.py"], ""),
@@ -205,6 +228,7 @@ UNIT = [
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
+    ("E312 planner OEE budget: plan field (not raw wording) picks 180/90, env wins", ["tests/test_e312_planner_oee_budget.py"], ""),
     ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
     ("MUSE-C20 (B08e4): phan_trang — totalPages/MES_MAX_PAGES lạ không văng, trang đầy không rõ tổng ghi chú", ["tests/test_phan_trang_muse.py"], ""),
     ("MUSE-C21: wh/supply _fetch qua phan_trang (Muse)", ["tests/test_phan_trang_kho_muse.py"], ""),
@@ -258,6 +282,7 @@ UNIT = [
     ("B65-4 — định tuyến chung: bộ chọn quyết thì regex không đè (3 tin 13/10), chọn None giống 12273de (lưới "
      "~900 ca), E2 thu hẹp, [GopY] chỉ log, grep gác regex cũ chỉ ở dự phòng",
      ["tests/test_dinh_tuyen_chung.py"], ""),
+    ("E525 — du phong bo nhanh: khong phieu -> llm_busy, co phieu -> theo phieu, cau bait khong phieu van llm_busy", ["tests/test_du_phong_bo_nhanh.py"], ""),
     ("B65-4 tester — token MES theo tuyến, góp ý phiên mới, câu cực đoan × selector lỗi, E1, đột biến",
      ["tests/test_b65_4_tester.py"], ""),
     # ~10 s, POST /analyze qua TestClient (Groq / planner / Redis / DB gia)
@@ -306,6 +331,16 @@ UNIT = [
     ("B65-4c — about_result chỉ khi bảng cũ đủ (chiều / chỉ số / nhà máy / kỳ), tách chiều = truy vấn lại, "
      "'bảng vừa rồi' + bảng đủ -> bảng cũ",
      ["tests/test_b65_4c.py"], ""),
+    ("E4-phieu — E4 theo phieu (GS E509/E510): phieu du truong khop bang -> about_result, "
+     "thieu truong / khac nha may / ky / chieu -> truy van lai, bang ky mo cu >10 phut khong lap",
+     ["tests/test_e4_phieu.py"], ""),
+    ("K4-E4 inherited scope - E4 does not flip when period and factory match the table only by "
+     "inheritance (the _inherited mark); a stated scope still flips, a differing stated scope "
+     "still returns period_differs / factory_differs",
+     ["tests/test_k4_e4_inherited_scope.py"], ""),
+    ("E5-phieu — E5 theo phieu (GS E509/E510): phieu chat neu nha may / ky / chi so / chieu khac bang cu "
+     "-> du phong (planner), thieu truong / chi kho / khong bang -> giu chat, khong doc cau hoi",
+     ["tests/test_e5_phieu.py"], ""),
     # ~1 s, ham thuan (khong TestClient)
     ("B65-3 lượt 1 — phép tính bằng mã (Σtử/Σmẫu, không cộng %, bảng cắt, ca biên) + lịch ca TMS (UTC/VN, "
      "ca qua đêm, nghỉ, OVERTIME, process cuối) + dự báo chỉ TMS có chữ 'dự báo', đột biến",
@@ -802,6 +837,9 @@ UNIT = [
      ["tests/test_defect_note_b57_tester.py"], ""),
     ("Lệnh SX tháng lịch đã đóng đọc facts_daily_po + một lời gọi _read_dw (B09d2, B09d1a)",
      ["tests/test_dw_month_b09d2.py"], ""),
+    # vai giay, Python thuan (kho gia): moc phu NGAY trong thang da dong (GS E536/E537)
+    ("Mốc phủ ngày trong tháng đã đóng: kho thiếu ngày cuối tháng → API, đủ ngày → kho (GS E536/E537)",
+     ["tests/test_dw_day_coverage.py"], ""),
     ("Lệnh SX tháng lịch — ca phá độc lập B09d2 (ranh năm, giờ +07:00, phạm vi kiểu lạ, kho NaN/Infinity, nhóm lạ)",
      ["tests/test_dw_month_b09d2_tester.py"], ""),
     ("Lệnh SX tháng lịch — vòng sửa 1 B09d2: phạm vi falsy vẫn gửi MES → API, câu cần tact → API, kho thiếu tháng → API",
@@ -1116,6 +1154,7 @@ UNIT = [
     ("B12-VET-V13 — nhap_kho contract excludes the nightly data-load batch job (GS E129): the do-not-use sentence names the nightly batch job that loads MES data, whatever name that data load goes by, as system data not goods into stock; contract ceiling 9950 pending GS approval via CAN-S2", ["tests/test_b12_vet_v13.py"], ""),
     ("B12-VET-V14 — tier-1 repair (GS E131): v3/v4 prompt pins updated to the V13 total 19987; context_manager comment drops the old field name; hieu_cau normalizes only via mo_hinh_mien ten_chuan, generic-object results identical before/after", ["tests/test_b12_vet_v14.py"], ""),
     ("DEM1-CUM-CHUNG-V1 — a data ticket still holding only a generic object phrase after the data-topic fill is rewritten as an ask-back missing the object (GS E136): no topic or a different-type topic asks back (vi/en/ko), a same-type topic still fills, a proper name keeps the old path, the legacy frame shape is untouched", ["tests/test_dem1_generic_object.py"], ""),
+    ("KHOAN-TU-LOAI-KO-NGUON-SUA-V1 — object-type words in tool_selector come from the shared ontology source hieu_cau._object_type_phrases reads (ko station words ask back missing [may], vi/en unchanged, code and named station stay data, generic kho/line is the whole factory for a non-requires_one tool)", ["tests/test_tu_loai_nguon_chung.py"], ""),
     ("E138-KHE19-V1 — a generic object phrase the data topic cannot fill asks back in every language (GS E131/E156): the validator's phrase-name check recomposes Hangul and drops determiner tokens from the shared ontology reference words, and a topic-filled slot drops the args derived from the generic phrase", ["tests/test_e138_khe19_generic_slot.py"], ""),
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
@@ -1158,6 +1197,7 @@ UNIT = [
     # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia; khong DB / Groq / MES that)
     ("Hỏi sâu vào chat — luật định tuyến, cổng token/DW, H7 cắt kỳ, 2 bảng nghi phạm (B11b2)",
      ["tests/test_hoi_sau_chat.py"], ""),
+    ("Hỏi sâu thiếu chi_so — hỏi lại hs_tham_so, bất biến theo raw_query (E312)", ["tests/test_e312_hoisau_missing_chiso.py"], ""),
     # ~5 s, POST /analyze qua TestClient (kho / Groq gia; khong DB / Groq / MES / kho that)
     ("Độ mới dữ liệu từ kho + chặn chat tự nêu ngày/số — vi/en/ko, kho tắt/lỗi, đột biến (B58)",
      ["tests/test_b58_do_moi.py"], ""),
@@ -1705,6 +1745,25 @@ UNIT = [
     ("MUSE P5-CHO: cho_bo_sung.ghi/thu_ghep, 11 ca", ["tests/test_cho_bo_sung.py"], ""),
     ("MUSE P5-CHO người chấm: khung gio chu/EN, bien 10 phut, 11 ca", ["tests/test_rv_MHM_P5_CHO.py"], ""),
     ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
+    ("MUSE P5-CHO one-brain: ask-back reply decided by the ticket after the selector (no pre-selector rewrite), 28 cases", ["tests/test_one_brain_ask_back_reply.py"], ""),
+    ("KHOAN-E312-ASKBACK-APP: generic CauLoi from an adapter becomes an ask-back turn (vi/en/ko) and records the waiting item; the 5 specific classes keep their branch; other errors are not swallowed, 26 cases", ["tests/test_e312_askback_generic.py"], ""),
+    ("KHOAN-E312-DE-ENGINE: decide reads entity/intent/group_by from the semantic plan fields only; same plan with different or empty raw_query gives the identical plan (_from_schema False and True), 51 cases", ["tests/test_e312_decision_engine_fields.py"], ""),
+    ("KHOAN-E312-TS-S1: tool_selector reads breakdown / fragment / reference / direct-question / bare-topic / reason intent from the ticket frame only (chieu, tham_chieu, loai_cau, y_dinh); _chieu_top negation gate skipped when the frame states sap_xep/chi_so (GS E567(4)); same ticket with reworded question gives the same plan, 33 cases", ["tests/test_e312_ts_s1.py"], ""),
+    ("KHOAN-E312-TS-S2: reconcile_with_text takes the period / latest only from the ticket frame khung.thoi_gian (doi_moc); no frame period -> no period from the raw text, inherit or ask back as before; same ticket with reworded question gives the same plan, 28 cases", ["tests/test_e312_ts_s2.py"], ""),
+    ("KHOAN-E312-SEMRES-APP: app.py has no semantic_resolver import or call (AST); the debug payload is built from the turn tool plan without calling resolve; Planner(None, ...) still executes a schema plan, 14 cases", ["tests/test_e312_semres_app.py"], ""),
+    ("KHOAN-E312-SEMRES-XOA: the deleted regex resolver module is absent and no Backend/app source imports it (AST); Planner still imports and builds with None, 6 cases", ["tests/test_e312_semres_xoa.py"], ""),
+    ("KHOAN-C4-E2E-HOI-LAI-MAY-SUA-V1 (M2): C4 ask-back end to end, via POST /analyze.", ["tests/test_c4_ask_back_e2e.py"], ""),
+    ("KHOAN-E312-M2-DEM-SERIAL-SUA-V1: dem_serial resolves the machine ONLY from", ["tests/test_e312_dem_serial_ticket.py"], ""),
+    ("E312-XOA (GS E589(b)): decide never invents a defect metric.", ["tests/test_e312_de_xoa.py"], ""),
+    ("E312 (M1): Planner._ten_goi_bo must NOT recompute set keys from the sentence.", ["tests/test_e312_m1_ten_goi.py"], ""),
+    ("E312 — OEE loss kind is decided by ticket fields only, never by the", ["tests/test_e312_oee_loss_scope.py"], ""),
+    ("E312 — chon bao cao ton theo TRUONG PHIEU, khong theo cau hoi.", ["tests/test_e312_supply_ticket_only.py"], ""),
+    ("E312/E554: hoi_sau selection is ticket-first.", ["tests/test_e312_ts_hoisau_ticket.py"], ""),
+    ("K3 monthrange hub (GS E534): the two direct monthrange uses now go through", ["tests/test_k3_monthrange_hub.py"], ""),
+    ("KHOAN-K6-C1-GIU-KHONGRO-SUA-V1 (M4, GS E541 Q1): _khong_ro_giu_lai keeps", ["tests/test_k6_c1_keep_unclear.py"], ""),
+    ("KHOAN-K6-C2-GAN-DAY-SUA-V1 (M1 round 1): scope of the E483 +1 day.", ["tests/test_k6_c2_recent_scope.py"], ""),
+    ("KHOAN-GO-FB-DE-ENGINE: decide keeps only the schema path (GS E564); 15 schema plans byte-identical to the pre-change root, non-schema plans get schema behaviour with no entity rescue, fallback identifiers gone from the source", ["tests/test_go_fb_decision_engine.py"], ""),
+    ("KHOAN-4203-CUM-TEN: window-only reply fills the waiting khung_gio slot and keeps the waiting station name (GS E544), vi/en/ko", ["tests/test_4203_cum_ten.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun + English-name ratchet, 28 cases", ["tests/test_b108_rerun_unit.py"], ""),
     ("KHOAN-31B: rerun note only when this turn runs the same tool as the asked question (ask-back keeps dem_serial; vi/en/ko), 25 cases", ["tests/test_31b_ask_back_keeps_tool.py"], ""),
@@ -1734,6 +1793,8 @@ UNIT = [
     ("E201-4: station phrase minus ontology type names, word match -> one station runs / several asked, "
      "none -> difflib suggestions capped at 10; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_station_suggest.py"], ""),
+    ("KHOAN-E312-C-STATION-SUA-V1: station scope from the ticket only (E312/E554): ticket field + match -> scope, + no match -> clarify, absent -> None, same ticket + changed raw text -> same result; 17 cases", ["tests/test_e312_station_from_ticket.py"], ""),
+    ("KHOAN-E312-E-DANHMUC-SUA-V1: danh_muc from the ticket only (E312/E554): frameless plan answers from list/parent/code args, frameless plan with no ticket object asks back (missing_object), framed behaviour unchanged, same ticket + changed text -> same result; 19 cases", ["tests/test_e312_danhmuc_ticket_only.py"], ""),
     ("E201-2: one current-shift frame (line calendar -> factory calendar -> K1 -> default) for san_luong intraday, dem_serial dau_ca and lich_ca; same source sentence; 3 mutants (0 Groq / MES)",
      ["tests/test_e201_shift_frame.py"], ""),
     ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
@@ -1767,11 +1828,15 @@ UNIT = [
     # Gop 27/10 (ung-vien-2810b): 3.2 (kieu thoi gian G1v2/G2v2 + nguoi cham) va BAI 57 (mot nguon nha may song). Moi bo < 5 s,
     # khong Groq/MES/DB. 28/10: them test_hieu_cau_thoi_gian + test_rv_32_G3/G4 (goi MUSE-32-G4).
     ("MUSE 3.2 kiểu thời gian: doi_moc tầng 2, 42 kiểm", ["tests/test_kieu_thoi_gian.py"], ""),
+    ("KHOAN-GAN-DAY-PHU-LUC: gan_day calendar +1 day, bare unit -> previous full period, 43 checks", ["tests/test_gan_day_lich.py"], ""),
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
+    ("TON cuối tháng N: ngay_ten chot=cuoi -> ngày cuối tháng cho kho (ngày chuẩn 17/11/2026)", ["tests/test_cuoi_thang_n.py"], ""),
     ("MUSE 3.2 kiểm khung thời gian: đột biến trên 120 câu YAML", ["tests/test_kiem_khung_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2-R chấp nhận (ATDD): understand_time, cổng, time_window, sản lượng trong ngày, 3 câu thật", ["tests/test_32r_acceptance.py"], ""),
-    ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""), 
+    ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""),
+    ("KHOAN-K6-C6-HOILAI-NAM-SUA-V3-L2: nam_tuong_doi_la maps to hoi_ky_khong_ro in the ontology table; 300-year phrases vi/en/ko ask back with that key", ["tests/test_k6_c6_year_reason.py"], ""), 
+    ("KHOAN-KHONG-CO-HOI-LAI-SUA-V1: không nêu kỳ -> menu kỳ chung, lý do tầng 2 giữ câu riêng", ["tests/test_khong_co_hoi_lai.py"], ""), 
     ("MUSE 3.2-R vòng 3: nối tầng 1 -> tầng 4 cho dau_ca -> het_ca", ["tests/test_32r_a_v3.py"], ""),
     ("MUSE 3.2-R v2: ca qua đêm het_ca, pi_window Hàn trần, lỗi lạ ra câu báo lỗi", ["tests/test_32r_b_v2.py"], ""), 
     ("MUSE 3.2-R v3: dau_ca -> het_ca past-day full shift, no calendar -> ca_chua_co_lich, calendar failure -> MES error", ["tests/test_32r_b_v3.py"], ""), 
@@ -1795,6 +1860,7 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: ratchet multi_metric.py khong kien thuc ngon ngu", ["tests/test_multi_metric_ratchet.py"], ""),
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
+    ("KHOAN-TON-MIEN-KY-SUA-V1: ton khong ky mien hoi ky (ontology period_optional, plan_metrics + dong_khung tinh den)", ["tests/test_ton_mien_ky.py"], ""),
     ("KHOAN-MM-TOOL-V1: plan_metrics honours the LLM-chosen tool (1B.5, #3258)", ["tests/test_mm_chosen_tool.py"], ""),
     ("KHOAN-MM-VARIANCE-V1: 13 real variance_qty frames pinned to current law (E279c)", ["tests/test_mm_variance.py"], ""),
     ("KHOAN-MM-TRAN5-V3: data ticket with empty tool, frame metrics spanning tools -> data plan (E298; RED on root until apply round)", ["tests/test_mm_tool_from_frame.py"], ""),
@@ -1968,6 +2034,8 @@ UNIT = [
     # 4.3 round 1-3 (29/10): acceptance suite + AST ratchet (MUSE-43-ACC/-V2) and cross-review tests of ACC/G1/G2
     ("4.3 — node_resolver acceptance (section-7 contract)", ["tests/test_node_resolver_acceptance.py"], ""),
     ("4.3 — node_resolver AST ratchet", ["tests/test_node_resolver_ratchet.py"], ""),
+    ("KHOAN-KO-MA-LATIN-RESOLVE-SUA — glued Latin|Hangul token resolves to bare code", ["tests/test_ko_ma_latin_resolve.py"], ""),
+    ("KHOAN-KO-MA-LATIN-LOP-CHAN-SUA — glued code at validate + fabricated-span layers", ["tests/test_ko_ma_latin_lop_chan.py"], ""),
     ("4.3 người chấm ACC-V2", ["tests/test_rv_43_ACC_V2.py"], ""),
     ("4.3 người chấm G1-V2", ["tests/test_rv_43_G1_V2.py"], ""),
     ("4.3 người chấm G1-V3", ["tests/test_rv_43_G1_V3.py"], ""),
@@ -2001,6 +2069,9 @@ UNIT = [
     # run_all chuan: moi bo dang ky dung MOT file (bo gop 3 file bi S2 bat o vong 4 — file sau bi bo qua)
     ("MUSE-44V2-G3 — 4.4 round 2: scan_count service + routing",
      ["tests/test_44v2_g3_scan_count.py"], ""),
+    # KHOAN-E312-D-SCANCOUNT-SUA-V1 (M2): scan node/period from the ticket only (E312).
+    ("KHOAN-E312-D-SCANCOUNT-SUA-V1 — scan node/period from ticket only",
+     ["tests/test_e312_scan_from_ticket.py"], ""),
     # KHOAN-NHOM-0811 group 1 (08/11): harvest — C1 bare-number dates, B2 new-day
     # session factory (gio_vn), danh_muc catalogue service + guard (fake KG).
     ("KHOAN-NHOM-0811-V1 — group 1 harvest: C1 dates + B2 day/factory + danh_muc",
@@ -2116,8 +2187,9 @@ TUAN_TU = {
     "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v3_tester.py": "do thoi gian: ReDoS < 1 s",
-    "tests/test_c16v2_tester.py": "do thoi gian: ReDoS < 1 s",
-    "tests/test_muse_c16_tester.py": "do thoi gian: moi goi < 30 ms, ReDoS < 0.5 s",
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # test_c16v2_tester.py deleted; test_muse_c16_tester.py no longer measures
+    # timing, so both leave TUAN_TU. test_b70b keeps its YAML ReDoS timing guard.
     "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
     "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",

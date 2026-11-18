@@ -125,8 +125,7 @@ httpx.AsyncClient = lambda *a, **k: (k.pop("transport", None), G(*a, transport=h
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.planner.decision_engine import DecisionEngine
 from app.planner.planner import Planner
-from app.planner.semantic_resolver import SemanticResolver
-P = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+P = Planner(None, DecisionEngine(), ApiDataAdapter())
 resp = {"data": [{"line": "L01", "actual": 5}]}
 plan = {"entity": "production", "filters": {"factoryCode": "TMS", "from": "2026-10-01", "to": "2026-10-05"},
         "auth": {"mes_token": USR}, "raw_query": "san luong theo line"}

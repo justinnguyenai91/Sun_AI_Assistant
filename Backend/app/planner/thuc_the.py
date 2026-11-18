@@ -1,6 +1,6 @@
 """B65-7: bo tra thuc the MOT CUA — nha may, may, ten goi (line / model / vat tu / cong doan / NCC).
 
-Truoc day moi noi tu do nha may / may bang regex rieng (app.py, semantic_resolver, data_freshness, tool_selector,
+Truoc day moi noi tu do nha may / may bang regex rieng (app.py, data_freshness, tool_selector,
 ca_nhan...), moi noi mot kieu sai: hoi thoai 1860 ten may viet bang chu bi bo lang le vi _EQUIP_RE chi nhan ma; 1859
 "the con <nha may> ?" khong ra nha may. Module nay gom luat ve mot cho; luot 2 moi noi cac cho goi cu vao day.
 
@@ -235,7 +235,7 @@ def la_ma_nha_may(code: Any) -> bool:
 def ten_nha_may_go(text: Any) -> List[str]:
     """Ten nha may nguoi dung go (gon, HOA, dang routing key cua env / registry), theo thu tu xuat hien.
 
-    Vo cho cac cho goi cu (app._first_factory_code, tool_selector, semantic_resolver, data_freshness) truoc day
+    Vo cho cac cho goi cu (app._first_factory_code, tool_selector, data_freshness) truoc day
     tu quet moi chuoi chu HOA + kiem ma nha may: noi goi van loc lai bang ham kiem cua minh nen tap
     nha may hop le KHONG doi (env co khoa nao thi chi khoa do), chi bo luat lui regex ("RA01" khong la nha may)."""
     try:
@@ -266,8 +266,12 @@ _TRO_TU_HAN_CACHE = None
 
 
 def _la_chu_han(ch):
+    # Same five Hangul ranges as hieu_cau._la_ky_tu_hangul (shared definition
+    # DE-KO-TACH-TOKEN-LATIN-HAN): syllables, Jamo, compatibility Jamo,
+    # Jamo Ext-A, Jamo Ext-B.
     o = ord(ch)
-    return 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7A3
+    return (0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7A3
+            or 0xA960 <= o <= 0xA97F or 0xD7B0 <= o <= 0xD7FF)
 
 
 def _tro_tu_han_chi_muc():

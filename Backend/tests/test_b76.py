@@ -38,9 +38,12 @@ def ghim(h, m):
     return gio.date()
 
 
-def ly_do(cau):
+def ly_do(cau, args=None):
+    # E300 (V2): a resolved window arrives through args, as in production;
+    # ask-back cases keep args=None (their reasons are read from the text,
+    # unchanged). Expected outputs are unchanged.
     try:
-        return D.doc_khung_gio(cau), None
+        return D.doc_khung_gio(cau, args), None
     except D.HoiLai as e:
         return None, e
 
@@ -54,7 +57,7 @@ try:
                          ("오후 7:04부터 오후 8:04까지", "19:04", "20:04"),
                          ("7:30부터 9:15까지", "07:30", "09:15"),
                          ("19:04부터 20:04 시리얼", "19:04", "20:04")):
-        r, e = ly_do(cau)
+        r, e = ly_do(cau, {"gio_tu": tu, "gio_den": den})
         check("1 ko %r -> %s-%s hom nay (%s / %s)" % (cau, tu, den, r, getattr(e, "ly_do", None)), r == (hn, tu, den))
     f = TE.find("어제 19:04부터 20:04까지", hn)
     check("1 ko '어제 19:04부터 20:04까지' -> 19/10 19:04-20:04 (%s)" % f,

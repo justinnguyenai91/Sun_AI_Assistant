@@ -151,8 +151,10 @@ def kiem_ngay_args(args: Any) -> None:
 
 
 def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, str]:
-    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM'). Uu tien args.gio_tu / gio_den (+ args.ngay, mac dinh hom nay VN); khong
-    co thi time_expressions.find, chi nhan key == "time_window" co du hai dau. Thieu mot dau / khac ngay / vat nua dem
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from args ONLY: args.gio_tu / gio_den
+    (+ args.ngay, default today VN). The question text is never re-parsed here:
+    the time_expressions.find fallback is removed (B4), so a turn whose window
+    did not arrive through args or the ticket frame asks back. Thieu mot dau / khac ngay / vat nua dem
     / khong doc duoc -> HoiLai. KHONG doan gio."""
     a = args if isinstance(args, dict) else {}
     tu, den = _chuan_gio(a.get("gio_tu")), _chuan_gio(a.get("gio_den"))
@@ -160,21 +162,11 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
     if not (tu and den):
         if a.get("gio_tu") or a.get("gio_den"):
             raise _hoi_khung()                      # moi co mot dau hoac dinh dang hong
-        try:
-            from app.planner import time_expressions
-            f = time_expressions.find(str(text or ""), gio_vn.hom_nay())
-        except Exception as e:  # noqa: BLE001 — khong doc duoc moc thoi gian = hoi lai, khong doan
-            logger.info("[DemSerial] find loi %s", type(e).__name__)
-            f = None
-        if not isinstance(f, dict) or f.get("key") != "time_window":
-            raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()  # bo doc chung (B64-0) khong ra khung -> hoi lai
-        tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
-        d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
-        if not (tu and den and d1 and d2):
-            raise _hoi_khung()
-        if d1 != d2:
-            raise HoiLai("khung_nhieu_ngay")
-        ngay = d1
+        # No find fallback (B4): the text is only consulted for the specific
+        # ask-back reason (window not yet arrived / future / overnight /
+        # reversed) through _hoi_ngay_khung_chua_toi, never for the window
+        # itself; anything else asks back for the window.
+        raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()
     if ngay is None:
         ngay = gio_vn.hom_nay()
     if den <= tu:
@@ -753,14 +745,14 @@ def _so(v: Any) -> Optional[float]:
     return chi_so.so(v)
 
 
-def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Dict[str, Any]:
-    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
-    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng).
-    line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
-    lineCode listed there is counted in ITS line's window instead of the
-    shared one (per-line running shifts, MUSE-32S round 2)."""
+def _loc_dong(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Tuple[List[Tuple[Dict[str, Any], datetime, float]], int]:
+    """The ONE row filter shared by dem() and liet_ke(): a row passes when its VN scan time
+    (_gio_vn) falls in [gio_tu, gio_den) of `ngay` — or in its own line's window when
+    line_windows names its lineCode — and its serialQty is a positive number. Returns
+    (passing (row, vn_time, qty) triples in input order, bo_dong) where bo_dong counts the
+    rows dropped for an unreadable time or quantity, exactly as dem() has always counted."""
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
-    nhan, khong_nhan, so_luot, md, mq, bo = set(), 0, 0, 0, 0.0, 0
+    qua, bo = [], 0
     for r in rows or []:
         if not isinstance(r, dict):
             continue
@@ -779,14 +771,69 @@ def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = No
         if q is None or q <= 0:
             bo += 1
             continue
+        qua.append((r, t, q))
+    return qua, bo
+
+
+def _nhan_dong(r: Dict[str, Any]) -> str:
+    """The row's normalized serial label ('' = no label): first non-empty TRUONG_NHAN field."""
+    for k in TRUONG_NHAN:
+        t2 = _nhan(r.get(k))
+        if t2:
+            return t2
+    return ""
+
+
+def _txt(v: Any) -> str:
+    return "" if v is None else str(v).strip()
+
+
+# Whitelist of the detail-table columns (English technical keys). A raw MES row is never
+# copied: commonCodeShift carries an email and must never reach a detail row or a log line.
+CHI_TIET_KEYS = ("serial", "scan_time", "model", "po", "line", "station")
+TRAN_CHI_TIET = 1000
+
+
+def liet_ke(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """List the serials dem() counts, under the SAME filter (_loc_dong): serialQty == 1 rows
+    only (MANUAL rows stay out), DISTINCT by normalized label keeping the FIRST (earliest)
+    scan, and every label-less scan is its own row with an empty serial — so when no row
+    carries a label every scan is listed. Invariant: len(result) == dem(...)['so_serial'].
+    Sorted by VN scan time ascending, ties by label. Each row holds ONLY the whitelisted
+    columns: serial, scan_time (VN, HH:MM:SS), model (modelCode), po (prodOrderNo),
+    line (lineCode), station (workstation, falling back to process)."""
+    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    theo_nhan: Dict[str, Tuple[datetime, Dict[str, Any]]] = {}
+    khong_nhan: List[Tuple[datetime, Dict[str, Any]]] = []
+    for r, t, q in qua:
+        if q != 1:
+            continue
+        ma = _nhan_dong(r)
+        if ma:
+            cu = theo_nhan.get(ma)
+            if cu is None or t < cu[0]:
+                theo_nhan[ma] = (t, r)
+        else:
+            khong_nhan.append((t, r))
+    chon = [(t, ma, r) for ma, (t, r) in theo_nhan.items()] + [(t, "", r) for t, r in khong_nhan]
+    chon.sort(key=lambda x: (x[0], x[1]))
+    return [{"serial": ma, "scan_time": t.strftime("%H:%M:%S"), "model": _txt(r.get("modelCode")),
+             "po": _txt(r.get("prodOrderNo")), "line": _txt(r.get("lineCode")),
+             "station": _txt(r.get("workstation")) or _txt(r.get("process"))} for t, ma, r in chon]
+
+
+def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> Dict[str, Any]:
+    """Dem trong [gio_tu, gio_den) gio VN cua `ngay`. Tra {so_serial, so_luot, co_nhan, trung, khong_nhan, manual_dong,
+    manual_qty, bo_dong (khong doc duoc gio / so luong)}. serialQty == 1 -> luot SERIAL; > 1 -> MANUAL (tach rieng).
+    line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
+    lineCode listed there is counted in ITS line's window instead of the
+    shared one (per-line running shifts, MUSE-32S round 2)."""
+    qua, bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    nhan, khong_nhan, so_luot, md, mq = set(), 0, 0, 0, 0.0
+    for r, _t, q in qua:
         if q == 1:
             so_luot += 1
-            ma = ""
-            for k in TRUONG_NHAN:
-                t2 = _nhan(r.get(k))
-                if t2:
-                    ma = t2
-                    break
+            ma = _nhan_dong(r)
             if ma:
                 nhan.add(ma)
             else:
@@ -823,6 +870,8 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         dong.append(ktl.cau("ds_manual", L, d=kq["manual_dong"], q=kq["manual_qty"]))
     if cat:
         dong.append(ktl.cau("ds_cat", L))
+    if kq.get("bi_cat_chi_tiet"):
+        dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
     if kq.get("so_may", 1) > 1:
         dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
     if kq.get("chua_het_khung"):
@@ -1027,10 +1076,17 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
     E138-R3 (C-2/C6): when doi_tuong phrases (the LLM frame's object phrases)
     are given, name matching reads ONLY those phrases — the KG resolver and
     the catalogue matcher never see the whole question, so another word of
-    the question cannot change the machine. No phrases -> the question text
-    is matched, as before (rule-built plans carry no frame phrases)."""
+    the question cannot change the machine. E312: with no phrases the
+    question text is never scanned for a machine (no whole-question
+    KG/catalogue match); the turn asks back for the machine instead
+    (HoiLai hoi_may, the requires_one 'may' ask-back). A whole-factory /
+    group_by-line ticket is decided upstream (_validate, H64) and is
+    unchanged here: it reaches this point with no phrases and no machine
+    word, so it asks back exactly as before."""
     _phrases = [str(x or "").strip() for x in doi_tuong if str(x or "").strip()] if isinstance(doi_tuong, (list, tuple)) else ([str(doi_tuong).strip()] if str(doi_tuong or "").strip() else [])
-    _match_texts = _phrases or [text]
+    if not _phrases:
+        raise HoiLai("hoi_may")
+    _match_texts = _phrases
     _match_text = " ".join(str(x or "") for x in _match_texts)
     from app.planner import thuc_the
 
@@ -1133,6 +1189,66 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
 
 
 # ----------------------------------------------------------------------------- chay
+# ----------------------------------------------------------------------------- B4: ticket frame branch
+# The ticket frame (plan.khung.thoi_gian) is the last window source before the
+# args-only fallback in chay(): it goes through the shared tier-2 resolver
+# doi_moc, with the dem_serial figure kind (entity serial_count -> san_xuat in
+# ontology khung.thoi_gian_loai_so). No new field and no new frame kind: a
+# frame that resolves to several days, a reversed window or no hours at all
+# asks back with the reasons this service already has.
+_KHUNG_PHIEU_LY_DO = {"khung_nhieu_ngay": "khung_nhieu_ngay", "khung_dao": "khung_dao",
+                      "khung_hong": "khung_hong", "tuong_lai": "khung_tuong_lai",
+                      "qua_nua_dem": "khung_qua_nua_dem"}
+
+
+def _phieu_co_gio_ro(tg: Dict[str, Any]) -> bool:
+    """True when the frame itself names an explicit hour (an hour start/end
+    marker or a raw hour string), as opposed to a bare day. The resolver may
+    synthesise a start hour for a bare calendar day; that is not an hour the
+    asker named."""
+    if str(tg.get("bat_dau") or "").strip() == "gio" or str(tg.get("ket_thuc") or "").strip() == "gio":
+        return True
+    return bool(str(tg.get("gio_bat_dau_nguyen_van") or "").strip()
+                or str(tg.get("gio_ket_thuc_nguyen_van") or "").strip())
+
+
+def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
+    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from the ticket frame, or None when
+    the frame carries no time at all (missing / khong_co / khong_ro). A frame
+    that is present but cannot serve a one-day serial count raises HoiLai:
+    several days -> khung_nhieu_ngay, reversed -> khung_dao, no hours ->
+    thieu_khung; a resolver ask-back keeps its matching reason here.
+    One exception (owner law H-2, last line: a past day with no hours keeps
+    the old behaviour, this decision is not widened): a single PAST day with
+    no explicit hour counts the whole day 00:00-23:59. Today is not covered
+    here (the H-2 day-so-far branch runs first in chay); a future day and a
+    multi-day frame keep their ask-back reasons above."""
+    tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    if not isinstance(tg, dict):
+        return None
+    if str(tg.get("kieu") or "").strip() in ("", "khong_co", "khong_ro"):
+        return None
+    from app.planner import kieu_thoi_gian as _kt
+
+    hom_nay = gio_vn.hom_nay()
+    moc = _kt.doi_moc(tg, hom_nay, gio_vn.bay_gio(), "san_xuat")
+    if not isinstance(moc, dict):
+        raise HoiLai(_KHUNG_PHIEU_LY_DO.get(str(getattr(moc, "ly_do", "") or ""), "thieu_khung"))
+    d1, d2 = _ngay(moc.get("from")), _ngay(moc.get("to"))
+    if d1 is None or d2 is None:
+        raise _hoi_khung()
+    if d1 != d2:
+        raise HoiLai("khung_nhieu_ngay")
+    tu, den = _chuan_gio(moc.get("gio_tu")), _chuan_gio(moc.get("gio_den"))
+    if not (tu and den):
+        if d1 < hom_nay and not _phieu_co_gio_ro(tg):
+            return d1, "00:00", "23:59"
+        raise _hoi_khung()
+    if den <= tu:
+        raise HoiLai("khung_dao")
+    return d1, tu, den
+
+
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
@@ -1190,6 +1306,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             _dsf = None
         if _dsf is not None:
             _khung_args = _dsf
+    # B4 frame branch: no resolved window and no plain gio_tu/gio_den args ->
+    # the ticket frame itself (plan.khung.thoi_gian) through doi_moc. A frame
+    # that cannot serve the count raises HoiLai here; no frame at all falls
+    # through to the args-only doc_khung_gio, which asks back.
+    _khung_phieu: Optional[Tuple[date, str, str]] = None
+    if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
+        _khung_phieu = khung_tu_phieu(plan.get("khung"))
     _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
     _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
     may = None
@@ -1199,6 +1322,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     if _khung_args is not None:
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
+    elif _khung_phieu is not None:
+        ngay, gio_tu, gio_den = _khung_phieu
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
@@ -1243,9 +1368,23 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
+    chi_tiet = None
+    bi_cat_chi_tiet = False
+    if args.get("detail") is True:
+        # Detail listing reuses the SAME items already fetched for the count (no extra MES
+        # call, same asker token). The listing is built before the answer text so
+        # soan_tra_loi can add the existing tk_bi_cat sentence when it is cut;
+        # otherwise chat_text stays the count summary unchanged. The detail
+        # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
+        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
+        bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
+        kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
     chat = soan_tra_loi(kq, locale)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
+    if args.get("detail") is True:
+        return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
+                "ngay": ngay.isoformat()}
     return {"chat_text": chat,
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],

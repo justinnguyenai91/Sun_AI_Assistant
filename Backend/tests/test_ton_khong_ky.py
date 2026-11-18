@@ -254,8 +254,19 @@ def rows_of(body):
     return ((body.get("planner_result") or {}).get("data")) or []
 
 
+def _khung_that(tool, tg, text):
+    """GS E579 (E300): the real frame -- ticket_adapter.to_legacy_obj on an
+    LLM-shaped ticket, then hieu_cau.kiem_khung on that legacy obj; the
+    ticket's thoi_gian nguyen_van is in the question's own language."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    obj = _ta.to_legacy_obj({"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": ["x"], "thoi_gian": tg})
+    return _kk(obj, text, {}) or {}
+
+
 def plan_ton(frm=None, to=None, khong_ro=False):
-    p = {"kind": "data", "tool": "ton_kho", "entity": "inventory", "args": {"factory": "TMS"}}
+    p = {"kind": "data", "tool": "ton_kho", "entity": "inventory", "args": {"factory": "TMS"},
+         "khung": _khung_that("ton_kho", {"kieu": "khong_co"}, "tồn kho")}
     if frm and to:
         p["args"]["from"] = frm
         p["args"]["to"] = to
@@ -267,7 +278,17 @@ def plan_ton(frm=None, to=None, khong_ro=False):
 
 
 def plan_khac(tool, entity):
-    return {"kind": "data", "tool": tool, "entity": entity, "args": {"factory": "TMS"}}
+    return {"kind": "data", "tool": tool, "entity": entity, "args": {"factory": "TMS"},
+            "khung": _khung_that(tool, {"kieu": "khong_co"}, "cau hoi du lieu")}
+
+
+def plan_ton_ky9():
+    # GS E579 (E300): for the stated-period case the fake LLM returns a real
+    # ticket (the selector rebuilds the frame from the ticket's thoi_gian
+    # through kiem_khung and drops a scripted plan's khung/args), carrying
+    # the September span in the question's own words.
+    return {"loai_cau": "du_lieu", "cong_cu": "ton_kho", "chi_so": [],
+            "thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "tháng 9", "thang_nguyen_van": "tháng 9"}}
 
 
 # ------------------------------------------------------------------ A. cong truc tiep
@@ -368,7 +389,7 @@ def phan_c():
     # C6: ton co ky neu ro TRONG CAU -> duong ton chot ky nhu cu. Ky phai nam
     # trong cau ('thang 9'): bo chon tu suy ky tu cau, bo args from/to script
     # (plan_ton('2026-09-01', '2026-09-30') bi bo, khung ra ky mac dinh).
-    code, b = ask("tồn kho TMS tháng 9", plan_ton())
+    code, b = ask("tồn kho TMS tháng 9", plan_ton_ky9())
     check("C6 co ky -> khong hoi ky", code == 200 and not is_clarify(b), (code, b.get("decision")))
     check("C6 khung la ky thang 9", "01/09/2026 – 30/09/2026" in first_para(str(b.get("chat_text") or "")),
           first_para(str(b.get("chat_text") or ""))[:200])

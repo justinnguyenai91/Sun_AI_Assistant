@@ -1,0 +1,23 @@
+KHOAN-MAN-HINH-DUOC-XEM-SUA (M2) — vong SUA theo KHOANH DAT (S2 16:4x) + GS E456. Mot nhom (E84).
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP song + de nay).
+VIEC: cong cu moi `danh_sach_man_hinh` (phuong an (b) cua vong KHOANH): "toi xem duoc man hinh nao" (+ bien the "liet ke man hinh toi duoc xem") -> bang man hinh nguoi hoi DUOC xem. Cau "toi co quyen xem man hinh X khong" -> cung nhanh, tra co/khong cho 1 man hinh, 0 lan doc du lieu MES.
+LUAT CUNG (GS E454 + E456 + E457):
+ 1) Danh sach CHI tu get_role_screens cua CHINH nguoi hoi, giao (join) catalog theo (nha may, ma). Ma role khong co trong catalog (node GROUP vd /pages/PROD) -> loai.
+ 2) RoleUnknown / MES loi / role_error / khong email / flag tat -> noi ro "khong lay duoc danh sach man hinh"; KHONG BAO GIO "tat ca" hay catalog day du. Role rong -> cau "chua co man hinh nao duoc cap quyen".
+ 3) Thieu menu_en -> hien MA + DUONG DAN ROLE; KHONG dich bang LLM, KHONG bia ten vi/ko. Ten = doan cuoi menu_en, nhom = doan dau.
+ 4) Dung lai flag HOI_MAN_HINH (requires_flag) — khong flag moi.
+ 6) (GS E457) Goi MES (get_role_screens) bang token CUA NGUOI HOI (nhu nhanh man_hinh), KHONG token dich vu; KHONG log danh sach man hinh kem email. Test: stub ghi token nhan duoc = token nguoi hoi; dot bien doi sang token dich vu -> HONG.
+ 5) KHONG cham ontology.yaml (M4 giu): cau vi/en/ko moi dat trong khung_tra_loi.py (mot noi, theo mau cau san co trong file do), khong ghi cung cau trong app.py (BAI 56).
+TRAN PROMPT (GS E456 (1), E432): khoi tool contracts (spec) TRAN DA GHIM 11400 ky tu (do bang tool_contract_block, cung cach do vong KHOANH: 11362 hien tai). Dong moi phai VUA 11400:
+ - Viet contract moi gon nhat co the (1 cau: dung khi nao + khong dung khi nao — phan biet voi man_hinh doc 1 man hinh).
+ - Duoc rut gon contract man_hinh (cung tools.yaml) neu can, giu nguyen y (ghi truoc/sau tung chuoi).
+ - Het cach van > 11400 -> DUNG, ghi CAN-S2 kem so (E300), KHONG tu nang tran.
+ - Ghi bang do: tool_contracts / build_system_prompt / legacy C2 (<=12400) truoc-sau. S2 lam DUYET PROMPT + DO.
+FILE SO HUU: Backend/app/config/tools.yaml (muc moi ngay sau man_hinh + chi rut gon contract man_hinh neu can), Backend/app/mes_screens/screen_service.py (ham moi: liet ke + kiem 1 man hinh, dung _resolve_role san co), Backend/app/app.py (CHI nhanh moi canh nhanh man_hinh ~:5255), Backend/app/ai/khung_tra_loi.py (builder bang + cau moi vi/en/ko), Backend/tests/test_man_hinh_duoc_xem.py (moi), Backend/tests/run_all.py (+1 dong). KHONG cham tool_selector.py (neu thay can -> DUNG, CAN-S2), ontology.yaml, hieu_cau.py, kieu_thoi_gian.py, history.py, columns.py, response_blocks.py. Ngoai danh sach -> CAN-S2.
+TEST (stub role/catalog nhu probe vong KHOANH, 0 MES/LLM that): (a) role 3-4 man hinh (kem TAB / khong READ / trung ma / GROUP) + catalog stub -> chi man hinh join duoc, nhom + sap xep dung; (b) RoleUnknown -> cau khong lay duoc, 0 lan doc du lieu MES; (c) role rong -> cau co dinh; (d) man hinh trong catalog nhung ngoai role -> khong co; (e) ma role ngoai catalog -> loai; (f) thieu menu_en -> ma + duong dan; (g) hoi quyen 1 man hinh trong/ngoai role -> co/khong, 0 lan doc MES; (h) flag tat -> cong cu khong co trong tools(); (i) prompt: dong moi co trong tool_contract_block, khoi <= 11400; (j) vi/en/ko cho moi cau moi; (k) /analyze stub phieu viet tay {tool: danh_sach_man_hinh} -> blocks bang dung, khong goi read_screen_api.
+Dot bien (ghi so do): xoa muc tools.yaml; join doi sang catalog day du; get_role nem loi ma tra catalog; bo loai GROUP; tat flag.
+Guard: test_411a_screen_tool_flag, test_pr_tool_contracts, test_pr_prompt_build, test_pr_prompt_lint, test_select_schema, test_73*, test_screen_auth_header — goc vs patch cung lenh, ghi bang.
+DO: S2 viet bien the (cau moi, khong trung vi du) va chay LAP 1 sau khi gop vao ung vien; Muse KHONG tu DO.
+XONG.txt: bang file:dong; test goc HONG -> patch DAT; dot bien; guard; bang tran prompt; CAN-S2 neu co.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

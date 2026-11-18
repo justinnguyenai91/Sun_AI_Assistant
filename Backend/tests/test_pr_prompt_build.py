@@ -77,6 +77,10 @@ for name in TARGET_ORDER:
         in_order = False
     pos = nxt
 check("built prompt renders sections in target order", in_order)
+# GS E514: the spec (prod) prompt has its own total ceiling, measured on the
+# dot-10 merged tree after the legacy cut (24078 chars) and rounded up to 100.
+# Any later growth is a delta for GS with a DUYET PROMPT line.
+check("spec_total_le_24100", 0 < len(prompt) <= 24100, "%d chars" % len(prompt))
 for sec in pb.spec_sections():
     for rule in sec.get("rules") or []:
         check("rule text of %s is in the built prompt" % rule.get("id"), str(rule["text"]) in prompt)
@@ -109,11 +113,25 @@ check("desc fallback returns after the hook is removed",
 # KHOAN-XACNHAN-NGAN-V3 (GS E235 (2)): R4.4 added (brief go-ahead confirmation
 # after a data turn), placed right after the ask-back rule R4.2 per the de-bai,
 # so the core carries 27 rule ids with R4.4 between R4.2 and R4.3.
+# KHOAN-TRAM-CHUNG-PROMPT-SUA-V1 (GS E484; GS E496): R3.9 added right after
+# R3.4 (bare object-type word rule), so the core carries 28 rule ids with
+# R3.9 between R3.4 and R3.5.
+# KHOAN-E312-SAP-XEP-M4-V1 (GS E567): R3.10 added (negated direction rule),
+# so the core carries 29 rule ids with R3.10 after R3.8. Candidate only.
 CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
-            + ["R3.%d" % i for i in range(1, 9)] + ["R4.1", "R4.2", "R4.4", "R4.3"])
+            + ["R3.1", "R3.2", "R3.3", "R3.4", "R3.9", "R3.5", "R3.6", "R3.7", "R3.8", "R3.10"]
+            + ["R4.1", "R4.2", "R4.4", "R4.3"])
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 27 rule ids R1.1-R4.4 in order (R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 29 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
+_r39 = [str(r.get("text") or "") for sec in pb.spec_sections() if sec["name"] == "parameters"
+        for r in (sec.get("rules") or []) if str(r.get("id")) == "R3.9"]
+check("R3.9 bare object-type rule is in the spec prompt exactly once, with no type example word",
+      len(_r39) == 1 and prompt.count(_r39[0]) == 1 and "tram" not in _r39[0].lower()
+      and "station" not in _r39[0].lower()
+      and "A bare object-type word with no name or code is still an object" in _r39[0]
+      and "keep it in doi_tuong" in _r39[0]
+      and "do not drop it or treat the question as factory-wide" in _r39[0], str(_r39))
 check("core_status is real", doc.get("core_status") == "real", str(doc.get("core_status")))
 
 # --- time contrast pairs (E40): named month vs counted span, vi + ko ---------
@@ -128,6 +146,8 @@ check("contrast pair ko: counted span 'recent 9 months' as gan_day", '"nguyen_va
 check("time examples use the flat ticket shape, never nested legacy frames",
       '"ngay": {' not in time_text and '"moc": {' not in time_text
       and '"vi_tri": "nay"' in time_text and '"tu_nguyen_van"' in time_text)
+check("time examples show the chot field in use (SUA-V3)",
+      '"chot": "cuoi"' in time_text and "thành phẩm tồn chốt sổ cuối tháng 8 năm 2024" in time_text)
 check("contrast pairs list the named month before the counted span",
       0 <= time_text.find('"nguyen_van": "tháng 9"') < time_text.find('"nguyen_van": "9 tháng qua"')
       and 0 <= time_text.find('"nguyen_van": "9월"') < time_text.find('"nguyen_van": "최근 9개월"'))
@@ -147,8 +167,14 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # ontology-sourced gia_tri enum; the section measures 2544 chars.
 # GS E372 (E300): 2544 -> 2979, delta +435, R3.8 back-reference period rule
 # (CT1411-L3 same period); the section measures 2979 chars.
-check("parameters budget is 2979 (GS E372 (E300), supersedes 2544)",
-      stats["parameters"]["budget_chars"] == 2979, str(stats["parameters"]))
+# GS E496/E498 (E300): 2979 -> 3204, delta +225, raised ahead of the R3.9
+# bare object-type rule (GS E484; GS E496); the section measures 3204 chars
+# once that rule is added in the following commit.
+# KHOAN-E312-SAP-XEP-M4-V1 (GS E567): 3204 -> 3539, delta +335, R3.10
+# negated-direction rule + example; the section measures 3539 chars.
+# The rule is a CANDIDATE for the dot-10 prompt approval, not approved.
+check("parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4-V1 GS E567, supersedes 3204)",
+      stats["parameters"]["budget_chars"] == 3539, str(stats["parameters"]))
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.

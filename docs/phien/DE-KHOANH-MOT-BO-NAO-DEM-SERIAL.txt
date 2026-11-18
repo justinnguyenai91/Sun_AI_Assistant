@@ -1,0 +1,21 @@
+KHOAN-KHOANH-MOT-BO-NAO-DEM-SERIAL (M3) — hang A, vong KHOANH VUNG (chi doc, khong sua code san pham). S2 17/11 theo GS E401. Mot nhom (E84): regex dem_serial_plan / scan_count_plan con quyet dinh thay phieu LLM (lo trinh hang A sau dot 7, GS-QUYET-0411.md:4209/4216; luat E312 "mot bo nao": LLM neu, code chi gom cau truc, khong doc lai cau tho).
+GOC: cay gop dot 9 + sua S2 58aa61e7 + de nay, tren muse/M3-TICHHOP (S2 ghi commit luc giao).
+HIEN TRANG (S2 grep tren 58aa61e7; app.py KHONG con goi):
+- tool_selector.py:2772 scan_count_plan, :2798 dem_serial_plan — regex tren cau tho (_DS_SERIAL_RE, _DS_DEM_*, _DS_MAY_RE, _ds_loai_tru, _sc_triggers, _SC_PER_SHIFT_RE, _sc_has_node_code).
+- Noi goi 1: tool_selector.py:3397 — nhanh phieu LLM chon dem_serial: `scan_count_plan(...) or dem_serial_plan(...)` doi phieu dem_serial thanh scan_count khi regex scan khop; None -> giu lua chon LLM (GS E293).
+- Noi goi 2: tool_selector.py:4146 — chua_co_cong_cu: khoa dem_serial/khung_gio duoc MIEN khi dem_serial_plan(text) khop (B66-noi).
+- Noi goi 3: planner/cho_bo_sung.py:118 — loi dap cua luot hoi lai: dem_serial_plan(loi_dap) khop -> coi la CAU MOI.
+VIEC (chi doc + probe ngoai cay, 0$):
+1) Bang duong di cho tung noi goi: dau vao, ai goi (grep toan Backend/app), quyet dinh gi, khi regex khop/khong khop thi phieu LLM bi doi/bo qua ra sao. Ghi dong code.
+2) Bang ca (toi thieu 24 cau, vi/en/ko, co dau/khong dau; lay tu fixture/test co san — grep test_b66*, test_koen*, test_b98*, test_m1_39*, test_cho_bo_sung*, test_32r*/CT-*/fixture_duyet; KHONG doc kho chat that, E312): moi cau ghi (a) regex khop khong, (b) phieu LLM gia (stub, khong goi LLM) co tool/args nao, (c) ket qua hien tai, (d) ket qua neu bo regex o noi goi do va chi theo phieu. Danh dau ca LECH (regex va phieu khac nhau) va ca regex SAI ngon ngu (ko/en khong khop chi vi khong co tu tieng Viet).
+3) Voi tung noi goi: de xuat thay the bang tin hieu CO CAU TRUC da co (phieu: tool, entity, args, khung, tham_chieu_cau_truoc; validator/resolver dem_serial; catalogue) — KHONG them regex moi, KHONG them cong tat dinh doc cau tho. Neu noi goi khong the bo ma khong doi hanh vi chu SP da duyet -> neu ro test/fixture rang buoc (E371) va de xuat giu.
+4) Liet ke test ghim hanh vi regex hien tai (ten file:dong) — de vong sua biet E300 phai xin gi.
+5) Uoc luong vong sua: file nao (tool_selector.py, cho_bo_sung.py, test), co cham prompt/van tay khong (cham -> DUYET PROMPT, E41), co chong app.py khong (M2 dang giu duong man hinh: KHONG duoc can app.py; can -> ghi ro, xep sau M2).
+KHONG: sua bat ky file nao trong Backend/app hay tests (vong khoanh); goi LLM/DO; MES that; doc kho chat that (E312); doc ~/gs113.
+NGHIEM THU CHU SP (E371): grep test_32r*/CT-*/fixture_duyet cac cau dem serial / quet ma, ghi ca nao phu thuoc noi goi nao.
+CHI PHI (E372): 0$ — chi doc + probe local voi phieu stub, 0 LLM, khong DO, khong MES that.
+FILE SO HUU: KHONG file nao trong cay (chi doc). Probe chi o thu muc tam cua Muse, khong dua vao patch. Vi vay khong chong M1 (hieu_cau), M2 (app.py duong man hinh, role_screens, screen_service, test_73*), M4.
+Code (probe) + chu thich 100% tieng Anh (luat 10); bao cao tieng Viet.
+PHIEU CAU NOI: MOT file yeu_cau/<id>.txt, duoi .txt, dong LUONG: M3. Khong AP_PATCH (vong khoanh khong co patch).
+GS E402: DAT. Them: noi goi 3 (cho_bo_sung, loi dap luot hoi lai) — de xuat dung phieu LLM cua CHINH luot tra loi (tham_chieu_cau_truoc / cau moi) thay regex; ghi ro truong phieu nao, phieu da co san o cho do chua, thieu thi luong goi them bao nhieu.
+XONG.txt: bang duong di (1), bang ca (2) voi cot lech, de xuat tung noi goi (3), danh sach test ghim (4), uoc luong vong sua (5), chi phi.

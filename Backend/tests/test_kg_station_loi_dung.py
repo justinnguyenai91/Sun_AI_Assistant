@@ -45,16 +45,35 @@ async def _fake_index(factory):
     return INDEX
 
 
-def _plan(text, filters=None):
+def _plan(text, filters=None, doi=None):
     f = {"factoryCode": "TMS"}
     f.update(filters or {})
-    return {"filters": f, "raw_query": text}
+    plan = {"filters": f, "raw_query": text}
+    if doi is not None:
+        # Real-ticket shape (E312): the station / machine the LLM typed,
+        # e.g. bct-SR05-B106 {"loai": "tram", "nguyen_van": "EOLE"}.
+        plan["khung"] = {"doi_tuong": [{"loai": doi[0], "nguyen_van": doi[1]}]}
+    return plan
+
+
+def _frame(plan, kind=None, name=None):
+    """Set (or clear, when kind is None) the khung.doi_tuong station signal of a fake plan."""
+    if kind is None:
+        plan.pop("khung", None)
+    else:
+        plan["khung"] = {"doi_tuong": [{"loai": kind, "nguyen_van": name}]}
+    return plan
 
 
 def query_cases():
-    # T5: station_query chi doc plan (filters / args); ten trong cau hoi
-    # do kg.extract_typed_name doc (xem test_kg_station_resolver.py).
+    # T5: station_query only reads the plan (filters / args / khung);
+    # a name in the raw question alone is no signal (E312), the frame
+    # object names it (see test_kg_station_resolver.py extract cases).
     check("loi khong nhac tram: None", ss.station_query(_plan("lỗi hôm qua")) is None)
+    check("khung tram: frame speaks", ss.station_query(_plan("lỗi hôm qua", doi=("tram", "airleak"))) == ("airleak", True))
+    check("khung may: frame code speaks", ss.station_query(_plan("dừng bao lâu", doi=("may", "TMS-029-0001"))) == ("TMS-029-0001", True))
+    check("khung line: not a station signal", ss.station_query(_plan("lỗi line CA01 hôm qua", doi=("line", "CA01"))) is None)
+    check("ten trong cau tho: None", ss.station_query(_plan("lỗi của máy airleak hôm qua")) is None)
     check("may = may so luong: None", ss.station_query(_plan("có mấy lỗi hôm qua")) is None)
     check("equipment trong filters: explicit", ss.station_query(_plan("lỗi hôm qua", {"equipment": "airleak"})) == ("airleak", True))
     check("equipmentCode trong filters: explicit", ss.station_query(_plan("lỗi hôm qua", {"equipmentCode": "TMS-029-0001"})) == ("TMS-029-0001", True))
@@ -163,20 +182,24 @@ async def defect_dw_cases():
         adapter = ApiDataAdapter()
         eff = {"from": "2026-01-05", "to": "2026-01-05"}
         plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua", "endpoint": "/process-defect/search-v2"}
+        _frame(plan, "may", "airleak")
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: airleak dung defects_by_station", recs is not None and ("station", ["WS-AIRLEAK-1", "WS-AIRLEAK-2"]) in calls and "range" not in calls, str(calls))
         check("loi kho: tong 8 kem chi tiet tram", recs is not None and sum(x["defectQty"] for x in recs) == 8.0 and {x["workstationCode"] for x in recs} == {"WS-AIRLEAK-1", "WS-AIRLEAK-2"}, str(recs))
         calls.clear()
         plan["raw_query"] = "l\u1ed7i h\u00f4m qua"
+        _frame(plan)
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: khong nhac tram dung defect_range", recs is not None and calls == ["range"] and sum(x["defectQty"] for x in recs) == 99.0, str(calls))
         calls.clear()
         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua"
+        _frame(plan, "may", "airleak")
         plan["group_by"] = ["symptom"]
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: nhom symptom -> nhuong duong API (None)", recs is None and calls == [], str(calls))
         plan["group_by"] = ["line"]
         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua"
+        _frame(plan, "may", "EOLE")
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: EOLE goi y -> None khong goi kho", recs is None and calls == [], str(recs))
     finally:
@@ -197,12 +220,15 @@ async def load_dw_cases():
     try:
         svc = get_oee_service()
         plan = {"filters": {"factoryCode": "TMS"}, "raw_query": "m\u00e1y airleak d\u1eebng bao l\u00e2u h\u00f4m qua"}
+        _frame(plan, "may", "airleak")
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: airleak chi 2 may", data is not None and len(data["mc_loss"]) == 2 and sum(x["minutes"] for x in data["mc_loss"]) == 42.0, str(data))
         plan["raw_query"] = "d\u1eebng m\u00e1y h\u00f4m qua"
+        _frame(plan)
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: khong nhac tram giu het", data is not None and len(data["mc_loss"]) == 3 and sum(x["minutes"] for x in data["mc_loss"]) == 141.0, str(data))
         plan["raw_query"] = "m\u00e1y EOLE d\u1eebng bao l\u00e2u"
+        _frame(plan, "may", "EOLE")
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: EOLE goi y -> None (nhuong API)", data is None, str(data))
     finally:
@@ -217,10 +243,12 @@ async def execute_clarify_cases():
     try:
         adapter = ApiDataAdapter()
         plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua", "endpoint": "/process-defect/search-v2", "locale": "vi"}
+        _frame(plan, "may", "EOLE")
         rows = await adapter.execute(plan)
         check("loi execute: EOLE goi y -> [] khong goi MES", rows == [], str(rows))
         svc = get_oee_service()
         plan2 = {"filters": {"factoryCode": "TMS", "from": "2026-01-05", "to": "2026-01-05"}, "fixed_params": {"view": "loss_machine"}, "group_by": ["equipment"], "raw_query": "m\u00e1y EOLE d\u1eebng bao l\u00e2u", "locale": "vi"}
+        _frame(plan2, "may", "EOLE")
         rows = await svc.execute(plan2)
         check("dung execute: EOLE goi y -> []", rows == [], str(rows))
     finally:

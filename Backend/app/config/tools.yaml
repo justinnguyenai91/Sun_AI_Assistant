@@ -46,7 +46,7 @@ tools:
   - name: san_luong
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
-    desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
+    desc: "San luong = so SAN PHAM lam ra: ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
     contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; dem_serial counts serials and scans by station instead. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
@@ -97,7 +97,7 @@ tools:
   - name: ton_kho
     entity: inventory
     desc: "Ton kho theo vat tu: trong kho, tren line, o nha cung cap"
-    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, not receipts over a period. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
+    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, or the opening/receipt/issue/closing movement of stock in a month. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
     group_by: []
 
   - name: can_doi_vat_tu
@@ -157,25 +157,38 @@ tools:
   - name: truy_vet
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
-    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping."
+    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping."
     group_by: []
 
   # KHOAN-DANH-MUC: catalogue question read from the KG (no figure, no period); the LLM picks it by contract, the service reads the KG.
   - name: danh_muc
     entity: catalogue
     desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
-    contract: "It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong."
+    contract: "It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong."
     group_by: [line, work_station, equipment]
+
+  # KHOAN-SCAN-COUNT-CONG-CU-LLM-V1: scan counts at ONE named node, from two sources; the LLM picks
+  # this entry by contract, the service reads the node and the period from the question (no extra
+  # node_code / node_type keys: _validate drops unknown extras, and the service resolves the node
+  # from the question text plus the common line arg, so no tool_selector.py change is needed).
+  - name: scan_count
+    entity: scan_count
+    metrics: [so_serial, so_luot_quet]
+    desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
+    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials, scans by shift or a closed period with no node, or production quantity, because dem_serial, tra_kho and san_luong answer those."
+    group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
   # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
   - name: dem_serial
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
-    desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
-    contract: "It returns the count of serials and scans recorded in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period, or for output at one station or by station. Do not use loi, oee or dung_may for scan counts, and not for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count."
+    desc: "DEM SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
+    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials one machine or station recorded in a time window. Do not use it for scan counts, defects, OEE, downtime or production quantity, because scan_count, loi, oee, dung_may and san_luong answer those. To list the serials behind the count, set detail to true (at most 1000 rows by scan time)."
     requires_one: [may]
     group_by: []
+    extra:
+      detail: "true to list the serials behind the count"
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat
   # (tool_selector.tools() loc muc nay khi tat -> danh sach / prompt y nhu truoc). Mac dinh tat.
@@ -196,4 +209,18 @@ tools:
     requires_flag: HOI_MAN_HINH
     extra:
       screen: "the menu name or screen code exactly as the user wrote it"
+    group_by: []
+
+  # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: list the MES screens the asking user may view.
+  # The same branch also answers one-screen permission when the ticket names a screen:
+  # extra.screen is kept by _validate only as a verbatim span of the question (same
+  # rule as man_hinh); a missing or non-verbatim screen still answers as the list.
+  - name: danh_sach_man_hinh
+    entity: mes_screen
+    metrics: []
+    desc: "Danh sach man hinh MES nguoi hoi DUOC xem; hoi quyen 1 man hinh thi tra co/khong"
+    contract: "It lists viewable screens. Use it when asked which screens may be viewed. Do not use it for numbers on a screen, because man_hinh reads it instead."
+    requires_flag: HOI_MAN_HINH
+    extra:
+      screen: "a screen code or name"
     group_by: []

@@ -105,7 +105,7 @@ _wh = [{"material": {"code": "A", "name": "a"}, "currentQty": 9}]
 _ln = [{"material": {"code": "A", "name": "a"}, "currentQty": 2},
        {"material": {"code": "C", "name": "c"}, "currentQty": 0}]
 _sp = [{"material": {"code": "B", "name": "b"}, "currentQty": 4}]
-_rows = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01", "tồn trên line và nhà cung cấp")
+_rows = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01")
 _by = {r["material_code"]: r for r in _rows}
 check("C _view_stock line+NCC (khong scope): du 3 ma, du 4 cot so luong", sorted(_by) == ["A", "B", "C"]
       and all({"stock_qty", "line_stock_qty", "supplier_stock_qty", "factory_stock_qty"} <= set(r)
@@ -113,13 +113,13 @@ check("C _view_stock line+NCC (khong scope): du 3 ma, du 4 cot so luong", sorted
 check("C _view_stock line+NCC (khong scope): gia tri dung (A line 2 / ton NM 11, B NCC 4)",
       _by.get("A", {}).get("line_stock_qty") == 2 and _by.get("A", {}).get("factory_stock_qty") == 11
       and _by.get("B", {}).get("supplier_stock_qty") == 4, _rows)
-_rows_l = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01", "tồn trên line và nhà cung cấp",
+_rows_l = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01",
                                           scope={"nguon_ton": "line-stock-report"})
 check("C _view_stock scope tren_line: chi A, chi cot kho + line",
       [r["material_code"] for r in _rows_l] == ["A"]
       and set(_rows_l[0]) == {"material_code", "material_name", "stock_qty", "line_stock_qty", "factoryCode"}
       and _rows_l[0]["line_stock_qty"] == 2, _rows_l)
-_rows_s = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01", "tồn trên line và nhà cung cấp",
+_rows_s = _ss.SupplyService()._view_stock(_wh, _ln, _sp, "FAC01",
                                           scope={"nguon_ton": "supplier-stock-report"})
 check("C _view_stock scope ncc: chi B, chi cot NCC",
       [r["material_code"] for r in _rows_s] == ["B"]
@@ -128,7 +128,7 @@ check("C _view_stock scope ncc: chi B, chi cot NCC",
 _dw = [{"material_code": "A", "material_name": "a", "scope": "warehouse", "unit": "EA", "closing_qty": 9},
        {"material_code": "A", "material_name": "a", "scope": "line", "unit": "EA", "closing_qty": 2},
        {"material_code": "B", "material_name": "b", "scope": "supplier", "unit": "EA", "closing_qty": 4}]
-_rows_dw = _ss.SupplyService()._view_stock_dw(_dw, "FAC01", "tồn trên line và nhà cung cấp")
+_rows_dw = _ss.SupplyService()._view_stock_dw(_dw, "FAC01")
 _by_dw = {r["material_code"]: r for r in _rows_dw}
 check("C _view_stock_dw line+NCC: A line 2, B NCC 4",
       _by_dw.get("A", {}).get("line_stock_qty") == 2
@@ -218,18 +218,18 @@ def _pha2_so(a, wh, ln, sp, raw):
         _scopes = ({"nguon_ton": "line-stock-report"}, {"nguon_ton": "supplier-stock-report"}, None)
     _a = [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")} for r in a]
     return any(_a == [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")}
-                      for r in _ss.SupplyService()._view_stock(wh, ln, sp, "FAC01", raw, scope=_sc)]
+                      for r in _ss.SupplyService()._view_stock(wh, ln, sp, "FAC01", scope=_sc)]
                for _sc in _scopes)
 
 _svc = _ss.SupplyService()
 for _ten, _sc in (("line", {"nguon_ton": "line-stock-report"}),
                   ("ncc", {"nguon_ton": "supplier-stock-report"}), ("kho", None)):
-    _a = _svc._view_stock(_wh, _ln, _sp, "FAC01", "tồn trên line và nhà cung cấp", scope=_sc)
+    _a = _svc._view_stock(_wh, _ln, _sp, "FAC01", scope=_sc)
     check("F pha2 [v] scope %s: so y het sau khi bo cot line+NCC" % _ten,
           _pha2_so(_a, _wh, _ln, _sp, "tồn trên line và nhà cung cấp"), _a)
 check("F pha2 [v] dong cu rong: thu ca ba scope deu []", _pha2_so([], [], [], [], "tồn kho"))
 check("F pha2 [v] dong cu sai gia tri: bao lech",
-      not _pha2_so([dict(_svc._view_stock(_wh, _ln, _sp, "FAC01", "tồn kho")[0], stock_qty=9999)],
+      not _pha2_so([dict(_svc._view_stock(_wh, _ln, _sp, "FAC01")[0], stock_qty=9999)],
                    _wh, _ln, _sp, "tồn kho"))
 
 # ---------------------------------------------------------------- G. anh xa khoa BAI 56 v5 (V2)

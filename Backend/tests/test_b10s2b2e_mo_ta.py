@@ -5,7 +5,7 @@
   (b) Co TRA_KHO_CHAT tat (nhieu dang: "0", rong, khong dat, "false", rac) -> _tool_lines() khong co tra_kho,
       dong san_luong co "LUOT QUET" (doi desc san_luong anh huong prod ca khi tat).
   (c) Co bat ("1", "true", " TRUE ", "yes", "on") -> co ca san_luong lan tra_kho; an_tra_kho() van giau tra_kho.
-  (d) 20 ten / entity cong cu khong doi (thu tu giu nguyen; +danh_muc KHOAN-NHOM-0811, GS E69).
+  (d) 23 ten / entity cong cu khong doi (+danh_sach_man_hinh dot-10 merge) (thu tu giu nguyen; +danh_muc KHOAN-NHOM-0811, GS E69; +scan_count KHOAN-SCAN-COUNT-CONG-CU-LLM-V2).
 
 Chay: python tests/test_b10s2b2e_mo_ta.py (tu thu muc Backend). 0 Groq / MES / DB.
 """
@@ -30,8 +30,9 @@ TEN_ENTITY = [
     ("kiem_tra", "inspection"), ("bien_ban_kiem_tra", "inspection_report"), ("bao_tri", "maintenance"),
     ("lich_bao_tri", "maintenance_schedule"), ("hang_dang_ve", "inbound_delivery"), ("hoi_sau", "root_cause"),
     ("truy_vet", "trace"), ("danh_muc", "catalogue"),  # KHOAN-NHOM-0811 danh_muc, GS E69
-    ("dem_serial", "serial_count"), ("tra_kho", "warehouse_query"),
+    ("scan_count", "scan_count"), ("dem_serial", "serial_count"), ("tra_kho", "warehouse_query"),
     ("man_hinh", "mes_screen"),  # 411A MES screen tool, GS E395 (E300)
+    ("danh_sach_man_hinh", "mes_screen"),  # viewable-screen list (MAN-HINH-DUOC-XEM, kept by dot-10 merge)
 ]
 CO_TAT = ["0", "", None, "false", "off", "no", " 0 ", "bat"]
 CO_BAT = ["1", "true", " TRUE ", "yes", "on"]
@@ -90,7 +91,7 @@ def case_b_c():
             sl = dong(tl, "san_luong")
             check("(b) co=%r: dung 1 dong san_luong" % (v,), len(sl) == 1)
             check("(b) co=%r: san_luong co LUOT QUET" % (v,), bool(sl) and "LUOT QUET" in sl[0])
-            check("(b) co=%r: 19 cong cu (B10b-2c them truy_vet, B66 them dem_serial, KHOAN-NHOM-0811 them danh_muc, GS E69)" % (v,), len(ts.tools()) == 19)
+            check("(b) co=%r: 20 cong cu (B10b-2c them truy_vet, B66 them dem_serial, KHOAN-NHOM-0811 them danh_muc, GS E69; KHOAN-SCAN-COUNT them scan_count)" % (v,), len(ts.tools()) == 20)
         for v in CO_BAT:
             dat_co(v)
             tl = ts._tool_lines()
@@ -98,7 +99,7 @@ def case_b_c():
             check("(c) co=%r: co dung 1 dong tra_kho" % (v,), len(tk) == 1)
             check("(c) co=%r: tra_kho co LUOT QUET" % (v,), bool(tk) and "LUOT QUET" in tk[0])
             check("(c) co=%r: co dong san_luong" % (v,), len(dong(tl, "san_luong")) == 1)
-            check("(c) co=%r: 20 cong cu (19 + tra_kho; danh_muc per GS E69)" % (v,), len(ts.tools()) == 20)
+            check("(c) co=%r: 21 cong cu (20 + tra_kho; danh_muc per GS E69; scan_count per KHOAN-SCAN-COUNT)" % (v,), len(ts.tools()) == 21)
             tok = ts.an_tra_kho(True)
             try:
                 check("(c) co=%r + an_tra_kho: khong co tra_kho" % (v,), not dong(ts._tool_lines(), "tra_kho"))

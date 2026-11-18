@@ -1,0 +1,18 @@
+KHOAN-E312-TS-S1-SUA (M3) — E312 vong SUA S1 theo KHOANH M3 CON-LAI (bang T1-T10/A1-A7) + GS E567(4). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT E312: nghia tu truong phieu, khong tu cau tho. Truong vang -> giu duong day du / hoi lai co san, KHONG doc cau. KHONG sua prompt/schema (cac muc P de vong prompt sau).
+SUA (tool_selector.py + chi_ra_top.py, theo bang cua ban):
+- T5 (:1123,:1242): tu chia + parse_group_by(question) khi khung thieu chieu -> chi dung khung.chia_theo; vang -> khong chia.
+- T6 (:1260,:1344,:1372,:1404): micro-gate fragment/chu do/dau hoi/how tren cau -> dung tham_chieu / loai_cau cua phieu.
+- T2 (:3459 _reason_about_table, _REASON_RE): about_result->hoi_sau theo y_dinh=tim_nguyen_nhan cua phieu.
+- GS E567(4): chi_ra_top.py:554 gate _PHU_DINH tren cau -> khi phieu co khung (sap_xep/chi_so) thi bo gate, theo khung; khong khung -> giu nhu cu (ghi ro). tool_selector _chieu_top (:4444) con caller semantic_resolver:673 (M1 go) -> KHONG xoa vong nay.
+- Ham/regex chi con phuc vu duong cu -> xoa khi git grep = 0 (ke ca file lan khac).
+E300/E558 (commit RIENG): test ghim (g2_kind_by_context, 1b_follow_group_by, hoi_sau_chat, b09d2h... git grep): plan mang truong phieu, ky vong giu; phai doi ky vong -> CAN-S2 tung ca. File test cua lan khac -> CAN-S2 (S2 cho phep tung file).
+BAT BIEN (tieu chi chinh): cung phieu, cau doi chu -> cung tool/plan/so (>= 10 phieu that tu fixture).
+TEST MOI Backend/tests/test_e312_ts_s1.py: moi muc T5/T6/T2/chi_ra_top: co truong -> theo truong; vang -> hanh vi day du/hoi lai; bat bien cau.
+CHAP NHAN (goc vs patch, chay le): test moi; dinh_tuyen_chung; pr_prompt_build (van tay KHONG doi); moi test import tool_selector/chi_ra_top giong het hoac tot hon; liet ke so.
+DOT BIEN: tra lai parse_group_by(question) -> test moi do; tra lai _REASON_RE -> do.
+FILE SO HUU: tool_selector.py, chi_ra_top.py, test moi, test E300 lien quan. KHONG app.py (S3 cho M1 intent-parser AP, E561), KHONG planner/semantic_resolver/hieu_cau. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

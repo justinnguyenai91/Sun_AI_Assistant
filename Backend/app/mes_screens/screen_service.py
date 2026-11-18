@@ -241,3 +241,117 @@ async def answer_screen_question(screen_ref, factory, user_email, params,
         "evidence": {"api": plan.api, "params_used": plan.params_used,
                      "fields": fields},
     }
+
+
+def _menu_parts(menu_en):
+    """Split a catalog menu path into stripped segments."""
+    return [p.strip() for p in str(menu_en or "").split(">") if p.strip()]
+
+
+def _viewable_entry(factory_key, code, role_path, screen):
+    """One joined list entry: name is the last menu segment, group the first.
+
+    A missing menu_en leaves name None, so layer C shows the code plus the
+    role path instead of inventing a name.
+    """
+    parts = _menu_parts(getattr(screen, "menu_en", "") or "")
+    return {"code": code, "name": parts[-1] if parts else None,
+            "group": parts[0] if parts else "",
+            "role_path": str(role_path or "").strip(),
+            "factory": factory_key}
+
+
+async def list_viewable_screens(factory, user_email, headers, *,
+                                catalog=None, get_role=None):
+    """List the MES screens the asking user may view, joined with the catalog.
+
+    Only the role's own screens are listed, joined with the catalog on
+    (factory, code): a role code with no catalog screen (a GROUP node such
+    as /pages/PROD) is dropped, never expanded to the whole catalog. The
+    role fetch uses the caller's headers unchanged (the asking user's own
+    token); no MES data API is read, so mes_calls is always 0, and no screen
+    list is ever logged with the email. RoleUnknown / a role error / no role
+    -> {"kind": "blocked", ...}; an empty role, or a role whose codes all
+    fall outside the catalog, -> {"kind": "empty", ...}. Entries are sorted
+    by (group, name or code, code).
+    """
+    cat = _catalog_or_default(catalog)
+    factory_key = str(factory or "").strip()
+    try:
+        role = await _resolve_role(factory_key, user_email, headers,
+                                   get_role)
+    except LOI_KHAI_BAO:
+        raise
+    except RoleUnknown as exc:
+        return _blocked("role_unknown", None, factory_key, exc.reason)
+    except Exception as exc:
+        return _blocked("role_error", None, factory_key,
+                        type(exc).__name__)
+    if role is None:
+        return _blocked("role_unknown", None, factory_key)
+    screens = []
+    seen = set()
+    for code, role_path in (role.screens or {}).items():
+        key = str(code or "").strip()
+        if not key or key.upper() in seen:
+            continue
+        found = cat.get(factory_key, key) or cat.get(factory_key, key.upper())
+        if found is None:
+            continue
+        seen.add(key.upper())
+        screens.append(_viewable_entry(factory_key, key, role_path, found))
+    if not screens:
+        reason = "no_screens" if not role.screens else "no_catalog_match"
+        return {"kind": "empty", "reason": reason, "factory": factory_key,
+                "screens": [], "mes_calls": 0}
+    screens.sort(key=lambda e: (e["group"].casefold(),
+                                 (e["name"] or e["code"]).casefold(),
+                                 e["code"]))
+    return {"kind": "ready", "reason": "ok", "factory": factory_key,
+            "screens": screens, "mes_calls": 0}
+
+
+async def check_one_screen(screen_ref, factory, user_email, headers, *,
+                           catalog=None, get_role=None):
+    """Answer whether the asking user may view one named screen.
+
+    The screen is resolved in the catalog first (find_screens on the
+    verbatim span): a span matching nothing -> {"kind": "ask", "reason":
+    "unknown_screen"}; a catalog screen outside the role -> ready with
+    allowed False; a role screen -> ready with allowed True. No MES data
+    API is read (mes_calls is always 0). Role failures map like the list.
+    """
+    cat = _catalog_or_default(catalog)
+    factory_key = str(factory or "").strip()
+    ref = str(screen_ref or "").strip()
+    try:
+        role = await _resolve_role(factory_key, user_email, headers,
+                                   get_role)
+    except LOI_KHAI_BAO:
+        raise
+    except RoleUnknown as exc:
+        return _blocked("role_unknown", None, factory_key, exc.reason)
+    except Exception as exc:
+        return _blocked("role_error", None, factory_key,
+                        type(exc).__name__)
+    if role is None:
+        return _blocked("role_unknown", None, factory_key)
+    found = find_screens(ref, cat, factory=factory_key or None) if ref else []
+    if not found:
+        return {"kind": "ask", "reason": "unknown_screen",
+                "factory": factory_key, "screen": ref or None,
+                "allowed": False, "mes_calls": 0}
+    fac, screen = found[0]
+    code = str(screen.screen_code)
+    allowed = code.upper() in {str(c).strip().upper()
+                                for c in (role.screens or {})}
+    role_path = ""
+    if allowed:
+        for key, value in (role.screens or {}).items():
+            if str(key).strip().upper() == code.upper():
+                role_path = value
+                break
+    entry = _viewable_entry(fac, code, role_path, screen)
+    return {"kind": "ready", "reason": "allowed" if allowed else "not_allowed",
+            "factory": fac, "screen": code, "allowed": allowed,
+            "entry": entry, "mes_calls": 0}

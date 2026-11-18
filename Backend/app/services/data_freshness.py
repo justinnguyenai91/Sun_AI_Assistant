@@ -167,6 +167,42 @@ def _b58_future_ko():
     _B58_FUTURE_KO_CACHE = out
     return out
 
+_REL_DAY_OFFSET_KO_CACHE = None
+
+
+def _rel_day_offset_ko():
+    """Korean relative-day words -> day offsets, from thoi_gian_ghep.yaml.
+
+    Reads key ngay_tuong_doi (nay -> 0, truoc -> -1, truoc_nua -> -2),
+    keeping only the words that contain a Hangul code point, like
+    _b58_future_ko above. This module holds no Korean literal for them.
+    Missing file/key -> {} (no Korean relative-day match); a YAML syntax
+    error raises, like _tu_nha_may_han. Result is cached for the process.
+    """
+    global _REL_DAY_OFFSET_KO_CACHE
+    if _REL_DAY_OFFSET_KO_CACHE is not None:
+        return _REL_DAY_OFFSET_KO_CACHE
+    out = {}
+    try:
+        from app.yaml_chat import YamlChatLoi, nap_chat
+
+        _p = os.path.join(os.path.dirname(__file__), "..", "config", "thoi_gian_ghep.yaml")
+        with open(_p, "r", encoding="utf-8") as _f:
+            _doc = nap_chat(_f) or {}
+        _raw = _doc.get("ngay_tuong_doi") or {}
+        for _key, _off in (("nay", 0), ("truoc", -1), ("truoc_nua", -2)):
+            for _w in _raw.get(_key) or []:
+                _w = str(_w).strip()
+                if _w and any(0xAC00 <= ord(_c) <= 0xD7A3 or 0x1100 <= ord(_c) <= 0x11FF or 0x3130 <= ord(_c) <= 0x318F for _c in _w):
+                    out[_w] = _off
+    except YamlChatLoi:
+        raise
+    except Exception as e:  # noqa: BLE001 - missing config degrades to no Korean match
+        logger.warning("B58: cannot read ngay_tuong_doi (%s)", type(e).__name__)
+        out = {}
+    _REL_DAY_OFFSET_KO_CACHE = out
+    return out
+
 
 
 def _bo_cap_so_nha_may(t):
@@ -686,9 +722,9 @@ def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
     return out
 
 
-_REL_DAY_OFFSET = {"hom qua": -1, "bua qua": -1, "yesterday": -1, "\uc5b4\uc81dc": -1,
-                   "hom nay": 0, "bua nay": 0, "today": 0, "\uc624\ub298": 0,
-                   "hom kia": -2, "bua truoc": -2, "\uadf8\uc81dc": -2, "\uadf8\uc800\uaed8": -2}
+_REL_DAY_OFFSET = {"hom qua": -1, "bua qua": -1, "yesterday": -1,
+                   "hom nay": 0, "bua nay": 0, "today": 0,
+                   "hom kia": -2, "bua truoc": -2, **_rel_day_offset_ko()}
 
 
 def _today_vn() -> date:

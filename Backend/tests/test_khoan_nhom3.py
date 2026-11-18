@@ -7,7 +7,8 @@ the production aggregate has no station dimension, so output at a station
 or a process, or split by station, is counted by serial scans. The LLM
 learns this from the contracts in tools.yaml: san_luong says it has no
 station dimension and points station/process output to dem_serial, and
-dem_serial says it counts output at one station or by station.
+dem_serial says it counts serials for one machine or station in a time
+window (reworded KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
 reconcile_with_text must NOT re-route the plan itself (1B.5: nothing there
 overrides the LLM's tool choice) — the V11/V12 gate is gone.
 
@@ -87,7 +88,9 @@ check("san_luong do-not-use covers station or process output",
       "output at a station or process" in _third, _third[:90])
 check("san_luong do-not-use names dem_serial and the missing station dimension",
       "dem_serial" in _third and "no station dimension" in _third, _third[:90])
-# V14 (GS E88): the missing dimension is san_luong's own; dem_serial counts by station.
+# V14 (GS E88): the missing dimension is san_luong's own; dem_serial counts serials
+# for one machine or station in a time window; scan_count reports how far apart its
+# two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
 check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
       "because san_luong has no station dimension" in _third
       and "dem_serial counts serials and scans by station instead" in _third, _third[:90])
@@ -99,12 +102,13 @@ check("san_luong group_by has no station dimension",
 _dem = _sentences("dem_serial")
 check("dem_serial contract has 4 sentences", len(_dem) == 4, len(_dem))
 _second = _dem[1].lower() if len(_dem) >= 2 else ""
-check("dem_serial use-when covers output at one station", "output at one station" in _second, _second[:90])
-check("dem_serial use-when covers output by station", "by station" in _second, _second[:90])
-check("dem_serial still counts by station or by machine",
-      "by station or by machine" in str((ts.tool_by_name("dem_serial") or {}).get("contract") or ""))
-check("V14 dem_serial reports how far apart its two sources are",
-      "and reports how far apart they are" in (_dem[0].lower() if _dem else ""), (_dem[0][:90] if _dem else ""))
+check("dem_serial use-when covers one machine or station", "one machine or station" in _second, _second[:90])
+check("dem_serial use-when covers a time window", "time window" in _second, _second[:90])
+check("dem_serial still names a station",
+      "station" in str((ts.tool_by_name("dem_serial") or {}).get("contract") or ""))
+_sc = _sentences("scan_count")
+check("V14 scan_count reports how far apart its two sources are",
+      "and reports how far apart they are" in (_sc[0].lower() if _sc else ""), (_sc[0][:90] if _sc else ""))
 check("V14 parser principle restored in _rule_tool_params docstring",
       "A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools." in (ts._rule_tool_params.__doc__ or ""))
 check("dem_serial metrics carry the production quantity",

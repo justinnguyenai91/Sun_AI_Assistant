@@ -1209,6 +1209,15 @@ templates:
     provides: [stock_qty]
     fixed_params: {view: stock}
     viz: table
+  # Bien dong ton trong mot thang: ton dau ky, nhap, xuat, ton cuoi ky (closingQty)
+  - id: supply.stock_inout.default
+    entity: inventory
+    action: statistic
+    adapter: supply
+    group_by: null
+    provides: [closingQty]
+    fixed_params: {view: inout}
+    viz: table
   # Nhu cau theo thanh pham (khong no BOM)
   - id: supply.demand.default
     entity: material_demand

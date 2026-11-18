@@ -1,0 +1,13 @@
+KHOAN-PROMPT-PIN-NO-KHOANH (M1) — KHOANH 0$, CHI DOC (GS E489), chuan bi GOP DOT 10. Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES. KHONG giu file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay).
+BOI CANH: cac pin prompt do SAN tren nhieu nhanh: (1) test_1b_ask_back_unclear G_prompt_under_12000 / J_prompt_po_and_under_12000 (chars ~12466-12469 > 12000); (2) test_pr_tool_contracts 2 pin lech (khoi tho 10905 > 10384; 'V4 parameters budget 2544'); (3) test_hieu_cau_thoi_gian 4 ca prompt A (tat/bong). Dot 10 se gop TON V5 (M2 a14be274), R3.9 TRAM-CHUNG (M3) va NGAY-TUAN -> do lai tran/budget tren cay gop.
+CAU HOI:
+1) Moi pin: dong test, ham prompt no do (build_system_prompt spec hay kenh cu _RULES / ham khac?), PROMPT_BUILD nao (prod = spec theo ~/giam_sat/prompt_env.txt — chi doc neu ws doc duoc, khong thi ghi CAN-S2), so do that tren goc, ai/commit nao ghim so cu (git log -S), luat GS cho tran do (grep GS-QUYET-0411.md / docs).
+2) Phan loai: (A) pin do kenh KHONG toi LLM that (kenh cu) -> de xuat bo/chuyen pin sang kenh spec; (B) tran that cua prompt prod bi vuot -> con so de xuat + ly do, phai DUYET PROMPT; (D) khong du chung cu.
+3) 4 ca prompt A test_hieu_cau_thoi_gian: dau vao, ky vong, vi sao do, thuoc kenh nao, de xuat.
+4) Danh sach lenh do lai cho S2 chay tren cay gop (ham + test), du kien con so sau gop neu doc duoc tu cac nhanh muse/M2-TICHHOP, muse/M3-TICHHOP, muse/M4-TICHHOP (git show <ref>:Backend/app/config/prompt_spec.yaml — chi doc).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang (pin | test:dong | kenh | so do | so ghim | luat | loai | de xuat), CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

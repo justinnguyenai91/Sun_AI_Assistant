@@ -20,9 +20,13 @@ This module never imports error, OEE or downtime modules: a scan count is
 never answered from those (rule L5). Node resolution is the shared KG
 resolver's job (app.planner.kg_station_resolver, E46/E47/E50); ``chay``
 calls it and ``count_scans`` receives the resolved stations / machines.
+``chay`` reads the node and the period from the ticket (args and the
+frame) only; the question wording is never read, so the same ticket
+always resolves the same way (E312).
 """
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 from app.adapters import dw_reader, eq_raw_api
 from app.ai import khung_tra_loi as ktl
@@ -202,10 +206,57 @@ _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_st
                   "workstation": "work_station", "equipment": "equipment_id", "equipment_id": "equipment_id"}
 
 
-def _period_from_args(args, text):
-    import re as _re
-    from datetime import date as _date
+def _iso_day(value):
+    """Calendar date from an ISO date value (YYYY-MM-DD), else None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value.strip()[:10])
+    except ValueError:
+        return None
 
+
+def _window_days(window):
+    """(first, last) days of a time window dict, else (None, None).
+
+    Accepts the flat {from, to} shape, a tu/den pair whose sides may
+    each carry from/to/ngay/date or a plain date, and a single-day
+    {ngay/date/day} shape. A relative window (no dates, only a position
+    such as yesterday) carries no day here: the planner resolves it
+    into args from/to before the service runs.
+    """
+    if not isinstance(window, dict):
+        return None, None
+    first = _iso_day(window.get("from"))
+    last = _iso_day(window.get("to"))
+    if first is None:
+        first = _iso_day(window.get("ngay") or window.get("date") or window.get("day"))
+    if last is None:
+        last = first
+    for side, is_first in (("tu", True), ("den", False)):
+        sub = window.get(side)
+        if isinstance(sub, dict):
+            day = _iso_day(sub.get("from") or sub.get("to") or sub.get("ngay") or sub.get("date"))
+        elif isinstance(sub, str):
+            day = _iso_day(sub)
+        else:
+            day = None
+        if day is not None:
+            if is_first:
+                first = first or day
+            else:
+                last = last or day
+    return first, last
+
+
+def _period_from_args(args, khung=None):
+    """(t0, t1) from the ticket only: args, then the frame time window.
+
+    Sources in order: explicit args t0/t1 datetimes; a single args day /
+    date; the args time_window day; args from/to dates; the frame
+    (khung.thoi_gian) window. The question wording is never read: a
+    ticket with no period asks again instead of guessing one.
+    """
     t0_raw, t1_raw = args.get("t0"), args.get("t1")
     if t0_raw and t1_raw:
         try:
@@ -216,59 +267,131 @@ def _period_from_args(args, text):
     raw_day = args.get("day") or args.get("date")
     if raw_day:
         try:
-            day = _date.fromisoformat(str(raw_day)[:10])
+            day = date.fromisoformat(str(raw_day)[:10])
         except ValueError:
             day = None
-    if day is None and text:
-        m = _re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
-        if m:
-            try:
-                day = _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            except ValueError:
-                day = None
-        if day is None:
-            m = _re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
-            if m:
-                try:
-                    day = _date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-                except ValueError:
-                    day = None
     if day is None:
-        raise ScanClarify("missing_period")
+        window = args.get("time_window")
+        if isinstance(window, dict):
+            day = _iso_day(window.get("day"))
     hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
-    return production_day_window(day, hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR)
+    hour = hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR
+    if day is not None:
+        return production_day_window(day, hour)
+    for window in ({"from": args.get("from"), "to": args.get("to")},
+                   khung.get("thoi_gian") if isinstance(khung, dict) else None):
+        first, last = _window_days(window)
+        if first is None or last is None:
+            continue
+        if last < first:
+            raise ScanClarify("missing_period")
+        if first == last:
+            return production_day_window(first, hour)
+        return production_day_window(first, hour)[0], production_day_window(last, hour)[1]
+    raise ScanClarify("missing_period")
 
+
+
+_DOI_TUONG_LOAI = None
+
+
+def _doi_tuong_loai():
+    """Frame object-kind -> KG node type, from ontology khung.doi_tuong_loai.
+
+    Cached; an unreadable file yields no mapping, so no frame item counts
+    as a station / machine (fail closed to asking again). No kind name
+    lives in code: the ontology data decides which kinds are stations
+    and machines.
+    """
+    global _DOI_TUONG_LOAI
+    if _DOI_TUONG_LOAI is None:
+        mapping = {}
+        try:
+            from app.yaml_chat import nap_chat as _nap_chat
+            with open(Path(__file__).resolve().parents[1] / "config" / "ontology.yaml",
+                      encoding="utf-8") as f:
+                doc = _nap_chat(f)
+            khung = (doc or {}).get("khung") or {}
+            raw = khung.get("doi_tuong_loai") or {}
+            if isinstance(raw, dict):
+                mapping = {str(k): str(v) for k, v in raw.items() if isinstance(v, str) and v}
+        except Exception:  # noqa: BLE001 - no ontology -> no frame node
+            mapping = {}
+        _DOI_TUONG_LOAI = mapping
+    return _DOI_TUONG_LOAI
+
+
+def _ticket_node_code(args):
+    """Node code the ticket itself carries (args node_code / equipment)."""
+    for key in ("node_code", "equipment"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _frame_node(plan):
+    """(phrase, only_machine) of the first frame object that is a station / machine.
+
+    Only khung.doi_tuong items (falling back to a plain plan doi_tuong
+    list, as in danh_muc_service) speak here, and only an item whose
+    kind maps through the ontology to work_station / equipment_id. A
+    line / process / other kind is not the scan node: it only narrows
+    the match through the line arg. Returns (None, False) when the
+    frame names no station or machine.
+    """
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    mapping = _doi_tuong_loai()
+    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
+        for item in src or []:
+            if not isinstance(item, dict):
+                continue
+            phrase = str(item.get("nguyen_van") or "").strip()
+            kind = mapping.get(str(item.get("loai") or "").strip())
+            if not phrase or kind not in ("work_station", "equipment_id"):
+                continue
+            return phrase, kind == "equipment_id"
+    return None, False
 
 
 async def chay(plan, index_loader=None):
     """Entry point mirroring dem_serial_service.chay: plan -> {chat_text, rows, result}.
 
-    plan = {"filters": {"factoryCode"}, "args": {...}, "text": ..., "locale": ...}.
-    Node identification: args["node_code"] when given, otherwise an exact node
-    code token in the text, resolved against the warehouse KG index of the
-    factory (FAC01 / DJVN1 stay separate even when a code exists in both).
-    Raises ScanClarify when the period or the node cannot be pinned down.
+    plan = {"filters": {"factoryCode"}, "args": {...}, "khung": {...}, "locale": ...}.
+    Node identification, in order: args["node_code"] / args["equipment"],
+    then the first khung.doi_tuong item of station / machine kind (the
+    kind is read from ontology khung.doi_tuong_loai, never hard-coded).
+    The period comes from args / khung.thoi_gian (_period_from_args).
+    The question wording is never read, so the same ticket always
+    resolves the same way. Raises ScanClarify when the period or the
+    node cannot be pinned down.
     """
     filters = plan.get("filters") or {}
     factory = str(filters.get("factoryCode") or "").strip().upper()
     args = plan.get("args") or {}
-    text = str(plan.get("text") or "")
     locale = plan.get("locale") or "vi"
-    t0, t1 = _period_from_args(args, text)
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    t0, t1 = _period_from_args(args, khung)
     if index_loader is None:
         index_loader = dw_reader.kg_index
     try:
         index = await _call(index_loader, factory)
     except dw_reader.DwUnavailable:
         raise ScanClarify("warehouse_unavailable")
-    code = str(args.get("node_code") or "").strip()
+    code = _ticket_node_code(args)
     # E46/E47/E50: node resolution goes through the shared KG resolver only.
     from app.planner import kg_station_resolver as _kg
     _lang_sc = _lang(locale)
     _wanted = _NODE_TYPE_MAP.get(str(args.get("node_type") or "").strip())
-    _res = _kg.resolve(index, text, node_code=code or None,
-                       line_code=str(args.get("line") or "").strip() or None,
-                       only_machine=(_wanted == "equipment_id"))
+    _line = str(args.get("line") or "").strip() or None
+    if code:
+        _res = _kg.resolve(index, "", node_code=code, line_code=_line,
+                           only_machine=(_wanted == "equipment_id"))
+    else:
+        _phrase, _only_machine = _frame_node(plan)
+        if _phrase is None:
+            raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+        _res = _kg.resolve(index, _phrase, line_code=_line, only_machine=_only_machine)
     if _res["status"] == "suggest":
         raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
                                                          suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))

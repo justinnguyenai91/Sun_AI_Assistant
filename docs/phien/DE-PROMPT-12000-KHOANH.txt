@@ -1,0 +1,8 @@
+KHOAN-PROMPT-12000-KHOANH (M4) — KHOANH 0$, CHI DOC (phuc vu DUYET PROMPT gop dot 10). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + de nay). Them docs/phien/p12k/prompt_spec.yaml.{M1,M2,M3,M4,BASE}, tools.yaml.*, ontology.yaml.*, prompt_build.py.* (ban 4 lan + BASE).
+BOI CANH: test_g2_kind_by_context P_prompt_under_12000 va test_1b_ask_back_unclear HONG vi prompt 12452 ky tu (nguong 12000/12450) tren M4; cac lan khac co the khac.
+CAU HOI: 1) Do do dai prompt select (cach test do) cho tung ban lan + BASE (dung file p12k/ thay vao ws tam, khoi phuc). Bang: lan | chars | khoi nao dong gop (core rules / tools desc / examples / ontology) | delta so BASE. 2) Lan/goi nao day vuot nguong (git log -S tren M4, ten goi). 3) Neu gop ca 4 lan (ban doan theo KHOANH GOP10: prompt_build M3, tools.yaml nen M2 + man_hinh M3/M4) -> uoc chars. 4) De xuat: bot o dau (trung lap, mo ta tool dai) hay nang nguong (luat GS nao dat 12000) — chi de xuat, KHONG sua prompt.
+FILE SO HUU: khong. XONG.txt <= 4000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

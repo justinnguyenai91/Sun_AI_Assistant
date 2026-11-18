@@ -1,0 +1,13 @@
+KHOAN-32R-DO-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP sau AP HAM-CHET-V4b + de nay).
+BOI CANH: test_32r_acceptance HONG 32/126 tren moi cay (goc = patch qua cac vong HAM-CHET); GS-QUYET-0411.md ghi 'do san' tu lau, chua ai phan loai tung ca. Day la bo chap nhan cua chu SP: KHONG doi ky vong, chi phan loai.
+CAU HOI:
+1) Chay test_32r_acceptance tren goc (stub groq_keys has_keys=False ngoai cay). Liet ke 32 ca SAI: ma ca | cau | ky vong | thuc te | nguyen nhan ngan.
+2) Phan loai: (L) can LLM/khoa that (stub lam sai — khong phai loi san pham); (H) ham/nhanh da xoa co duyet (HAM-CHET, ghi GS ma + commit); (B) san pham hong that (file:dong, nhom loi chung); (D) khong du bang chung -> CAN-S2. Dem moi loai.
+3) Voi B: gom thanh nhom theo nguyen nhan chung; moi nhom: huong sua theo nguon chung (khong regex/bang moi trong .py), FILE SO HUU du kien (ca file), chong file voi M4 V3A (app.py, dinh_tuyen.py, chi_ra_top.py) va M2 (doc).
+4) Neu co ca ky vong mau thuan luat GS da duyet: trich nguyen van luat + ca -> CAN-S2 (S2 trinh chu SP/GS, KHONG tu doi).
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 6000 ky tu: bang, dem loai, nhom B, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

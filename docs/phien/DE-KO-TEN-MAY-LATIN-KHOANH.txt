@@ -1,0 +1,19 @@
+KHOAN-KO-TEN-MAY-LATIN-KHOANH (M4) — vong KHOANH chi doc, 0$. GS E425 (hang A). Mot nhom (E84): cau tieng Han co ten may/tram Latin dinh tieu tu Han ('Solder Printer를 통과한 시리얼 몇 개야') mat doi_tuong khoi phieu -> Sun hoi lai may du nguoi dung da noi ten.
+GOC: cay AP M4-B ab7025cb (= cay dot 10 cho phan bo chon) + de nay, tren muse/M4-TICHHOP (S2 ghi commit luc giao).
+SU KIEN (DO C4 s2-m4-c4-do-1711, ab7025cb, S2 doc 17/11):
+- 6/6 luot ko ('Solder Printer를 통과한 시리얼 몇 개야' x3, 'Camera Tester 2를 통과한 시리얼 몇 개야' x3): JSON LLM tho CO ghi doi_tuong [{"loai":"tram","nguyen_van":"Solder Printer"}] / "Camera Tester 2"; phieu cuoi doi_tuong [] + missing ['may'].
+- Cau vi/en cung mau ('Đếm số serial đi qua máy Air Leak Tester 1', 'How many serials passed through Camera Tester 1'): 12/12 giu doi_tuong.
+- Nghi (CHUA chung minh): tool_selector._drop_fabricated_ticket_spans (E296, :3185) — span duoc coi la "da noi" khi token chuan hoa (ten_goi_map.chuan) la mot day lien tiep trong token cau; token cau 'printer를' khac 'printer' -> span bi bo nhu bia. Co the con lop khac (chuan hoa ten, khop catalog, missing may).
+VIEC (chi doc + chay ham thuan offline, KHONG sua code san pham):
+1) Theo tung lop tu JSON LLM -> phieu cuoi (parse ve -> chuan hoa -> _drop_fabricated_ticket_spans -> cac buoc sau co dung doi_tuong / missing): lop nao lam mat doi_tuong; bang chung file:dong + input/output thuc cua ham voi 2 cau tren (goi ham thuan, LLM gia tra dung JSON tho o tren).
+2) Pham vi: liet ke cac dang cung loai bi anh huong (tieu tu Han khac: 을/를/이/가/은/는/에서/의/에/로/까지; ten Latin nhieu tu / co so 'EOLE 1에서'; ten Han thuan; tieng Viet/Anh dinh dau cau) — chay ham offline, bang dat/mat. Xem them span thoi gian/nha may co bi cung loi (vd '9시30분까지' da co ngoai le KHUNG-GIO-CAP-V3).
+3) De xuat sua CO SO (2 phuong an, so sanh): sua o lop tach token / chuan hoa (vd ranh gioi chu viet Latin|Hangul la ranh gioi token trong ten_goi_map.chuan) hay o phep so span; KHONG regex cau tho, KHONG danh sach tieu tu cung neu co cach theo cau truc; neu bat buoc dung danh sach -> neu ro vi sao va pham vi. Moi phuong an: file:dong se sua, bo test se doi, rui ro bia doi_tuong (E296 van phai bo span cau khong noi: vd 'Solder' khi cau noi 'Solder Printer 2', ten may khac cau).
+4) E371: grep test_32r*/CT-*/fixture_duyet + tests/*e296* *drop_fabricated* *khung_gio_cap* cac cau ko co ten Latin: ca nao dang ky vong span bi bo / giu -> bang.
+KET QUA (XONG.txt): bang lop (file:dong, vao/ra), bang pham vi, 2 phuong an + khuyen nghi, de vong sua (FILE SO HUU du kien, test moi + dot bien du kien, DO du kien: 6 cau ko + canary vi/en x3), grep E371.
+KHONG: sua bat ky file .py / yaml / prompt; goi LLM / DO / MES / DB; them thu vien; AP_PATCH (vong nay khong co patch).
+CHI PHI (E372): 0$.
+FILE SO HUU: khong (chi doc). Viet tam trong ws Muse; test thu de lai trong outbox lam bang chung, khong vao repo.
+Code thu + chu thich tieng Anh (luat 10); cau ko trong .py dung \u escape (BAI 59).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2, khong muon quyen user khac.
+PHIEU CAU NOI: vong nay khong gui phieu DO/AP.
+GS E426: DUYET (chi doc 0$, 0 chong). XONG them: (a) pham vi ngoai doi_tuong — line / vat tu / ma Latin dinh tieu tu Han (vd 'CA01라인', 'PRC07에서', ma vat tu), va vi/en co bi khong (ten dinh dau cau, ten co gach noi); (b) moi phuong an sua phai giu E296: ten KHONG co trong cau van bi bo — kem ca dot bien bia ten (LLM ghi ten may khac / ten dai hon cau) phai van bi bo.

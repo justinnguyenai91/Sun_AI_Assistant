@@ -1,0 +1,8 @@
+KHOAN-HAM-CHET-V4-KHOANH (M3) — KHOANH 0$, CHI DOC + DO TAM (GS E489/E516). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 + AP V1, V2 cua ban, G2-M2-DO, TRAN-KHOI, G12 + de nay).
+BOI CANH: V1, V2 da AP. Dang chay song song: M4 HAM-CHET-V3A (app.py capability/oos/_thay_tham_chieu, chi_ra_top, dinh_tuyen hoi_so/hoi_thong_tin), M2 HAM-CHET-V3B (khung_vat_ngay + run_all). V4 (_chi_kho + chua_co_cong_cu) se SUA sau khi V3A AP (cung app.py/dinh_tuyen).
+CAU HOI: 1) Do lai tren goc nay V4 cua ke hoach: app _chi_kho (luon False?) + chu_de_chi_kho + tham so + nhanh E3 _dinh_tuyen_du_phong; dt nhanh E3 + BANG E3; dr.chua_co_cong_cu (method + wrapper) + chu_de_chi_kho — file:dong, caller that (grep ten, chuoi, getattr, import dong). Chung minh _chi_kho LUON False (moi duong gan). 2) Test ghim truc tiep (test_b65_4d:~391-413 DR.chua_co_cong_cu, test_b70a_tester3 ...) + test di qua nhanh E3. 3) Chong file voi V3A cua M4: liet ke vung dong app.py/dinh_tuyen V4 cham, co trung ham/khoi voi V3A khong. 4) Danh sach vong SUA V4 (<=6 file), FILE SO HUU, guard, dot bien du kien. 5) _TACH_CHIEU_KO_RE, _NHA_MAY_KHAC_RE (0 caller, tu V2 CAN-S2) — xep vao V4 hay vong nao.
+FILE SO HUU: khong. XONG.txt <= 5000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

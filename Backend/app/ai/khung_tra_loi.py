@@ -453,6 +453,65 @@ def cau_man_hinh_ly_do(fields, screen, params, locale):
     return cau("screen_why", locale, fields=fields, screen=screen, params=params)
 
 
+# ---------------------------------------------------------------- KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: viewable-screen list (layer C)
+# The app.py danh_sach_man_hinh branch calls these builders with the
+# structured result of screen_service.list_viewable_screens /
+# check_one_screen. Every user-facing sentence lives in _CAU below (vi/en/ko
+# triples in this file, following the pattern of the other _CAU entries);
+# the builders only pick the sentence and fill it with data values (screen
+# name/code, role path). Menu names come from menu_en as-is; a missing
+# menu_en shows the code plus the role path, never an invented name.
+
+def dong_bang_man_hinh_duoc_xem(entries, locale):
+    """List text for viewable screens: lead sentence, grouped Name (CODE) lines.
+
+    Entries are already sorted by (group, name, code). A group header is the
+    group's first menu segment; an entry without a name shows CODE (role path).
+    """
+    lines = [cau("danh_sach_man_hinh", locale)]
+    group = None
+    for e in (entries or []):
+        if not isinstance(e, dict):
+            continue
+        g = str(e.get("group") or "").strip()
+        if g != group:
+            group = g
+            if g:
+                lines.append(g + ":")
+        name = str(e.get("name") or "").strip()
+        code = str(e.get("code") or "").strip()
+        path = str(e.get("role_path") or "").strip()
+        if name:
+            lines.append("%s (%s)" % (name, code))
+        elif path:
+            lines.append("%s (%s)" % (code, path))
+        else:
+            lines.append(code)
+    return "\n".join(lines)
+
+
+def cau_man_hinh_duoc_xem_chan(reason, locale):
+    """Fixed sentence when the screen list could not be retrieved."""
+    return cau("danh_sach_man_hinh_loi", locale)
+
+
+def cau_man_hinh_duoc_xem_rong(locale):
+    """Fixed sentence when the role grants no viewable screen."""
+    return cau("danh_sach_man_hinh_rong", locale)
+
+
+def cau_man_hinh_duoc_xem_quyen(screen, allowed, locale):
+    """Yes/no sentence for one screen; screen is 'Name (CODE)' or a code."""
+    if allowed:
+        return cau("man_hinh_duoc_xem", locale, screen=screen)
+    return cau("man_hinh_khong_duoc_xem", locale, screen=screen)
+
+
+def cau_man_hinh_duoc_xem_khong_ro(screen, locale):
+    """Fixed sentence when the named screen is not in the catalog."""
+    return cau("man_hinh_khong_co", locale, screen=screen)
+
+
 # ---------------------------------------------------------------- BAI 56: MOT noi dung cau cho nguoi dung, du vi/en/ko
 # BAI 49 moi gom cau tra loi KHONG qua LLM ve hai noi; con lai app.py / chan_so / response_blocks / nguong_gia_dinh
 # van tu chon cau theo `is_vi` (ko lui im lang ve tieng Anh) va cau loi MES viet tay trung CAU_THEO_MA. Tu nay:
@@ -549,6 +608,26 @@ _CAU: Dict[str, tuple] = {
     "screen_source": _cau_chung("screen_source"),
     "screen_source_no_period": _cau_chung("screen_source_no_period"),
     "screen_why": _cau_chung("screen_why"),
+    # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: viewable-screen list answers (layer C).
+    # Korean is written with \u escapes (no literal Hangul in this file).
+    "danh_sach_man_hinh": ("Bạn được xem các màn hình sau:",
+                           "You can view the following screens:",
+                           "\ub2e4\uc74c \ud654\uba74\uc744 \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4:"),
+    "danh_sach_man_hinh_rong": ("Bạn chưa được cấp quyền xem màn hình nào.",
+                                "You have not been granted permission to view any screen.",
+                                "\ubcfc \uc218 \uc788\ub3c4\ub85d \ud5c8\uc6a9\ub41c \ud654\uba74\uc774 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "danh_sach_man_hinh_loi": ("Không lấy được danh sách màn hình.",
+                              "The screen list could not be retrieved.",
+                              "\ud654\uba74 \ubaa9\ub85d\uc744 \uac00\uc838\uc62c \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_duoc_xem": ("Bạn được xem màn hình %(screen)s.",
+                          "You can view screen %(screen)s.",
+                          "%(screen)s \ud654\uba74\uc744 \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_khong_duoc_xem": ("Bạn không được xem màn hình %(screen)s.",
+                                "You cannot view screen %(screen)s.",
+                                "%(screen)s \ud654\uba74\uc744 \ubcfc \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
+    "man_hinh_khong_co": ("Không tìm thấy màn hình %(screen)s trong danh mục.",
+                          "Screen %(screen)s was not found in the catalog.",
+                          "\uce74\ud0c8\ub85c\uadf8\uc5d0\uc11c %(screen)s \ud654\uba74\uc744 \ucc3e\uc744 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
@@ -594,6 +673,10 @@ _CAU: Dict[str, tuple] = {
     "dm_no_lines": _cau_chung("dm_no_lines"),
     "dm_warehouse_unavailable": _cau_chung("dm_warehouse_unavailable"),
     "dm_missing_factory": _cau_chung("dm_missing_factory"),
+    # E312: frameless danh_muc plan naming no ticket object asks back (one code).
+    "dm_missing_object": ("B\u1ea1n cho m\u00ecnh bi\u1ebft t\u00ean tr\u1ea1m, line hay m\u00e1y c\u1ea7n h\u1ecfi nh\u00e9.",
+                          "Please tell me the name of the station, line or machine you want to ask about.",
+                          "\uc54c\uc544\ubcf4\uace0 \uc2f6\uc740 \uc2a4\ud14c\uc774\uc158, \ub77c\uc778 \ub610\ub294 \uc124\ube44\uc758 \uc774\ub984\uc744 \uc54c\ub824 \uc8fc\uc138\uc694."),
     "dm_station_noline": _cau_chung("dm_station_noline"),
     "dm_machine_nostation": _cau_chung("dm_machine_nostation"),
     "dm_process_empty": _cau_chung("dm_process_empty"),
@@ -928,7 +1011,7 @@ _CAU: Dict[str, tuple] = {
     "hoi_ky_khoang_la": ("Khoảng thời gian chưa rõ ở một đầu — bạn ghi rõ cả hai đầu giúp mình nhé, ví dụ từ tháng 8 đến tháng 9/2026.",
                          "One end of the range is unclear — please name both ends, e.g. from August to September 2026.",
                          "기간의 한쪽 끝이 불분명합니다 — 2026년 8월부터 9월까지처럼 양쪽 끝을 적어 주세요."),
-    # ---- ngoai pham vi (app._OUT_OF_SCOPE_RULES khoa theo ma luat)
+    # ---- out of scope (oos_* replies keyed by rule code; app._OUT_OF_SCOPE_RULES was removed in HAM-CHET V3A, GS E516)
     "oos_hr_data": ("Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
                     "Sun has no HR data (salary, attendance, leave); the MES does not expose it.",
                     "Sun에는 인사 데이터(급여, 근태, 휴가)가 없습니다 — MES가 이 부분을 제공하지 않습니다."),
@@ -1066,6 +1149,10 @@ _CAU: Dict[str, tuple] = {
         "Không đọc được kho dữ liệu lúc này nên chưa truy vết được.",
         "The data warehouse could not be read right now, so no trace.",
         "지금은 데이터 웨어하우스를 읽을 수 없어 추적하지 못했습니다."),
+    "tv_kho_cham": (
+        "Kho dữ liệu phản hồi chậm nên chưa truy vết được. Bạn thử lại sau nhé.",
+        "The data warehouse is responding slowly, so the trace could not be run yet. Please try again later.",
+        "\ub370\uc774\ud130 \uc6e8\uc5b4\ud558\uc6b0\uc2a4\uac00 \ub290\ub9ac\uac8c \uc751\ub2f5\ud558\uace0 \uc788\uc5b4 \ucd94\uc801\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4. \ub098\uc911\uc5d0 \ub2e4\uc2dc \uc2dc\ub3c4\ud574 \uc8fc\uc138\uc694."),
     "tv_ket_qua_la": (
         "Kết quả truy vết từ kho không đọc được.",
         "The warehouse trace result was unreadable.",
@@ -1112,6 +1199,10 @@ _CAU: Dict[str, tuple] = {
     "tvs_not_found_both": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở nhà máy %(factories)s.",
                    "No scan of serial '%(serial)s' was found at factories %(factories)s.",
                    "%(factories)s 공장에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+
+    "tvs_nha_may_chua_kiem": ("Nhà máy %(factories)s chưa kiểm được lúc này nên kết quả trên chỉ gồm nhà máy đã kiểm được.",
+                    "Factory %(factories)s could not be checked yet, so the result above only covers the factory that was checked.",
+                    "%(factories)s \uacf5\uc7a5\uc740 \uc544\uc9c1 \ud655\uc778\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4. \uc704 \uacb0\uacfc\ub294 \ud655\uc778\ub41c \uacf5\uc7a5\uc758 \uacb0\uacfc\ub9cc \ud3ec\ud568\ud569\ub2c8\ub2e4."),
 
     # ---- KHOAN-76 V4 (7.6): serials of the same lot (tvl_*, own block) ----
     "tvl_title": ("Các serial cùng lô với **%(serial)s** — lô %(lot)s · mã hàng %(model)s · %(factory)s:",
@@ -1748,6 +1839,9 @@ _CAU: Dict[str, tuple] = {
     "sup_ton_chot": ("Tồn kho tháng %(m)s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %(s)s đến %(e)s (giờ VN); tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho %(code)s (MES production), bản sao %(snap)s.",
                      "Stock for %(m)s is the period-closing figure (closing_qty) of the closed inventory period, %(s)s to %(e)s (Vietnam time); split by unit, warehouse / line / supplier not added together. Source: data warehouse %(code)s (MES production), copy of %(snap)s.",
                      "%(m)s 재고는 마감된 재고 기간 %(s)s부터 %(e)s까지(베트남 시간)의 기간 마감 수치(closing_qty)입니다. 단위별로 나누며 창고 / line / 공급업체 간에는 합산하지 않습니다. 출처: 데이터 웨어하우스 %(code)s (MES production), %(snap)s 사본."),
+    "sup_ton_thang_mac_dinh": ("Tồn kho tháng %(m)s là tháng hiện tại, tính đến hôm nay — kỳ đang mở, số còn thay đổi tới khi đóng kỳ. Nguồn: API MES, gộp theo vật tư.",
+                     "Stock for %(m)s is the current month, as of today — the period is still open, so figures may change until it closes. Source: MES API, grouped by material.",
+                     "%(m)s월 재고는 현재 월 기준이며 오늘까지의 수치입니다 — 기간이 아직 마감되지 않아 마감될 때까지 수치가 바뀔 수 있습니다. 출처: MES API, 자재별 합산."),
     "sup_nxt_kho": ("Nhập/xuất/tồn tháng %(m)s theo kỳ kho đã đóng, từ %(s)s đến %(e)s (giờ VN); Tồn cuối kỳ là tồn chốt (closingQty), gộp theo vật tư.%(gap)s Nguồn: kho %(code)s (MES production), bản sao %(snap)s.",
                     "Stock in/out for %(m)s by the closed inventory period, %(s)s to %(e)s (Vietnam time); ending stock is the closing figure (closingQty), grouped by material.%(gap)s Source: data warehouse %(code)s (MES production), copy of %(snap)s.",
                     "%(m)s 입고/출고/재고를 마감된 재고 기간 %(s)s부터 %(e)s까지(베트남 시간) 기준으로 표시합니다. 기말 재고는 마감 수치(closingQty)이며 자재별로 합산했습니다.%(gap)s 출처: 데이터 웨어하우스 %(code)s (MES production), %(snap)s 사본."),

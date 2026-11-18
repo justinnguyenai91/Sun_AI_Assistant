@@ -1,0 +1,17 @@
+KHOAN-DOI-TUONG-KHO-SUA (M1) — vong SUA sau KHOANH (XONG: /srv/muse/outbox/KHOAN-DOI-TUONG-KHO-HOI-LAI-KHOANH-V1/XONG.txt, muc 1-5). GS E484 DUYET phuong an (a). Mot nhom (E84). 0$ (S2 DO sau).
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP song + de nay). Doc lai so dong tren goc.
+LUAT DA CHOT (GS E484):
+ - doi_tuong CHI LA TU LOAI (luat cum chung E136: hieu_cau._is_generic_object True) VA cong_cu cua phieu KHONG requires_one loai do (tools.yaml requires_one) -> bo doi_tuong, GIU cong_cu, chay ca nha may; cau tra loi NEU pham vi (vd 'toan bo kho TMS' / 'all stock at TMS' / ko tuong duong).
+ - cong_cu CO requires_one loai do (vd dem_serial + may/tram) -> hoi lai DUNG loai (missing [may] ...), KHONG 'topic'.
+ - Day la chuan hoa gia tri phieu theo danh muc (khong doc cau tho) — hop "Mot bo nao". Khong cham luat E136 trong hieu_cau.py (cum M4 dang giu).
+VIEC:
+1) tool_selector._validate (nhanh clarify ~:1416-1504 tren cay e779c5a6): khi phieu bi E136 viet lai (missing [doi_tuong], doi_tuong la tu loai) va cong_cu da ro: (a) cong_cu khong requires_one loai do -> plan data cua cong_cu do, bo doi_tuong, gan dau hieu pham vi toan nha may cho cau tra loi; (b) co requires_one -> clarify missing [<loai requires_one>]. Doc danh muc requires_one tu tools.yaml (registry san co), KHONG danh sach cung trong code.
+2) Cau neu pham vi: dung co che SAN CO de noi pham vi/nha may trong cau tra loi (tim: khung_tra_loi / ghi chu pham vi / ten nha may trong tieu de) — ghi file:dong. Neu khong co co che nao ma khong sua file ngoai so huu -> DUNG, CAN-S2 (khong tu them file).
+3) Moi nhanh: log 1 dong (khong in cau that).
+TEST: Backend/tests/test_dem1_generic_object.py — THEM ca, KHONG doi ky vong cu: ton_kho + doi_tuong [{kho,'kho'}] -> data/ton_kho, khong doi_tuong, co dau hieu pham vi; san_luong + [{line,'line'}] -> data; dem_serial + [{tram,'tram'}] -> clarify missing [may] (hoac loai requires_one dung), khong 'topic'; doi_tuong co ma that (vd may 'TMS-022-0001') -> giu nhu cu; vi/en/ko cho tu loai. 0 LLM/MES/DB (phieu tay qua duong song select()/goi_tool_select nhu probe2_select.py cua KHOANH).
+DOT BIEN (ghi so do): bo nhanh (a) -> ca ton_kho DO; (b) tra 'topic' -> ca dem_serial DO; ap (a) cho cong_cu requires_one -> ca dem_serial DO; danh sach requires_one viet cung bi bo qua tools.yaml -> ca doi tools.yaml tam trong test DO.
+GUARD (goc vs patch, .venv neu co): test_dem1_generic_object, test_ticket_args, test_ticket_adapter, test_hieu_cau*, test_dinh_tuyen_chung, test_select_schema*, test_b65_4c, test_b65_4d, test_reconcile, test_latest_day_with_data, test_bo_doc_gio_hoi_sau, test_man_hinh_duoc_xem, test_b93*, test_e138c0*, test_multi_metric*.
+FILE SO HUU (ca file, GS E475): Backend/app/planner/tool_selector.py, test_dem1_generic_object.py, run_all.py (neu can). KHONG hieu_cau.py, ticket_adapter.py, ontology.yaml, tools.yaml, kieu_thoi_gian.py, ticket_schema.py, prompt_build.py (cum M4), dem_serial_service.py, app.py, khung_tra_loi.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: file:dong; ca moi goc HONG -> patch DAT; dot bien; guard; CAN-S2. S2 DO (ca v_tct_v5nam + ca tram).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

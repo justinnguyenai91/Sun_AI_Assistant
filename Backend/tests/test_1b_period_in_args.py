@@ -37,7 +37,7 @@ def frame(thoi_gian, cum=None):
         khung["thoi_gian"] = thoi_gian
     if cum:
         khung["cum_ky_nguyen_van"] = cum
-    return {"kind": "data", "tool": "loi", "args": {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "tháng 8"}, "top_n": 5},
+    return {"kind": "data", "tool": "loi", "args": {"thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "tháng 8", "thang_nguyen_van": "tháng 8"}, "top_n": 5},
             "khung": khung}
 
 

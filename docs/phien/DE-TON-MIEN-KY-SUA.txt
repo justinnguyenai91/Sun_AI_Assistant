@@ -1,0 +1,20 @@
+KHOAN-TON-MIEN-KY-SUA (M1) — vong SUA, hang A (Q17 + GS E439 M1 (a)), tiep KHOAN-TON-HIEN-TAI-KHOANH-V1 (XONG-BO DAT 17/11). Mot nhom (E84).
+GOC: muse/M1-TICHHOP + probe vong khoanh (Backend/tests/probe_ton_hien_tai.py) + de nay.
+LUAT (kho-du-lieu-MES Q17, Q18 dong cuoi): TON khong neu ky -> ton HIEN TAI, khong hoi lai ky, chu tra loi ghi "tinh den HH:MM" (gio server luc tra loi, gio_vn.bay_gio — khong tu LLM). GS E439: mien ky TON tai multi_metric.plan_metrics bang CO ENTITY KHONG-CAN-KY, MOT NGUON trong ontology; KHONG them cong moi o app.py.
+SU KIEN (vong khoanh, S2 chay lai khop):
+- Hoi lai that: app.py:5934 nhanh clarify cua multi_metric; multi_metric.py:360-375 plan_metrics -> period None -> clarify no_period.
+- app.py:533 _PERIOD_OPTIONAL_ENTITIES = {inbound_delivery, maintenance_schedule, inspection_report, inventory} — danh sach dang nam trong code, dung o _needs_period_question (app.py:1410).
+- dong_khung (khung_tra_loi.py:102-137) da co nhanh khong from/to "hien tai luc HH:MM ngay dd/mm" / "current, as of HH:MM on dd/mm" / ko — chua bao gio chay trong probe.
+- supply_service.execute (:971-975) thieu from -> thang hien tai; 3 bao cao chi nhan month.
+VIEC:
+1) Dua danh sach entity khong-can-ky vao ontology.yaml (MOT khoa moi, ten tieng Anh, vd period_optional: true tren entity hoac mot danh sach). app.py:533 doc tu nguon do (chi doi dong dinh nghia, KHONG them nhanh moi). multi_metric.plan_metrics: khi khong co ky va MOI run deu thuoc entity khong-can-ky -> KHONG clarify no_period; run khong ky di tiep (ky de trong de handler tu mac dinh). Run co entity CAN ky van no_period nhu cu; mixed_periods giu nguyen.
+2) Cau TON khong ky phai ra du lieu ton hien tai + dong khung "tinh den HH:MM" (vi/en/ko) — neu dong_khung nhanh khong from/to khong duoc goi vi filters co from/to mac dinh thi sua o lop dung (chi ra trong XONG), khong lay gio tu LLM.
+3) KHONG dong: ton CO ky doc duoc (thang 10, hom qua, October 2026, 10월) giu nguyen tham so + khung cu; san luong khong ky VAN hoi ky; cau theo sau sau ton khong ky -> khong hoi, thang hien tai.
+TEST: Backend/tests/test_ton_mien_ky.py (moi, dang ky run_all): ca vi/en/ko x (kho/line/NCC/ma/theo sau) + doi chung (ton co ky, san luong khong ky, multi-metric ton + san luong khong ky -> van hoi ky vi co entity can ky). Dot bien bat buoc: (a) bo inventory khoi nguon ontology -> ton khong ky hoi lai; (b) plan_metrics mien cho MOI entity -> san luong khong ky het hoi (phai DO); (c) bo dong khung tinh den -> DO; (d) gio lay tu chuoi co dinh thay vi gio_vn -> DO. Chay lai probe_ton_hien_tai.py: ghi bang truoc/sau.
+GUARD (goc vs patch, .venv): test_b65_5_khung_tang1, test_frame_metric_unknown, test_kiem_khung_thoi_gian_chap_nhan, test_thoi_gian_chung, test_thoi_gian_chung_tester, test_32r_a_v2, test_32r_b_v3, cac test multi_metric* va test co 'multi_metric' / '_needs_period_question' (grep), test_b93*, test_e138c0*. Bang g/a tung bo; do san ghi ro, dong SAI giong het.
+FILE SO HUU: Backend/app/planner/multi_metric.py, Backend/app/config/ontology.yaml (chi khoa moi), Backend/app/app.py (CHI dong 533), Backend/tests/test_ton_mien_ky.py, Backend/tests/run_all.py (1 dong dang ky). Giao nhau: M2 time_expressions*, M3 node_resolver.py, M4 hieu_cau.py -> 0 file chung.
+KHONG: sua prompt / time_expressions / hieu_cau / supply_service; goi LLM/MES/DB that; them thu vien; Hangul literal trong .py (\u escape — BAI 59).
+CHI PHI: 0$ (DO LLM that do S2 gui sau).
+Code + chu thich tieng Anh (luat 10).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+XONG.txt: diff tom tat, bang probe truoc/sau, test moi goc DO -> patch XANH, dot bien bat, bang guard, CAN-S2.

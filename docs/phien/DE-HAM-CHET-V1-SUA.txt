@@ -1,0 +1,16 @@
+KHOAN-HAM-CHET-V1-SUA (M3) — vong SUA 0$ (GS E516; ke hoach KHOAN-HAM-CHET-KE-HOACH-KHOANH-V1 cua ban, buoc V1). Mot nhom (E84). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= cay GOP DOT 10 M1..M4 + cat prompt E514 + de nay). So dong trong ke hoach la cua goc cu 499a02d7 — do lai tren goc nay truoc khi xoa.
+VIEC (chi V1 — ts=app/planner/tool_selector.py, dr=app/planner/domain_registry.py, dt=app/planner/dinh_tuyen.py):
+- ts: _log_so_sanh_thoi_gian; _names_data + _khac_ngu_canh; bang_cu_thieu + _chi_so_co_trong_bang + chinh_theo_bang_cu + chenh_ky_can_truy_van + _cot_ky + _plan_truy_van_lai; ep_doi_chieu + _ep_doi_chieu + _plan_chieu_moi + ep_khoi_chat + _ep_khoi_chat.
+- dr: parse_chieu_hoi.
+- dt: BANG_UU_TIEN bo dong E1/E4/E5 cu tro ham da xoa; sua dong E2 + tieu de cho dung ham song (E4 = route_plan_by_prior_table, E5 = route_chat_by_ticket).
+- GIU: hoi_muc_doi, _ten_nha_may_trong, _so_thang, kiem_khung_thoi_gian (GS (G), test_32r [CHU-SP]), dr.chua_co_cong_cu + chu_de_chi_kho (V2/V4 sau), dem_serial_plan/scan_count_plan (V2), crt/app/kvn (V3).
+- TRUOC KHI XOA moi ham: grep caller toan Backend/app (ke ca import dong, getattr, chuoi ten). Con caller song -> GIU, ghi CAN-S2.
+TEST: test ghim TRUC TIEP ham da xoa -> xoa dung ca do (khong xoa ca file tru khi ca file chi ghim ham xoa), comment 'HAM-CHET V1 (GS E516): <ham> removed, no production caller'. Test di qua duong song khong doi. KHONG dong test_32r*, acceptance_70, test_70, CT-*, fixture_duyet ([CHU-SP]) — neu ghim ham xoa -> DUNG, CAN-S2.
+GUARD (goc vs patch, ghi so tung bo): test_dinh_tuyen_chung, test_reconcile, test_b65_4c, test_b65_4d, test_b65_4e, test_e4_phieu, test_e5_phieu, test_n9_registry_cold, test_hieu_cau_thoi_gian, test_1b56_one_brain_busy, test_select_schema, test_pr_tool_contracts, test_pr_prompt_build, test_g2_kind_by_context, test_32r_acceptance (phai GIONG HET). Van tay prompt truoc = sau (xoa ham khong doi prompt).
+DOT BIEN: goi lai 1 ham da xoa tu app.py tam -> NameError/AttributeError bi bat o it nhat 1 bo; hoan nguyen.
+FILE SO HUU (ca file): tool_selector.py, domain_registry.py, dinh_tuyen.py, run_all.py va cac test ghim truc tiep ham V1 (liet ke trong XONG). KHONG: app.py, chi_ra_top.py, khung_vat_ngay.py, hieu_cau.py, yaml, prompt_*. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: bang ham xoa (ten | dong | caller kiem | test doi); guard truoc/sau; dot bien; van tay; CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

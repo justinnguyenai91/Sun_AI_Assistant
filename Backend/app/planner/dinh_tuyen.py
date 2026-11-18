@@ -14,14 +14,17 @@ Ham thuan: khong I/O, khong goi LLM, khong nem loi.
 """
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import Any, Callable, Dict, Optional
 
 TUYEN = ("data", "about_result", "chat")
 
-# Thu tu uu tien: R0 chay truoc LLM (trong tool_selector.select / app.py), E1 ngay sau
-# select, E2 trong select, E3 trong dinh_tuyen. Ngoai cac muc nay, quyet dinh cua bo chon la cuoi cung.
+# Priority order: R0 runs before the LLM (in tool_selector.select / app.py), E2 inside
+# select, E4/E5 by ticket right after select (route_plan_by_prior_table /
+# route_chat_by_ticket). Outside these rows, the selector's
+# decision is final. HAM-CHET V1 (GS E516): the old E1 row (ep_doi_chieu) was
+# removed; it pointed at a function with no production caller.
+# HAM-CHET V4a (GS E516): the E3 row was removed with the dinh_tuyen E3 gate,
+# no production caller.
 BANG_UU_TIEN = (
     {
         "ma": "R0",
@@ -33,97 +36,57 @@ BANG_UU_TIEN = (
                     "bi thay oan / nhan dien do moi lot) thuoc R0 is_freshness_question, sua regex o B65-5",
     },
     {
-        "ma": "E1",
-        "ten": "ep_doi_chieu",
-        "o_dau": "tool_selector.ep_doi_chieu, goi ngay sau select",
-        "ly_do": "'theo model thi sao?' bi LLM xep about_result / chat -> phai truy van theo chieu moi "
-                 "(bang cu khong co chieu do)",
-        "viec_goc": "B53e3 (H07.4)",
-    },
-    {
         "ma": "E2",
-        "ten": "_names_data ha about_result",
-        "o_dau": "tool_selector.select, sau _validate",
-        "ly_do": "'Liet ke PO dang chay hom qua' bi xep about_result -> tra bang cu sai. B65-4 thu hep: chi ha "
-                 "khi cau neu thuc the khac last_entity hoac moc thoi gian (khac 'now') khac ky ngu canh",
-        "viec_goc": "G2 (PO hom qua); thu hep B65-4 (loi 13/10). Cung luat o duong du phong: "
-                    "app._dinh_tuyen_du_phong ha question_about_result ve data_query khi bang cu khong du (B65-4d ghi "
-                    "chu, khong doi hanh vi)",
-    },
-    {
-        "ma": "E3",
-        "ten": "chu de chi kho (luot quet)",
-        "o_dau": "dinh_tuyen: chon=chat + ngu_canh['chu_de_chi_kho'] (domain_registry.chu_de_chi_kho, app.py tinh)",
-        "ly_do": "khong cong cu API nao co luot quet -> bo chon tra chat la DU KIEN; khoi B10s2b2g phia sau "
-                 "(tra_kho / cau co dinh / hoi ky) can nhan cau nay -> giu duong cu (du phong), khong tra chat. "
-                 "Luot 2: cong tu khoa chay cho E3; cau co ky ro rang (T15) -> data du khong co tu khoa du lieu",
-        "viec_goc": "B10s2b2g (T05/T06)",
+        "ten": "about_result only with a table on screen",
+        "o_dau": "tool_selector.select, after _validate (1B-G2)",
+        "ly_do": "about_result with no table on screen is chat, not a comment on a result; "
+                 "a ticket naming a different factory / period / metric / dimension than the "
+                 "table is routed by E4/E5 below, by ticket fields only",
+        "viec_goc": "G2 / 1B-G2. HAM-CHET V1 (GS E516): the former _names_data demotion "
+                    "named here was already removed and has no production caller; the same "
+                    "fallback was removed with it (GS E525): no ticket -> the 1B.6 branch "
+                    "answers llm_busy / llm_unclear; no fallback -> tuyen None",
     },
     {
         "ma": "E4",
-        "ten": "bang cu co du khong",
-        "o_dau": "tool_selector.chinh_theo_bang_cu, goi ngay sau ep_doi_chieu (app.py doc cot bang cu)",
-        "ly_do": "about_result chi khi chieu / chi so / nha may / ky duoc hoi CO trong bang vua xem; thieu -> "
-                 "luong cu truy van lai (khong cho rewriter keo ve bang cu). Data + 'bang vua roi' ma bang du "
-                 "-> about_result. Cau tach chieu kem chi so ('ty le dat tung line') = xin bang moi -> truy van",
-        "viec_goc": "B65-4c (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3); B65-4d: thieu MOT chieu "
-                    "('chi tiet la loi gi?', ontology dimensions.*.dang_hoi) -> dung thang ke hoach data giu nha may / "
-                    "ky ngu canh (tool_selector._plan_chieu_moi), khong ve luong cu",
+        "ten": "route_plan_by_prior_table",
+        "o_dau": "tool_selector.route_plan_by_prior_table, called right after select (app.py passes the prior table columns / rows)",
+        "ly_do": "about_result only when the ticket's factory / period / metrics / dimensions are all "
+                 "answered by the table just viewed; a difference the ticket proves -> re-query "
+                 "(the rewriter never pulls the turn back to the prior table). Data + a ticket that "
+                 "only repeats the prior table -> about_result. The question text is never read here. "
+                 "A ticket splitting by a dimension plus a metric asks for a new table -> re-query",
+        "viec_goc": "B65-4c/4d/4e by question text (eval a2bc113: H11.2, H07.2, H08.2, DTH4.4, DTH2.3; "
+                    "H03.2 period delta); E4 by ticket (GS E509/E510). HAM-CHET V1 (GS E516): the "
+                    "text-based chinh_theo_bang_cu / _plan_chieu_moi named here before were removed, "
+                    "no production caller",
     },
     {
         "ma": "E5",
-        "ten": "ep_khoi_chat",
-        "o_dau": "tool_selector.ep_khoi_chat, goi ngay sau ep_doi_chieu (truoc E4)",
-        "ly_do": "bo chon noi chat, phien CO bang, ma cau nhac nha may khac (ten tu env + factory_registry), moc "
-                 "thoi gian khac ky bang, hoac loai du lieu / chi so khac kem dang hoi -> None = du phong (cong tu khoa "
-                 "cu). Cau nhac lai dung bang dang xem / xa giao giu chat",
-        "viec_goc": "B65-4d (H1859: 'thế còn TMS ?' bi hieu la Transportation Management System)",
+        "ten": "route_chat_by_ticket",
+        "o_dau": "tool_selector.route_chat_by_ticket, called right after E4 (app.py, only when kind==chat); "
+                 "a demotion lends tool_plan as None for the dinh_tuyen call only (restored right after), "
+                 "never tool_plan=None into the busy branch",
+        "ly_do": "the selector said chat, the session HAS a table, but the ticket names a different factory, "
+                 "a different period, or (only when khung.tham_chieu_cau_truoc is True) a metric / dimension "
+                 "the table does not hold -> the keyword backup runs instead of chat. A ticket that repeats "
+                 "the table / a greeting stays chat",
+        "viec_goc": "B65-4d (H1859: 'the con TMS ?' read as Transportation Management System); E5 by ticket "
+                     "(GS E509/E510)",
     },
 )
 
-# Cau hoi SO tren bang cu ("bao nhieu", "ty trong", "line nao nhat"). Khong khop = phan ung /
-# gop y / phan bien -> ghi log [GopY] (H44 phuong an tam b). Chi de ghi log, khong doi tuyen.
-_HOI_SO_RE = re.compile(
-    r"\b(bao\s*nhieu|may\s+(?:line|may|ca|dong|lan|phan|%)|ty\s*(?:le|trong)|phan\s*tram|tinh\b|tong\b|"
-    r"trung\s*binh|nhat\b|chiem|so\s*sanh|chenh|how\s+(?:many|much)|percent|ratio|share|total|average|"
-    r"sum\b|highest|lowest|most|least)|%|\d")
+# HAM-CHET V3A (GS E516): _HOI_SO_RE removed with hoi_so, no production caller.
+
+# HAM-CHET V4a (GS E516): _bo_dau removed, no production caller
+# (it only served hoi_thong_tin in this module; the _bo_dau helpers in
+# hieu_cau / domain_registry are separate and untouched).
 
 
-def _bo_dau(s: str) -> str:
-    try:
-        s = unicodedata.normalize("NFD", s)
-        s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-    except Exception:  # noqa: BLE001 — chuoi hong (surrogate) -> dung nguyen ban
-        pass
-    return s.replace("đ", "d").replace("Đ", "D").lower()
+# HAM-CHET V3A (GS E516): hoi_so removed, no production caller.
 
 
-def hoi_so(cau: Any) -> bool:
-    """Cau co hoi mot con so / phep tinh tren bang khong? Khong chac -> True (khong ghi gop y)."""
-    try:
-        t = _bo_dau(str(cau or ""))
-    except Exception:  # noqa: BLE001
-        return True
-    if not t.strip():
-        return True
-    return bool(_HOI_SO_RE.search(t))
-
-
-# B65-4d: cau HOI THONG TIN tren bang ("chi tiet la loi gi?", "line nao", "what/which", "liet ke") khong phai gop y /
-# phan bien. Truoc day chi loai cau hoi so -> tin 1864 bi ghi gop_y. Chi doi nhan log, khong doi tuyen.
-_HOI_THONG_TIN_RE = re.compile(r"\b(?:gi|nao|what|which|liet\s*ke|chi\s*tiet|list)\b")
-
-
-def hoi_thong_tin(cau: Any, chieu: Any = None) -> bool:
-    """Cau hoi xin thong tin (tu hoi gi / nao / what / which / liet ke / chi tiet, hoac cau neu mot chieu ontology)?
-    chieu: ket qua parse_group_by do noi goi tinh (ham nay thuan, khong doc ontology). Khong doc duoc -> False."""
-    try:
-        if isinstance(chieu, (list, tuple)) and chieu:
-            return True
-        t = _bo_dau(str(cau or ""))
-        return bool(t.strip()) and bool(_HOI_THONG_TIN_RE.search(t))
-    except Exception:  # noqa: BLE001
-        return False
+# HAM-CHET V4a (GS E516): hoi_thong_tin removed, no production caller
 
 
 def _kind(chon: Any) -> Optional[str]:
@@ -142,7 +105,7 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
     """Tra {"tuyen": "data"|"about_result"|"chat"|None, "ly_do": str, ...}.
 
     - chon co kind hop le -> tuyen = kind, khong goi du_phong (regex khong duoc de).
-    - chon None / kind la / E3 (chat + ngu_canh["chu_de_chi_kho"] is True) -> du_phong(cau, ngu_canh)
+    - chon None / kind la -> du_phong(cau, ngu_canh)
       (cac cong regex cu).
       du_phong thieu / loi / tra rac -> tuyen None: noi goi giu duong mac dinh cu (planner).
     Khoa them: "nguon" (tu du_phong, giu intent.source cu), "gop_y" (ngu_canh["loai_cau"] == "gop_y":
@@ -150,8 +113,6 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
     is never read for this label; a missing frame labels nothing.
     """
     k = _kind(chon)
-    if k == "chat" and isinstance(ngu_canh, dict) and ngu_canh.get("chu_de_chi_kho") is True:
-        k = None  # E3: chat vi khong co cong cu API, du lieu chi o kho -> duong cu
     if k:
         out: Dict[str, Any] = {"tuyen": k, "ly_do": "bo_chon:" + k}
     elif not callable(du_phong):

@@ -1,0 +1,12 @@
+KHOAN-K6-C7B-TIME-RESULT-THAM-SO-SUA (M3) — GS E552(2)(b), buoc 2 cua C7 (buoc 1 C7a M1 da DAT, nam trong goc). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + C7a cua M1 mang theo: kieu_thoi_gian.doi_moc ky tron tuong lai nem HoiLai('tuong_lai', tham_so={from,to}) + de nay).
+CA DO: test_e201_future_hour 1/23 tren goc (S2 do).
+VIEC (GS E552): Backend/app/planner/tool_selector.py ~:2757 (nhanh bat HoiLai trong doi khung: time_result = {"hoi_lai": reason, ...}): chep e.tham_so (from/to) cua HoiLai vao time_result (chi cac khoa from/to co san tren ngoai le, khong tinh lai lich). app.py _cau_ky_tuong_lai (~:3167) da doc tr.get("from"/"to") — KHONG sua app.py. GS E552: BO huong _future_period_span trong app.py (nguon tinh lich thu hai = cam).
+TEST MOI Backend/tests/test_k6_c7b_future_time_result.py (khung viet tay vi/en/ko nam/thang/quy sau): time_result co hoi_lai tuong_lai + from/to dung span C7a; HoiLai ly do khac (khong tham_so) -> time_result nhu cu (khong from/to).
+CHAP NHAN (goc vs patch, chay le, ghi so): test_e201_future_hour 1 -> 0 KHONG doi ky vong; test moi; k6_c7a_future_span, e201*, b65_8*, e138_r5c*, thoi_gian_chung(+tester), k4_e4_inherited_scope, e312_askback_generic, b102, b108_rerun, bai54, e4_phieu, dinh_tuyen_chung, pr_prompt_build (van tay khong doi) GIONG HET hoac tot hon.
+DOT BIEN: bo chep tham_so -> e201 + test moi do.
+FILE SO HUU (ca file, E475): Backend/app/planner/tool_selector.py, test moi (+1 dong run_all.py). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu, 1 patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

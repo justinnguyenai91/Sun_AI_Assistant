@@ -43,8 +43,8 @@ from app import app as appmod  # noqa: E402
 from app.adapters import mes_api_adapter as ad  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402  # E300: dat khung_luot cho 2 ca resolver
 from app.planner.query_builder import QueryBuilder  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -147,6 +147,40 @@ def phan_2():
 
 
 # ---------------------------------------------------------------- 3. "N thang/nam" tron -> hoi lai
+def _live_range(text, frame=None, saved=None, entity="defect"):
+    # E300B (b): duong song thay SemanticResolver: khung (dau ra cua LLM,
+    # da kiem) -> reconcile_with_text cho args from/to; khong_co/khong_ro -> None.
+    if frame is None:
+        try:
+            _cur = ts._khung_luot.get()
+        except LookupError:
+            _cur = None
+        frame = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+    try:
+        _truoc = ts._khung_luot.get()
+    except LookupError:
+        _truoc = None
+    try:
+        ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
+        plan = {"kind": "data", "entity": entity, "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
+    finally:
+        ts._khung_luot.set(_truoc)
+    args = out.get("args") or {}
+    if args.get("from") and args.get("to"):
+        return {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return None
+
+
+def _khoang(f, t):
+    # Khung khoang tuyet doi tu mot khoang da biet (INPUT only, mau E301/B5).
+    def _ngay(s):
+        y, m, d = (int(x) for x in s.split("-"))
+        return {"kieu": "ngay_ten", "ngay_nguyen_van": str(d),
+                "thang_nguyen_van": str(m), "nam_nguyen_van": str(y)}
+    return {"kieu": "khoang", "tu": _ngay(f), "den": _ngay(t)}
 TRON = ["lỗi 6 tháng", "sản lượng 2 năm", "12 tháng", "6 months", "3개월", "LOI 6 THANG", "loi 2 nam",
         "6 tháng lỗi line 2", "sản lượng line 2 trong 6 tháng", "defects 2 years", "3년 불량", "100 tháng",
         "6" + ZW + "tháng", "6tháng", "1 year of defects", "6\xa0tháng", "  lỗi 6 tháng\t", "６ tháng"]
@@ -159,19 +193,24 @@ def phan_3():
 
 
 def phan_3_resolver():
-    R = SemanticResolver()
     goc = gio_vn.hom_nay
     try:
         gio_vn.hom_nay = lambda now=None: D
 
         def tr(q, ctx=None):
-            req = {"context": {}, "user_input": q}
-            if ctx:
-                req["_saved_context"] = ctx
-            return (R.resolve(req).get("params") or {}).get("time_range")
+            # E300B (b): khung cu the van doc tu ts._khung_luot (E301/B5);
+            # cau mo ho -> khung khong_ro (hoi lai, khong ke thua ky cu).
+            try:
+                _cur = ts._khung_luot.get()
+            except LookupError:
+                _cur = None
+            _fr = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+            if _fr is None:
+                _fr = {"kieu": "khong_ro", "nguyen_van": q}
+            return _live_range(q, _fr, ctx)
         for q in TRON:
-            check("(3) resolver None %r" % q, tr(q) is None, tr(q))
-            check("(3) resolver None ke ca co ky cu %r" % q, tr(q, SC) is None, tr(q, SC))
+            check("(3) live None %r" % q, tr(q) is None, tr(q))
+            check("(3) live None ke ca co ky cu %r" % q, tr(q, SC) is None, tr(q, SC))
             check("(3) app hoi ky %r" % q,
                   appmod._needs_period_question({"kind": "data", "entity": "defect",
                                                  "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}, SC) is True)
@@ -179,15 +218,21 @@ def phan_3_resolver():
         # "line 2 thang 13": thang khong ton tai, khong duoc thanh 2 thang gan nhat
         t13 = tr("lỗi line 2 tháng 13")
         check("(3) 'line 2 tháng 13' khong ra value", not (isinstance(t13, dict) and "value" in t13), t13)
-        # cau hop le van ra ky qua resolver
-        check("(3) resolver '6 tháng gần nhất'", tr("lỗi 6 tháng gần nhất") == {"from": "2026-04-14", "to": "2026-10-13"},
+        # cau hop le van ra ky qua resolver (E300/B5: resolver doc ky tu khung
+        # luot, khong doc cau tho; truyen khung tuong ung vao tung ca).
+        ts._khung_luot.set({"thoi_gian": {"kieu": "khoang",
+            "tu": {"kieu": "ngay_ten", "ngay_nguyen_van": "14", "thang_nguyen_van": "4", "nam_nguyen_van": "2026"},
+            "den": {"kieu": "ngay_ten", "ngay_nguyen_van": "13", "thang_nguyen_van": "10", "nam_nguyen_van": "2026"}}})
+        check("(3) live '6 tháng gần nhất'", tr("lỗi 6 tháng gần nhất") == {"from": "2026-04-14", "to": "2026-10-13"},
               tr("lỗi 6 tháng gần nhất"))
-        check("(3) resolver 'line 2 tháng 9'", tr("lỗi line 2 tháng 9") == {"from": "2026-09-01", "to": "2026-09-30"},
+        ts._khung_luot.set({"thoi_gian": {"kieu": "ngay_ten", "thang_nguyen_van": "9", "nam_nguyen_van": "2026"}})
+        check("(3) live 'line 2 tháng 9'", tr("lỗi line 2 tháng 9") == {"from": "2026-09-01", "to": "2026-09-30"},
               tr("lỗi line 2 tháng 9"))
+        ts._khung_luot.set(None)
         # resolver khong con sinh {value, unit} cho bat ky cach noi "<so> <don vi>"
         for q in ("lỗi 3 tuần gần nhất", "lỗi 5 ngày gần nhất", "6 months recent", "2 years latest", "lỗi line 2"):
             t = tr(q)
-            check("(3) resolver khong value/unit %r" % q, not (isinstance(t, dict) and "value" in t), t)
+            check("(3) live khong value/unit %r" % q, not (isinstance(t, dict) and "value" in t), t)
     finally:
         gio_vn.hom_nay = goc
 
@@ -305,9 +350,8 @@ def phan_5():
                     if pat.search(fh.read()):
                         con.append(os.path.relpath(p, BACKEND))
     check("(5) khong con 'days=30 *' / 'days=365 *' trong app", con == [], con)
-    with open(os.path.join(BACKEND, "app", "planner", "semantic_resolver.py"), encoding="utf-8") as fh:
-        src = fh.read()
-    check("(5) resolver khong con sinh {value, unit}", '"unit": "months"' not in src and '"unit": "years"' not in src)
+    # E300B (a): 2 ca kiem nguon cua module da xoa, bo; hanh vi "khong sinh
+    # {value, unit}" van duoc kiem o phan_3_resolver ("live khong value/unit").
     for L in ("1 tháng " * 3000, "1" * 20000 + " tháng", "1 " + ZW * 20000 + "x", "tháng 1 năm " * 3000,
               "1년" * 5000, "1 months " * 3000, "1 " * 10000 + "năm", "2 năm " * 3000 + "2025",
               "ngày 1 tháng " * 3000, " " * 20000 + "6 tháng"):

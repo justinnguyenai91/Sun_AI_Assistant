@@ -1,0 +1,21 @@
+KHOAN-K5-BEARER-SUA (M3) — GS E534 K5: vi pham BAI 54 (bao mat), CHAN dot 10. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP 08ef888b: da AP DU-PHONG-DON-SUA cua ban + de nay).
+DO SAN (tang 1 GOP10 18/11, cay gop dot 10):
+ - test_bai54_v5 R1 'hang Authorization/Bearer chi o auth_plan (+ ngoai le co ten)': app/app.py ~5533 (tren goc nay ~5365) `_ds_headers = {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}` — dua vao o vong KHOAN-MAN-HINH-DUOC-XEM-SUA-V1 (commit 7eddfafc, nhanh danh_sach_man_hinh / HOI_MAN_HINH).
+ - test_bai54_v5 R5 'tham so token chi lam kenh kiem': app/planner/node_resolver.py:270 `def _glued_code(token, type_names)` (+ cac dong goi 281/290/299/330) — dua vao o vong KO-MA-LATIN-RESOLVE-SUA V2 (goc 326d1207). O day `token` la TU trong cau, khong phai token dang nhap; ratchet bat theo ten tham so.
+ - test_bai54_v5c S(1) 'moi loi goi ham doc qua /analyze da duoc quet dong tiem' -> ['app/app.py:_analyze_impl@5533'] (cung cho tren).
+ - BAI 54 v7 / 53 / 55 / v5 tester E-ca '(200, None, [])' la cum K4 (fake LLM) — KHONG thuoc vong nay, khong dung toi.
+SUA (huong, khong va):
+ 1) app.py nhanh danh_sach_man_hinh: header MES lay tu auth_plan.authorization(...) (ham DUY NHAT dung gia tri Authorization theo BAI 54 v4) hoac duong da co san cho luot MES cua screen_service — KHONG tu ghep 'Bearer '. Hanh vi giu: nguoi hoi khai token A -> luot screen mang Bearer A; chua khai / dich_vu -> theo luat auth_plan (khong tu che token dich vu).
+ 2) node_resolver._glued_code: doi ten tham so (vd `word`) va moi cho goi — chi doi ten, khong doi logic.
+ 3) Neu v5c S(1) van do sau (1): tim vi sao quet dong khong thay loi goi doc o nhanh nay (dang ky / mien ngam), sua phia SAN PHAM neu thieu kenh; neu chi do ghim test thi CAN-S2 (KHONG sua test bai54 — ky vong da duyet, E371).
+ 4) Kem: test_b65_4b.py:290 chu thich retire D7 (vong truoc cua ban) ghi sai 'patt / patt_ascii ... were deleted' — that ra chi _TRO_BANG_CU_RE da go (app.py:2312); patt/patt_ascii con o app.py ~3649. Sua chu thich cho dung, KHONG ghim lai patt.
+TEST: dung bo co san: test_bai54_v5, test_bai54_v5c* (+ v5 tester/v5b/v5d tester), test_bai54_v4*, test_bai54_v7* (phai giong goc — so loi K4 khong doi), test_man_hinh* / test cua vong MAN-HINH-DUOC-XEM, test cua KO-MA-LATIN-RESOLVE, test_b65_4b. Them ca (neu chua co) cho nhanh danh_sach_man_hinh: khai A -> header = auth_plan.authorization -> Bearer A.
+GUARD (goc vs patch, chay le, ghi so): cac bo tren + test_pr_prompt_build (van tay khong doi) + test_dinh_tuyen_chung.
+DOT BIEN: tra lai chuoi 'Bearer ' tu ghep -> R1 do; tra ten `token` -> R5 do.
+FILE SO HUU (ca file, E475): Backend/app/app.py, Backend/app/planner/node_resolver.py, Backend/tests/test_b65_4b.py (+ file test moi cua vong nay). KHONG cham tool_selector.py/dinh_tuyen.py, test_bai54_* , auth_plan.py (can thi CAN-S2). Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 4000 ky tu: file:dong truoc/sau; bang guard (goc/patch); dot bien; CAN-S2. Nop patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

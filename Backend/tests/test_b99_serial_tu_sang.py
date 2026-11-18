@@ -151,8 +151,11 @@ class Env:
         gio_vn.bay_gio = lambda now=None: self.now if now is None else goc(now)
         # cache _fetch_all that bi thay nen khong can xoa; cache cua svc._cache khong dung toi
         try:
+            # E300 (E312): the ticket frame carries the machine the question
+            # names; the service never reads it from the text.
             plan = {"filters": {"factoryCode": fac}, "args": args, "text": text, "locale": locale,
-                    "auth": {"mes_token": "tok-gia"}}
+                    "auth": {"mes_token": "tok-gia"},
+                    "khung": {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}]}} 
             # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze) -> khai dich vu, token
             # trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:
@@ -329,12 +332,7 @@ check("E khong args -> hoi khung nhu cu, 0 luot MES", isinstance(r.get("loi"), D
 check("E co_khung_giai_san", D.co_khung_giai_san({"bat_dau": "dau_ca"}) and not D.co_khung_giai_san({})
       and not D.co_khung_giai_san({"bat_dau": "dau_ca", "gio_tu": "10:00"}) and not D.co_khung_giai_san(None))
 
-# cau khong phai dem serial: dinh tuyen khong doi, plan dem serial van args rong (khong chen bat_dau)
-check("E plan dem serial args rong", tool_selector.dem_serial_plan(CAU, {}) ==
-      {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": {}})
-for c in ("sản lượng line CA01 từ sáng tới giờ", "OEE máy EOLE 1 sáng nay", "lỗi máy EOLE 1 từ sáng tới giờ có bao nhiêu",
-          "since this morning how many defects on line CA01", "오늘 아침부터 지금까지 생산량"):
-    check("E khong phai dem serial -> dem_serial_plan None: %s" % c, tool_selector.dem_serial_plan(c, {}) is None)
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 
 # ---------------------------------------------------------------- G. ngay LICH (khong cua so ngay SX 06:00) — tai hien
 from app.ai import lich_ca  # noqa: E402

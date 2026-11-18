@@ -208,19 +208,31 @@ def phan_a():
               isinstance(_r_ky, dict) and _r_ky.get("do_chi_tiet") == "latest_day_with_data"
               and _r_ky.get("latest_within") == _key_ky
               and (str(_r_ky.get("from"))[:10], str(_r_ky.get("to"))[:10]) == _ky, str(_r_ky))
-    # Duong reconcile (V4, GS E266): khung latest chi trich cum ngan "gan nhat", ca cau co ky
-    # ghi ro -> latest_day, cua so = ky ghi ro cat toi hom nay (thang 10 -> 01..21/10);
-    # khong co ky khac thi van cua so 90 ngay.
+    # Duong reconcile (V4, GS E266; KHOAN-BO-DOC-GIO-HOI-SAU E458): ky trong-ky
+    # cua "gan nhat" chi lay tu phieu (nguyen_van cua khung) qua doi_moc, KHONG
+    # doc cau tho. Phieu trich du ky -> latest_day, cua so = ky ghi ro cat toi
+    # hom nay (thang 10 -> 01..21/10). Phieu chi trich cum ngan "gan nhat" ma cau
+    # co ky ghi ro -> latest thuong, cua so 90 ngay (phieu sot ky, can vong M4
+    # truong pham_vi; khong cuu bang find). Khong co ky khac thi van cua so 90 ngay.
     try:
-        ts._thoi_gian_luot.set({"kieu": "latest_day_with_data", "nguyen_van": "gần nhất"})
+        ts._thoi_gian_luot.set({"kieu": "latest_day_with_data",
+                                "nguyen_van": "kết quả kiểm tra gần nhất trong tháng 10"})
         ts._khung_luot.set(None)
         _out = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
                                       "kết quả kiểm tra gần nhất trong tháng 10", {})
         _a = _out.get("args") or {}
-        check("A24 reconcile latest trong ky",
+        check("A24 reconcile latest trong ky (phieu du ky)",
               (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-21")
               and (_out.get("time_result") or {}).get("do_chi_tiet") == "latest_day_with_data"
               and (_out.get("time_result") or {}).get("latest_within") == "month", str(_out))
+        ts._thoi_gian_luot.set({"kieu": "latest_day_with_data", "nguyen_van": "gần nhất"})
+        _out1 = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
+                                       "kết quả kiểm tra gần nhất trong tháng 10", {})
+        _a1 = _out1.get("args") or {}
+        check("A24 reconcile phieu sot ky -> latest thuong, khong doc cau",
+              (_a1.get("from"), _a1.get("to")) == WINDOW
+              and (_out1.get("time_result") or {}).get("do_chi_tiet") == "latest_day_with_data"
+              and (_out1.get("time_result") or {}).get("latest_within") is None, str(_out1))
         _out2 = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
                                        "kết quả kiểm tra gần nhất", {})
         _a2 = _out2.get("args") or {}
@@ -484,16 +496,16 @@ def phan_b():
         check("B3c 0 so (ngoai 90 cua cau)", re.findall(r"\d+", chat) == ["90"], repr(chat))
         check("B3d bang rong", data == [], str(data))
         # B4: ky N ngay giu nguyen — khong doi thanh latest_day, khong co cau neu ngay
-        # last_n_range(N) cua he thong = (hom nay - N, hom nay); chi can giu nguyen, khong doi thanh latest_day.
+        # GS E472 #2: N ngay qua tinh ca hom nay = (hom nay - (N-1), hom nay); chi can giu nguyen, khong doi thanh latest_day.
         for ten, cau, period, ky in (("3ngay", "kết quả kiểm tra PQC 3 ngày gần nhất",
                                       {"kieu": "gan_day", "nguyen_van": "3 ngày gần nhất",
-                                       "so_nguyen_van": "3 ngày", "don_vi": "ngay"}, ("2026-10-18", "2026-10-21")),
+                                       "so_nguyen_van": "3 ngày", "don_vi": "ngay"}, ("2026-10-19", "2026-10-21")),
                                      ("30days", "PQC results for the last 30 days",
                                       {"kieu": "gan_day", "nguyen_van": "last 30 days",
-                                       "so_nguyen_van": "30 days", "don_vi": "ngay"}, ("2026-09-21", "2026-10-21")),
+                                       "so_nguyen_van": "30 days", "don_vi": "ngay"}, ("2026-09-22", "2026-10-21")),
                                      ("7il", "최근 7일 검사 결과",
                                       {"kieu": "gan_day", "nguyen_van": "최근 7일",
-                                       "so_nguyen_van": "7일", "don_vi": "ngay"}, ("2026-10-14", "2026-10-21"))):
+                                       "so_nguyen_van": "7일", "don_vi": "ngay"}, ("2026-10-15", "2026-10-21"))):
             st, b = ask(cau, P(period), saved={}, rows=rows_day)
             chat = b.get("chat_text") or ""
             gi = _goi_inspection()

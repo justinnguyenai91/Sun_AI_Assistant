@@ -273,6 +273,14 @@ def a_args():
         r = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": fac}}, cau, ctx)
         check("factory %s / %r / ctx %r -> %s" % (fac, cau, ctx, "giu" if giu else "bo"),
               ("factory" in r["args"]) == giu)
+    # Non-dict ctx is treated as no context: same result as ctx=None, never None.
+    for cau_ctx, ctx_xau in (("sản lượng tháng này", "FAC01"),
+                             ("output this month", 5),
+                             ("\uc774\ub2ec \uc0dd\uc0b0\ub7c9", ["FAC01"])):
+        r_xau = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": "FAC01"}}, cau_ctx, ctx_xau)
+        r_khong = hc.kiem_yeu_cau({"kind": "data", "args": {"factory": "FAC01"}}, cau_ctx, None)
+        check("non-dict ctx %r -> same as ctx=None, not None" % (ctx_xau,),
+              r_xau is not None and r_xau == r_khong)
     for a in ({"from": "2026-13-01", "to": "2026-12-31"}, {"from": "2026-08-01"}, {"from": 20260801, "to": 20260831},
               {"from": ["2026-08-01"], "to": "2026-08-31"}, {"from": "1999-01-01", "to": "1999-01-31"},
               {"from": "0000-01-01", "to": "2026-08-31"}, {"from": "2026-08-01", "to": "10000-01-01"},
@@ -296,6 +304,29 @@ def a_args():
     check("tham chieu False giu", k({"kind": "data", "tham_chieu_cau_truoc": False}, "x").get("tham_chieu_cau_truoc") is False)
     for tc in ("true", 1, None, [True]):
         check("tham chieu %r -> bo" % (tc,), "tham_chieu_cau_truoc" not in k({"kind": "data", "tham_chieu_cau_truoc": tc}, "x"))
+
+
+# ------------------------------------------------------------------ A5b parent span (E138-R3 law 5)
+def a_parent():
+    # parent is kept only when it is a span of the user's own question, and
+    # the kept value is the span as written in the question, not the model's.
+    for cau, parent, kept in (
+        ("liệt kê các trạm của line CA01", "line CA01", "line CA01"),
+        ("list the stations of line CA01", "line CA01", "line CA01"),
+        ("CA01 \uB77C\uC778\uC758 \uC124\uBE44 \uBAA9\uB85D", "CA01 \uB77C\uC778", "CA01 \uB77C\uC778"),
+        # accented parent against an unaccented question: matches through the
+        # accent-stripped form and keeps the question's own span
+        ("liet ke cac tram cua day chuyen CA01", "dây chuyền CA01", "day chuyen CA01"),
+        # unaccented parent against an accented question
+        ("liệt kê các trạm của dây chuyền CA01", "day chuyen CA01", "dây chuyền CA01"),
+    ):
+        r = k({"kind": "data", "args": {"list": "tram", "parent": parent}}, cau)
+        check("parent in question kept %r / %r" % (cau, parent), r["args"].get("parent") == kept)
+    # a parent the user never typed (an invented number) is dropped, not kept
+    r = k({"kind": "data", "args": {"list": "tram", "parent": "50153"}}, "liệt kê các trạm của line CA01")
+    check("parent number not in question dropped", "parent" not in r["args"] and not _co_so_50153(r))
+    r = k({"kind": "data", "args": {"list": "tram", "parent": "line 50153"}}, "liệt kê các trạm của line CA01")
+    check("parent phrase not in question dropped", "parent" not in r["args"] and not _co_so_50153(r))
 
 
 # ------------------------------------------------------------------ A6 cau mau theo lop (JSON gia nhu LLM se tra)
@@ -387,6 +418,7 @@ a_nguyen_van()
 a_ontology()
 a_so()
 a_args()
+a_parent()
 a_cau_mau()
 a_nang()
 

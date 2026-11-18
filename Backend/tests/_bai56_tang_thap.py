@@ -259,9 +259,9 @@ def p_insights():
         for k, nd in nds.items():
             ghi("mi_%s_%s" % (k, nh), lambda nd=nd, loc=loc: g(nd, loc))
         ghi("mi_none_%s" % nh, lambda loc=loc: g(None, loc))
-    for nh, _v, loc in NGON + [("none", True, None), ("blank", True, " ")]:
-        for q in ("bao nhieu so serial tu 19h04 den 20h04", "can nang tung chiec", "san luong hom nay"):
-            ghi("cccc_%s_%s" % (q[:6].replace(" ", "_"), nh), lambda q=q, loc=loc: ts.tra_loi_chua_co_cong_cu(q, loc))
+    # GS E405: the cccc snapshot entries called the retired
+    # tool_selector.tra_loi_chua_co_cong_cu gate (no production caller);
+    # the function is deleted, so those entries are removed here.
 
 
 # ------------------------------------------------------------------ ca_nhan (ho so ca nhan)
@@ -349,14 +349,7 @@ def p_ca_nhan():
             ghi("cn_ap_%s_%s" % (c, k), lambda cas=cas, text=text, fcc=fcc, fcn=fcn, ap=ap: ap(cas, text, fcc, fcn))
 
 
-# ------------------------------------------------------------------ _capability_answer
-def p_cap():
-    from app import app as A
-    for nh, _v, loc in NGON + [("none", True, None), ("vi-VN", True, "vi-VN")]:
-        k = nh.replace("-", "").lower()
-        for c, t in (("thuong", "ban cung cap duoc gi"), ("ngoai", "ngoài sản lượng và oee ra còn gì"),
-                     ("loi", "ngoài chất lượng ra bạn làm được gì"), ("rong", "")):
-            ghi("cap_%s_%s" % (c, k), lambda t=t, loc=loc: A._capability_answer(t, loc))
+# HAM-CHET V3A (GS E516): _capability_answer removed, no production caller; p_cap called it directly and was removed with it.
 
 
 # ------------------------------------------------------------------ hoi_sau_service
@@ -562,7 +555,7 @@ def p_scope():
         ghi("sf_%s" % ten, run)
 
 
-MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau, "tra_kho": p_tra_kho, "scope": p_scope}
+MODULES = {"ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau, "tra_kho": p_tra_kho, "scope": p_scope}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

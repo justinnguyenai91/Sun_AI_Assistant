@@ -28,11 +28,10 @@ from app.planner import knowledge_gap
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
-from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: unreadable period word
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
-from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
+from app.planner.multi_metric import load_period_optional_entities
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.adapters import mes_gateway
 from app.adapters import auth_plan as _auth_plan  # BAI 54 v5: LOI_KHAI_BAO + doc khai bao o cua vao
@@ -158,8 +157,10 @@ async def lifespan(app: FastAPI):
     logger.info("Sun Gateway stopped")
 
 
-# instantiate runtime planner with components (mock adapter for API-first testing)
-planner = PlannerClass(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+# Instantiate the runtime planner. E312: the regex resolver path is retired;
+# the schema tool plan is the only semantic source, so the resolver slot is None
+# (Planner only stores it; the schema branch never calls it).
+planner = PlannerClass(None, DecisionEngine(), ApiDataAdapter())
 app = FastAPI(title="Sun Gateway", version="0.1", lifespan=lifespan)
 attach_cors(app)
 app.add_middleware(RequestIDMiddleware)
@@ -394,82 +395,19 @@ def _keep_user_factory(original: str, rewritten: str) -> str:
     return f"{rewritten}, nhà máy {orig_fc}"
 
 
-# Danh muc loai du lieu Sun tra cuu duoc: khung_tra_loi._KHA_NANG (BAI56: mot noi, vi/en/ko).
-_CAPABILITY_RE = re.compile(
-    r"("
-    r"(b\u1ea1n|sun|em|h\u1ec7 th\u1ed1ng|chatbot|tr\u1ee3 l\u00fd)\s*(c\u00f2n\s*)?(c\u00f3 th\u1ec3|c\u00f3|\u0111\u01b0\u1ee3c|l\u00e0m \u0111\u01b0\u1ee3c|bi\u1ebft)\s*.{0,30}?"
-    r"(cung c\u1ea5p|h\u1ed7 tr\u1ee3|tra c\u1ee9u|xem|tr\u1ea3 l\u1eddi|l\u00e0m)\s*.{0,25}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec|n\u00e0o|ch\u1ee9c n\u0103ng|module)"
-    r"|(nh\u1eefng|c\u00e1c)\s*(th\u00f4ng tin|d\u1eef li\u1ec7u|lo\u1ea1i d\u1eef li\u1ec7u|lo\u1ea1i th\u00f4ng tin|ch\u1ee9c n\u0103ng|module)\s*(n\u00e0o|g\u00ec)"
-    r"|ngo\u00e0i\s.{1,50}?(th\u00f4ng tin|d\u1eef li\u1ec7u)\s*(n\u00e0o|g\u00ec|kh\u00e1c)"
-    r"|ngo\u00e0i\s.{1,50}?(c\u00f2n|ra)\s.{0,30}?(th\u00f4ng tin|d\u1eef li\u1ec7u|g\u00ec)"
-    r"|(bao nhi\u00eau|m\u1ea5y)\s*(module|ch\u1ee9c n\u0103ng|lo\u1ea1i d\u1eef li\u1ec7u)"
-    r"|what\s+(else\s+)?(can|could|do)\s+you\s+(do|provide|offer|support|show)"
-    r"|what\s+(data|information|info)\s+(can|do)\s+you"
-    r")",
-    re.IGNORECASE,
-)
+# HAM-CHET V3A (GS E516): _CAPABILITY_RE removed, no production caller.
 
 
-def _is_capability_question(text: str) -> bool:
-    """Hoi Sun lam duoc gi — khong phai hoi so lieu cu the.
-
-    Co ma nha may / moc thoi gian / ma line thi van la hoi du lieu, de planner xu ly.
-    """
-    t = str(text or "")
-    if not _CAPABILITY_RE.search(t):
-        return False
-    from app.planner.scope_filters import extract_scope_filters as _sf
-
-    if _first_factory_code(t):
-        return False
-    if _has_time_phrase(t) or _sf(t):
-        return False
-    return True
+# HAM-CHET V3A (GS E516): _is_capability_question removed, no production caller.
 
 
-def _capability_answer(text: str, locale: str) -> str:
-    """Liet ke loai du lieu that; loai nguoi dung noi 'ngoai ... ra' thi dua xuong cuoi."""
-    low = str(text or "").lower()
-    seen = set()
-    m_out = re.search(r"ngo\u00e0i\s(.{1,80}?)(\sra\b|\sc\u00f2n\b|$|\?)", low)
-    if m_out:
-        try:
-            from app.planner.domain_registry import get_registry
-
-            frag = m_out.group(1)
-            for mt in get_registry()._entity_matchers:
-                if mt.pattern.search(frag):
-                    seen.add(mt.canonical)
-        except Exception:
-            pass
-        if re.search(r"ch\u1ea5t\s*l\u01b0\u1ee3ng|l\u1ed7i", m_out.group(1)):
-            seen.add("defect")
-    return ktl.cau_kha_nang(seen, locale)
+# HAM-CHET V3A (GS E516): _capability_answer removed, no production caller.
 
 
 from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
 
 
-# Nhung thu MES KHONG co du lieu, hoac Sun co chu khong lam (PRD v1 muc 6).
-# Tra ve (ma, cau tra loi vi, cau tra loi en) — dung de tu choi va de GHI LOG,
-# log nay la nguyen lieu chon pham vi v2.
-_OUT_OF_SCOPE_RULES = [
-    ("hr_data",
-     r"(l\u01b0\u01a1ng|ti\u1ec1n\s*c\u00f4ng|thu\s*nh\u1eadp|th\u01b0\u1edfng|nh\u00e2n\s*s\u1ef1|ch\u1ea5m\s*c\u00f4ng|ngh\u1ec9\s*ph\u00e9p|"
-     r"b\u1ea3o\s*hi\u1ec3m|salary|payroll|headcount)",),
-    ("forecast",
-     r"(d\u1ef1\s*b\u00e1o|d\u1ef1\s*\u0111o\u00e1n|\u01b0\u1edbc\s*t\u00ednh\s*s\u1ea3n\s*l\u01b0\u1ee3ng|forecast|predict|projection)",),
-    ("write_action",
-     r"((t\u1ea1o|th\u00eam|s\u1eeda|xo\u00e1|x\u00f3a|c\u1eadp\s*nh\u1eadt|duy\u1ec7t|hu\u1ef7|h\u1ee7y|\u0111\u00f3ng)\s+"
-     # cho phep vai chu dem giua dong tu va danh tu: "tao giup minh lenh san xuat"
-     r"(?:[\w\u00c0-\u1ef9]+\s+){0,3}?(l\u1ec7nh|\u0111\u01a1n|phi\u1ebfu|k\u1ebf\s*ho\u1ea1ch|b\u1ea3n\s*ghi|d\u1eef\s*li\u1ec7u)"
-     r"|\b(create|update|delete|approve|cancel)\s+(a\s+)?(order|plan|record|entry))",),
-    ("sop",
-     r"(quy\s*tr\u00ecnh\s*(an\s*to\u00e0n|v\u1eadn\s*h\u00e0nh|x\u1eed\s*l\u00fd)|h\u01b0\u1edbng\s*d\u1eabn\s*s\u1eed\s*d\u1ee5ng|"
-     r"t\u00e0i\s*li\u1ec7u\s*k\u1ef9\s*thu\u1eadt|th\u00f4ng\s*s\u1ed1\s*k\u1ef9\s*thu\u1eadt|\bsop\b)",),
-    ("cost",
-     r"(gi\u00e1\s*v\u1ed1n|gi\u00e1\s*th\u00e0nh|chi\s*ph\u00ed\s*s\u1ea3n\s*xu\u1ea5t|\u0111\u01a1n\s*gi\u00e1\s*b\u00e1n|doanh\s*thu|l\u1ee3i\s*nhu\u1eadn|cost\s*of\s*goods)",),
-]
+# HAM-CHET V3A (GS E516): _OUT_OF_SCOPE_RULES removed, no production caller.
 
 
 def _du_bao_ca_trong_pham_vi(text: str) -> bool:
@@ -482,15 +420,7 @@ def _du_bao_ca_trong_pham_vi(text: str) -> bool:
         return False
 
 
-def _out_of_scope(text: str):
-    """Ma luat (khoa khung_tra_loi: oos_<ma>) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
-    t = str(text or "").lower()
-    for code, patt in _OUT_OF_SCOPE_RULES:
-        if re.search(patt, t, re.IGNORECASE):
-            if code == "forecast" and _du_bao_ca_trong_pham_vi(text):
-                continue
-            return code
-    return None
+# HAM-CHET V3A (GS E516): _out_of_scope removed, no production caller.
 
 
 def _unknown_factory_in_text(text: str):
@@ -530,7 +460,7 @@ _FOLLOWUP_MARK = re.compile(
 # "stock on hand at a point in time, not receipts over a period"), so no period
 # means the CURRENT stock; the handler defaults a missing period to the current
 # month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
-_PERIOD_OPTIONAL_ENTITIES = {"inbound_delivery", "maintenance_schedule", "inspection_report", "inventory"}
+_PERIOD_OPTIONAL_ENTITIES = load_period_optional_entities()  # GS E439: one source, ontology entities.<name>.period_optional
 
 
 def _has_period(text: str, strong: bool = False) -> bool:
@@ -814,7 +744,7 @@ def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     return "ca_chua_tach"
 
 
-def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
+def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None):
     """B70a v2: MOT luat cho moi cho truoc khi ra so (nguong gia dinh tren bang cu, bieu do bang cu, cong chinh truoc
     bang cu / planner / kho). `cau` = cau goc + cau da viet lai (rewriter ke thua "ca đêm" tu lich su: "còn line LB02
     thì sao" -> "sản lượng ca đêm line LB02"). Bat ky cau nao bi chan -> chan: bo sot cau viet lai la tra so ca ngay.
@@ -822,7 +752,7 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     ds = [cau] if isinstance(cau, str) else [c for c in cau if isinstance(c, str)] if isinstance(cau, (list, tuple)) else []
     ds = [c for c in dict.fromkeys(ds) if c.strip()]
     for c in ds:
-        if _chan_vi_ca(c, tool_plan, saved_ctx, tuyen, chi_kho):
+        if _chan_vi_ca(c, tool_plan, saved_ctx, tuyen):
             return "ca_chua_tach"
     # Khung gio ma bo doc chua doc ra moc co gio (vat ngay "22h hôm qua đến 6h sáng nay") -> tra so ca ngay. Cau trong
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
@@ -1475,13 +1405,7 @@ def _cho_ky_ttl() -> int:
 #   top    — doi tuong Sun vua chi ra bang tra loi tat dinh: "may do" luot sau = may nay (H10.3/H10.4).
 # Redis tat / loi / gia tri la -> {} va moi thu chay nhu cu.
 NGU_CANH_PREFIX = "ngu_canh:"
-# Tham chieu = danh tu + chi thi. "do" / "nay" / "ay" khong dau chi nhan khi CA cau khong dau: cau co dau ma viet
-# "may do" la "may đo" (thiet bi do), khong phai "may đó".
-_THAM_CHIEU_CO_DAU = re.compile(r"(?<!\w)(máy|thiết\s+bị|line|chuyền|dây\s+chuyền)\s+(?:đó|này|ấy)(?!\w)",
-                                re.IGNORECASE)
-_THAM_CHIEU_KHONG_DAU = re.compile(r"(?<!\w)(may|thiet\s+bi|line|chuyen|day\s+chuyen)\s+(?:do|nay|ay)(?!\w)",
-                                   re.IGNORECASE)
-_THAM_CHIEU_EN = re.compile(r"(?<!\w)(?:that|this)\s+(machine|equipment|line)(?!\w)", re.IGNORECASE)
+# HAM-CHET V3A (GS E516): _THAM_CHIEU_* removed with _thay_tham_chieu, no production caller.
 
 
 def _ngu_canh_key(session_id, user_id=None) -> str | None:
@@ -1547,37 +1471,7 @@ def _top_hop_le(top) -> dict | None:
     return out
 
 
-def _thay_tham_chieu(text, top) -> str:
-    """'may do dung bao nhieu lan' -> 'may TMS-022-0001 dung bao nhieu lan' khi top la may. Danh tu may giu nguyen
-    (bo loc ma may can tu 'may' dung truoc); line luon viet 'line <ma>' (bo loc line nhan 'line', khong nhan 'chuyen')."""
-    top = _top_hop_le(top)
-    s = str(text or "")
-    if not top or not s.strip() or len(s) > _CHO_KY_LUU_TOI_DA:
-        return text
-    t = unicodedata.normalize("NFC", s)
-    ma = top["ma"]
-
-    def _loai(noun: str) -> str:
-        n = noun.lower()
-        return "equipment" if n[:1] in ("m", "t", "e") else "line"
-
-    def _vi(m):
-        if _loai(m.group(1)) != top["loai"]:
-            return m.group(0)
-        return ("%s %s" % (m.group(1), ma)) if top["loai"] == "equipment" else "line " + ma
-
-    def _en(m):
-        if _loai(m.group(1)) != top["loai"]:
-            return m.group(0)
-        return "%s %s" % (m.group(1), ma)
-
-    from app.locale_detect import _VI_MARK_RE
-
-    moi = _THAM_CHIEU_CO_DAU.sub(_vi, t)
-    if not _VI_MARK_RE.search(t):
-        moi = _THAM_CHIEU_KHONG_DAU.sub(_vi, moi)
-    moi = _THAM_CHIEU_EN.sub(_en, moi)
-    return moi if moi != t else text
+# HAM-CHET V3A (GS E516): _thay_tham_chieu removed, no production caller.
 
 
 def _top_sau_luot_du_lieu(top_cu, top_moi, filters) -> dict | None:
@@ -2415,71 +2309,13 @@ def _followup_without_llm(text: str) -> bool:
     return False
 
 
-# Cau tro NGUOC ve bang vua xem ("trong bang vua roi", "ket qua tren") phai duoc tra loi TU DU LIEU DA CO,
-# khong hoi lai MES: rewriter tung phan loai nham thanh truy van moi va do lai mot bang khac.
-_TRO_BANG_CU_RE = re.compile(
-    r"(bảng|kết\s*quả|số\s*liệu|dữ\s*liệu|danh\s*sách|list|table|result)\s*"
-    r"(vừa\s*(rồi|xem|nãy)|trên|ở\s*trên|này|đó|above|previous)"
-    r"|(vừa\s*rồi|vừa\s*xem|ở\s*trên|bên\s*trên|table\s+above)")
-
-
-def _tro_bang_cu(cau) -> bool:
-    """Cau tro ve bang vua xem. B69 v2: "vừa rồi" tran (khong kem "bảng"/"kết quả") ma nam trong cum chi ky
-    ("tuần vừa rồi", "hôm vừa rồi") la KY MOI, khong phai bang cu -> khong tinh; tra loi tu bang cu se dua so
-    cua ky khac. Cau khong co tu ky giu nguyen hanh vi cu."""
-    low = str(cau or "").lower()
-    co_ky = None
-    for m in _TRO_BANG_CU_RE.finditer(low):
-        # chi "vừa rồi" tran moi mo ho; "bảng vừa rồi", "ở trên", "vừa xem" van la bang cu
-        tran = m.group(4) or ""
-        if not (tran.startswith("vừa") and tran.endswith("rồi")):
-            return True
-        if co_ky is None:
-            co_ky = co_tu_chi_ky(low)
-        if not co_ky:
-            return True
-    return False
-
-
-def _dinh_tuyen_du_phong(cau, ngu_canh) -> dict:
-    """B65-4: ba cong regex cu (truoc day chay SAU bo chon va de len no). Nay CHI chay khi bo chon tra None
-    (dinh_tuyen.dinh_tuyen goi) -> giu y nguyen hanh vi 12273de cho nhanh do.
-    ngu_canh: {"rewrite_meta", "needs_rewriter_ok", "strength"}. "nguon" giu intent.source cu (gate / rewriter)."""
-    nc = ngu_canh if isinstance(ngu_canh, dict) else {}
-    rm = nc.get("rewrite_meta") if isinstance(nc.get("rewrite_meta"), dict) else None
-    kind = str((rm or {}).get("kind") or "")
-    _refers_to_last_table = _tro_bang_cu(cau)
-    if nc.get("bang_cu_khong_du") is True:
-        # B65-4c (E4): bo chon noi about_result nhung bang cu thieu chieu / chi so / nha may / ky duoc hoi ->
-        # rewriter / regex khong duoc keo lai ve bang cu (se tu choi "bang khong co cot line")
-        _refers_to_last_table = False
-        if kind == "question_about_result":
-            kind = "data_query"
-    if _refers_to_last_table:
-        kind = "question_about_result"
-    # Tin hieu cau truc ("con X thi sao", co tu vung ontology, cau chi la moc thoi gian) DANG TIN hon phan
-    # doan cua rewriter: model local tung xep "con chat luong thi sao?" vao nhom xa giao va lam mat cau truy van.
-    _struct = _followup_without_llm(cau)
-    if nc.get("chu_de_chi_kho") is True and not _refers_to_last_table:
-        # E3 (luot 2): bo chon noi chat vi khong cong cu API nao co luot quet. Cau co KY ro rang (T15 "từ 5/9 đến
-        # 20/9/2026 mỗi ca quét") la cau hoi so lieu kho -> khoi B10s2b2g; truoc day cong tu khoa chan vi khong
-        # co tu khoa du lieu. Khong ky ("lượt quét là gì") -> cac cong ben duoi nhu cu (thuong ra chat).
-        try:
-            if _has_period(str(cau or ""), strong=True):
-                return {"tuyen": "data", "ly_do": "e3_chi_kho_co_ky"}
-        except Exception:  # noqa: BLE001 — khong doc duoc ky thi giu cong cu
-            pass
-    _needs = bool(nc.get("needs_rewriter_ok")) and not _struct
-    if _needs and kind not in ("data_query", "question_about_result"):
-        # Rewriter noi khong phai cau hoi du lieu, HOAC khong dung duoc (Groq 429/timeout) -> hoi thoai
-        return {"tuyen": "chat", "ly_do": "tin_hieu_yeu" if rm else "tin_hieu_yeu_rewriter_ban", "nguon": "gate"}
-    # strength "strong" = nguoi dung viet ro ma nha may / tu khoa nghiep vu: loi nguoi dung thang rewriter
-    if kind == "other" and not _struct and nc.get("strength") != "strong":
-        return {"tuyen": "chat", "ly_do": "rewriter_other", "nguon": "rewriter"}
-    if kind == "question_about_result":
-        return {"tuyen": "about_result", "ly_do": "tro_bang_cu" if _refers_to_last_table else "rewriter_qa",
-                "tro_bang_cu": _refers_to_last_table}
-    return {"tuyen": "data", "ly_do": "follow_up_cau_truc" if _struct else "mac_dinh"}
+# GS E525/E312: the raw-text fallback (_dinh_tuyen_du_phong, _tro_bang_cu and
+# _TRO_BANG_CU_RE) was removed; no live branch remained once the branches that
+# read the raw question were dropped. No ticket -> the 1B.6 branch answers
+# llm_busy / llm_unclear from select_failure before routing; a ticket ->
+# dinh_tuyen follows the ticket kind; no fallback -> tuyen None -> the default
+# planner path. _followup_without_llm stays: its only remaining product caller
+# is the rewriter allow_local decision below.
 
 
 def _label_for_locale(group, key, vi, en, locale):
@@ -4022,9 +3858,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _rerun_note = None
         _rerun_question = None
         _pending_for_rerun = None
-        # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
-        # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
-        # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
+        # MHM P5-CHO (B100) (1) start of turn: read the waiting ask-back item.
+        # The selector below sees the verbatim reply (E138-R1); the merge /
+        # new-question decision is made AFTER it, from its ticket. A waiting
+        # item is ALWAYS cleared on the next turn (set null), merged or not —
+        # a new question wins, it is never merged again on a later turn.
+        _muc_cho_bs = None
         try:
             _ctx_cho = await context_manager.get_context(session_id) or {}
             _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
@@ -4032,11 +3871,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # MUSE-B108: keep the pending question for a retry/correction turn:
                 # the block below clears the key before the retry logic runs.
                 _pending_for_rerun = _muc_cho
-                from app.planner import cho_bo_sung as _cho_bs
-
-                _ghep_cho = _cho_bs.thu_ghep(
-                    _muc_cho, user_input, nha_may=factory_code,
-                    nha_may_goc=(_ctx_cho.get("factory_code") or factory_code))
+                _muc_cho_bs = _muc_cho
                 try:
                     _xoa_cho = await context_manager.update_context(session_id, {"cho_bo_sung": None})
                     if _xoa_cho is False:
@@ -4045,13 +3880,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     raise
                 except Exception as _e_cho:
                     logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
-                if _ghep_cho:
-                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
-                    user_input = _ghep_cho
         except _auth_plan.LOI_KHAI_BAO:
             raise
         except Exception as _e_cho:
-            logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
+            logger.warning("[ChoBoSung] waiting item read failed: %s", type(_e_cho).__name__)
         # MUSE-B108 / E138-R1: no rewrite before routing any more — the
         # selector sees the verbatim sentence. The rerun note is decided
         # after the selector (below, after _selector_turn()).
@@ -4364,7 +4196,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Truoc day cong tu khoa chan moi cau khong co tu khoa du lieu o phien moi (T15 "Tra trong kho dữ liệu:
         # từ 5/9 đến 20/9/2026 mỗi ca quét" -> tra loi xa giao, bo chon khong bao gio thay cau). Bo chon da quyet
         # thi cong tu khoa khong chay; cong chi con la DU PHONG khi bo chon tra None (Groq ban / JSON hong / kind
-        # la) hoac E3. Doi lai: cau xa giao o phien moi ton them 1 luot tool_select (co cache cau + ngu canh + ngay).
+        # la). Doi lai: cau xa giao o phien moi ton them 1 luot tool_select (co cache cau + ngu canh + ngay).
         # Cac luat tra cau co dinh o tren (ca nhan, bieu do, UI, do moi, ngoai pham vi, nang luc) van chay truoc.
         from app.planner import tool_selector
         from app.planner.dinh_tuyen import TUYEN as _TUYEN
@@ -4374,6 +4206,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         saved_ctx = None
         _da_tao_hoi_thoai = False
         _bang_cu_khong_du = False
+        _e5_demoted = False
         if tool_selector.ENABLED:
             try:
                 # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
@@ -4382,6 +4215,96 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # A threshold command above may already have asked it (one call per turn either way).
                 saved_ctx, tool_plan = await _selector_turn()
                 _da_tao_hoi_thoai = _sel_once["created"]
+                # MHM P5-CHO (B100) one-brain: the merge / new-question decision
+                # is made here, right after the selector returns the ticket, from
+                # the ticket's structured fields (cho_bo_sung.apply_ticket). No
+                # pre-selector rewrite, no raw-text regex, no extra LLM call.
+                # A merge keeps the waiting question's object; a new question
+                # runs the ticket as-is. The waiting key is already deleted.
+                try:
+                    from app.planner import cho_bo_sung as _cho_bs_tk
+                    _cho_doi_tuong = None
+                    _cho_prev_q = (saved_ctx or {}).get("previous_question") if isinstance(saved_ctx, dict) else None
+                    _cho_prev_params = _cho_prev_q.get("params") if isinstance(_cho_prev_q, dict) else None
+                    if isinstance(_cho_prev_params, dict):
+                        _cho_doi_tuong = _cho_prev_params.get("frame/doi_tuong")
+                    _cho_hop = _cho_bs_tk.apply_ticket(
+                        _muc_cho_bs, tool_plan, nha_may=factory_code,
+                        nha_may_goc=((saved_ctx or {}).get("factory_code") or factory_code),
+                        doi_tuong_cho=_cho_doi_tuong)
+                    if _cho_hop is not None:
+                        tool_plan = _cho_hop
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_hop:
+                    logger.warning("[ChoBoSung] apply_ticket failed: %s -> ticket unchanged", type(_e_hop).__name__)
+                # E4 (GS E509/E510): the ONE place the ticket is routed
+                # against the prior table. The new function reads ticket
+                # fields only, never the question text; it returns a plan
+                # (never None), so a demotion can never fall through to
+                # llm_busy. A demotion sets _bang_cu_khong_du so the
+                # rewriter guard below keeps the data route.
+                try:
+                    _has_table_e4 = bool(isinstance(saved_ctx, dict) and (saved_ctx.get("last_entity")
+                         or saved_ctx.get("last_time_from") or saved_ctx.get("last_group_by")))
+                    _kind_e4 = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
+                    if _has_table_e4 and _kind_e4 in ("data", "about_result"):
+                        from app.cache.redis_cache import cache as _rc_e4
+                        from app.cache.redis_cache import SESSION_TTL as _ttl_e4
+                        _rows_e4 = None
+                        _age_e4 = None
+                        try:
+                            _rows_e4 = await _rc_e4.get_last_result(session_id)
+                        except _auth_plan.LOI_KHAI_BAO:
+                            raise
+                        except Exception:  # noqa: BLE001 - unreadable table -> no E4 decision
+                            _rows_e4 = None
+                        try:
+                            _cli_e4 = _rc_e4.redis_client
+                            if _cli_e4 is not None:
+                                _ttl_left = await _cli_e4.ttl("session:%s:last_result" % session_id)
+                                if isinstance(_ttl_left, int) and 0 <= _ttl_left <= _ttl_e4:
+                                    _age_e4 = _ttl_e4 - _ttl_left
+                        except Exception:  # noqa: BLE001 - no age marker -> open periods do not flip
+                            _age_e4 = None
+                        _cols_e4 = list(_rows_e4[0].keys()) if isinstance(_rows_e4, list) and _rows_e4 \
+                            and isinstance(_rows_e4[0], dict) else None
+                        from app.planner.time_expressions import today_vn as _today_vn_e4
+                        _plan_e4, _ly_do_e4 = tool_selector.route_plan_by_prior_table(
+                            tool_plan, saved_ctx, _cols_e4, rows=_rows_e4,
+                            table_age_seconds=_age_e4, today=_today_vn_e4().isoformat())
+                        if isinstance(_plan_e4, dict) and str(_plan_e4.get("kind") or "").strip().lower() != _kind_e4:
+                            if _kind_e4 == "about_result":
+                                _bang_cu_khong_du = True
+                            tool_plan = _plan_e4
+                            logger.info("[E4] route %s -> %s (%s)", _kind_e4, _plan_e4.get("kind"), _ly_do_e4)
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_e4:  # noqa: BLE001 - E4 never breaks the turn; the ticket stands
+                    logger.warning("[E4] skipped: %s", type(_e_e4).__name__)
+                # E5 (GS E509/E510): a chat ticket that names a factory /
+                # period / metric / dimension the prior table does not
+                # hold must not be answered as chat: route it to the
+                # planner backup. Only ticket fields are read, never the
+                # question. tool_plan stays a chat plan here: setting it
+                # to None would fall through to the 1B.6 busy reply.
+                # _e5_demoted makes the dinh_tuyen call below pass
+                # chon=None so the keyword backup runs instead.
+                try:
+                    _has_table_e5 = bool(isinstance(saved_ctx, dict) and (saved_ctx.get("last_entity")
+                         or saved_ctx.get("last_time_from") or saved_ctx.get("last_group_by")))
+                    _kind_e5 = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
+                    if _has_table_e5 and _kind_e5 == "chat":
+                        _e5_demoted, _e5_reason = tool_selector.route_chat_by_ticket(
+                            tool_plan, saved_ctx,
+                            frame=tool_selector.khung_luot())
+                        if _e5_demoted:
+                            logger.info("[E5] chat ticket differs from prior table (%s) -> backup", _e5_reason)
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_e5:  # noqa: BLE001 - E5 never breaks the turn; the ticket stands
+                    logger.warning("[E5] skipped: %s", type(_e_e5).__name__)
+                    _e5_demoted = False
                 # MUSE-B108 / E138-R1: note decided HERE, after the selector. It fires
                 # when the ticket refers to the previous question (khung.tham_chieu_cau_truoc)
                 # or, as a fallback until proven equivalent (CAN-S2), when the turn is a retry
@@ -4449,8 +4372,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
         # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho
-        _chi_kho = False
-
         if tool_selector.ENABLED and _kind_chon == "clarify":
             # 1B-G1: a clarify plan is a decision, not a selector failure.
             # Checked straight from the plan kind: the failure default
@@ -4552,7 +4473,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _needs_rewriter_ok = False
         if not tool_selector.ENABLED and not _bo_chon_quyet:
             # Selector switched off (TOOL_SCHEMA_ENABLED=false, tests / local only): legacy keyword gates
-            # DU PHONG (bo chon None / E3): cong tu khoa cu, y nguyen 12273de.
+            # DU PHONG (bo chon None): cong tu khoa cu, y nguyen 12273de.
             # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
             # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng
             # độ dài câu hay danh sách từ xã giao: khi phiên ĐANG có ngữ cảnh dữ liệu thì mọi
@@ -4582,7 +4503,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
             if not _is_data_req and not _bo_chon_quyet:
                 # B58 luat 5: _chat_via_llm da loc ngay / nam / con so LLM tu neu (thay cau co dinh).
-                # E3 (bo chon da noi chat) khong ve day: _dinh_tuyen_du_phong quyet (co ky -> khoi kho)
+                # A selector chat verdict does not reach here (_bo_chon_quyet); routing is decided at 1.3 in dinh_tuyen.
                 assistant_text = await _chat_via_llm(user_input)
                 await _persist_exchange(assistant_text)
                 return JSONResponse(
@@ -4684,11 +4605,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1.3️⃣ Dinh tuyen (B65-4): data / about_result / chat — MOT cho quyet dinh
         # -----------------------
         # Bo chon da quyet thi khong regex nao duoc de (loi 13/10: chon chat / about_result nhung cong
-        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0/E1/E2,
-        # chay trong / ngay sau select). Bo chon None -> _dinh_tuyen_du_phong = ba cong regex cu, y nguyen.
+        # _followup_without_llm thay "sản xuất" -> truy van MES lai). Ngoai le: BANG_UU_TIEN (R0, E2, E4, E5,
+        # run inside / right after select). GS E525: a None selection no longer has a raw-text fallback —
+        # the 1B.6 branch above already answered llm_busy / llm_unclear before reaching here.
         from app.planner.dinh_tuyen import dinh_tuyen as _dinh_tuyen
 
-        # _chi_kho (E3) tinh o buoc 0.9; _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
+        # _strength / _needs_rewriter_ok chi co nghia o nhanh du phong
         # chieu_cau (B65-4d): cau neu mot chieu ontology = hoi thong tin, khong gan nhan gop_y (dinh_tuyen thuan)
         try:
             from app.planner.domain_registry import get_registry as _greg_dt
@@ -4700,12 +4622,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # "loai_cau". A missing frame labels nothing, never errors.
         _khung_dt = tool_selector.khung_luot() if tool_selector.ENABLED else None
         _loai_cau_dt = (_khung_dt.get("loai_cau") or _khung_dt.get("kind")) if isinstance(_khung_dt, dict) else None
-        _dt = _dinh_tuyen(user_input, tool_plan,
-                          {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
-                           "strength": _strength, "chu_de_chi_kho": _chi_kho,
-                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
-                           "loai_cau": _loai_cau_dt},
-                          _dinh_tuyen_du_phong)
+        # E5: a demoted chat ticket reaches dinh_tuyen as chon=None. GS E525:
+        # there is no keyword backup any more — no fallback is passed, so the
+        # route is tuyen None, the default planner path. tool_plan is only
+        # lent as None for this one call and is restored right after: the
+        # rest of the turn still reads the original chat ticket. (The E7
+        # guard pins the exact call text, so this block must not repeat it.)
+        _tool_plan_goc_e5 = tool_plan
+        if _e5_demoted:
+            tool_plan = None
+        try:
+            _dt = _dinh_tuyen(user_input, tool_plan,
+                              {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
+                               "strength": _strength,
+                               "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
+                               "loai_cau": _loai_cau_dt})
+        finally:
+            tool_plan = _tool_plan_goc_e5
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
         if _dt.get("gop_y"):
@@ -4745,7 +4678,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # bieu do bang cu) goi cung _ly_do_chan_ca tren cau goc — chua co cau viet lai o do.
         _ly_do_ca = _ly_do_chan_ca(
             [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
-            tool_plan, saved_ctx or {}, _tuyen, _chi_kho)
+            tool_plan, saved_ctx or {}, _tuyen)
         # 4.5 G3: a specific shift that resolves to a calendar frame passes
         # the gate with its query plan rewritten; an unresolved shift keeps
         # the block, with a specific note only when a loader was consulted
@@ -4772,8 +4705,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             rewrite_meta["kind"] = "question_about_result"
             rewrite_meta.setdefault("rewritten", user_input)
             rewrite_meta.setdefault("is_followup", True)
-            if _dt.get("tro_bang_cu"):
-                logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
 
         def _kiem_quyen_mes():
             """B111 (luat B1): tuyen du lieu sap goi MES -> luot phai co token MES cua nguoi hoi. Quyet o auth_plan
@@ -4916,7 +4847,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     logger.warning("[ChiRaTop] bang cu loi, roi ve LLM: %s", _e)
                     qa_answer = None
             elif last_rows and not _bang_cat:
-                # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_chi_so)
+                # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_tu_phieu)
                 try:
                     from app.ai import chi_ra_top as _crt
                     _top_spec = _crt.nhan_dien_tu_phieu(tool_plan, (_src or {}).get("entity"))
@@ -5398,6 +5329,129 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "session_id": session_id,
                 })
 
+        # KHOAN-MAN-HINH-DUOC-XEM-SUA-V1: list the MES screens the asking user
+        # may view. The same branch answers one-screen permission when the
+        # ticket names a screen. The role fetch uses the asking user's own
+        # token (never a service token); no MES data API is read. Flag off
+        # -> fall through to the pre-411C unsupported path, like man_hinh;
+        # no email -> the fixed "list could not be retrieved" sentence
+        # (rule 2), with no service call at all.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "danh_sach_man_hinh":
+            from app.mes_screens import read_client as _ds_rc
+            from app.mes_screens import screen_service as _ds_ss
+            _ds_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+            _ds_email = str(user_id or "").strip()
+            if _ds_rc.hoi_man_hinh_enabled() and "@" not in _ds_email:
+                _ds_txt = ktl.cau_man_hinh_duoc_xem_chan("no_user_email", locale)
+                kiem_so.ghi_nguon(van_ban=_ds_txt)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                    "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {}},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _ds_txt,
+                    "session_id": session_id,
+                })
+            if _ds_rc.hoi_man_hinh_enabled() and "@" in _ds_email:
+                _fc_ds = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
+                if not _fc_ds or not _is_fc(_fc_ds):
+                    ask = _hoi_nha_may(locale)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                    return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                            "needs_factory": True}
+                from app.planner.factory_registry import api_code as _ds_api_code
+                _ds_factory = _ds_api_code(_fc_ds)
+                try:
+                    # _mh_headers was built once per turn in the
+                    # _analyze_impl preamble, from the same declared
+                    # asker: BAI 54 v4 (auth_plan.authorization is the
+                    # single builder of an Authorization value; the
+                    # service token is None because this path is
+                    # per-user). No second declaration read here, so
+                    # the turn's only read stays in the preamble, like
+                    # the man_hinh branch above.
+                    _ds_span = str(_ds_args.get("screen") or "").strip()
+                    if _ds_span:
+                        _ds_kq = await _ds_ss.check_one_screen(
+                            _ds_span, _ds_factory, _ds_email, _mh_headers)
+                    else:
+                        _ds_kq = await _ds_ss.list_viewable_screens(
+                            _ds_factory, _ds_email, _mh_headers)
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except MesAuthError as e:
+                    return await _tra_loi_mes_auth(e)
+                if _ds_kq.get("kind") == "ready" and "screens" in _ds_kq:
+                    # List answer: grouped Name (CODE) lines from layer C.
+                    _ds_rows = [r for r in (_ds_kq.get("screens") or []) if isinstance(r, dict)]
+                    _ds_txt = ktl.dong_bang_man_hinh_duoc_xem(_ds_rows, locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
+                    _ds_dec = {"mode": "table", "viz": "table", "target": None, "entity": "mes_screen",
+                               "filters": {"factoryCode": _fc_ds}}
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "query", "source": "danh_sach_man_hinh"},
+                        "decision": _ds_dec,
+                        "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "ready":
+                    # One-screen answer: yes/no from layer C.
+                    _ds_entry = _ds_kq.get("entry") or {}
+                    _ds_name = str(_ds_entry.get("name") or "").strip()
+                    _ds_code = str(_ds_kq.get("screen") or "").strip()
+                    _ds_show = "%s (%s)" % (_ds_name, _ds_code) if _ds_name else _ds_code
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_quyen(_ds_show, bool(_ds_kq.get("allowed")), locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "empty":
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_rong(locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                if _ds_kq.get("kind") == "ask":
+                    _ds_txt = ktl.cau_man_hinh_duoc_xem_khong_ro(str(_ds_kq.get("screen") or _ds_span or ""), locale)
+                    kiem_so.ghi_nguon(van_ban=_ds_txt)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                        "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": _ds_txt,
+                        "session_id": session_id,
+                    })
+                # blocked (role_unknown / role_error / ...): one fixed sentence, no numbers.
+                _ds_txt = ktl.cau_man_hinh_duoc_xem_chan(str(_ds_kq.get("reason") or ""), locale)
+                kiem_so.ghi_nguon(van_ban=_ds_txt)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt)
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": "chat", "source": "danh_sach_man_hinh"},
+                    "decision": {"mode": "chat", "viz": None, "target": None, "entity": "mes_screen", "filters": {"factoryCode": _fc_ds}},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _ds_txt,
+                    "session_id": session_id,
+                })
+
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
         # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
@@ -5436,6 +5490,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
                             and _rec_ds.get("doi_tuong"):
                         _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
+            _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
@@ -5488,14 +5543,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
             # B98+B101: ngay da dem (dong ket qua) = ky cua cau tra loi -> khung (lap o lap_payload); decision giu nguyen
-            _ngay_ds = str((_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or "")[:10]
+            _ngay_ds = str(((_kq_ds or {}).get("ngay") or (_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or ""))[:10]
             _ke_ds = dict(_dec_ds, filters=dict(_dec_ds["filters"], **({"from": _ngay_ds, "to": _ngay_ds}
                                                                          if _ngay_ds else {})))
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
                 "decision": _dec_ds,
-                "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
+                "planner_result": {"data": _ds_rows, "count": len(_ds_rows), **({"truncated_detail": True} if (_kq_ds or {}).get("bi_cat_chi_tiet") else {})}, 
                 "chat_text": _ds_txt,
                 "session_id": session_id,
                 **({"missing": _ds_missing} if _ds_missing else {}),
@@ -6377,6 +6432,42 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "planner_result": {"data": [], "count": 0},
                     "needs_factory": True,
                 }
+            except ktl.CauLoi as e:
+                # GS E554/E556: a plain CauLoi from an adapter (a ticket that
+                # lacks a field, e.g. a warehouse scope) is an ask-back turn,
+                # not an unhandled error. This branch stays AFTER every
+                # specific CauLoi subclass above (HoiSau/TraKho classes), so
+                # their behaviour is unchanged. The sentence comes from the
+                # catalog code carried by the exception (e.cau), never from
+                # the raw question text (E312). When the exception names the
+                # missing slot (ly_do), record the waiting item with the
+                # existing cho_bo_sung mechanism so the next turn's reply
+                # ticket can merge into the waiting question. GS E556: ly_do
+                # is a REASON (kho_loi, token_tu_choi, ...), not a slot, and
+                # cho_bo_sung only ever merges a real slot, so record only
+                # when the reason maps to a slot through the existing
+                # _CLARIFY_MISSING table, and record the MAPPED slot. An
+                # unmapped reason records nothing (a waiting item already
+                # stored is never overwritten with the raw reason) but the
+                # ask-back sentence is still returned.
+                logger.info("[CauLoi] ask-back: %s", e.ly_do)
+                msg = e.cau(locale)
+                kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
+                _slot_cl = _clarify_missing(str(getattr(e, "ly_do", "") or "").strip())
+                if _slot_cl:
+                    try:
+                        from app.planner import cho_bo_sung as _cho_bs_cl
+                        await context_manager.update_context(
+                            session_id, {"cho_bo_sung": _cho_bs_cl.ghi(
+                                str(tool_plan.get("tool") or "") if isinstance(tool_plan, dict) else "",
+                                user_input, _slot_cl[0])})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_cho_cl:
+                        logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho_cl).__name__)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                        "intent": {"intent": "chat", "source": "cau_loi"}}
             except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise
             except MesAuthError as e:
@@ -6736,9 +6827,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         debug_payload = None
         if isinstance(context, dict) and context.get("debug") is True:
             try:
-                if 'semantic_plan' not in locals():
-                    semantic_plan = planner.semantic_resolver.resolve(planner_request)
-                if 'execution_plan' not in locals():
+                if not isinstance(locals().get("semantic_plan"), dict):
+                    # E312: no resolver fallback. The debug plan comes from this
+                    # turn's schema tool plan when one was chosen.
+                    semantic_plan = None
+                    if isinstance(tool_plan, dict) and tool_plan.get("entity"):
+                        from app.planner import tool_selector as _tool_selector_dbg
+                        semantic_plan = _tool_selector_dbg.to_semantic_plan(tool_plan, user_input or "")
+                if not isinstance(locals().get("execution_plan"), dict):
                     execution_plan = planner.decision_engine.decide(semantic_plan)
                 # QueryBuilder enriches template fields; decision engine already runs it,
                 # but keep this defensive in case wiring changes.

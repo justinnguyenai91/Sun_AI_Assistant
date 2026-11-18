@@ -1,16 +1,15 @@
 # -*- coding: utf-8 -*-
-"""B09c2b5 (a)(b) — cau "NXT"/nhap-xuat-ton khong bat nham ma vat tu, ontology du dang viet.
+"""B09c2b5 (a)(b) — E312: adapter khong doc cau; ontology du dang viet.
 
-(a) "nxt" chi la tu viet tat khi KHONG la phan cua mot ma: ma = dinh chu/so/`_` o hai
-    phia, hoac theo sau la gach + so (NXT-01, ke ca cach quanh gach, hoa/thuong/toan chieu
-    rong). Gach + chu cai KHONG phai ma: "NXT-T8" la bao cao NXT ky T8 (test_b09c2b3_pha
-    bat phai nhan) nen van nhan. Khoang trang tach roi ("NXT 01") khong phai ma dinh.
-(b) Ontology inventory phai nhan cung dang ma _stock_inout nhan: dao thu tu
-    (xuat nhap ton), gach noi, nhieu khoang trang, gach cheo, bien dong ton — ca hai
-    danh sach priority_synonyms va synonyms, ca co dau va khong dau.
-Duong cong khai: SupplyService.execute (view=stock, stub khong MES) phan biet nhanh
-INOUT/nhanh STOCK, va registry.priority_entity / canonical_entity.
-Chay: python tests/test_b09c2b5_nxt.py (tu Backend). Viet TRUOC khi sua: phai DO tren goc.
+(a) E312: _stock_inout da xoa — adapter chi doc fixed_params.view (stock ->
+    bang ton, inout -> bao cao bien dong), bat ke cau viet gi (ke ca ma vat tu
+    chua "NXT"). Phan biet ma / viet tat gio la viec cua prompt (CAN-S2).
+(b) Ontology inventory phai nhan cac dang: dao thu tu (xuat nhap ton), gach noi,
+    nhieu khoang trang, gach cheo, bien dong ton — ca hai danh sach
+    priority_synonyms va synonyms, ca co dau va khong dau.
+Duong cong khai: SupplyService.execute (stub khong MES) phan biet nhanh INOUT /
+nhanh STOCK theo view, va registry.priority_entity / canonical_entity.
+Chay: python tests/test_b09c2b5_nxt.py (tu Backend).
 """
 import asyncio
 import contextlib
@@ -40,16 +39,8 @@ def check(name, cond, got=None):
         print("SAI ", name, "" if got is None else "-> %r" % (got,))
 
 
-# ---------------------------------------------------------------- (a) ma: KHONG nhan
-for q in ("vật tư NXT-01 tồn kho tháng 8", "nxt-01 tồn bao nhiêu", "mã nxt-99 tháng 8",
-          "NXT - 01 tồn kho", "tồn kho ＮＸＴ-０１ tháng 8", "mã NXT001 tháng 8",
-          "NXT_A tồn kho", "ANXT tháng 8", "NXTA tháng 8", "nxt_t8 tháng 8"):
-    check("(a) ma khong nhan %r" % q, not S._stock_inout(q), S._stock_inout(q))
-
-# ---------------------------------------------------------------- (a) viet tat: VAN nhan
-for q in ("báo cáo nxt tháng 8", "NXT kho A", "NXT tháng 8", "NXT-T8", "NXT 01 tồn kho",
-          "(NXT) tháng 8", "8월 NXT 보고서", "NXT stock report August", "bao cao nxt thang 8"):
-    check("(a) viet tat van nhan %r" % q, S._stock_inout(q), S._stock_inout(q))
+# ---------------------------------------------------------------- (a) E312: adapter khong doc cau
+check("(a) adapter khong con _stock_inout", not hasattr(S, "_stock_inout"))
 
 # ---------------------------------------------------------------- (b) ontology: inventory
 for q in ("xuất nhập tồn tháng 8", "xuat nhap ton thang 8", "nhập xuất tồn tháng 8",
@@ -75,7 +66,7 @@ class _Svc(S):
     async def _inout_from_dw(self, plan, factory, month):
         return None
 
-    async def _stock_from_dw(self, plan, factory, month, raw):
+    async def _stock_from_dw(self, plan, factory, month):
         return None
 
     async def _fetch(self, factory, path, params, token=None):
@@ -84,7 +75,7 @@ class _Svc(S):
     def _view_inout_api(self, api_rows, factory, month):
         return [{"nhom": "INOUT"}]
 
-    def _view_stock(self, wh_rows, line_rows, sup_rows, factory, raw, scope=None):
+    def _view_stock(self, wh_rows, line_rows, sup_rows, factory, scope=None):
         return [{"nhom": "STOCK"}]
 
 
@@ -97,19 +88,21 @@ def _dich_vu():
     return f("kiem_thu: " + os.path.basename(__file__)) if f else contextlib.nullcontext()
 
 
-def _chay(q):
+def _chay(q, view="stock"):
     plan = {"filters": {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"},
-            "fixed_params": {"view": "stock"}, "raw_query": q}
+            "fixed_params": {"view": view}, "raw_query": q}
     with _dich_vu():
         return asyncio.run(_Svc().execute(plan))
 
 
-for q, mong in (("vật tư NXT-01 tồn kho tháng 8", "STOCK"),
-                ("báo cáo nxt tháng 8", "INOUT"),
-                ("nhập-xuất-kho tháng 8", "INOUT"),
-                ("xuất nhập tồn tháng 8", "INOUT")):
-    got = _chay(q)
-    check("(public) execute %r -> %s" % (q, mong), got and got[0].get("nhom") == mong, got)
+for q, view, mong in (("vật tư NXT-01 tồn kho tháng 8", "stock", "STOCK"),
+                ("báo cáo nxt tháng 8", "inout", "INOUT"),
+                ("báo cáo nxt tháng 8", "stock", "STOCK"),
+                ("nhập-xuất-kho tháng 8", "inout", "INOUT"),
+                ("xuất nhập tồn tháng 8", "inout", "INOUT"),
+                ("xuất nhập tồn tháng 8", "stock", "STOCK")):
+    got = _chay(q, view)
+    check("(public) execute view=%s %r -> %s" % (view, q, mong), got and got[0].get("nhom") == mong, got)
 
 print("%d/%d ca dung" % (total - fails, total))
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))

@@ -1,0 +1,18 @@
+KHOAN-BO-FIND-SEMANTIC-SUA (M4) — vong SUA B5 sau M3 KHOANH (XONG: /srv/muse/outbox/KHOAN-BO-FIND-DEM-SEMANTIC-KHOANH-V1/XONG.txt — Bang 1 #17/#18, Bang 2 semantic_resolver, Bang 3 probe B1-B5, Bang 4 phuong an B5). GS E477 + E479 (can bang lan: semantic_resolver khong lan nao giu, khac file B4 dem_serial cua M3 -> chay song song). Mot nhom (E84). 0$.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP song + de nay). So dong KHOANH la cay e89c9eb4 — doc lai tren goc.
+LUAT DA CHOT (GS E477):
+ - Nguon ky = phieu: doc khung_luot() (ContextVar tool_selector, mau to_semantic_plan/_validate dang dung; import cuc bo tranh vong import nhu _find_factory) + doi_moc(khung_luot.thoi_gian) khi kieu khac khong_co/khong_ro -> params time_range {from,to} + time_granularity_hint theo do_chi_tiet.
+ - XOA khoi find #17 (resolve ~:207-216, find tren cau viet lai) va #18 (~:697-718, find tren cau goc ghi de). Khong doc cau tho de lay ky.
+ - Khong co khung_luot (selector tat / du phong cua du phong) hoac thoi_gian khong_co/khong_ro ma cau CAN ky: HoiLai ky + log (KHONG mat ky am tham, KHONG doc cau tho, KHONG them truyen tu app.py). Passthrough ctx from/to + ke thua _saved_context hien co: giu nguyen (khong phai doc cau tho).
+ - group_by thoi gian (nhanh cat 1-bucket :285-307 va khoi 'theo thang' doc cau goc :707-730): DOI sang truong chia nhom CUA PHIEU (bo "Mot bo nao" — tim ten truong that trong ticket_schema/ontology tren goc, ghi file:dong); phieu khong co truong -> KHONG chia nhom + log. Nhanh hieu_thoi_gian loai chia_nhom (:310-321) va nhanh hoi_lai (:226-231): mo ta trong XONG giu/bo kem ly do (khong doc cau tho cho KY; doc tu gom = CAN-S2 neu khong co truong phieu tuong ung).
+VIEC:
+1) semantic_resolver.resolve(): khoi thoi gian moi theo luat tren; bo 2 khoi find; HoiLai khi thieu ky (dung lop HoiLai/clarify san co cua planner — ghi duong ra den nguoi dung).
+2) group_by theo truong phieu; khong truong -> khong chia + log.
+3) Khong sua tool_selector.py, ticket_schema.py, ontology.yaml, kieu_thoi_gian.py, prompt_build.py, app.py, dem_serial_service.py (lan khac giu). Neu truong chia nhom chua co trong phieu -> KHONG them, ghi CAN-S2 + tam: khong chia + log.
+TEST: Backend/tests/test_bo_find_semantic.py moi (0 LLM/MES/DB; dat khung_luot bang API that cua tool_selector, khong monkeypatch noi bo neu tranh duoc): B1 khung thang 8 -> Aug; B2 khung thang 8 + cau viet lai 'hom nay' -> van Aug; B3 khung thang 9 + cau goc khong ky -> Sep; khong khung_luot + cau can ky -> HoiLai; khung khong_co -> passthrough/ke thua giu nguyen; find bi CAM bang patch nem loi o moi ca. group_by: phieu co chia nhom thang -> month; phieu khong -> khong chia. Sua test_b64_1_thang_lich.py:183,185 (2 ca resolver) sang truyen khung — PATCH RIENG (E300, doi INPUT, OUTPUT giu; ghi truoc/sau).
+DOT BIEN (ghi so do): tra find #18 -> B2 DO; tra find #17 -> B3 DO; bo HoiLai (tra None) -> ca khong khung DO; group_by doc lai cau goc -> ca phieu-khong-chia DO.
+GUARD (goc vs patch, .venv neu co): test_b61_tester, test_b64_1*, test_loi_thang_dims, test_thoi_gian_chung*, test_b93*, test_e138c0*, test_b65_4b*, test_multi_metric*, test_dinh_tuyen_chung, test_select_schema*, test_kieu_thoi_gian*.
+FILE SO HUU (ca file, GS E475): Backend/app/planner/semantic_resolver.py, test moi, test_b64_1_thang_lich.py (patch rieng), run_all.py (+1 dong). Can file khac -> DUNG, CAN-S2.
+XONG.txt: file:dong; test moi goc HONG -> patch DAT; patch rieng truoc/sau; dot bien; guard; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -1,0 +1,14 @@
+KHOAN-THANG-NAY-NAM-TRUOC-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. KHONG giu file (probe tam xoa truoc XONG).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+BOI CANH: vong NAM-TUONG-DOI-SUA-V2 cua ban (DAT) ghi gioi han: cau ghep thang tuong doi + nam tuong doi ('thang nay nam truoc', 'thang 3 nam ngoai', 'this month last year', '작년 이번 달') ra CA NAM 2025 (duong ngay_ten chi giu nam) = ky RONG HON y nguoi hoi = SAI SO LIEU (cung loai GS E502). Hom nay co dinh 2026-11-17.
+CAU HOI:
+1) Voi 6 cau tren + 'quy nay nam truoc', 'tuan nay nam ngoai': khung tg LLM du kien (theo prompt_spec hien hanh + ticket schema: kieu nao, truong nao co the mang thang/quy/tuan cung nam tuong doi), duong ma (kieu_thoi_gian / thoi_gian_ghep.yaml / hieu_cau, ham + file:dong) va ky ra (tu/den) tren goc. Probe 0 LLM bang khung tay.
+2) Ky DUNG theo luat (viet tay): 'thang nay nam truoc' -> 2025-11-01..2025-11-30; 'thang 3 nam ngoai' -> 2025-03; 'quy nay nam truoc' -> Q4 2025; 'tuan nay nam ngoai' -> D (chua co luat tuan cung ky nam truoc -> ghi CAN-S2, khong doan).
+3) Phan loai tung ca: (A) ontology/thoi_gian_ghep da co duong chuyen san, chi code bo truong -> sua o dau (file:dong, FILE SO HUU ca file); (B) can truong/kieu moi trong ticket schema = DOI PROMPT -> ghi ro, de gom DUYET PROMPT dot 10; (C) phai HoiLai (khong_ro) thay vi ra ca nam: ghi duong. KHONG regex doc cau tho (E312), khong bang moi trong .py.
+4) Chong voi TRUONG-LA-SUA (vong vua xong cua ban: truong la mang gia tri thoi gian -> HoiLai/duong chuyen san) khong? Neu TRUONG-LA da bien ca nam -> HoiLai thi ghi.
+5) Test du kien cho vong sua (vi/en/ko).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang (cau | khung | duong | ky ra | ky dung | loai | de xuat), CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

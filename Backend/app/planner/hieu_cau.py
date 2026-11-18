@@ -174,6 +174,121 @@ def _joined_phrase_span(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Option
     return None
 
 
+def _gap_noi_khoang(gap: str, so_kia: List[str], don_vi: List[str], tu_noi: List[str]) -> Tuple[bool, bool, bool]:
+    """(ok, has_connector, has_other_hour) for the text between two anchored
+    words of an hour span (GS E447 L1): only a range connector, the other
+    hour's digits/unit, a dash/tilde, or punctuation may sit there. A gap
+    holding any other word or digit refuses the window, as
+    _joined_phrase_span refuses a digit-carrying gap for other spans."""
+    rest = gap
+    co_noi = False
+    co_so = False
+    while True:
+        rest = rest.lstrip(" \t")
+        if not rest:
+            return True, co_noi, co_so
+        if rest[0] in "-\u2013\u2014~":
+            co_noi = True
+            rest = rest[1:]
+            continue
+        if rest[0] in ".,;:":
+            rest = rest[1:]
+            continue
+        got = False
+        for v in sorted(tu_noi, key=len, reverse=True):
+            if v and rest.startswith(v):
+                co_noi = True
+                rest = rest[len(v):]
+                got = True
+                break
+        if got:
+            continue
+        for d in sorted(so_kia, key=len, reverse=True):
+            if d and rest.startswith(d) and (len(rest) == len(d) or not rest[len(d)].isdigit()):
+                co_so = True
+                rest = rest[len(d):]
+                got = True
+                break
+        if got:
+            continue
+        for u in sorted(don_vi, key=len, reverse=True):
+            if u and rest.startswith(u):
+                rest = rest[len(u):]
+                got = True
+                break
+        if got:
+            continue
+        return False, False, False
+
+
+def _khop_tu_gio(w: str, cau: str) -> List["re.Match"]:
+    """Occurrences of one word of an hour span in the question: a bare digit
+    word matches a digit token, any other word anchors as _neo does."""
+    if w.isdigit():
+        return list(re.finditer(r"(?<!\d)" + re.escape(w) + r"(?!\d)", cau))
+    return _cac_khop_ranh_tu(w, cau)
+
+
+def _neo_gio_noi_khoang(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: Any) -> Optional[str]:
+    """Anchor an hour span through a range connector (GS E447 L1).
+
+    The span's words must occur in the question in order; the text between
+    two consecutive words may hold only a range connector (the single config
+    source: thoi_gian_ghep.yaml dau_khoang_gio + dau_moc_keo_dai, read through
+    the shared hour-config loader — no connector list is written here), the
+    other hour's digits/unit, a dash/tilde, or punctuation; across all gaps
+    at least one connector and the other hour's digits must occur. A gap
+    holding any other word refuses the window. Returns the model's own span
+    when it anchors this way, else None. The day-part is never copied from
+    the other end here (E442): only the anchor is joined, each span still
+    reads its own day-part word."""
+    if not isinstance(gia_tri, str) or not isinstance(gia_kia, str):
+        return None
+    g = _chuan(gia_tri)
+    words = g.split()
+    if len(words) < 2 or len(g) > _CUM_TOI_DA:
+        return None
+    so_kia = re.findall(r"\d+", _chuan(gia_kia))
+    if not so_kia:
+        return None
+    try:
+        from . import kieu_thoi_gian as _kt
+        cfg = _kt._cau_hinh_gio()
+    except Exception:
+        return None
+    tu_noi = [str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()]
+    don_vi = [str(x).strip().lower() for k in ("gio", "phut") for x in ((cfg.get("gio") or {}).get(k) or []) if str(x).strip()]
+    if not tu_noi:
+        return None
+    for cau, ws in ((cau_chuan, words), (cau_bo_dau, [_bo_dau(w) for w in words])):
+        if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+            break
+        hits = [_khop_tu_gio(w, cau) for w in ws]
+        if not all(hits):
+            continue
+        for m0 in hits[0]:
+            spans, pos = [(m0.start(), m0.end())], m0.end()
+            co_noi = False
+            co_so = False
+            ok = True
+            for ms in hits[1:]:
+                nxt = next((m for m in ms if m.start() >= pos), None)
+                if nxt is None:
+                    ok = False
+                    break
+                gap_ok, gap_noi, gap_so = _gap_noi_khoang(cau[pos:nxt.start()], so_kia, don_vi, tu_noi)
+                if not gap_ok:
+                    ok = False
+                    break
+                co_noi = co_noi or gap_noi
+                co_so = co_so or gap_so
+                spans.append((nxt.start(), nxt.end()))
+                pos = nxt.end()
+            if ok and co_noi and co_so:
+                return gia_tri.strip() or None
+    return None
+
+
 def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
     if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
         return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
@@ -190,18 +305,52 @@ def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
     hai = len(g) == 2
     trai = "" if _KHONG_CACH.match(g[0]) and not hai else r"(?<!\w)"
     phai = "" if _KHONG_CACH.match(g[-1]) and not hai else r"(?!\w)"
+    if trai and _la_latin_so(g[0]):
+        # Symmetric left script-change boundary (GS E433): a Latin/digit code
+        # glued to a preceding Hangul character still starts there (the noun
+        # in front of the code is a separate word). A preceding Latin/digit
+        # or underscore character still rejects, as before.
+        trai = r"(?:(?<=%s)|(?<!\w))" % _HANGUL_CLASS
     if hai and _HANGUL.match(g[-1]):
         tro = _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
         phai = r"(?=%s(?!\w))" % tro if tro else phai
+    elif phai and _la_latin_so(g[-1]):
+        # Script-change boundary (replaces the E158-B102 particle branch for
+        # Latin/digit-ending values): the value ends where the next character
+        # is not a word character OR is Hangul — a Korean noun or particle
+        # glued to the code ("CA01" + line noun) is a separate word, so the
+        # code ends at the script change. A following Latin/digit character
+        # still rejects, so fabricated or longer codes stay lost (E296).
+        phai = r"(?:(?=%s)|(?!\w))" % _HANGUL_CLASS
     elif phai:
-        # E158-B102: a Latin/digit token ending where a Korean particle
-        # attaches ("DJVN은요?") is the same boundary shape as the 2-char
-        # Hangul case above: the particle belongs to the eojeol, so (?!\w)
-        # alone rejects it although the token ends there. A non-particle
-        # Hangul syllable after the token still rejects, as before.
+        # E158-B102: a token ending where a Korean particle attaches is the
+        # same boundary shape as the 2-char Hangul case above: the particle
+        # belongs to the eojeol, so (?!\w) alone rejects it although the
+        # token ends there.
         tro = tro_tu_han_nhom()
         phai = r"(?=%s(?!\w))" % tro if tro else phai
     return list(re.finditer(trai + re.escape(g) + phai, cau))
+
+
+# Hangul script ranges, shared definition with the M4 token splitter
+# (DE-KO-TACH-TOKEN-LATIN-HAN): syllables, Jamo, compatibility Jamo,
+# Jamo Ext-A and Jamo Ext-B. Decided by Unicode code range (stdlib only).
+_HANGUL_RANGES = ((0xAC00, 0xD7A3), (0x1100, 0x11FF), (0x3130, 0x318F),
+                  (0xA960, 0xA97F), (0xD7B0, 0xD7FF))
+_HANGUL_CLASS = r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]"
+
+
+def _la_ky_tu_hangul(ch: str) -> bool:
+    """True when the first character of ch lies in a Hangul Unicode range."""
+    if not ch:
+        return False
+    o = ord(ch[0])
+    return any(lo <= o <= hi for lo, hi in _HANGUL_RANGES)
+
+
+def _la_latin_so(ch: str) -> bool:
+    """True for an ASCII letter or digit (the code side of a script change)."""
+    return bool(ch) and ch.isascii() and ch.isalnum()
 
 
 def moc_thoi_gian_them() -> Tuple[str, ...]:
@@ -334,7 +483,7 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
         _cau_chuan = _chuan(cau)
         _cau_bo_dau = _bo_dau(_cau_chuan)
         _span_ok = any(isinstance(x, str) and x.strip() and _la_chuoi_con(x, _cau_chuan, _cau_bo_dau) is not None for x in _spans)
-        _fc_ctx = (ctx or {}).get("factory_code")
+        _fc_ctx = ctx.get("factory_code") if isinstance(ctx, dict) else None
         _known = [api_code(_fc_ctx).upper()] if isinstance(_fc_ctx, str) and _fc_ctx.strip() else []
         # The shared rule returns the factory to use (candidate, or the first
         # known one); _args keeps the ticket factory only when the rule returns
@@ -374,7 +523,16 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
     if isinstance(cha, str):
         cha = cha.translate(_AN_BO).translate(_AN_CACH).strip()
         if cha and len(cha) <= 120:
-            out["parent"] = cha
+            # Law 5 (E138-R3): values in the ticket must come from the data /
+            # the user's own words, never from the model alone. Keep parent
+            # only when it anchors in the question via the existing substring
+            # helper (same rule as the factory span, E138-R1 V3), and keep the
+            # span as it appears in the question, not the model's string.
+            _q = cau if isinstance(cau, str) else ""
+            _q_chuan = _chuan(_q)
+            kept = _la_chuoi_con(cha, _q_chuan, _bo_dau(_q_chuan))
+            if kept is not None:
+                out["parent"] = kept
     bo = [k for k in v if k not in _KHOA_ARGS]
     if bo:
         logger.info("[HieuCau] bo khoa args ngoai danh muc: %s", ", ".join(str(k)[:40] for k in bo[:10]))
@@ -402,13 +560,15 @@ def kiem_yeu_cau(obj: Any, cau: Any, ctx: Optional[dict] = None) -> Optional[Dic
     ky ngu canh van la viec cua tool_selector._validate. Khong bao gio nem loi voi dau vao rac.
     """
     try:
-        return _kiem(obj, cau, ctx or {})
+        return _kiem(obj, cau, ctx if isinstance(ctx, dict) else {})
     except Exception:
         logger.exception("[HieuCau] loi khi lam sach -> giu duong cu")
         return None
 
 
 def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
+    if not isinstance(ctx, dict):
+        ctx = {}
     if isinstance(obj, (str, bytes)):
         try:
             obj = json.loads(obj)
@@ -931,53 +1091,22 @@ def _cau_noi_12h(cau: str, cfg: Any) -> bool:
 
 
 def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
-    """Huong sap xep (tang = thap -> cao / bottom, giam = cao -> thap / top): chieu trong danh muc VA nguyen_van chuoi
-    con cua cau. BAI 40 SUA: nguyen_van phai chua cum chi huong DUNG chieu (ontology.khung.sap_xep_tu) va khong chua
-    cum chieu nguoc — "line" / "tháng 9" khong noi huong, tang + "cao nhất" la nguoc."""
+    """Sort direction (tang = low -> high / bottom, giam = high -> low / top): keep the LLM-written direction
+    as-is (GS E567). It is accepted when it belongs to the category, even when nguyen_van is empty: the
+    direction alone decides the order and the span is only the top-N count. When nguyen_van is present but
+    is not a substring of the question, only the span is dropped, never the direction; code never
+    re-derives or flips the direction from question keywords."""
     if not isinstance(v, dict):
         return {}
     c = v.get("chieu")
     c = c.strip().lower() if isinstance(c, str) else ""
+    if c not in _chuoi_list(danh_muc):
+        return {}
     nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
-    if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):
-        return {}
-    # BAI 40 SUA 2: nv trung tinh ("top") khong duoc di nguoc cum huong ro cua CA CAU ("top 3 line thấp nhất")
-    if nv and not _cau_dung_huong(c, cau_chuan, _khung_ontology()):
-        return {}
-    if c not in _chuoi_list(danh_muc) or not nv:
-        return {}
-    return {"chieu": c, "nguyen_van": nv}
-
-
-def _bo_cum_khong_huong(n: str) -> str:
-    """Bo cum co tu huong ma khong noi sap xep ("at least", "most recent", "không cao nhất") — ontology
-    khung.sap_xep_khong."""
-    for p in sorted(_chuoi_list(_khung_ontology().get("sap_xep_khong")), key=len, reverse=True):
-        for i in reversed(_vi_tri_cum(p, n)):
-            n = n[:i] + " | " + n[i + len(_chuan(p)):]
-    return n
-
-
-def _cau_dung_huong(c: str, cau: str, kh: dict) -> bool:
-    """Chieu c khop moi cum huong RO trong ca cau (bo cum yeu ontology.khung.sap_xep_yeu: "top"). Cau co cum ro cua
-    chieu khac -> False; khong cum ro nao -> chi can cau con cum cua c sau khi bo cum khong noi huong ("at least")."""
-    tu = kh.get("sap_xep_tu")
-    if not isinstance(tu, dict):
-        return False
-    yeu = {_chuan(str(p)) for p in _chuoi_list(kh.get("sap_xep_yeu"))}
-    n = _bo_cum_khong_huong(cau)
-    co = {k for k in tu for p in _chuoi_list(tu.get(k)) if _co_cum(p, n)}
-    ro = {k for k in tu for p in _chuoi_list(tu.get(k)) if _chuan(p) not in yeu and _co_cum(p, n)}
-    return c in co and (not ro or ro == {c})
-
-
-def _dung_huong(c: str, nv: str, tu: Any) -> bool:
-    if not isinstance(tu, dict):
-        return False
-    n = _bo_cum_khong_huong(_chuan(nv))
-    if not any(_co_cum(p, n) for p in _chuoi_list(tu.get(c))):
-        return False
-    return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))
+    out: Dict[str, str] = {"chieu": c}
+    if nv:
+        out["nguyen_van"] = nv
+    return out
 
 
 def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
@@ -1198,7 +1327,7 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
 # thoi_gian (§4.1). Cong nay sua ca hai lo: *_nguyen_van la cua kieu khac va ngay=ngay_ten gan vao kieu
 # khong co truong ngay. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None.
 # cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
-DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0}
+DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0, 'foreign_dropped': 0}
 _KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
 _TG_CON = {'khoang': ('tu', 'den'), 'tu_moc_den_nay': ('moc',)}
 
@@ -1228,9 +1357,23 @@ def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool
     return True
 
 
+def _is_verbatim_copy_field(khoa: Any) -> bool:
+    """Foreign-field class (1) (GS E502): a verbatim-copy field, i.e. its name
+    ends in _nguyen_van. No kind reads such a span as a period value, so
+    dropping the field cannot widen the period beyond what the asker said."""
+    return isinstance(khoa, str) and khoa.endswith('_nguyen_van')
+
+
+def _is_time_value_field(khoa: Any, known: Set[str]) -> bool:
+    """Foreign-field class (2) (GS E502): a field another time kind defines
+    in ontology.khung.thoi_gian_kieu (ngay / tu / den / moc / don_vi / ...),
+    so it carries a time value; dropping it would widen the period."""
+    return isinstance(khoa, str) and khoa in known
+
+
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
                      kieu_ok: Any = None, echo_ok: bool = False,
-                     trang_thai: bool = False) -> Optional[Dict[str, Any]]:
+                     trang_thai: bool = False, ly_do: Any = None) -> Optional[Dict[str, Any]]:
     if not isinstance(tg, dict):
         DEM_THOI_GIAN['bo'] += 1
         return None
@@ -1261,13 +1404,28 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         if _is_echo_key(khoa, gia, known, echoes):
             continue
         if khoa not in truong_cho:
+            # GS E502: classify the foreign field from ontology only (no new
+            # word/field table here). Class (1) verbatim copies are dropped
+            # and the rest of the frame is kept as-is, with no new meaning
+            # read from the raw sentence (E312). Class (2) time-value fields
+            # and any other foreign field reject the whole frame; the reason
+            # is reported through ly_do so _khong_ro_giu_lai can tell a
+            # class-(1)-only rejection from any other rejection.
+            if _is_verbatim_copy_field(khoa):
+                logger.info('[HieuCau] thoi_gian: bo truong la loai 1 %r (kieu %s)', khoa, kieu)
+                DEM_THOI_GIAN['foreign_dropped'] += 1
+                if ly_do is not None:
+                    ly_do.append('foreign_verbatim')
+                continue
+            if ly_do is not None:
+                ly_do.append('foreign_time_value' if _is_time_value_field(khoa, known) else 'foreign_other')
             DEM_THOI_GIAN['bo'] += 1
             return None
         if khoa in _TG_CON.get(kieu, ()):
             # Khung con cho phep lay tu ontology (truong khung_con cua kieu cha); vang thi giu tap cu.
             _kc = dac.get('khung_con') if isinstance(dac, dict) else None
             _kc = tuple(x for x in _kc if isinstance(x, str)) if isinstance(_kc, list) and _kc else _KHUNG_CON_KIEU
-            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc) if isinstance(gia, dict) else None
+            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc, ly_do=ly_do) if isinstance(gia, dict) else None
             if con is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1278,7 +1436,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 DEM_THOI_GIAN['bo'] += 1
                 return None
             if 'kieu' in gia:
-                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',))
+                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',), ly_do=ly_do)
                 if con is None:
                     DEM_THOI_GIAN['bo'] += 1
                     return None
@@ -1288,6 +1446,9 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             if isinstance(dac_ngay, dict):
                 gia = {sk: sv for sk, sv in gia.items()
                        if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
+                # GS E502 class (1) inside the plain day dict: drop verbatim
+                # copies the kind does not list, keep the listed fields.
+                gia = {sk: sv for sk, sv in gia.items() if sk in dac_ngay or not _is_verbatim_copy_field(sk)}
             if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1332,8 +1493,28 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
             if doan is None and khoa == 'nguyen_van':
                 # Only the frame's whole period phrase may be joined across a
-                # separating word; hour / day / count spans stay one substring.
+                # separating word; day / count spans stay one substring.
                 doan = _joined_phrase_span(gia, cau_chuan, cau_bo_dau)
+            if doan is None and khoa in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
+                # GS E447 L1: an hour span may anchor through a range
+                # connector plus the other hour (the day-part word at the end
+                # of the range covers both ends); the span itself still reads
+                # its own day-part word, never the other end's (E442).
+                kia = 'gio_ket_thuc_nguyen_van' if khoa == 'gio_bat_dau_nguyen_van' else 'gio_bat_dau_nguyen_van'
+                doan = _neo_gio_noi_khoang(gia, cau_chuan, cau_bo_dau, tg.get(kia))
+                if doan is None and isinstance(gia, str):
+                    # SUA 2 A: the span itself may carry its range marker;
+                    # strip it (same config source as _parse_gio) and
+                    # anchor the bare hour instead.
+                    try:
+                        from . import kieu_thoi_gian as _kt_a
+                        _got = _kt_a._bot_tu_noi_khoang(gia)
+                    except Exception:
+                        _got = ""
+                    if _got and _got != _chuan(gia):
+                        doan = _la_chuoi_con(_got, cau_chuan, cau_bo_dau)
+                        if doan is None:
+                            doan = _neo_gio_noi_khoang(_got, cau_chuan, cau_bo_dau, tg.get(kia))
             if doan is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1344,7 +1525,18 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         out[khoa] = gia.strip().lower()
-    if any(k not in out for k in dac_liet):
+    # KHOAN-NGAY-TUAN (GS E472 #4): ngay_tuan only belongs to don_vi tuan;
+    # on any other unit the field is dropped (logged), never guessed, and
+    # the frame itself stays.
+    if "ngay_tuan" in out and out.get("don_vi") != "tuan":
+        logger.info("[HieuCau] bo ngay_tuan: don_vi %s khong phai tuan", out.get("don_vi"))
+        del out["ngay_tuan"]
+    # TON-CUOI-THANG: chot is the first OPTIONAL listed field — it is only
+    # present when the question says the end of a month, so a frame without
+    # it must not be dropped. ngay_tuan is optional the same way: it only
+    # exists on tuan frames, so a frame without it must not be dropped.
+    # Every other listed field stays required.
+    if any(k not in out for k in dac_liet if k not in ("chot", "ngay_tuan")):
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:
@@ -1389,7 +1581,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
     return out
 
 
-_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
+_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri", "ngay_tuan")
 
 
 def _fold_enum(value: Any) -> Any:
@@ -1415,10 +1607,12 @@ def _fold_frame_enums(frame: Any) -> Any:
 
 
 def _has_stray_digits(frame: Any) -> bool:
-    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5)."""
+    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5).
+    Enum keys are ontology codes, never user text: their digits (ngay_tuan thu2..thu7) are part
+    of the code, so they are exempt like the verbatim spans."""
     if isinstance(frame, dict):
         for key, val in frame.items():
-            if key.endswith("nguyen_van"):
+            if key.endswith("nguyen_van") or key in _ENUM_KEYS:
                 continue
             if isinstance(val, str) and any(c.isdigit() for c in val):
                 return True
@@ -1431,16 +1625,20 @@ def _has_stray_digits(frame: Any) -> bool:
 
 
 def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
-                      trang_thai: bool = False) -> Optional[Dict[str, Any]]:
+                      trang_thai: bool = False, ly_do: Any = None) -> Optional[Dict[str, Any]]:
     """The one model time-frame check (frame tier and tier-1 time call): enum folding, the strict
     ontology check (echo keys dropped on the root frame), then no digit outside *_nguyen_van.
     None = reject the whole frame. trang_thai certifies a current-state
-    turn (no figure metric on the frame) for the E105 verbatim waiver."""
+    turn (no figure metric on the frame) for the E105 verbatim waiver.
+    ly_do, when a list is passed, collects the rejection reasons _kiem_thoi_gian
+    reports (GS E502), plus a final 'rejected' marker on any rejection here."""
     if not isinstance(frame, dict):
         return None
     cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
-                              trang_thai=trang_thai)
+                              trang_thai=trang_thai, ly_do=ly_do)
     if cleaned is None or _has_stray_digits(cleaned):
+        if ly_do is not None:
+            ly_do.append('rejected')
         return None
     return cleaned
 
@@ -1470,6 +1668,94 @@ def _cum_ca_co_so(texts) -> Any:
     return None
 
 
+def _buoi_cua_cum(text: Any) -> Optional[str]:
+    """'sang' / 'khac' / None: day-part a text names. Word lists come from
+    config/thoi_gian_ghep.yaml through the shared loader: buoi_sang /
+    buoi_khac via day_part_kind, am/pm markers via hau_to_gio /
+    dau_buoi_truoc_gio / hau_to_buoi. No word list is written here."""
+    try:
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return None
+    try:
+        part = _kt.day_part_kind(text)
+    except Exception:
+        part = None
+    if part:
+        return part
+    try:
+        cfg = _kt._cau_hinh_gio()
+        t = _kt._van_ban(text)
+    except Exception:
+        return None
+    if not t:
+        return None
+    am: List[str] = []
+    pm: List[str] = []
+    for key in ("hau", "truoc", "hau_buoi"):
+        grp = cfg.get(key) or {}
+        if isinstance(grp, dict):
+            am += [str(x) for x in (grp.get("am") or []) if str(x).strip()]
+            pm += [str(x) for x in (grp.get("pm") or []) if str(x).strip()]
+    try:
+        if _kt._tim_tu(t, am):
+            return "sang"
+        if _kt._tim_tu(t, pm):
+            return "khac"
+    except Exception:
+        return None
+    return None
+
+
+def _trong_ngay_lech_buoi(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> bool:
+    """True when a trong_ngay frame reads a bare hour range below 12 while
+    its anchored span -- or the word touching that span in the sentence --
+    names a non-morning day-part: the frame would silently read 07:00-09:00
+    for an afternoon/evening range, so the turn must ask back. A morning
+    day-part matches hours below 12; an hour that already carries its
+    day-part (19:00) or is 12 or later is not bare. Only the anchored span
+    and its immediate neighbours are read, never the whole sentence (E312)."""
+    try:
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return False
+    if cleaned.get('bat_dau') != 'gio' or cleaned.get('ket_thuc') != 'gio':
+        return False
+    for key in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
+        gio = _kt._parse_gio(cleaned.get(key))
+        if gio is None:
+            return False
+        if int(gio[:2]) >= 12:
+            return False
+        if _buoi_cua_cum(cleaned.get(key)) is not None:
+            return False
+    span = cleaned.get('nguyen_van')
+    if not isinstance(span, str) or not span.strip():
+        return False
+    if _buoi_cua_cum(span) == 'khac':
+        return True
+    if _buoi_cua_cum(span) == 'sang':
+        return False
+    try:
+        neo = _neo(span, cau_chuan, cau_bo_dau)
+    except Exception:
+        neo = None
+    if neo is None:
+        return False
+    g = _chuan(span)
+    for start, end in neo.vi_tri:
+        for cau in (cau_chuan, cau_bo_dau):
+            if cau[start:end] != g and _bo_dau(cau[start:end]) != _bo_dau(g):
+                continue
+            truoc = cau[:start].split()
+            sau = cau[end:].split()
+            ke = ([truoc[-1]] if truoc else []) + ([sau[0]] if sau else [])
+            for w in ke:
+                if _buoi_cua_cum(w) == 'khac':
+                    return True
+    return False
+
+
 def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
     """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
     sentence (this checker is the only tier that ever sees it). Three shapes
@@ -1493,6 +1779,12 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
         # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
         if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
             return cleaned
+        if kieu == 'trong_ngay':
+            # Vong SUA 1: a bare hour range below 12 whose anchored span
+            # (or its touching word) names a non-morning day-part would
+            # silently read as a morning range; ask back instead. The
+            # hours themselves are never re-read (+12 is round SUA 2).
+            return {'kieu': 'khong_ro'} if _trong_ngay_lech_buoi(cleaned, cau_chuan, cau_bo_dau) else cleaned
         if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
             return cleaned
         rel = None
@@ -1607,7 +1899,7 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
         # SCHEMA-TONG-0611: tickets are converted to the legacy shape ONCE,
         # at the caller (tool_selector.goi_tool_select); this checker only
         # validates the legacy shape (M3G-DIEU-PHOI-2, REVIEW-GS-1 item 8).
-        return _kiem_khung(obj, cau, ctx or {}, khung_truoc)
+        return _kiem_khung(obj, cau, ctx if isinstance(ctx, dict) else {}, khung_truoc)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung -> bo khung")
         return None
@@ -1951,6 +2243,199 @@ def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
     return True
 
 
+def _span_is_own_words(span: Any, cau_chuan: str, cau_bo_dau: str) -> bool:
+    """True when every word of an hour span is the question's own word:
+    each word anchors (word boundary, as _neo does; a bare digit matches
+    a digit token, as _khop_tu_gio does), in order. The words need not
+    form one substring: en3 '2 in the afternoon' is joined by 'and',
+    which is not a range connector, so the range as a whole never
+    anchors — yet all its words are real. A span carrying a word that
+    appears nowhere ('zq 14h') is fabricated and fails. No new word
+    list, no regex of its own: only the shared word matcher. The check
+    returns a boolean only, so both normalised copies are tried without
+    mapping positions back."""
+    if not isinstance(span, str):
+        return False
+    words = _chuan(span).split()
+    if not words:
+        return False
+    for cau, ws in ((cau_chuan, words), (cau_bo_dau, [_bo_dau(w) for w in words])):
+        pos = 0
+        ok = True
+        for w in ws:
+            hits = _khop_tu_gio(w, cau)
+            nxt = next((m for m in hits if m.start() >= pos), None)
+            if nxt is None:
+                ok = False
+                break
+            pos = nxt.end()
+        if ok:
+            return True
+    return False
+
+
+
+def _is_hour_range(frame: Any) -> bool:
+    """True when the frame states an hour range: kind trong_ngay with
+    both ends hour spans (bat_dau and ket_thuc are 'gio'). Read from
+    the frame's kind/fields only (state, E312): no sentence read, no
+    regex. A one-ended hour span (the other end is a shift start or
+    'now') is not an hour range, and neither is any other kind. A day
+    anchor ('ngay') does not disqualify it: the adapter normalises a
+    top-level vi_tri into a 'ngay' sub-frame, so the kept SUA 3 frames
+    carry one too."""
+    if not isinstance(frame, dict):
+        return False
+    if frame.get("kieu") != "trong_ngay":
+        return False
+    return frame.get("bat_dau") == "gio" and frame.get("ket_thuc") == "gio"
+
+
+def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
+                      ly_do: Any = None, cum: Any = None,
+                      co_ky_ke_thua: bool = False) -> Optional[Dict[str, Any]]:
+    """Ask-back verdict kept for a rejected time frame (SUA 3 C).
+
+    A stated period whose phrase the sentence actually contains, but
+    whose frame the engine could not validate (an hour span that anchors
+    nowhere, e.g. en3 '2 in the afternoon' joined by 'and', which is not
+    a range connector), must ask back instead of vanishing: dropping it
+    lets reconcile_with_text read 'today' from the text and answer the
+    whole day. Only a known kind (never khong_co, which means no period)
+    that states an hour range (_is_hour_range) with an anchored phrase is
+    kept, as {"kieu": "khong_ro"} carrying that phrase — and only when
+    the rejection is the range's own failure: no invented non-time field
+    ('foreign_other'), no invented absolute dates (from/to), and both
+    spans made of the question's own words (_span_is_own_words). Any other
+    rejected frame (a calendar period, a named date, a current-state
+    frame, a one-ended hour span, a fabricated phrase, an unknown kind)
+    still drops, so the deterministic text period can answer for it
+    (design section 4: drop the time).
+
+    KHOAN-E312-KHONG-RO-CUM-KY (GS E610) adds one narrow exception to
+    that drop: a rejected calendar / named-date frame (ky_lich /
+    ngay_ten) carrying invented absolute dates (from/to) whose period
+    phrase the sentence itself contains asks back as {"kieu":
+    "khong_ro"} carrying that already-checked phrase (cum, re-anchored
+    with _la_chuoi_con) — but only when dropping it could let the
+    selector inherit a previous period (co_ky_ke_thua: a continuation
+    turn, or a previous checked frame carrying a period). On a fresh turn
+    there is nothing to inherit, so the old drop stands. Round 2 of
+    the same ticket adds the real rejected "now" frame to that
+    exception: kind trong_ngay with a missing or empty start (bat_dau
+    absent or "") ending now (ket_thuc "bay_gio") and no invented
+    absolute dates asks back the same way, under the same inheritance
+    condition. Round 3 relaxes the start check to missing-or-empty:
+    the adapter drops empty ticket fields, so the real frame carries
+    no bat_dau key at all. The bare "hien tai" frame (K6-C1) still
+    drops — not because of the bat_dau key, but because its test calls
+    kiem_khung with no follow_up and no khung_truoc, so there is no
+    previous period to inherit (co_ky_ke_thua is False)."""
+    if not isinstance(frame, dict) or not isinstance(bang, dict):
+        return None
+    # GS E502: the ask-back is dropped only when the rejection reason is
+    # foreign-field class (1) alone (a verbatim copy that was dropped; the
+    # rest of the frame / the text period can still answer). Any other
+    # reason (class (2), an unanchored allowed field as in SUA 3, ...) keeps
+    # the ask-back below.
+    _ly = [x for x in (ly_do or []) if x != 'rejected']
+    if _ly and all(x == 'foreign_verbatim' for x in _ly):
+        return None
+    kieu = frame.get("kieu")
+    if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
+        return None
+    # KHOAN-E312-KHONG-RO-CUM-KY (GS E610): a rejected calendar /
+    # named-date frame carrying invented absolute dates (from/to) asks
+    # back with its already-checked period phrase — but only when a
+    # previous period could be inherited (see the docstring). The
+    # phrase is re-anchored with _la_chuoi_con, so a fabricated cum
+    # still drops; nothing is read from the sentence beyond that check.
+    if (kieu in ("ky_lich", "ngay_ten")
+            and {"from", "to", "tu_ngay", "den_ngay"} & set(frame)
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if doan is not None:
+                return {"kieu": "khong_ro", "nguyen_van": doan}
+        return None
+    # KHOAN-E312-KHONG-RO-CUM-KY-V3 (GS E610): the same ask-back for
+    # the real rejected "now" frame: kind trong_ngay with a missing or
+    # empty start (bat_dau absent or "") ending now (ket_thuc
+    # "bay_gio"), no invented absolute dates, whose already-checked
+    # period phrase the sentence itself contains — again only when a
+    # previous period could be inherited. V2 required the key to be
+    # present, but the adapter drops empty ticket fields, so the real
+    # frame carries no bat_dau key at all. The bare "hien tai" frame
+    # (K6-C1) still drops because it has nothing to inherit
+    # (co_ky_ke_thua is False), not because of the bat_dau key. A
+    # one-ended hour span (bat_dau "gio") and a frame ending at an
+    # hour (ket_thuc "gio") are not this shape.
+    if (kieu == "trong_ngay"
+            and not frame.get("bat_dau")
+            and frame.get("ket_thuc") == "bay_gio"
+            and not ({"from", "to", "tu_ngay", "den_ngay"} & set(frame))
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if doan is not None:
+                return {"kieu": "khong_ro", "nguyen_van": doan}
+        return None
+    # KHOAN-K6-C1 (GS E541 Q1): only a stated hour range keeps its
+    # ask-back; any other rejected frame drops per design section 4.
+    if not _is_hour_range(frame):
+        return None
+    # KHOAN-K6-C1: invented absolute dates are rejected before any reason
+    # is recorded, so the frame itself must carry the drop: a frame with
+    # from/to (or tu_ngay/den_ngay) drops instead of asking back.
+    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame):
+        return None
+    # KHOAN-K6-C1: both hour spans must be the question's own words.
+    # A span joined by 'and' ('2 in the afternoon') keeps: all its words
+    # are real even though the range as one substring never occurs. A
+    # span carrying a word that appears nowhere ('zq 14h') is fabricated
+    # and drops.
+    if not _span_is_own_words(frame.get("gio_bat_dau_nguyen_van"), cau_chuan, cau_bo_dau):
+        return None
+    if not _span_is_own_words(frame.get("gio_ket_thuc_nguyen_van"), cau_chuan, cau_bo_dau):
+        return None
+    nv = frame.get("nguyen_van")
+    if isinstance(nv, str) and nv.strip():
+        doan = _la_chuoi_con(nv, cau_chuan, cau_bo_dau)
+        if doan is None:
+            doan = _joined_phrase_span(nv, cau_chuan, cau_bo_dau)
+        if doan is not None:
+            return {"kieu": "khong_ro", "nguyen_van": doan}
+    if kieu == "khong_ro":
+        return {"kieu": "khong_ro"}
+    return None
+
+
+# KHOAN-K6-C3 (GS E551(1)): a named-day frame with no date part that only
+# points at today is a calendar day, not a named date. The named-day kind
+# has no vi_tri field in the ontology, so the check below would reject
+# the frame (foreign_time_value) and the empty named-day rule would reject
+# it again; the period would ask back before doi_moc ever sees it. Rewrite
+# such a bare frame to the calendar-day frame the check already accepts
+# (ky_lich don_vi ngay vi_tri nay, the 'hom nay' registration), keeping
+# the verbatim phrase. Only the frame's own fields decide: a date part,
+# another position, or any other non-empty field keeps the old flow.
+def _normalize_bare_named_day_today(tg: Any) -> Any:
+    if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
+        return tg
+    if _fold_enum(tg.get("vi_tri")) != "nay":
+        return tg
+    for key, value in tg.items():
+        if key in ("kieu", "nguyen_van", "vi_tri"):
+            continue
+        if value is None or value == "" or value == {} or value == []:
+            continue
+        return tg
+    nguyen_van = tg.get("nguyen_van")
+    if not isinstance(nguyen_van, str) or not nguyen_van.strip():
+        return tg
+    return {"kieu": "ky_lich", "nguyen_van": nguyen_van, "don_vi": "ngay", "vi_tri": "nay"}
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -2055,10 +2540,30 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
                           if out["kind"] == "lenh_nguong" else {})
     if k.get("thoi_gian") is not None:
+        # KHOAN-K6-C3 (GS E551(1)): normalize a bare named-day frame
+        # pointing at today before the check rejects it.
+        thoi_gian = _normalize_bare_named_day_today(k.get("thoi_gian"))
+        _ly_do: list = []
         tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
-                               trang_thai=not cs and not k.get("tham_chieu_cau_truoc"))
+                               trang_thai=not cs and not k.get("tham_chieu_cau_truoc"), ly_do=_ly_do)
         if tg is not None:
             out["thoi_gian"] = tg
+        else:
+            # SUA 3 (C): a rejected frame must not vanish silently (see
+            # _khong_ro_giu_lai): keep its ask-back verdict so the
+            # whole-day text period cannot replace the stated hours.
+            # KHOAN-E312-KHONG-RO-CUM-KY (GS E610): pass the already
+            # checked period phrase and whether a previous period could
+            # be inherited (a continuation turn, or a previous checked
+            # frame carrying a period); _khong_ro_giu_lai decides.
+            _co_ky_ke_thua = bool(follow_up) or (
+                isinstance(khung_truoc, dict)
+                and isinstance(khung_truoc.get("thoi_gian"), dict)
+                and bool(khung_truoc["thoi_gian"].get("kieu")))
+            _giu = _khong_ro_giu_lai(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"), _ly_do,
+                                     cum=out.get("cum_ky_nguyen_van"), co_ky_ke_thua=_co_ky_ke_thua)
+            if _giu is not None:
+                out["thoi_gian"] = _giu
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT

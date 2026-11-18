@@ -1,0 +1,14 @@
+KHOAN-GOP10-FILE-NONG-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489; phuc vu GOP DOT 10, GS E507). Mot nhom (E84). KHONG sua file, khong DO/LLM/MES. Cung dang bang voi KHOANH M2 MAN-HINH-LECH (/srv/muse/outbox/KHOAN-MAN-HINH-LECH-GOP-KHOANH-V1/XONG.txt).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay). S2 chep vao docs/phien/gop10c/: moi file ban 4 lan (<ten>.M1..M4) + ban GOC CHUNG (<ten>.BASE = merge-base 4 lan) de doc 3 chieu.
+FILE: Backend/app/planner/hieu_cau.py, Backend/app/planner/kieu_thoi_gian.py, Backend/app/planner/time_expressions.py, Backend/app/planner/prompt_build.py, Backend/tests/test_pr_prompt_build.py, Backend/tests/test_pr_prompt_lint.py, Backend/tests/test_hieu_cau_chung.py. Luu y: M3 dang co vong THANG-NAY-NAM-TRUOC-M3-SUA cho AP (kieu_thoi_gian/time_expressions) — doc patch /srv/muse/outbox/KHOAN-THANG-NAY-NAM-TRUOC-M3-SUA-V1/0001-*.patch va tinh no nhu doi cua M3.
+(KHONG xet: app.py, tool_selector.py (M1 dang E4-PHIEU), prompt_spec.yaml, run_all.py, 11 file phu (M2 dang KHOANH) — S2 tu gop.)
+CAU HOI moi file:
+1) Tung khoi doi so voi BASE: lan nao doi gi (ham/khoa, dong), doi cua lan nao BAO TRUM lan khac, khoi nao doc lap (lay ca hai).
+2) Ban gop de xuat: thu tu ap / khoi lay tu dau (file:dong), cho NAO PHAI chon (hai lan doi cung khoi khac y) -> ghi ca hai phuong an + test nao quyet.
+3) Ham trung y giua cac lan (vd _nam_td_tu_find M3 vs nhanh nam tuong doi lan khac; kiem_yeu_cau ctx-khong-dict PARENT-SPAN M3 vs HIEU-CAU-CTX M1; khoi TON/NGAY-TUAN M4 trong hieu_cau.py): de xuat giu 1 co che, file:dong. Doi nao cham chu prompt (prompt_build) ghi rieng.
+4) Test nao trong cac lan se do tren ban gop (doc assert).
+FILE SO HUU: khong (chi doc).
+XONG.txt: bang tung file, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh.

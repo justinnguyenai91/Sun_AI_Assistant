@@ -21,8 +21,14 @@ phrases (``khung.doi_tuong``) and the ``parent`` / ``list`` args of
 the danh_muc contract. The question text is never tokenised or
 resolved in that mode, so an ordinary word of the question cannot
 pose as a node name, and a listing question with no object phrase
-lists by ``list`` level instead of asking back. A plan with no frame
-at all (direct legacy callers) keeps the older text resolution.
+lists by ``list`` level instead of asking back.
+
+E312: a plan with no frame is answered the same way, as an empty
+frame: only the ticket fields (``parent`` / ``list`` / node code
+args) and the filters decide the answer. A frameless plan naming
+no ticket object at all asks back (DmClarify ``missing_object``)
+instead of guessing from the question. ``plan['text']`` stays in
+the plan dict for compatibility but is never read here.
 """
 
 import re
@@ -56,21 +62,6 @@ class DmClarify(Exception):
 def _ntype(node):
     text = str(node.get("node_type") or "").strip()
     return "equipment_id" if text == "equipment" else text
-
-
-def _code_tokens(index, text):
-    """Nodes whose code appears as a token of the text (codes come from the KG)."""
-    wanted = {}
-    for node in (index or {}).get("nodes") or []:
-        code = str(node.get("code") or "").strip()
-        if code:
-            wanted.setdefault(code.upper(), node)
-    out = []
-    for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(text or "")):
-        node = wanted.get(token.upper())
-        if node is not None and node not in out:
-            out.append(node)
-    return out
 
 
 def _named_node_asked(text, index):
@@ -191,18 +182,6 @@ def _machine_part(index, nodes, lang):
     return parts, rows
 
 
-def _factory_lines(index, factory, lang):
-    lines = _kg.lines_of(index)
-    rows = [{"kind": "line", "code": str(n.get("code") or ""), "name": str(n.get("name") or ""),
-             "station_count": len(_kg.stations_of(index, [n]))} for n in lines]
-    if not lines:
-        chat = ktl.cau("dm_no_lines", lang, factory=factory)
-    else:
-        chat = ktl.cau("dm_factory_lines", lang, factory=factory, n=len(lines),
-                       lines=", ".join(_kg.describe(n) for n in lines))
-    return {"chat_text": chat, "rows": rows, "result": {"kind": "factory_lines", "lines": rows}}
-
-
 def _answer_nodes(index, nodes, factory, lang):
     parts, rows = [], []
     by_type = {}
@@ -301,30 +280,6 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
     return nodes
 
 
-def _answer_text(index, factory, args, text, lang):
-    """Legacy no-frame path: resolve the question text itself. Only
-    callers that supply no LLM frame reach this (see the module doc)."""
-    code = str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip()
-    if code:
-        res = _kg.resolve(index, text, node_code=code)
-    else:
-        coded = _code_tokens(index, text)
-        if coded:
-            return _answer_nodes(index, coded, factory, lang)
-        res = _kg.resolve(index, text)
-    if res["status"] == "suggest":
-        raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
-                                                       suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
-    if res["status"] == "not_found":
-        if code or _named_node_asked(text, index) or _CODE_LIKE.search(text or ""):
-            raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
-        return _factory_lines(index, factory, lang)
-    if res["status"] == "ambiguous":
-        raise DmClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", lang, typed=res["query"],
-                                                       options=", ".join(_kg.describe(n) for n in res["nodes"][:5])))
-    return _answer_nodes(index, res["nodes"], factory, lang)
-
-
 def _liet_ke(index, factory, lang, cap):
     """Listing mode (C-5a): no object phrase — list by the contract's
     ``list`` level over live nodes only, one entry per code. The default
@@ -414,12 +369,27 @@ def _chay_theo_khung(plan, index, factory, args, lang):
     return _liet_ke(index, factory, lang, cap or "line")
 
 
+def _has_ticket_object(args):
+    """True when the ticket names something to answer with: a parent
+    phrase, a listing level, or a node code (the node_code /
+    equipment / line args of the danh_muc contract)."""
+    if str(args.get("parent") or "").strip():
+        return True
+    if str(args.get("list") or "").strip().lower() in ("line", "tram", "may"):
+        return True
+    return bool(str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip())
+
+
 async def chay(plan, index_loader=None):
-    """Entry point mirroring scan_count_service.chay: plan -> {chat_text, rows, result}."""
+    """Entry point mirroring scan_count_service.chay: plan -> {chat_text, rows, result}.
+
+    The question text is never read (plan['text'] is ignored): a
+    framed plan is answered from its frame, a frameless plan as an
+    empty frame (ticket fields only). A frameless plan with no
+    ticket object asks back instead of guessing."""
     filters = plan.get("filters") or {}
     factory = str(filters.get("factoryCode") or "").strip().upper()
     args = plan.get("args") or {}
-    text = str(plan.get("text") or "")
     locale = plan.get("locale") or "vi"
     if not factory:
         raise DmClarify("missing_factory")
@@ -430,6 +400,6 @@ async def chay(plan, index_loader=None):
     except dw_reader.DwUnavailable:
         raise DmClarify("warehouse_unavailable")
     lang = _lang(locale)
-    if isinstance(plan.get("khung"), dict) or "doi_tuong" in plan:
-        return _chay_theo_khung(plan, index, factory, args, lang)
-    return _answer_text(index, factory, args, text, lang)
+    if not (isinstance(plan.get("khung"), dict) or "doi_tuong" in plan) and not _has_ticket_object(args):
+        raise DmClarify("missing_object")
+    return _chay_theo_khung(plan, index, factory, args, lang)

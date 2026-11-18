@@ -1,0 +1,18 @@
+KHOAN-TRAM-CHUNG-PROMPT-SUA (M3) — vong SUA PROMPT hang A (GS E496/E498), sau KHOANH cua ban (XONG: /srv/muse/outbox/KHOAN-TRAM-CHUNG-PROMPT-KHOANH-V1/XONG.txt). Mot nhom (E84). 0$ trong vong (DO 3 ca do S2 chay sau, kem DUYET PROMPT).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP (co NAM-TUONG-DOI V2) + de nay).
+S2 CHOT CAN-S2 cua KHOANH:
+1) Kenh: production = PROMPT_BUILD=spec (prompt_env.txt + prod). CHI them vao prompt_spec.yaml. KHONG soi guong vao _RULES / _RULES_KHUNG / _ONE_BRAIN_RULES (kenh cu khong toi LLM that) — khong dung tool_selector.py.
+2) Ko '스테이션': phu thuoc no B (_GENERIC_OBJECT_WORD_KO lech nguon, tool_selector.py:889-890). Vong nay KHONG sua; test/ky vong ko chi kiem PHIEU co doi_tuong {loai: tram}, ket qua cuoi (hoi lai / data) ghi rieng, khong gia DAT.
+3) Tran: chi ghim budget khoi parameters (2979 -> so do that sau khi them). Hai pin lech SAN o test_pr_tool_contracts (khoi tho 10905 > 10384; 'V4 parameters budget 2544') la do co san tren goc: KHONG sua trong vong nay, ghi base=patch.
+VIEC:
+a) prompt_spec.yaml khoi parameters: them R3.9 ngay sau R3.4, source 'GS E484; GS E496', dung 1 cau (co the rut gon nhung giu nghia): "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: the word as typed}, so the server can ask which one; do not drop it or treat the question as factory-wide."
+b) R2.10 ('names a period but no line, model, station or machine asks about the whole factory'): kiem co mau thuan voi R3.9 khong; neu co -> sua toi thieu de R2.10 chi noi khi KHONG co tu loai nao (ghi truoc/sau), khong xoa luat.
+c) Nang budget parameters (E300, commit RIENG truoc commit luat): so moi = do dai that; cap nhat pin test_pr_prompt_build tuong ung. test_pr_prompt_lint phai DAT (n-gram L0).
+TEST (0 LLM): test_pr_prompt_build + lint DAT; them 1 ca kiem R3.9 co trong prompt spec dung 1 lan, va prompt KHONG chua tu rieng 'tram'/'station' trong cau moi. Neu co test hien thi phieu tay -> khong can.
+GHI CHO S2 (DO sau, khong chay trong vong): van tay prompt moi (bash gs_van_tay khong co trong ws -> ghi sha256 + do dai prompt spec truoc/sau bang ham build_system_prompt).
+GUARD (goc vs patch): test_pr_prompt_build, test_pr_prompt_lint, test_pr_tool_contracts (2 do san giu nguyen), test_scan_count, test_hieu_cau_tester, test_select_schema, test_ticket_args, test_dem1_generic_object, test_dinh_tuyen_chung, test_multi_metric_acceptance, test_bai59*.
+FILE SO HUU (ca file, GS E475): Backend/app/config/prompt_spec.yaml, Backend/tests/test_pr_prompt_build.py. KHONG: tool_selector.py, hieu_cau.py (M1 dang sua), ontology.yaml, tools.yaml, kieu_thoi_gian.py/thoi_gian_ghep.yaml (M4), ticket_*.py. Ngoai danh sach -> DUNG, CAN-S2.
+XONG.txt: diff prompt (truoc/sau nguyen van cau), do dai + budget, sha256 prompt truoc/sau, test, guard, CAN-S2. <= 6000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

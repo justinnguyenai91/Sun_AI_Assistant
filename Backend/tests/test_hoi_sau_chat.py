@@ -506,42 +506,56 @@ try:
     check("9 'vi sao thap' qua /analyze: tra loi bang cu, 0 SQL kho",
           code == 200 and "TRA LOI BANG CU GIA" in text_of(body) and kho_sql() == 0
           and (body.get("intent") or {}).get("source") == "rewriter")
+    # E300 (E312/E554): hoi_sau selection is ticket-first; classification
+    # is the LLM ticket's job, so these turns carry no hoi_sau ticket and
+    # the rule-params path builds no hoi_sau plan for them.
     for q in ("liệt kê lỗi line FC01 tháng 9/2026", "top 5 lỗi tháng 9/2026 theo line", "tỷ lệ lỗi line FC01",
               "vì sao sản lượng line FC01 thấp", "tại sao số này không đúng", "vì sao phải dùng máy mới",
               "nếu tăng ca thì sao", "khắc phục lỗi NG lực thế nào"):
-        check("9 khong phai hoi sau: %r" % q, ts.hoi_sau_plan(q, {}) is None)
+        check("9 khong phai hoi sau: %r" % q,
+              ts._rule_tool_params({"kind": "data", "tool": "loi", "args": {}}, q, {}) is None)
 
-    # ------------------------------------------------------------------ 10. regex
-    for q, want in (("vì\xa0sao lỗi line\xa0FC01 tháng 9/2026", ("loi", "FC01")),
-                    ("vi sao loi line FC01 thang 9/2026", ("loi", "FC01")),
-                    ("tai sao dung may chuyen CA01", ("dung", "CA01")),
-                    ("why did defects rise on line FC01 in September 2026", ("loi", "FC01")),
-                    ("why so much downtime on line FC01", ("dung", "FC01")),
-                    ("nguyên nhân NG tăng ở line 3", ("loi", "3")),
-                    ("VÌ SAO LỖI LINE FC01 TĂNG", ("loi", "FC01")),
-                    ("vì sao lỗi model 10109-CA0 line FC01 tăng", ("loi", "FC01"))):
-        p = ts.hoi_sau_plan(q, {})
+    # ------------------------------------------------------------------ 10. phieu (E300)
+    # E300 (E312/E554): the old regex-extraction pins now run on hand
+    # tickets through _rule_tool_params; the question text varies and
+    # must not change the plan. Same (chi_so, line) expectations.
+    def _hs10(items, chi_so):
+        return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {},
+                "khung": {"chi_so": chi_so,
+                          "doi_tuong": [{"loai": k, "nguyen_van": v} for k, v in items]}}
+    for q, items, chi_so, want in (
+            ("vì\xa0sao lỗi line\xa0FC01 tháng 9/2026", (("line", "FC01"),), ["defect_count"], ("loi", "FC01")),
+            ("vi sao loi line FC01 thang 9/2026", (("line", "FC01"),), ["defect_count"], ("loi", "FC01")),
+            ("tai sao dung may chuyen CA01", (("line", "CA01"),), ["downtime_hours"], ("dung", "CA01")),
+            ("why did defects rise on line FC01 in September 2026", (("line", "FC01"),), ["defect_count"], ("loi", "FC01")),
+            ("why so much downtime on line FC01", (("line", "FC01"),), ["downtime_hours"], ("dung", "FC01")),
+            ("nguyên nhân NG tăng ở line 3", (("line", "3"),), ["defect_count"], ("loi", "3")),
+            ("VÌ SAO LỖI LINE FC01 TĂNG", (("line", "FC01"),), ["defect_count"], ("loi", "FC01")),
+            ("vì sao lỗi model 10109-CA0 line FC01 tăng", (("line", "FC01"), ("model", "10109-CA0")), ["defect_count"], ("loi", "FC01"))):
+        p = ts._rule_tool_params(_hs10(items, chi_so), q, {})
         got = (p["args"].get("chi_so"), p["args"].get("line")) if p else None
         check("10 %r -> %s (duoc %s)" % (q, want, got), got == want)
-    p = ts.hoi_sau_plan("vì sao lỗi model 10109-CA0 line FC01 tăng", {})
+    p = ts._rule_tool_params(_hs10((("line", "FC01"), ("model", "10109-CA0")), ["defect_count"]),
+                             "vì sao lỗi model 10109-CA0 line FC01 tăng", {})
     check("10 model 10109-CA0 (%s)" % (p or {}).get("args"), p and p["args"].get("model") == "10109-CA0")
-    check("10 'tang' khong bi coi la NG (dung chi_so loi chi khi co tu loi)",
-          ts.hoi_sau_plan("vì sao sản lượng tăng", {}) is None)
-    for bad in ("vì sao lỗi line FC\ud80001", "vì sao lỗi line \x00FC01", "vì sao lỗi line FC\x0001"):
-        p = ts.hoi_sau_plan(bad, {})
+    check("10 'tang' khong bi coi la NG (phieu khong phai hoi_sau -> khong ke hoach hoi_sau)",
+          ts._rule_tool_params({"kind": "data", "tool": "san_luong", "args": {}}, "vì sao sản lượng tăng", {}) is None)
+    for bad in ("FC\ud80001", "\x00FC01", "FC\x0001"):
+        p = ts._rule_tool_params(_hs10((("line", bad),), ["defect_count"]), "vì sao lỗi line " + bad, {})
         check("10 line hong %r -> thieu line (khong nhan ma la)" % bad,
-              p is not None and "line" in (p.get("missing") or []) or (p and p["args"].get("line", "").isalnum()))
-    p = ts.hoi_sau_plan("vì sao lỗi tăng", {"line_codes": ["\x00FC01", "FC\ud800"]})
+              p is not None and p.get("missing") == ["line"])
+    p = ts._rule_tool_params(_hs10((), ["defect_count"]), "vì sao lỗi tăng",
+                             {"line_codes": ["\x00FC01", "FC\ud800"]})
     check("10 line ngu canh co NUL / surrogate -> bo, hoi lai", p and p.get("missing") == ["line"])
     for long_q in ("vì sao " + "line " * 400, "a" * 2000, "line" + " " * 1996 + "x", "vì sao lỗi " + "1" * 1990,
                    "model" + "-" * 1995, "vì sao lỗi line " + "\xa0" * 1984):
         t0 = time.monotonic()
-        ts.hoi_sau_plan(long_q, {})
+        ts._rule_tool_params(_hs10((("line", "FC01"),), ["defect_count"]), long_q, {})
         check("10 cau dai %d ky tu < 0.5 s (%.3f s)" % (len(long_q), time.monotonic() - t0),
               time.monotonic() - t0 < 0.5)
     t0 = time.monotonic()
-    ts.hoi_sau_plan("vì sao lỗi " + "line " * 100000, {})
-    check("10 cau 500k ky tu cat o %d ky tu, < 0.5 s" % ts.HOI_SAU_CAU_TOI_DA, time.monotonic() - t0 < 0.5)
+    ts._rule_tool_params(_hs10((("line", "FC01"),), ["defect_count"]), "vì sao lỗi " + "line " * 100000, {})
+    check("10 cau 500k ky tu khong doc cau, < 0.5 s", time.monotonic() - t0 < 0.5)
     code, body = ask("vì sao lỗi line FC\ud80001 tháng 9/2026")
     check("10 POST surrogate trong line: khong 500, hoi lai line (%s)" % code,
           code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line" and kho_sql() == 0)
@@ -921,12 +935,17 @@ try:
     p = asyncio.run(ts.select("tại sao báo lỗi vậy?", {"factory_code": "TMS", "last_entity": "defect"}))
     check("15c select 'tai sao bao loi vay?' khong ra hoi_sau (%s)" % p, not (p and p.get("tool") == "hoi_sau"))
     # khong lui: cau hoi sau hop le van nhan
-    for q, ctx, want in (("vì sao lỗi line FC01 tăng", {}, "loi"), ("vì sao dừng máy nhiều", {}, "dung"),
-                         ("vì sao lỗi model AB12 tăng", {}, "loi"), ("vì sao lỗi tháng 9/2026 tăng?", {}, "loi"),
-                         ("why is machine downtime high", {}, "dung"), ("vì sao lỗi chuyền FC01", {}, "loi"),
-                         ("vì sao lỗi tăng vậy?", {"line_codes": ["FC01"]}, "loi"),
-                         ("root cause of defects on equipment E1", {}, "loi")):
-        p = ts.hoi_sau_plan(q, ctx)
+    # KHOAN-BO-DOC-GIO-HOI-SAU (E458): ky ghim tren khung luot (phieu), khong doc cau.
+    _kh_9 = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "tháng 9/2026", "don_vi": "thang"}}
+    _kh_9_en = {"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "September 2026", "don_vi": "thang"}}
+    _kh_tuan = {"thoi_gian": {"kieu": "gan_day", "so_nguyen_van": "1", "don_vi": "tuan"}}
+    for q, ctx, want, khung in (("vì sao lỗi line FC01 tăng", {}, "loi", None), ("vì sao dừng máy nhiều", {}, "dung", None),
+                         ("vì sao lỗi model AB12 tăng", {}, "loi", None),
+                         ("vì sao lỗi tháng 9/2026 tăng?", {}, "loi", _kh_9),
+                         ("why is machine downtime high", {}, "dung", None), ("vì sao lỗi chuyền FC01", {}, "loi", None),
+                         ("vì sao lỗi tăng vậy?", {"line_codes": ["FC01"]}, "loi", None),
+                         ("root cause of defects on equipment E1", {}, "loi", None)):
+        p = ts.hoi_sau_plan(q, ctx, khung)
         check("15c khong lui %r -> hoi sau %s (%s)" % (q, want, (p or {}).get("args")),
               p is not None and p["args"].get("chi_so") == want)
 
@@ -959,10 +978,10 @@ try:
           code == 200 and len(hc) == 1 and hc[0][5:] == (date(2025, 10, 1), date(2026, 9, 30)))
 
     # ------------------------------------------------------------------ 16. tester vong 2: tim lui do cong "chu the"
-    # 16a. cau hoi sau KHONG noi "line" nhung co ky ro -> van la hoi sau, hoi lai line (khong lot ve duong cu)
-    for q in ("vì sao FC01 dừng nhiều tuần trước?", "vi sao FC01 dung may nhieu tuan truoc?",
-              "vì sao lỗi tăng tháng 9/2026?"):
-        p = ts.hoi_sau_plan(q, {})
+    # 16a. cau hoi sau KHONG noi "line" nhung khung luot co ky ro -> van la hoi sau, hoi lai line (khong lot ve duong cu)
+    for q, khung in (("vì sao FC01 dừng nhiều tuần trước?", _kh_tuan), ("vi sao FC01 dung may nhieu tuan truoc?", _kh_tuan),
+              ("vì sao lỗi tăng tháng 9/2026?", _kh_9)):
+        p = ts.hoi_sau_plan(q, {}, khung)
         check("16a %r -> hoi sau, hoi lai line (%s)" % (q, p),
               p is not None and p.get("missing") == ["line"] and "line" not in p["args"])
     code, body = ask("vì sao FC01 dừng nhiều tuần trước?")
@@ -970,11 +989,11 @@ try:
           code == 200 and (body.get("intent") or {}).get("source") == "hoi_sau_line" and kho_sql() == 0
           and Groq.calls == 0)
     # 16b. tieng Anh / khong dau / HOA
-    for q, want_cs, want_from in (("why did line FC01 stop so much last week?", "dung", None),
-                                  ("why line FC01 defects high in September 2026?", "loi", "2026-09-01"),
-                                  ("VI SAO LINE FC01 LOI NHIEU THANG 9/2026", "loi", "2026-09-01"),
-                                  ("vi sao line FC01 dung may nhieu thang 9/2026", "dung", "2026-09-01")):
-        p = ts.hoi_sau_plan(q, {})
+    for q, want_cs, want_from, khung in (("why did line FC01 stop so much last week?", "dung", None, None),
+                                  ("why line FC01 defects high in September 2026?", "loi", "2026-09-01", _kh_9_en),
+                                  ("VI SAO LINE FC01 LOI NHIEU THANG 9/2026", "loi", "2026-09-01", _kh_9),
+                                  ("vi sao line FC01 dung may nhieu thang 9/2026", "dung", "2026-09-01", _kh_9)):
+        p = ts.hoi_sau_plan(q, {}, khung)
         check("16b %r -> %s line FC01 (%s)" % (q, want_cs, (p or {}).get("args")),
               p is not None and p["args"].get("line") == "FC01" and p["args"].get("chi_so") == want_cs
               and not p.get("missing") and (want_from is None or p["args"].get("from") == want_from))

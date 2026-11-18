@@ -1,0 +1,9 @@
+KHOAN-PROMPT-CAT-V2-KHOANH (M4) — KHOANH 0$, DO TAM (GS E514: legacy 12450 GIU, cat bang luat chung, khong doi nghia). Mot nhom (E84). KHONG commit/patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + de nay + docs/phien/p12k/ nhu vong truoc).
+NGUON: PROMPT-CAT-KHOANH cua ban: ban gop legacy 12531 -> 12483 sau cat tools desc (con vuot 33). Phat hien: legacy render desc (khong contract), time_block chi vi du dau moi kind.
+VIEC: tim them >= 150 ky tu cat LEGACY trong cac khoi co dinh: rules 2076, khung_rules 2913, one_brain 911, factory 439, danh_muc 597 — CHI bo cau/cum TRUNG LAP (cung mot luat noi 2 lan o 2 khoi, hoac cung y lap trong 1 khoi) hoac chu dem khong mang luat; MOI luat con nguyen y o it nhat 1 cho. Moi muc: khoi | nguyen van truoc | sau | ky tu | luat con o dau (dong) | test nao ghim nguyen van (grep tests). Muc tieu tong (ke ca -48 cu) ban gop legacy <= 12350.
+DO: legacy truoc/sau; test_pr_tool_contracts, test_pr_prompt_lint, test_pr_prompt_build, test_g2_kind_by_context, test_1b_ask_back_unclear, test_select_schema truoc/sau (ca ghim chu cu -> ghi ten ca, KHONG sua test). Spec chi ghi so.
+FILE SO HUU: khong. XONG.txt <= 5500 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py, ke ca ban md5 da muon truoc day) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

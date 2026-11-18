@@ -33,7 +33,7 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": [],
+                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": [], "day_part_today": frozenset(),
                           "time_settings": {}}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
@@ -151,6 +151,7 @@ def _load() -> Dict[str, Any]:
                   khung_gio_le=_theo_ngon_ngu("time_window_gio_le"),
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
                   buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
+                   day_part_today=frozenset(" ".join(str(_x).split()).lower() for _lg in _LANGS for _x in ((doc.get("day_part_today") or {}).get(_lg) or [])),
                   don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
                   don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"),
                   time_settings=doc.get("time_settings") or {})
@@ -1235,8 +1236,15 @@ def la_moc_thoi_gian_tron(tu: str, today: Optional[date] = None) -> bool:
 # entry ('this morning/afternoon/evening', '오늘 오전/오후/아침/저녁'). Alone they
 # read as today; with an hour range they must not swallow the range into a
 # whole day (base behaviour: no period, ask back).
-_DAY_PART_TODAY = frozenset({"this morning", "this afternoon", "this evening",
-                             "오늘 오전", "오늘 오후", "오늘 아침", "오늘 저녁"})
+def _day_part_today():
+    """Day-part phrases that read as today, from time_expressions.yaml.
+
+    The Korean phrases live in the config (key day_part_today, ratchet-exempt
+    data); this module holds no Korean literal for them. _load() refreshes
+    the set when the config file changes; a missing key keeps the English
+    phrases only.
+    """
+    return _load().get("day_part_today") or frozenset({"this morning", "this afternoon", "this evening"})
 
 
 def _has_bare_time_window(t: str, cfg: dict) -> bool:
@@ -1258,14 +1266,14 @@ def _has_bare_time_window(t: str, cfg: dict) -> bool:
 _ANCHOR_BEFORE_DAY_PART = re.compile(
     r"\b(?:since|from|until|till|before|after)\b(?:\s+[a-z]+)?\s*$", re.IGNORECASE)
 _ANCHOR_AFTER_DAY_PART = re.compile(
-    r"^\s*(?:until|till|before|after)\b|^\s*(?:부터|까지|전에|이후|후에|전\b|후\b)", re.IGNORECASE)
+    r"^\s*(?:until|till|before|after)\b|^\s*(?:\uBD80\uD130|\uAE4C\uC9C0|\uC804\uC5D0|\uC774\uD6C4|\uD6C4\uC5D0|\uC804\b|\uD6C4\b)", re.IGNORECASE)
 
 
 def _has_day_part_anchor(t: str, m) -> bool:
     """True when a V3 day-part match is bound by an anchor word: one right
     before it (en 'since/from/... this morning', one filler word allowed,
     e.g. 'since early this morning') or right after it (en 'this morning
-    until now', ko '오늘 아침부터/까지')."""
+    until now', ko 'oneul achim-buteo/kkaji' (today morning, from/until))."""
     return bool(_ANCHOR_BEFORE_DAY_PART.search(t[:m.start()])
                 or _ANCHOR_AFTER_DAY_PART.match(t[m.end():]))
 
@@ -1344,7 +1352,7 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
                 hs = _hs()
                 if any(x["loai"] == "hoi_lai" for x in hs):
                     return None
-                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _day_part_today() \
                         and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
                     # V4 item 1: 'between 7 and 9 this evening' — the day-part
                     # phrase alone would read as the whole day and hide the
@@ -1457,7 +1465,7 @@ def ky_theo_hom_nay(key: Optional[str]) -> bool:
 
 
 # ------------------------------------------------------------------ moi cum trong cau (B64-0)
-# find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py, semantic_resolver,
+# find() chi tra cum DAU TIEN va khong noi vi tri; cac lop khac (app.py,
 # tool_selector) vi the tu viet regex "theo tuan", "tuan nay"... moi noi mot kieu, lech nhau
 # (B10s2b2f: "theo tuan ngoai" bi coi la xin chia). hieu_thoi_gian tra MOI cum, co vi tri va
 # loai, de cac lop do (B64-1..8) doc mot cho thay vi tu doan.
@@ -1623,7 +1631,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 s, en = m.span()
                 if en <= s or any(phu[s:en]) or _bo_khop(e, t, m, co_dau):
                     continue
-                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _DAY_PART_TODAY \
+                if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _day_part_today() \
                         and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
                     # V5 item 1 (GS E326): a day-part phrase bound by an anchor
                     # word ("since this morning", "오늘 아침부터 ...") is not a
@@ -2001,6 +2009,11 @@ def _nam_co_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int
 _NAM_TUONG_DOI = frozenset({"this_year", "last_year", "next_year", "year_before_last"})  # vong 2: + nam sau / nam kia
 # don vi doi duoc nam: ky lich co dinh trong nam (khong vat nam) -> giu thang/ngay, chi thay nam
 _DOI_NAM_DUOC = {"quarter": "quarter_year", "month": None, "half_year": "half_year"}
+# GS E508: a current month/quarter named with the deictic word ('this month',
+# 'this quarter') plus a last-year phrase is that same period last year, as a
+# whole period. Only the -1 offset qualifies: any other relative year keeps
+# the ask-back path below, and a current week never shifts this way.
+_THIS_UNIT_LAST_YEAR_KEY = {"this_month": "month_last_year", "this_quarter": "quarter_year"}
 # chi khoang trang / dau phay / gioi tu / "'s" giua hai cum ("quy 3, nam nay"); "va", "so voi" = hai ky khac
 # nhau -> khong ghep
 _KT_LOP_SOM = "\\s\u200b-\u200d\u2060\ufeff\u00a0"   # = _KT_LOP (khai bao sau trong file)
@@ -2038,7 +2051,13 @@ def _ky_nam_tuong_doi(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearr
             if _NAM_SO_TRONG.search(x["text"]) or x["key"] in _NAM_TUONG_DOI or x["key"] in ("year", "year_range"):
                 break                          # da co nam rieng: khong chong hai nam
             s, e = a["span"][0] - lead, b["span"][1] - lead
-            if x["loai"] == "moc" and x["key"] in _DOI_NAM_DUOC:
+            if x["loai"] == "moc" and x["key"] in _THIS_UNIT_LAST_YEAR_KEY and y["key"] == "last_year":
+                nam = int(y["from"][:4])
+                f, to = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
+                f2, to2 = date(nam, f.month, 1), _month_range(nam, to.month)[1]
+                z = _phan_tu(t, s, e, lead, key=_THIS_UNIT_LAST_YEAR_KEY[x["key"]], loai="moc", **{
+                    "from": f2.isoformat(), "to": to2.isoformat(), "do_chi_tiet": _do_chi_tiet(f2, to2)})
+            elif x["loai"] == "moc" and x["key"] in _DOI_NAM_DUOC:
                 nam = int(y["from"][:4])
                 f, to = date.fromisoformat(x["from"]), date.fromisoformat(x["to"])
                 f2, to2 = date(nam, f.month, 1), _month_range(nam, to.month)[1]

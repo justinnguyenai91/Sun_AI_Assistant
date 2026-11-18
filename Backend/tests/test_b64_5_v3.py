@@ -2,7 +2,7 @@
 """B64-5 vong 3 — nguyen tac chung: cau GOC nguoi dung co BAT KY cum hoi_lai nao thi ca ky la chua ro -> hoi lai ky.
 
 A. find(): co phan tu hoi_lai -> None (khong tra moc con lai). "sau ngay X" con can tren / cum khac -> hoi_lai.
-B. semantic_resolver: hoi_lai o raw_query HOAC original_input -> time_range None (khong so+don vi, khong ky cu).
+B. duong song (khung -> reconcile_with_text): khung khong_ro -> None; bao ve original_input (B1) da bo cung resolver, xem phan_b; B2-B6 chuyen sang khung (E300B).
 C. app._needs_period_question: hoi_lai (cau goc hoac ban viet lai) -> hoi ky, ke ca khi co ky cu.
 D. Duong /analyze that (rewriter gia): goc "loi tuan 53 nam 2027", viet lai "loi 53 nam gan nhat" -> hoi ky, 0 lan MES;
    cau tiep noi khong hoi_lai ("con tuan truoc thi sao", "the con TMS") van ke thua va goi MES nhu cu.
@@ -44,7 +44,6 @@ from app.ai import groq_keys, llm_router, query_rewriter, synthesis  # noqa: E40
 from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -166,28 +165,67 @@ def phan_a():
         check("A5 ReDoS %d ky tu < 1 s (%.3f)" % (len(q), dt), dt < 1.0)
 
 
-# ============================================================================ B. resolver
+def _live_range(text, frame=None, saved=None, entity="defect"):
+    # E300B (b): duong song thay SemanticResolver: khung (dau ra cua LLM,
+    # da kiem) -> reconcile_with_text cho args from/to; khong_co/khong_ro -> None.
+    if frame is None:
+        try:
+            _cur = ts._khung_luot.get()
+        except LookupError:
+            _cur = None
+        frame = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+    try:
+        _truoc = ts._khung_luot.get()
+    except LookupError:
+        _truoc = None
+    try:
+        ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
+        plan = {"kind": "data", "entity": entity, "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
+    finally:
+        ts._khung_luot.set(_truoc)
+    args = out.get("args") or {}
+    if args.get("from") and args.get("to"):
+        return {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return None
+
+
+def _khoang(f, t):
+    # Khung khoang tuyet doi tu mot khoang da biet (INPUT only, mau E301/B5).
+    def _ngay(s):
+        y, m, d = (int(x) for x in s.split("-"))
+        return {"kieu": "ngay_ten", "ngay_nguyen_van": str(d),
+                "thang_nguyen_van": str(m), "nam_nguyen_van": str(y)}
+    return {"kieu": "khoang", "tu": _ngay(f), "den": _ngay(t)}
+
+
+# ============================================================================ B. duong song (khung -> reconcile)
 SC = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30", "last_entity": "defect"}
 
 
+_KHUNG_B = {
+    "thế còn TMS": {"kieu": "khong_co"},
+    "lỗi tuần trước": {"kieu": "ky_lich", "don_vi": "tuan", "vi_tri": "truoc", "nguyen_van": "tuần trước"},
+    "lỗi tháng 9 năm 2026": {"kieu": "ky_lich", "don_vi": "thang", "vi_tri": "nay", "nguyen_van": "tháng 9 năm 2026"},
+    "lỗi 3 tháng gần nhất": {"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "3 tháng",
+                            "nguyen_van": "3 tháng gần nhất"},
+}
+
+
 def tr(q, ctx=None, orig=None):
-    rq = {"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}}
-    if ctx:
-        rq["_saved_context"] = ctx
-    if orig is not None:
-        rq["original_input"] = orig
-    return (SemanticResolver().resolve(rq).get("params") or {}).get("time_range")
+    # E300B (b): khung cua phieu (INPUT); cau hoi_lai khong co trong bang -> khong_ro.
+    # orig chi con y nghia lich su: duong song khong doc original_input.
+    return _live_range(q, _KHUNG_B.get(q) or {"kieu": "khong_ro", "nguyen_van": q}, ctx)
 
 
 def phan_b():
-    for orig, rw in (("lỗi tuần 53 năm 2027", "lỗi 53 năm gần nhất"), ("lỗi tuần 3", "lỗi 3 tháng gần nhất"),
-                     ("lỗi trước ngày 5/9", "lỗi 6 tháng gần nhất"), ("lỗi tuần 3", "lỗi tháng 9 năm 2026"),
-                     ("lỗi sau ngày 5/9 đến 20/9", "lỗi từ 6/9 đến hôm nay")):
-        for ctx in (None, SC):
-            check("B1 goc hoi_lai %r / viet lai %r (ctx=%s) -> None" % (orig, rw, bool(ctx)), tr(rw, ctx, orig) is None,
-                  tr(rw, ctx, orig))
-    # ban viet lai hoi_lai, cau goc khong -> van None
-    check("B2 viet lai hoi_lai -> None", tr("lỗi tuần 3", SC, "còn lỗi thì sao") is None, tr("lỗi tuần 3", SC, "còn lỗi thì sao"))
+    # E300B (a): B1 (10 ca) RETIRED — bao ve "cau goc hoi_lai thi ban viet lai khong duoc ra ky"
+    # chi ton tai trong resolver (original_input); duong song khong doc original_input.
+    # Ket qua hoi_lai van duoc bao ve o phan_c C1/C2 (app hoi ky khi khung khong_ro).
+    # ban viet lai hoi_lai -> van None (khung cua chinh ban viet lai la khong_ro)
+    check("B2 viet lai hoi_lai -> None", tr("lỗi tuần 3", SC) is None, tr("lỗi tuần 3", SC))
     # khong hoi_lai o ca hai -> nhu cu
     check("B3 'the con TMS' ke thua ky cu", tr("thế còn TMS", SC, "thế còn TMS") == {"from": "2026-09-01", "to": "2026-09-30"},
           tr("thế còn TMS", SC, "thế còn TMS"))

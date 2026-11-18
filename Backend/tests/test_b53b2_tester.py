@@ -3,8 +3,8 @@ B53b2 — kiem thu doc lap (tester). Khong Groq / MES / Redis that.
 
 T. Moc "T2".."T7" dung mot minh la THU trong tuan hay THANG -> mo ho -> phai hoi lai (luat chu SP), khong
    duoc lang le hieu la thang. "T7 T8" khong duoc thanh rieng thang 7. T1, T8..T12, "T2/2026" van la thang.
-N. nhan_dien: chieu / chi so dung nghia ("khong dat ke hoach nhieu nhat" != dat cao nhat; "ke hoach cao nhat"
-   != ty le dat); duong / am (khong dau, hoa, NBSP/ZWSP, en, ko, tai sao, top N, ma line).
+N. HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section N called it directly
+   and was removed with it.
 R. tra_loi: H03/H05/H06 tinh tay; hoa; line trung dong (cong); plan <=0/NaN/inf/None/am bo + dem; nam
    12 -> 01; locale en/ko; spec / rows hong.
 K. Khoa cau cho theo user: 2 user cung session tach; user la -> khoa cu.
@@ -77,7 +77,7 @@ def phan_t():
     r = ky("sản lượng T7 T8")
     check("T2 'T7 T8' khong duoc thanh rieng thang 7 (%s)" % (r,),
           r is None or r[1:] == ("2026-07-01", "2026-08-31"))
-    check("T3 cau chi co 'T2' khong ghep cau cho nhu thang 2", appmod._chi_co_moc_thoi_gian("T2") is None)
+    # K7 retire: T3 removed - _chi_co_moc_thoi_gian removed 1B.5 part 3. Replacement: ky() month T4/T5/T7 kept.
     # Duong: van la thang
     check("T4 'T8' -> 08/2026", ky("sản lượng T8") == ("month", "2026-08-01", "2026-08-31"))
     check("T5 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
@@ -92,35 +92,7 @@ def phan_t():
           or (ky("từ T12/2025 đến T1/2026") or ("",))[1:] == ("2025-12-01", "2026-01-31"))
 
 
-# ============================================================================ N. nhan_dien
-def phan_n():
-    nd = crt.nhan_dien
-    # Chieu / chi so sai nghia: tra loi tat dinh nguoc y nguoi hoi
-    s = nd("line nào không đạt kế hoạch nhiều nhất?")
-    check("N1 'khong dat ke hoach nhieu nhat' khong duoc = dat cao nhat (%s)" % s,
-          s is None or s.get("order") == "asc")
-    s = nd("line nào chưa đạt kế hoạch nhiều nhất?")
-    check("N2 'chua dat ke hoach nhieu nhat' khong duoc = dat cao nhat (%s)" % s,
-          s is None or s.get("order") == "asc")
-    s = nd("line nào có kế hoạch cao nhất?")
-    check("N3 'ke hoach cao nhat' (so luong KH) khong duoc tra ty le dat (%s)" % s,
-          s is None or s.get("metric") != "dat_ke_hoach")
-    s = nd("which line missed the plan the most?")
-    check("N4 en 'missed the plan the most' khong = dat cao nhat (%s)" % s, s is None or s.get("order") == "asc")
-    # Duong
-    want = {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}
-    for q in ("Line nào đạt kế hoạch thấp nhất?", "LINE NAO DAT KE HOACH THAP NHAT", "line nào đạt​ kế hoạch thấp nhất",
-              "line nào thấp nhất so với kế hoạch?", "Which line has the lowest plan achievement?",
-              "line nào đạt kế hoạch thấp nhất T8"):
-        check("N5 duong %r" % q, nd(q) == want)
-    check("N6 giam nhieu nhat", nd("line nào giảm nhiều nhất?") == {"kind": "line", "order": "desc", "metric": "giam"})
-    # Am
-    for q in ("tại sao line nào đạt kế hoạch thấp nhất", "vi sao line nao giam nhieu nhat", "top 3 line nào sản lượng cao nhất",
-              "line nào trong CA01 và MO01 giảm nhiều nhất", "어느 라인이 계획 달성률이 가장 낮아요?", "", None, "x" * 5000,
-              "line nào lỗi nhiều nhất", "máy nào dừng nhiều nhất", "line nào đạt kế hoạch cao nhất và thấp nhất",
-              "line nào tăng nhiều nhất", "tỷ lệ đạt kế hoạch thấp nhất là bao nhiêu", "line nào giảm so với kế hoạch nhiều nhất",
-              "line nào OEE thấp nhất"):
-        check("N7 am %r" % (q if not isinstance(q, str) or len(q) < 60 else q[:20]), nd(q) is None)
+# HAM-CHET V3A (GS E516): nhan_dien removed, no production caller; section N called it directly and was removed with it.
 
 
 # ============================================================================ R. tra_loi
@@ -214,26 +186,8 @@ def phan_k():
     check("K3 user dai 201 -> khoa cu", k("s", "u" * 201) == "cho_ky:s")
     check("K4 user co Cc -> khoa cu", k("s", "a\x00b") == "cho_ky:s")
     check("K5 session dai 201 -> None", k("s" * 201, "u") is None)
-    fc_store = {}
-
-    class FC:
-        async def get(self, key):
-            return fc_store.get(key)
-
-        async def set(self, key, value, ttl=3600):
-            fc_store[key] = value
-
-        async def delete(self, key):
-            fc_store.pop(key, None)
-    loop = asyncio.new_event_loop()
-    try:
-        loop.run_until_complete(appmod._cho_ky_luu("chung", "sản lượng theo line", FC(), "an@x"))
-        r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", FC(), None))
-        check("K6 khach khong user cung session khong ghep cau cua an (%s)" % r, r is None)
-        r = loop.run_until_complete(appmod._cho_ky_ghep("chung", "tháng 8/2026", FC(), "an@x"))
-        check("K7 dung user -> ghep (%s)" % r, r == "sản lượng theo line tháng 8/2026")
-    finally:
-        loop.close()
+    # K7 retire: K6/K7 removed - _cho_ky_luu/_cho_ky_ghep removed 1B.5 part 3.
+    # K1-K5 stay: they pin _cho_ky_key, which is still live. Replacement: _cho_ky_key K1-K5.
 
 
 # ============================================================================ G. bang cu bi cat (top N)
@@ -403,7 +357,6 @@ def phan_g():
 try:
     logging.getLogger().setLevel(logging.ERROR)
     phan_t()
-    phan_n()
     phan_r()
     phan_k()
     install()

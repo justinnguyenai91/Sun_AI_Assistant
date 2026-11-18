@@ -1,0 +1,10 @@
+KHOAN-B65-4D-GOP-Y-PHIEU-SUA (M3) — vong SUA nho CHI FILE TEST, E300. Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+NGUON: KHOANH cua ban /srv/muse/outbox/KHOAN-B65-4D-4E-DO-CON-KHOANH-V1/XONG.txt muc 2 C1/D4 = (A).
+VIEC (chi Backend/tests/test_b65_4d.py): C1 va D4: phieu gia them khung/ngu_canh loai_cau='gop_y' (hop dong hien: gop_y CHI tu ngu_canh loai_cau, dinh_tuyen.py ~:148-150,168-169; app.py ~:4719-4726 lay tu khung phieu) — giu nguyen cau va ky vong gop_y; them ca doi chung 'cung cau, khung khong co loai_cau -> gop_y=False' (khong doc text). Comment tieng Anh 'E509/E312: gop_y label comes only from the LLM frame (was text cue)'. D1/D3/E4/E1 KHONG dong (cho noi day app.py — M1 giu app.py, E510).
+TEST: test_b65_4d goc HONG 5/179 -> patch HONG 3/179 (D1, D3, E4 con lai). DOT BIEN: bo loai_cau khoi phieu C1 -> C1 HONG.
+GUARD (goc vs patch giong het): test_b65_4c, test_b65_4e, test_dinh_tuyen_chung, test_g2_kind_by_context.
+FILE SO HUU: Backend/tests/test_b65_4d.py. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

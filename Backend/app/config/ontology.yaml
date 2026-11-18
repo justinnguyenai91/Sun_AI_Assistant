@@ -236,6 +236,11 @@ entities:
       - 자재수급현황
   inventory:
     canonical: inventory
+    period_optional: true
+    # Default period is a snapshot: stock on hand at the current point in
+    # time, so a question stating no period keeps an empty period instead
+    # of defaulting to today (read by tool_selector reconcile).
+    default_period: snapshot
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
     # Uu tien: "ton tren line" co chu "line" nen bo viet lai de keo sang san luong.
     priority_synonyms:
@@ -394,6 +399,7 @@ entities:
       - schedule
   inbound_delivery:
     canonical: inbound_delivery
+    period_optional: true
     priority_synonyms:
       - hàng đang về
       - hang dang ve
@@ -418,6 +424,7 @@ entities:
       - eta
   maintenance_schedule:
     canonical: maintenance_schedule
+    period_optional: true
     priority_synonyms:
       - lịch bảo trì
       - lich bao tri
@@ -434,6 +441,7 @@ entities:
       - pm sap toi
   inspection_report:
     canonical: inspection_report
+    period_optional: true
     priority_synonyms:
       - biên bản kiểm tra
       - bien ban kiem tra
@@ -1283,7 +1291,8 @@ chua_co_cong_cu:
 #     ca_dau_hieu (BAI 40 SUA): nguyen_van phai co chu ca (tu_ca); khoa *_12h <=> nguyen_van noi 12 gio (tu_12h);
 #     khoa trong "rieng" chi nhan khi nguyen_van chua mot cum cua dung khoa do. Cum chu Han / Hangul so chuoi con,
 #     cum Latin so nguyen tu.
-#   - sap_xep_tu: nguyen_van cua sap_xep phai chua cum chi huong DUNG chieu va khong chua cum chieu nguoc lai.
+#   - sap_xep (GS E567): chieu comes from the LLM-written khung; code keeps it when it is in the category and
+#     nguyen_van is a substring of the question — no keyword check.
 #   - lenh_nguong.so_sanh: tu so sanh — nguyen_van mot nguong co nhieu cum so ("line 2 OEE duoi 80%") chi lay cum
 #     ngay sau (vi/en) / ngay truoc (ko) tu so sanh; van khong dung mot cum -> bo.
 #   - doi_tuong nhan / lo / serial (null: ontology khong co chieu lo / nhan / serial): ma toan so CHI nhan khi la chuoi con nguyen van cua cau, >= so_toi_thieu chu so,
@@ -1387,14 +1396,15 @@ khung:
       "thoi_gian.nguyen_van": "Period phrase, exactly as typed."
       "thoi_gian.don_vi": "Unit of a counted span."
       "thoi_gian.vi_tri": "Period position relative to now."
+      "thoi_gian.ngay_tuan": "Weekday inside the week (thu2..thu7, chu_nhat); only with don_vi tuan."
       "thoi_gian.so_nguyen_van": "Count number, as typed."
       "thoi_gian.ngay_nguyen_van": "Day span, as typed."
       "thoi_gian.thang_nguyen_van": "Month span, as typed."
       "thoi_gian.nam_nguyen_van": "Year span, as typed."
       "thoi_gian.bat_dau": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift."
       "thoi_gian.ket_thuc": "End of an intraday period."
-      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word."
-      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour."
+      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word. If the day-part word appears only once in the range, at the start or at the end, copy it onto the other span too."
+      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour. If the day-part word appears only once in the range, at the start or at the end, copy it onto the other span too."
       "thoi_gian.ca_nguyen_van": "Shift span, as typed."
       "thoi_gian.tu_nguyen_van": "Range start span, as typed."
       "thoi_gian.den_nguyen_van": "Range end span, as typed."
@@ -1522,6 +1532,10 @@ khung:
   # B110-V3: tu loai tieng Han cho scope_filters._cap_scope / nhieu_line (chuyen tu code B110-V2
   # sang cau hinh theo luat BAI59; ratchet mien file nay). Them tu loai moi o day, khong them literal o code.
   tu_loai_han: {lineCode: [라인], processCode: [공정], nha_may: [공장]}
+  # KHOAN-HANGUL-RATCHET-SUA-V1 (GS E521(4)): Korean labels for the three
+  # dem_serial detail columns. Column labels are data: columns.py reads
+  # them from here and holds no Korean literal for them.
+  korean_column_labels: {serial: 시리얼, scan_time: 스캔 시간, station: 스테이션}
   # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
   # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
   # are matched against diacritic-stripped lowercase text; raw lists against the original text.
@@ -1555,16 +1569,8 @@ khung:
     don_vi_nhan: [k, m, b, nghìn, nghin, ngàn, ngan, triệu, trieu, tr, tr., tỷ, tỉ, ty, ti, trăm, tram, thousand, million,
                   billion, hundred, "백", "천", "만", "억"]
   sap_xep: [tang, giam]
-  sap_xep_tu:
-    giam: [giảm dần, giam dan, cao nhất, cao nhat, nhiều nhất, nhieu nhat, lớn nhất, lon nhat, lâu nhất, lau nhat, top, highest, most,
-           largest, descending, "가장 높은", "높은순", "많은순", "높은 순", "많은 순", "상위"]
-    tang: [tăng dần, tang dan, thấp nhất, thap nhat, ít nhất, it nhat, nhỏ nhất, nho nhat, bottom, lowest, least,
-           smallest, ascending, "가장 낮은", "낮은순", "적은순", "낮은 순", "적은 순", "하위"]
-  # BAI 40 SUA 2: cum yeu (khong tu noi chieu khi cau co cum ro: "top 3 line thấp nhất" la tang) va cum co tu huong
-  # nhung khong noi sap xep (bi bo truoc khi so)
-  sap_xep_yeu: [top]
-  sap_xep_khong: [at least, at most, most recent, không cao nhất, khong cao nhat, không thấp nhất, khong thap nhat,
-                  chưa cao nhất, chua cao nhat]
+  # GS E567: the sort direction comes from the LLM-written khung.sap_xep.chieu; code keeps it as-is and never
+  # re-derives it from question keywords, so no direction word lists live here anymore.
   ca_dau_hieu:
     # BAI 40 SUA 2: bo "교대" — "2교대" / "3교대" la CHE DO 2 / 3 ca, khong phai ca so 2 / 3
     tu_ca: [ca, shift, "조"]
@@ -1644,6 +1650,7 @@ khung:
     loai_so_la: hoi_ky_khong_ro
     moc_la: hoi_ky_khong_ro
     nam_mo_ho: hoi_ky_nam_mo_ho
+    nam_tuong_doi_la: hoi_ky_khong_ro
     ngay_la: hoi_ky_ngay_la
     ngay_ten_la: hoi_ky_ngay_ten_la
     so_la: hoi_ky_khong_ro
@@ -1658,7 +1665,8 @@ khung:
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]
-      vi_tri: [nay, truoc, truoc_nua]
+      vi_tri: [nay, truoc, truoc_nua, sau, sau_nua]
+      ngay_tuan: [thu2, thu3, thu4, thu5, thu6, thu7, chu_nhat]
       nguyen_van_cho_phep: [nguyen_van]
       examples:
         - {text: "sản lượng tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc}}
@@ -1668,7 +1676,13 @@ khung:
         - {text: "output the week before last at the factory", frame: {kieu: ky_lich, nguyen_van: "the week before last", don_vi: tuan, vi_tri: truoc_nua}}
         - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
         - {text: "sản lượng theo ca cùng kỳ năm trước", frame: {kieu: ky_lich, nguyen_van: "cùng kỳ năm trước", don_vi: nam, vi_tri: truoc}, contrast: "vi"}
+        - {text: "sản lượng thứ năm tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "thứ năm tuần trước", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "vi"}
+        - {text: "output for Thursday last week", frame: {kieu: ky_lich, nguyen_van: "Thursday last week", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "en"}
+        - {text: "지난주 목요일 생산 실적", frame: {kieu: ky_lich, nguyen_van: "지난주 목요일", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "ko"}
+        - {text: "tình hình dừng máy hôm nay", frame: {kieu: ky_lich, nguyen_van: "hôm nay", don_vi: ngay, vi_tri: nay}, contrast: "vi"}
     ngay_ten:
+      # chot: end-of-month marker (optional); the LLM sets cuoi only when the question says the end of month N, and doi_moc reads the closing day for kho only.
+      chot: [cuoi]
       nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
       examples:
         - {text: "sản lượng ngày 3 tháng 4 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "ngày 3 tháng 4", ngay_nguyen_van: "ngày 3", thang_nguyen_van: "tháng 4"}}
@@ -1683,6 +1697,9 @@ khung:
         - {text: "2024년 3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "2024년 3월", nam_nguyen_van: "2024년", thang_nguyen_van: "3월"}}
         - {text: "sản lượng tháng 9 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "tháng 9", thang_nguyen_van: "tháng 9"}, contrast: "vi"}
         - {text: "9월 생산 실적", frame: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"}, contrast: "ko"}
+        - {text: "thành phẩm tồn chốt sổ cuối tháng 8 năm 2024", frame: {kieu: ngay_ten, nguyen_van: "cuối tháng 8 năm 2024", thang_nguyen_van: "tháng 8", nam_nguyen_van: "năm 2024", chot: cuoi}}
+        - {text: "finished goods left at the end of August 2024", frame: {kieu: ngay_ten, nguyen_van: "at the end of August 2024", thang_nguyen_van: "August", nam_nguyen_van: "2024", chot: cuoi}}
+        - {text: "2024년 8월 말 완제품 재고", frame: {kieu: ngay_ten, nguyen_van: "2024년 8월 말", thang_nguyen_van: "8월", nam_nguyen_van: "2024년", chot: cuoi}}
     trong_ngay:
       bat_dau: [dau_ca, current_shift, dau_ngay_lam_viec, gio]
       ket_thuc: [bay_gio, het_ca, gio]
@@ -1707,6 +1724,10 @@ khung:
         - {text: "san luong tu 2h chieu toi gio", frame: {kieu: trong_ngay, nguyen_van: "tu 2h chieu toi gio", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "2h chieu", ket_thuc: bay_gio}}
         - {text: "output from 8 in the evening until now", frame: {kieu: trong_ngay, nguyen_van: "from 8 in the evening until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 in the evening", ket_thuc: bay_gio}}
         - {text: "오후 8시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "오후 8시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오후 8시", ket_thuc: bay_gio}}
+        - {text: "lỗi hôm nay, 8 tới 10 giờ tối là bao nhiêu", frame: {kieu: trong_ngay, nguyen_van: "8 tới 10 giờ tối", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ tối", ket_thuc: gio, gio_ket_thuc_nguyen_van: "10 giờ tối"}, contrast: "vi"}
+        - {text: "serial count today, 9 to 11 in the morning", frame: {kieu: trong_ngay, nguyen_van: "9 to 11 in the morning", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9 in the morning", ket_thuc: gio, gio_ket_thuc_nguyen_van: "11 in the morning"}, contrast: "en"}
+        - {text: "오늘 불량 몇 건이야? 저녁 7시부터 9시까지", frame: {kieu: trong_ngay, nguyen_van: "저녁 7시부터 9시까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "저녁 7시", ket_thuc: gio, gio_ket_thuc_nguyen_van: "저녁 9시"}, contrast: "ko"}
+
     ca:
       ngay: {vi_tri: [nay, truoc]}
       nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]
@@ -1771,6 +1792,7 @@ khung:
     oee: san_xuat
     loss_time: san_xuat
     serial_count: san_xuat
+    scan_count: san_xuat
     # H67: inspection lots (OK / NG), inspection reports filed and maintenance done / on time are actual figures too
     inspection: san_xuat
     inspection_report: san_xuat
@@ -1780,6 +1802,12 @@ khung:
     inventory: kho
     inbound_delivery: mua_hang
     production_schedule: ke_hoach
+    # GS E580/E582: material coverage and material demand are forward-
+    # looking figures (demand, and stock plus incoming goods measured
+    # against that demand), so they resolve on the planning axis: an
+    # open period keeps its full span and is never cut at today.
+    material_coverage: ke_hoach
+    material_demand: ke_hoach
     maintenance_schedule: bao_tri
 
 # B105 - reader labels (vi / en / ko) for template entities and group-by

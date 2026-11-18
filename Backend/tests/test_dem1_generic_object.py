@@ -267,6 +267,82 @@ _o = {"loai_cau": "du_lieu", "missing": ["doi_tuong"], "args": {"equipment": "m�
 check("helper v2: phieu du_lieu -> False (duong V1 rieng)",
       hc._keep_ask_back_for_generic_object(_o, {"doi_tuong": [{"nguyen_van": "máy đó", "loai": "may"}]}) is False, _o)
 
+# --- 9. SUA (GS E484 (a)/(b)): generic object + known tool -----------------
+# Hand tickets in du_lieu shape, as in probe2_select.py (KHOANH): kiem_khung
+# rewrites them to hoi_lai missing [doi_tuong], then select() decides.
+# (a) needs the frame to still name the generic object, so these cases use
+# _ticket (du_lieu); (b) also covers the hoi_lai shape, so that case uses
+# _ticket_clarify. Red on base: (a) -> clarify [topic]; (b) -> clarify [topic].
+_OBJECT_ARG_KEYS = ("equipment", "line", "process", "model", "code", "stock")
+
+
+def _factory_wide(plan, tool):
+    # Factory-wide scope marker: a data plan for the tool, factory in args,
+    # no object filter arg. The factory already reaches the answer through
+    # the existing machinery (response_blocks._source_block factory+scope;
+    # synthesis.resolved_ticket_summary "nha may %(factory)s").
+    _args = (plan or {}).get("args") or {}
+    return (bool(plan) and plan.get("kind") == "data" and plan.get("tool") == tool
+            and _args.get("factory") == "TMS"
+            and not any(_args.get(_k) for _k in _OBJECT_ARG_KEYS)
+            and not (plan.get("missing") or []))
+
+
+# (a) ton_kho + bare kind word (vi / en / ko) -> data/ton_kho factory-wide
+for _name, _cau, _dt in [
+    ("sua vi ton_kho/kho", "tồn kho trong kho là bao nhiêu ?",
+     [{"nguyen_van": "kho", "loai": "kho"}]),
+    ("sua en ton_kho/stock", "how much stock is there ?",
+     [{"nguyen_van": "stock", "loai": "kho"}]),
+    ("sua ko ton_kho/changgo", "\ucc3d\uace0\uc5d0 \uc7ac\uace0\uac00 \uc5bc\ub9c8\ub098 \uc788\uc5b4\uc694 ?",
+     [{"nguyen_van": "\ucc3d\uace0", "loai": "kho"}]),
+]:
+    _p = _plan_select(_ticket(tool="ton_kho", chi_so=["ton_kho"], doi_tuong=_dt), _cau, CTX_KHONG)
+    check("%s: data ton_kho factory-wide" % _name, _factory_wide(_p, "ton_kho"), _p)
+
+# (a) san_luong + bare kind word (vi / en / ko) -> data/san_luong factory-wide
+for _name, _cau, _dt in [
+    ("sua vi san_luong/line", "sản lượng của line hôm nay là bao nhiêu ?",
+     [{"nguyen_van": "line", "loai": "line"}]),
+    ("sua en san_luong/line", "how much did the line produce today ?",
+     [{"nguyen_van": "line", "loai": "line"}]),
+    ("sua ko san_luong/line", "\ub77c\uc778\uc758 \uc624\ub298 \uc0dd\uc0b0\ub7c9\uc740 \uc5bc\ub9c8\uc608\uc694 ?",
+     [{"nguyen_van": "\ub77c\uc778", "loai": "line"}]),
+]:
+    _p = _plan_select(_ticket(tool="san_luong", chi_so=["san_luong"], doi_tuong=_dt), _cau, CTX_KHONG)
+    check("%s: data san_luong factory-wide" % _name, _factory_wide(_p, "san_luong"), _p)
+
+# (b) dem_serial + tram (vi / en / ko), hoi_lai shape -> clarify missing [may], never topic
+for _name, _cau, _dt in [
+    ("sua vi dem_serial/tram", "trạm hôm nay quét được bao nhiêu serial ?",
+     [{"nguyen_van": "trạm", "loai": "tram"}]),
+    ("sua en dem_serial/station", "how many serials did the station scan today ?",
+     [{"nguyen_van": "station", "loai": "tram"}]),
+    ("sua ko dem_serial/station", "\uc2a4\ud14c\uc774\uc158\uc774 \uc624\ub298 \uc2a4\uce94\ud55c \uc2dc\ub9ac\uc5bc\uc740 \uba87 \uac1c\uc608\uc694 ?",
+     [{"nguyen_van": "\uc2a4\ud14c\uc774\uc158", "loai": "tram"}]),
+]:
+    _p = _plan_select(_ticket_clarify(doi_tuong=_dt), _cau, CTX_KHONG)
+    check("%s: clarify missing [may]" % _name, bool(_p) and _p.get("kind") == "clarify" and _p.get("missing") == ["may"], _p)
+    check("%s: no topic" % _name, bool(_p) and "topic" not in (_p.get("missing") or []), _p)
+
+# (b) du_lieu shape keeps the old path: _validate translates to data missing [may]
+_legacy, _ = _run(_ticket(doi_tuong=[{"nguyen_van": "trạm", "loai": "tram"}]),
+                  "trạm hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+_p = _plan(_legacy, "trạm hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("sua vi dem_serial/tram du_lieu: _validate thieu [may]", bool(_p) and _p.get("missing") == ["may"], _p)
+
+# (a) gate: a kind word WITH a determiner still points at one object -> ask back
+_p = _plan_select(_ticket(tool="san_luong", chi_so=["san_luong"],
+                          doi_tuong=[{"nguyen_van": "trạm này", "loai": "tram"}]),
+                  "sản lượng của trạm này hôm nay là bao nhiêu ?", CTX_KHONG)
+check("sua: kind word + determiner -> still clarify", bool(_p) and _p.get("kind") == "clarify", _p)
+
+# Real code keeps the old path through select()
+_p = _plan_select(_ticket(doi_tuong=[{"nguyen_van": "TMS-022-0001", "loai": "may"}]),
+                  "máy TMS-022-0001 hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("sua: real machine code -> data keeps equipment",
+      bool(_p) and _p.get("kind") == "data" and (_p.get("args") or {}).get("equipment") == "TMS-022-0001", _p)
+
 print("DEM1_GENERIC_OBJECT: %d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

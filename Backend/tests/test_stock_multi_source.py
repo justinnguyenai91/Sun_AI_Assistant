@@ -141,8 +141,8 @@ for _lg, _tag, _q, _pv_want, _scope_want, _rows_want in _CASES:
     check("%s %s: scope.nguon_ton is %r" % (_lg, _tag, _scope_want),
           _scope.get("nguon_ton") == _scope_want, json.dumps(_scope, ensure_ascii=False))
     check("%s %s: view rows and columns" % (_lg, _tag),
-          _qty_summary(_SVC._view_stock(_WH, _LN, _SP, "TMS", _q, _scope)) == _rows_want,
-          repr(_qty_summary(_SVC._view_stock(_WH, _LN, _SP, "TMS", _q, _scope))))
+          _qty_summary(_SVC._view_stock(_WH, _LN, _SP, "TMS", _scope)) == _rows_want,
+          repr(_qty_summary(_SVC._view_stock(_WH, _LN, _SP, "TMS", _scope))))
 
 
 # The model may state the set itself, as a list, for a declared multi-value key.
@@ -194,7 +194,7 @@ check("keep: warehouse 5 + line 0 keeps the row", SupplyService._stock_keep(True
 check("keep: asked warehouse + line both 0 drops the row", not SupplyService._stock_keep(True, False, 0.0, 0.0, True, 0.0))
 
 # Closed-period warehouse view follows the same scope set.
-_dw_both = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+_dw_both = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS",
                                 {"nguon_ton": ["line-stock-report", "supplier-stock-report"]})
 check("dw line+sup: rows", [(r["material_code"], r["unit"]) for r in _dw_both] == [("M1", "EA"), ("M2", "KG")],
       repr(_dw_both))
@@ -202,7 +202,7 @@ check("dw line+sup: columns", [sorted(k for k in r if k.endswith("_qty")) for r 
       [["line_stock_qty", "supplier_stock_qty"], ["line_stock_qty", "supplier_stock_qty"]], repr(_dw_both))
 check("dw line+sup: values", [(r["line_stock_qty"], r["supplier_stock_qty"]) for r in _dw_both] == [(4.0, 0.0), (0.0, 2.5)],
       repr(_dw_both))
-_dw_wh_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+_dw_wh_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS",
                                   {"nguon_ton": ["stock-closing-report", "line-stock-report"]})
 check("dw wh+line: rows", [(r["material_code"], r["unit"]) for r in _dw_wh_line] == [("M1", "EA"), ("M1", "KG"), ("M2", "KG")],
       repr(_dw_wh_line))
@@ -210,7 +210,7 @@ check("dw wh+line: columns", [sorted(k for k in r if k.endswith("_qty")) for r i
       [["line_stock_qty", "stock_qty"], ["line_stock_qty", "stock_qty"], ["line_stock_qty", "stock_qty"]], repr(_dw_wh_line))
 check("dw wh+line: values", [(r["line_stock_qty"], r["stock_qty"]) for r in _dw_wh_line] == [(4.0, 10.0), (0.0, 3.0), (0.0, 1.0)],
       repr(_dw_wh_line))
-_dw_wh_sup = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+_dw_wh_sup = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS",
                                  {"nguon_ton": ["stock-closing-report", "supplier-stock-report"]})
 check("dw wh+sup: rows", [(r["material_code"], r["unit"]) for r in _dw_wh_sup] == [("M2", "KG"), ("M1", "EA"), ("M1", "KG")],
       repr(_dw_wh_sup))
@@ -218,23 +218,23 @@ check("dw wh+sup: columns", [sorted(k for k in r if k.endswith("_qty")) for r in
       [["stock_qty", "supplier_stock_qty"], ["stock_qty", "supplier_stock_qty"], ["stock_qty", "supplier_stock_qty"]], repr(_dw_wh_sup))
 check("dw wh+sup: values", [(r["supplier_stock_qty"], r["stock_qty"]) for r in _dw_wh_sup] == [(2.5, 1.0), (0.0, 10.0), (0.0, 3.0)],
       repr(_dw_wh_sup))
-_dw_all = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9",
+_dw_all = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS",
                               {"nguon_ton": ["stock-closing-report", "line-stock-report", "supplier-stock-report"]})
 check("dw all three: rows", [(r["material_code"], r["unit"]) for r in _dw_all] == [("M1", "EA"), ("M2", "KG"), ("M1", "KG")],
       repr(_dw_all))
 check("dw all three: values", [(r["line_stock_qty"], r["supplier_stock_qty"], r["stock_qty"]) for r in _dw_all] ==
       [(4.0, 0.0, 10.0), (0.0, 2.5, 1.0), (0.0, 0.0, 3.0)], repr(_dw_all))
-_dw_wh = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9", {"nguon_ton": "stock-closing-report"})
+_dw_wh = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", {"nguon_ton": "stock-closing-report"})
 check("dw wh single: rows and values",
       [(r["material_code"], r["unit"], r["stock_qty"]) for r in _dw_wh] ==
       [("M1", "EA", 10.0), ("M1", "KG", 3.0), ("M2", "KG", 1.0)], repr(_dw_wh))
 check("dw wh single: columns", [sorted(k for k in r if k.endswith("_qty")) for r in _dw_wh] ==
       [["stock_qty"], ["stock_qty"], ["stock_qty"]], repr(_dw_wh))
-_dw_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9", {"nguon_ton": "line-stock-report"})
+_dw_line = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", {"nguon_ton": "line-stock-report"})
 check("dw line: one row, warehouse + line columns",
       [(r["material_code"], sorted(k for k in r if k.endswith("_qty"))) for r in _dw_line] ==
       [("M1", ["line_stock_qty", "stock_qty"])], repr(_dw_line))
-_dw_none = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", "ton kho thang 9", {})
+_dw_none = _SVC._view_stock_dw([dict(r) for r in _DW], "TMS", {})
 check("dw no scope: every grouped row kept",
       [(r["material_code"], r["unit"]) for r in _dw_none] == [("M1", "EA"), ("M1", "KG"), ("M2", "KG")],
       repr(_dw_none))

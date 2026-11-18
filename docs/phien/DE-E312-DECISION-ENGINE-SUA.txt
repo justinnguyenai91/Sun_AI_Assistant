@@ -1,0 +1,12 @@
+KHOAN-E312-DE-ENGINE-SUA (M3) — E312 bang M2 dong 15-17 (decision_engine, duong fallback khi NOT _from_schema). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/planner/decision_engine.py decide(): ~:72-75 (entity suy tu raw_query), ~:90/:102-109 (action suy tu cau tho), ~:124 (group_by suy tu cau tho). Duong schema (_from_schema=True) bo qua; duong fallback (khi khong co _tool_plan, planner.py:1421) con chay.
+SUA (E312/E554): bo 3 nhom doc cau tho; dung truong co san: semantic_plan.entity, semantic_plan.intent -> action (bang anh xa hien co), params/args.group_by. Thieu truong ma bat buoc -> giu hanh vi mac dinh hien co cua decide KHONG phu thuoc cau (neu mac dinh do phu thuoc cau -> hoi lai qua co che clarify co san cua decide; khong co -> DUNG, CAN-S2). KHONG xoa file (khoanh GO-DUONG-CU: decide dung ca 2 duong). KHONG doi duong schema.
+TEST MOI Backend/tests/test_e312_decision_engine_fields.py: entity/intent/group_by tu truong -> ket qua nhu cu; BAT BIEN (tieu chi chinh): cung semantic_plan, raw_query khac / rong -> decide giong het (ca _from_schema True va False).
+E300/E558: ca ghim nhanh raw_query cua decide -> E300 commit rieng viet lai theo truong (khong doi ky vong nghiep vu); ca phai doi ky vong -> liet ke, CAN-S2.
+CHAP NHAN (goc vs patch, chay le): test moi; moi test import decision_engine (git grep -l), test_dinh_tuyen_chung, test_pr_prompt_build (van tay khong doi), test_e312_ts_hoisau_ticket giong het hoac tot hon; liet ke so.
+DOT BIEN: tra 1 nhanh doc cau -> bat bien do.
+FILE SO HUU: decision_engine.py, test moi, test E300 lien quan. KHONG app.py (GS E561), KHONG semantic_resolver.py (M1 go sau). XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

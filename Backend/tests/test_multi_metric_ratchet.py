@@ -77,6 +77,15 @@ def config_names():
                 for m in (doc.get("metrics") or {}).values():
                     if isinstance(m, dict) and m.get("entity"):
                         names.add(str(m["entity"]))
+                # GS E439: entity definitions are config too. A string that
+                # names a real config section or entity field (ontology top
+                # level, entities.<name>.<field>) is a config key, not
+                # language knowledge; the guard still bans connectors,
+                # punctuation, non-ASCII text and regex.
+                names.update(str(k) for k in doc)
+                for definition in (doc.get("entities") or {}).values():
+                    if isinstance(definition, dict):
+                        names.update(str(k) for k in definition)
     except Exception as e:  # noqa: BLE001
         names.add("<<config unreadable: %r>>" % (e,))
     return names

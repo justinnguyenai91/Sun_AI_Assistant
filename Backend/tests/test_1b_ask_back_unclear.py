@@ -185,6 +185,12 @@ p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC
 check("D_E10_aggregate_drops_may", p.get("kind") == "data" and "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "hoi_sau", "args": {"factory": "FAC01"}, "missing": ["line"]}, CTX) or {}
 check("D_hoi_sau_missing_line_dropped", "line" not in (p.get("missing") or []), str(p))
+# E300 (E312/E554): _validate still drops the model's own missing line,
+# but the ticket-first rule path now re-adds it when the ticket names no
+# line (hoi_sau analyses one line), so the ask-back survives selection.
+p = ts._rule_tool_params({"kind": "data", "tool": "hoi_sau", "args": {"factory": "FAC01"},
+                          "khung": {"chi_so": ["defect_count"], "doi_tuong": []}}, "why?", CTX) or {}
+check("D_hoi_sau_rule_path_asks_line", p.get("missing") == ["line"], str(p))
 p = ts._validate({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX) or {}
 check("D_san_luong_missing_may_dropped", "may" not in (p.get("missing") or []), str(p))
 # merge: a rule parser never deletes missing (union, dedup, no KeyError either side)
@@ -415,8 +421,10 @@ check("J_named_machine_on_line_left_to_service", "may" not in (p.get("missing") 
 # so a connector before another object keeps the phrase named.
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm X"}]}) or {}
 check("J_connector_not_before_line_kept", "may" not in (p.get("missing") or []), str(p))
+# GS E506 (E484b/R3.9): "máy ở trạm" has no name or code, only bare type
+# words, so the service asks which machine (was: kept as named, 1B-P2).
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm"}]}) or {}
-check("J_connector_alone_before_no_line_kept", "may" not in (p.get("missing") or []), str(p))
+check("J_connector_alone_bare_type_words_asks", p.get("missing") == ["may"], str(p))
 # J6d: the question asks about one unnamed machine after a breakdown table but the frame dropped the phrase
 # (gs_khoa G1 48d1644a, 1/3 rounds) -> still asks; a breakdown word keeps the aggregate
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}, question="cho 1 máy thì sao ?") or {}

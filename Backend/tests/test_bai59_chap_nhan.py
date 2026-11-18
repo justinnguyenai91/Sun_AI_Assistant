@@ -653,22 +653,9 @@ def _quet_ratchet():
         if cnt:
             rel = p.relative_to(app_root).as_posix()
             hien[rel], chuoi[rel] = dict(cnt), vals
-    for p in sorted(app_root.rglob("*")):
-        rel = p.relative_to(app_root).as_posix()
-        if not p.is_file() or p.suffix in (".py", ".pyc") or "__pycache__" in p.parts or rel in RATCHET_MIEN:
-            continue
-        try:
-            txt = p.read_bytes().decode("utf-8")
-        except Exception:
-            continue
-        cnt, vals = Counter(), {}
-        for ln in txt.splitlines():
-            s = ln.strip()
-            if s and any(_la_hangul(c) for c in s):
-                cnt[_bam(s)] += 1
-                vals.setdefault(_bam(s), s)
-        if cnt:
-            hien[rel], chuoi[rel] = dict(cnt), vals
+    # GS E521(4): yaml config is data, exempt. Only *.py files are scanned;
+    # non-py config files (.yaml/.yml/.json/.txt/...) are not scanned, so
+    # Korean words that live in config data never trip this ratchet.
     return hien, chuoi
 
 
@@ -693,7 +680,8 @@ BASELINE_RATCHET = {
     'planner/dau_hieu_ca.py': {'2392bb5e3aa6': 1, '27c289375b12': 1, '2ef76b9570e9': 1, '365fee9b5618': 1, '43cf673a9696': 1, '4c9514fb1a0e': 1, '4d81357ab0b7': 1, '4d946235fd49': 1, '505362825238': 1, '60a38c058819': 1, '64ee5293d31b': 1, '7b58db2596a5': 1, '7f5715e78012': 1, '843759e6fb7c': 1, '88c7bcac5568': 1, '8aa324a44077': 1, '96c91a36d9d5': 1, 'a649e00aae8b': 1, 'b27f65e1ab97': 1, 'bc79fa62ab47': 1, 'c753ca8d5cf9': 1},
     'planner/dau_hieu_thoi_gian.py': {'1bc84b38ee56': 1, '8f6f0e676c5c': 1},
     'planner/hieu_cau.py': {'095b1ab88bb3': 1, '12caad747e48': 1, '2abbc8e6a325': 1, '762f39c8cb3d': 1, 'b47cb34a228d': 1, 'b6e5fcb6ce89': 1, 'd3c2f99ab364': 1, 'd6cde8f279d6': 1, 'dc8fa1d5c385': 1, 'f0dae71f5626': 1, 'f7d9c4837d4b': 1, 'fd6c7d3cac79': 1},
-    'planner/khung_vat_ngay.py': {'0fafc915fb33': 1, '1087feb238cc': 3, '193afab29c4b': 1, '2fdd736548d8': 1, '32eeb0014223': 1, '3af0b6f9104d': 1, '5741caa1bef8': 1, '7575a29f7d67': 3, '8d3c547011f4': 1, 'ab0f918cdbce': 1, 'bbc9e5204ec7': 1, 'cabacde3327b': 1, 'd0a36389c6b1': 1, 'da9e530428ce': 1, 'f6f8f97a4d13': 1},
+    # HAM-CHET V3B (GS E516): khung_vat_ngay removed, no production caller.
+    # Entry removed: 15 hashes, 19 occurrences total (was 'planner/khung_vat_ngay.py').
     'planner/nhieu_line.py': {'f3cd692f5481': 1},
     'planner/ten_goi_map.py': {'0e698072218e': 1, '21195d3b445a': 2, '559b648375c6': 2, '5eb260fa2e31': 1, 'e01e39b1b36c': 1, 'f24f59637a4e': 1, 'f3cd31eef45b': 2, 'f3cd692f5481': 2, 'f51bc06afc3a': 1, 'f61779382c50': 1, 'f9f4d4113aa1': 2, 'fdc4a213e1e4': 1},
     'planner/thuc_the.py': {'21195d3b445a': 1, '3a772b8f34cc': 1, '559b648375c6': 1, '9931d5bc7dab': 1, 'ca87b1b96d48': 1, 'f3cd692f5481': 1, 'f51bc06afc3a': 1, 'f9f4d4113aa1': 1, 'fdc4a213e1e4': 1},

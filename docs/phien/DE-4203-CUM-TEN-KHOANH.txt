@@ -1,0 +1,17 @@
+KHOAN-4203-CUM-TEN-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E526 (3), hang A). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay; CHUA co patch DU-PHONG-BO-NHANH cua ban — S2 dang cham; neu duong hoi lai di qua _dinh_tuyen_du_phong thi ghi ro).
+BOI CANH (S2 tai hien tren prod 18/11, ma ca CT-1811-01, khong chat that): phien moi, 2 luot, locale en, nha may TMS.
+- Luot 1: "please count serial number go through workstation Plasma Cleaning 1" -> intent clarify, source dem_serial, missing=['khung_gio'] (hoi khung gio). Log: '[Schema] dem_serial params from the question: ok'.
+- Luot 2: "from this morning to now" -> clarify/dem_serial, missing=None, "Which machine do you want to count serials for?" => cum ten may tu luot 1 MAT qua luot hoi lai gio.
+Ky vong (GS E526, luat chu SP E46 'neu tram la du, KHONG hoi lai may'): luot 2 chi dien khung gio vao phieu dang cho; cum ten 'Plasma Cleaning 1' (args equipment / doi_tuong cua phieu luot 1) di tiep vao bo phan giai may. Nguon duy nhat = phieu/saved_ctx/ban ghi hoi lai da luu. KHONG doc cau tho, KHONG regex, KHONG suy ma tu ten.
+CAU HOI:
+1) Lan duong luot 1: phieu selector (args equipment/doi_tuong) -> to_semantic_plan -> dem_serial thieu khung_gio -> cho nao luu trang thai hoi lai (pending/ask-back/saved_ctx/plan cache redis)? Luu nhung truong nao — co cum ten may khong? file:dong.
+2) Lan duong luot 2: cho nao nap lai trang thai do va ghep voi phieu luot 2 (rerun/merge/pending)? Cum ten mat o DAU: (a) khong duoc luu o luot 1, (b) luu nhung khong nap, (c) nap nhung bi phieu luot 2 de/xoa (vd equipment rong ghi de), (d) khac. file:dong cua dung 1 cho.
+3) Probe offline (fake LLM tra phieu tay, fake MES/KG, khong mang): tai hien 2 luot vi/en/ko (ko viet \u), in phieu + params truoc/sau ghep. Chung minh cho (2) bang dot bien tam: sua tam 1 cho -> luot 2 giu cum ten (sau do HOAN lai, khong de trong patch).
+4) Phan loai: (B) san pham hong — 1 cho sua (file:dong), huong sua theo phieu/saved_ctx (chi dien truong THIEU, giu truong da co), khong luat moi; hoac (D) khong du bang chung -> CAN-S2. Liet ke file vong sua se cham (de S2 xep FILE SO HUU; M3 dang giu app.py trong DU-PHONG, M2/M4 khong duoc cham app.py/tool_selector.py/dinh_tuyen.py — GS E524).
+5) Test du kien cho vong sua: CT-1811-01 vi/en/ko (luot 2 0 lan hoi may, params giu cum ten), ca nguoc (luot 1 KHONG co may -> luot 2 van hoi may), dot bien (bo buoc giu truong -> ca HONG); test cu nao co the doi ky vong (ghi ten, KHONG sua).
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 6000 ky tu: bang (buoc | file:dong | truong luu/nap | cum ten con/mat), cho mat, phan loai, de xuat sua + test, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

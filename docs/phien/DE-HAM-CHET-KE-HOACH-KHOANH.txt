@@ -1,0 +1,8 @@
+KHOAN-HAM-CHET-KE-HOACH-KHOANH (M3) — KHOANH 0$, CHI DOC + DO TAM (chuan bi vong bo ham chet sau gop dot 10; E312). Mot nhom (E84). KHONG commit/patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+NGUON: KHOANH HAM-CHET-DOC-CAU cua ban (/srv/muse/outbox/KHOAN-HAM-CHET-DOC-CAU-KHOANH-V1/XONG.txt) muc 1 (X).
+VIEC: ke hoach xoa CHINH XAC cho tung ham (X), tren ws tam: 1) dong xoa (file:dong-dong), helper chi no dung (xoa theo), import/ten con tro toi no (grep Backend/app). 2) Test ghim: tung file test, ca nao xoa / ca nao doi sang kiem hanh vi song (ten ca), file test ca file chet -> xoa file + bo dong run_all. 3) Thu xoa tam tren ws (khoi phuc sau): py_compile + chay cac test ghim + test_dinh_tuyen_chung, test_b65_4c/4d/4e, test_reconcile, test_select_schema, test_1b56*, test_32r* (chi DOC ket qua; [CHU-SP] test_32r* do -> ham do giu (G)). 4) Chia nhom vong sua (<= 6 file san pham/vong, FILE SO HUU), thu tu. Ghi rieng: _chi_kho (app.py ~:4373 luon False, E3 chet), comment BANG_UU_TIEN, kiem_khung_thoi_gian (32r dung).
+FILE SO HUU: khong. XONG.txt <= 6000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py, ke ca ban md5 da muon truoc day) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

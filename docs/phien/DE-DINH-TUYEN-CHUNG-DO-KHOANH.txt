@@ -1,0 +1,8 @@
+KHOAN-DINH-TUYEN-CHUNG-DO-KHOANH (M2) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489 hang A). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+BOI CANH: test_dinh_tuyen_chung HONG 22/1119 o nhieu lan (truoc/sau moi vong gan day, giong het) — chua ai phan loai.
+CAU HOI: 1) Bang 22 ca: ten | cau/phieu gia | ky vong | thuc te | duong ma (file:dong). 2) Phan loai: (A) test ghim co che cu doc cau / phieu gia thieu truong (luat GS: E509/E510/E312/1B.5/E484) -> ky vong moi theo phieu; (P) ca prompt (chi ghi); (B) san pham hong -> file:dong + huong sua 0 doc cau; (M) moi truong (stub/thieu goi). 3) Nhom ca theo goc chung, de xuat so vong sua (FILE SO HUU tung vong).
+FILE SO HUU: khong. XONG.txt <= 5000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.

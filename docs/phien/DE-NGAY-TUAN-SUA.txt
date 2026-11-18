@@ -1,0 +1,22 @@
+KHOAN-NGAY-TUAN-SUA (M4) — vong SUA sau TAI-HIEN (XONG: /srv/muse/outbox/KHOAN-NGAY-TUAN-TAI-HIEN-V1/XONG.txt — test_ngay_tuan.py 13 ca, goc HONG 8/13, duong doi_moc A1-A3). Loi prod hang A: "thu 7 tuan truoc" -> 7 tuan. GS E472 #2/#4/#5, E476 (B4), E479 (2) (cum file thoi gian chuyen M4 sau khi M2 TON ap). Mot nhom (E84). 0$ (S2 DO + DUYET PROMPT sau).
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP song + M2 TON V5 da ap (chot=cuoi) + patch TAI-HIEN test_ngay_tuan.py + de nay). Doc lai so dong tren goc.
+LUAT DA CHOT:
+ - #4 (E472): truong ngay_tuan tren khung ky_lich (enum thu2..thu7, chu_nhat), CHI hop le voi don_vi tuan + vi_tri truoc/nay (+ sau/sau_nua theo #5). Frame co ngay_tuan -> doi_moc tra MOT ngay (ngay do trong tuan lich dich) va KHONG di _la_khoang_dem (so trong "thu 7" khong phai so dem).
+ - #5 (E472): vi_tri sau/sau_nua cho ky_lich (tuan/thang/... sau) — ky tuong lai -> dung co che tuong lai san co (xem duoi), khong doan du lieu.
+ - #2 (E472): "N ngay qua / last N days" = N ngay TINH CA hom nay: today-(n-1)..today (ca C3/C4).
+ - B4 (E476): "tuan nay + thu chua toi" = ky mo; ngay do o tuong lai -> 0 du lieu kem cau "chua toi ngay ...", KHONG doan, KHONG lui ve tuan truoc. Dung co che tuong lai SAN CO (kieu_thoi_gian HoiLai("tuong_lai") :1271/:1280 tren cay a14be274; dem_serial _hoi_ngay_khung_chua_toi) — lan den cau nguoi dung thay (khung_tra_loi/yaml), ghi file:dong. Neu cau san co khac "chua toi ngay <ngay>" -> CAN-S2, khong tao co che thu hai. Hom nay dung la thu do -> ky mo cat hom nay (cat_ky_mo).
+ - B5 (TAI-HIEN): 'thu 7' tran {ngay, truoc/nay} giu hanh vi hien co (ngoai vong).
+VIEC:
+1) ontology.yaml: ngay_tuan (enum + mo_ta ngan) tren ky_lich; vi_tri them sau/sau_nua neu chua co; 1 vi du/ngon ngu cho ngay_tuan, KHAC khuon test/bien the/fixture (grep 3 kho ghi so 0; khong dung 'thu 7 tuan truoc'/'last Saturday' cua test), dam bao vi du duoc RENDER (time_examples_text — dung co che M2 TON da lam, khong co che thu hai).
+2) ticket_schema _TIME_FIELDS (+ngay_tuan, enum tu ontology theo mau _time_enum_keys), ticket_adapter _TIME_COPY_FIELDS, prompt_build _flat_time_example, hieu_cau _kiem_thoi_gian (ngay_tuan vao _ENUM_KEYS; ngay_tuan voi don_vi khac tuan -> bo truong + log, khong doan).
+3) kieu_thoi_gian.doi_moc: nhanh ngay_tuan TRUOC _la_khoang_dem; vi_tri sau/sau_nua; #2 sua _doi_gan_day don_vi ngay (today-(n-1)); B4 tuong lai.
+4) test_ngay_tuan.py: B4 doi tu CAN-S2 sang assert theo luat B4; them ca sau/sau_nua, ngay_tuan + don_vi thang (bo truong), hom nay = thu do (cat hom nay), thu2/chu_nhat bien tuan, vi/en/ko. run_all.py +1 dong (goi y gan :104).
+5) Do bang HAM TEST GHIM (E472 #8) truoc/sau: legacy (test_scan_count_llm_tool, <= 12400), time_examples (<= 4000), spec, schema chars, DESC. Vuot tran -> DUNG, CAN-S2.
+   (Goc M4 chua co dot scan_count cua M2: test_scan_count_llm_tool khong co -> do legacy bang ham build_system_prompt/_prompt_len san co neu co, khong thi ghi NA; khong tu chep file M2 sang.)
+PATCH RIENG (E300): test cu doi OUTPUT vi #2 (vd ca 'N ngay qua' trong test_kieu_thoi_gian*/test_thoi_gian_chung*) -> commit rieng, ghi truoc/sau tung ca.
+DOT BIEN (ghi so do): bo nhanh ngay_tuan -> A1-A3/B1-B3 DO; dat nhanh sau _la_khoang_dem -> A1/B1/B2 DO; bo ngay_tuan khoi schema/adapter -> ca phieu phang DO; #2 tra ve today-n -> C3/C4 DO; B4 tra thu 6 tuan truoc -> B4 DO.
+GUARD (goc vs patch, .venv neu co): test_ngay_tuan, test_kieu_thoi_gian*, test_thoi_gian_chung*, test_hieu_cau_thoi_gian*, test_cuoi_thang_n, test_ticket_schema, test_ticket_args*, test_pr_prompt_build, test_scan_count_llm_tool, test_select_schema*, test_latest_day_with_data, test_reconcile, test_b64_1*/4*, test_b65_4b*, test_b93*, test_e138c0*, test_dinh_tuyen_chung, test_ko_buoi_phieu*.
+FILE SO HUU (ca file, GS E475; trong luc vong chay khong lan nao khac giu): ontology.yaml, kieu_thoi_gian.py, ticket_schema.py, ticket_adapter.py, prompt_build.py, hieu_cau.py, test_ngay_tuan.py, run_all.py, test patch rieng. KHONG tool_selector.py, app.py, dem_serial_service.py, semantic_resolver.py, prompt_spec.yaml. Can file khac -> DUNG, CAN-S2.
+XONG.txt: file:dong; test_ngay_tuan goc HONG -> patch DAT; patch rieng truoc/sau; dot bien; guard; do dai khoi; CAN-S2. S2 DO + DUYET PROMPT.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

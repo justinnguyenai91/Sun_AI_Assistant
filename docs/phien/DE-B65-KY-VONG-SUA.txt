@@ -1,0 +1,17 @@
+KHOAN-B65-KY-VONG-SUA (M2) — vong SUA nho, CHI FILE TEST (mau GS E500/E503: ky vong theo luat hien hanh). Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+NGUON: KHOANH cua ban /srv/muse/outbox/KHOAN-B65-KY-VONG-KHOANH-V1/XONG.txt (bang ca | dong | cu | moi | luat).
+S2 CHOT CAN-S2:
+1) A* (4d D1, E4): CHAP NHAN — LLM chon chat thi la chat (1B.5 'nothing overrides LLM'), ep_khoi_chat khong goi. Bo pin dang nguon 'app.py goi ep_khoi_chat( 1 lan' -> thay bang kiem HANH VI (tuyen/planner count), KHONG khoi phuc loi goi trong app.py.
+2) 4c C2 DTH2.3 (loai D): KHONG SUA ca nay trong vong (giu nguyen ky vong, ghi 'CHO GS' trong comment tieng Anh + XONG). S2 trinh GS luat uu tien.
+3) H1860 / G1-G7 (B70a RULEONLY-V2, _ly_do_chan_ca app.py:817): CHAP NHAN hanh vi hien tai lam ky vong (khung_gio tru khi plan dem_serial; text dh_khung_gio vi/en lay tu khung_tra_loi — kiem khoa/ma ly do, KHONG pin nguyen van cau chu).
+4) G12 x3 (loai B: LLM chay truoc cong, thong_so toi planner): KHONG SUA, giu ky vong cu (do = no B), ghi rieng XONG.
+VIEC: sua Backend/tests/test_b65_4c.py va test_b65_4d.py cho cac ca loai A/A* theo bang KHOANH: ky vong moi = hanh vi theo luat G2 (GS-QUYET-0411.md:139), B70a, 1B.5; moi ca doi ghi comment tieng Anh '<ma luat>: expectation follows current rule (GS E500 pattern)'. Ca goi ham da xoa (tra_loi_chua_co_cong_cu, 4d phan_g ~:356) -> goi ham hien hanh (_ly_do_chan_ca / duong cong) qua API cong khai cua app, KHONG them ham shim vao app. KHONG xoa ca (doi ky vong / bo pin nguon thay bang kiem hanh vi). KHONG sua code san pham.
+TEST: test_b65_4c goc HONG 13/136 -> patch chi con ca C2 (D) do; test_b65_4d goc sap -> patch chay het, chi con G12 (B) do. Ghi truoc/sau TUNG ca (ten, cu -> moi, ma luat). Ca giu do (C2, G12) liet ke ro.
+DOT BIEN: tam doi trong ws 1 dong app.py de cong B70a khong chan khung_gio (khoi phuc) -> ca G1 moi phai HONG; tam doi select de about_result khong bang -> data (khoi phuc) -> ca C1 moi HONG. Ghi so.
+GUARD (goc vs patch, giong het): test_dinh_tuyen_chung, test_reconcile, test_ticket_adapter, test_select_schema, test_ticket_args.
+FILE SO HUU (ca file, GS E475): Backend/tests/test_b65_4c.py, Backend/tests/test_b65_4d.py. KHONG file nao khac (test_dinh_tuyen_chung.py: M3 KHOANH vua xong, de S2 giao rieng). Can file khac -> DUNG, CAN-S2.
+XONG.txt: bang truoc/sau; ca giu do; dot bien; guard; CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

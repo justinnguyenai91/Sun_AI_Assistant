@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """1B-G3: follow-up questions keep the previous grouping dimension, and a
 question naming no dimension splits by line (H64). One shared function
-serves the tool path and the legacy semantic path.
+serves the tool path (the legacy semantic path was retired with E300).
 Cases a-m come from the task: a no dimension, empty context -> [line];
 b follow-up, context [model] for production -> [model]; c follow-up,
 context [symptom] for production (not allowed) -> [line]; d LLM gave
@@ -9,9 +9,9 @@ context [symptom] for production (not allowed) -> [line]; d LLM gave
 f follow-up, context [month] -> [month]; g tool without line allowed ->
 nothing added; h context [model] but no follow-up flag -> [line];
 i detail listing -> nothing added; j object keys are generated from
-tools.yaml common_args minus factory/from/to/top; k legacy path:
-context [model] with entity from context -> [model], no context ->
-[line]; l turn frame None / frame off -> follow-up False, no error;
+tools.yaml common_args minus factory/from/to/top; k legacy path: RETIRED E300B
+(resolver deleted; the tool path above covers the same inheritance);
+l turn frame None / frame off -> follow-up False, no error;
 m context [processType] for downtime -> [process] (alias).
 Run: python tests/test_1b_follow_group_by.py (from Backend).
 Last line "DAT — 0 loi / N ca"."""
@@ -25,7 +25,6 @@ sys.path.insert(0, BACKEND)
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.planner import tool_selector as ts  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 LOI = []
 CA = [0]
@@ -94,18 +93,9 @@ check("l_no_frame_no_error", _reconcile(None, ["model"]).get("args", {}).get("gr
 check("l_frame_off_no_inherit", _reconcile({"tham_chieu_cau_truoc": False}, ["model"]).get("args", {}).get("group_by") == ["line"])
 check("tool_follow_up_inherits", _reconcile({"tham_chieu_cau_truoc": True}, ["model"]).get("args", {}).get("group_by") == ["model"])
 
-# k: legacy path.
-def _resolver_gb(text, saved):
-    res = SemanticResolver().resolve({"user_input": text, "original_input": text, "context": {},
-                                      "intent": {}, "_saved_context": saved})
-    return (res.get("params") or {}).get("group_by")
-
-check("k_legacy_follow_model", _resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["model"]}) == ["model"],
-      str(_resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["model"]})))
-check("k_legacy_follow_symptom_filtered", _resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["symptom"]}) == ["line"])
-_res = SemanticResolver().resolve({"user_input": "san luong", "original_input": "san luong", "context": {},
-                                   "intent": {"raw_query": "san luong", "entity": "production"}})
-check("k_legacy_no_context", (_res.get("params") or {}).get("group_by") == ["line"], str(_res.get("params")))
+# k: legacy path (SemanticResolver) retired, E300B (a): the resolver module is
+# deleted; the same follow-up inheritance is covered on the tool path above
+# (tool_follow_up_inherits / l_frame_off_no_inherit).
 
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)

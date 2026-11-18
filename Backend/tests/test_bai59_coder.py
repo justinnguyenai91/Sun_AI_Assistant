@@ -143,16 +143,10 @@ def main():
             loi.append("PHAN CHUNG %r: mong defect, duoc %r" % (cau, REG.canonical_entity(cau, fallback=None)))
         if "defect_percent" not in REG.parse_metrics(cau):
             loi.append("PHAN CHUNG metric %r: mong defect_percent, duoc %r" % (cau, REG.parse_metrics(cau)))
-    # BAI59v3 loi 3 (E1): cau ko hoi trung binh OEE tren bang cu co cot oee_pct
-    # phai duoc bang cu tra loi (khong bi day sang truy van moi).
-    try:
-        from app.planner.tool_selector import bang_cu_thieu
-        _cot = ["lineCode", "oee_pct", "work_minutes", "ideal_minutes", "operating_minutes", "actual_qty", "defect_qty"]
-        _ctx = {"factory_code": "TMS", "last_entity": "oee", "last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
-        if bang_cu_thieu("방금 표의 평균 oee는 얼마인가요", _ctx, _cot, False) is not None:
-            loi.append("E1 bang_cu_thieu ko: mong None, duoc %r" % (bang_cu_thieu("방금 표의 평균 oee는 얼마인가요", _ctx, _cot, False),))
-    except Exception as e:  # noqa: BLE001
-        loi.append("E1 bang_cu_thieu ko: loi import/chay %r" % (e,))
+# HAM-CHET V1 (GS E516): bang_cu_thieu removed, no production caller
+# The E1 case called it directly (Korean average-OEE question on the prior table)
+# and was removed with it; the live E4 path routes by ticket (test_e4_phieu).
+
     # BAI59v3 loi 3 (A4): '주'/'월' tran khong duoc thanh chieu nhom (chung
     # nam trong '주세요', '주말', '월요일'); chi dang '별' moi la nhom theo.
     for cau, mong in (("주별 OEE", ["week"]), ("월별 불량", ["month"])):

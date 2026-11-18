@@ -176,7 +176,7 @@ rows_line = [
     {"lineCode": "BA00", "lineName": "BASE", "month": "2026-08", "totalPlanQty": 6800.0, "totalActualQty": 6776.0},
 ]
 K.begin()
-sp = crt.nhan_dien("line nào giảm nhiều nhất?")
+sp = {"kind": "line", "order": "desc", "metric": "giam"}
 txt = crt.tra_loi(sp, rows_line, "vi", ky=("2026-07-01", "2026-08-31"))
 check("B1 chi_ra_top tra cau co 20.758", isinstance(txt, str) and "20.758" in txt, txt)
 n = K.nguon_hien_tai()
@@ -188,7 +188,7 @@ crt.doi_tuong_top(sp, rows_line, ky=("2026-07-01", "2026-08-31"))
 check("B2 doi_tuong_top (ban noi bo 'vi') khong ghi nguon", K.nguon_hien_tai()["van_ban"] == [])
 K.begin()
 check("B3 tra_loi None -> khong ghi", crt.tra_loi(None, rows_line) is None and K.nguon_hien_tai()["van_ban"] == [])
-sp2 = crt.nhan_dien_chi_so("line nào bị lỗi nhiều nhất?", "defect")
+sp2 = {"kind": "line", "order": "desc", "metric": "defect_count", "entity": "defect"}
 rows_loi = [{"lineCode": "MO01", "symptom": "A", "defect_count": 200}, {"lineCode": "MO01", "symptom": "B", "defect_count": 113},
             {"lineCode": "CA01", "symptom": "A", "defect_count": 15}]
 txt2 = crt.tra_loi_chi_so(sp2, rows_loi, "vi") if sp2 else None
@@ -414,7 +414,7 @@ else:
             print("  (C 46) thieu snapshot thang 10 -> BO QUA")
         else:
             from app.adapters.supply_service import SupplyService
-            r46 = SupplyService()._view_stock(wh, ln, spp, "TMS", "tồn kho hiện tại")
+            r46 = SupplyService()._view_stock(wh, ln, spp, "TMS")
             check("C 46 tai dung 145 dong", len(r46) == 145, len(r46))
             check("C 46 Σ Tồn kho 70 dong dau = 1 921 142 (so LLM viet)",
                   round(sum(r["stock_qty"] for r in r46[:70])) == 1921142)
@@ -451,7 +451,7 @@ else:
         # 91 H03.3 ChiRaTop "giam nhieu nhat" (cau tat dinh)
         r91 = _rows("H03.3")
         K.begin()
-        t91 = crt.tra_loi(crt.nhan_dien("line nào giảm nhiều nhất?"), r91, "vi", ky=("2026-07-01", "2026-08-31"))
+        t91 = crt.tra_loi({"kind": "line", "order": "desc", "metric": "giam"}, r91, "vi", ky=("2026-07-01", "2026-08-31"))
         check("C 91 ChiRaTop tra 20.758", isinstance(t91, str) and "20.758" in t91, t91)
         ca(91, "20.758", "6.776, giảm 20.758.", _nguon(r91), False, dot_bien=(20758, 0, ".", ","))
         # 97 H10.1 dung may theo line (tong theo nhan lineCode qua 2 thang)
@@ -482,7 +482,7 @@ else:
         # 126 H11.2 ChiRaTop chi so "loi nhieu nhat"
         r126 = _rows("H11.2")
         K.begin()
-        t126 = crt.tra_loi_chi_so(crt.nhan_dien_chi_so("line nào bị lỗi nhiều nhất?", "defect"), r126, "vi")
+        t126 = crt.tra_loi_chi_so({"kind": "line", "order": "desc", "metric": "defect_count", "entity": "defect"}, r126, "vi")
         check("C 126 ChiRaTop tra 313", isinstance(t126, str) and "313" in t126, t126)
         ca(126, "313", "ất là MO01: 313 lỗi.", _nguon(r126), False, dot_bien=(313, 0, " ", ","))
         # 134 H13.2 "tren 80 %" nguong LLM tu dat

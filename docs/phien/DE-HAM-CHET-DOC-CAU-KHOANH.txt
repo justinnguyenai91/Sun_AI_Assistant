@@ -1,0 +1,8 @@
+KHOAN-HAM-CHET-DOC-CAU-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489; E312 Mot bo nao). Mot nhom (E84). Khong sua file.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+BOI CANH: KHOANH M1 B65-4C-DO-CON: chinh_theo_bang_cu (tool_selector.py ~:2041) va ep_doi_chieu co 0 diem goi trong Backend/app (chi dinh nghia + test); dinh_tuyen.py ~:25,65 (BANG_UU_TIEN E1/E4) van ghi diem goi khong con. KHOANH M3 cua ban: ep_khoi_chat (E5) cung 0 diem goi.
+CAU HOI: 1) Liet ke MOI ham trong Backend/app doc CAU THO nguoi dung (text/question/cau -> regex/find/parse_*/canonical_entity) ma 0 diem goi tu duong chay /analyze (grep caller ngoai tests). Bang: ham | file:dong | doc text gi | caller san pham | test ghim (file, so ca). 2) Ham nao CON goi tu duong chay va van doc cau tho de doi tool/chieu/nha may (trai 1B.5/E312) -> file:dong, ai goi. 3) Ghi chu/BANG_UU_TIEN/docstring nao mo ta diem goi khong con -> file:dong. 4) De xuat: tung ham -> (X) bo ham + test ghim (test nao, bao nhieu ca), (G) giu (ly do), (N) noi lai theo phieu (chi khi co luat GS). Khong de xuat noi lai doc cau.
+FILE SO HUU: khong. XONG.txt <= 5000 ky tu, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh.

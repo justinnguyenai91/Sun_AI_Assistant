@@ -1,0 +1,14 @@
+KHOAN-E4-NOI-DAY-KHOANH (M3) — KHOANH 0$, CHI DOC + PROBE TAM (GS E489). Mot nhom (E84). KHONG giu file san pham sua (probe trong ws, khoi phuc, git diff sach truoc XONG). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay).
+BOI CANH: KHOANH M2 /srv/muse/outbox/KHOAN-C2-UU-TIEN-KHOANH-V1/XONG.txt de xuat P2-code: noi E4 (chinh_theo_bang_cu / dinh_tuyen.py ~:66-68 'data + bang vua roi ma bang du -> about_result') vao /analyze SAU select (app.py sau _selector_turn); hien chinh_theo_bang_cu 0 diem goi san pham. GS can biet HAU QUA truoc khi chot P1/P2.
+VIEC (probe tam): noi E4 vao sau select dung 1 cho (ghi file:dong ban noi), chay test_b65_4c, test_b65_4d, test_b65_4e (neu co), test_dinh_tuyen_chung, test_reconcile, test_1b_ask_back_unclear, test_select_schema; so voi goc. Roi khoi phuc.
+CAU HOI:
+1) Bang ca LAT (goc -> probe): ten ca, cau, phieu, tuyen truoc/sau, planner truoc/sau, dung hay sai theo luat (E4 / R2.2 / G2 / 1B.5).
+2) C2 DTH2.3 co ve DAT? Ca nao DAT bi lat sai (data that su can MES moi nhung bi tra tu bang cu)?
+3) Dieu kien E4 'bang du' doc tu dau (cot bang vs chieu/chi so/ky/nha may hoi) — co can doc cau tho khong (neu co = trai E312 -> ghi ro)?
+4) De xuat cho GS: P2-code an toan (dieu kien + vi tri + test) hay P1; CAN-S2 'cao nhat' khong neu chi so.
+FILE SO HUU: khong (chi doc; probe tam khoi phuc).
+XONG.txt: bang ca lat, muc 1-4, git diff sach, CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

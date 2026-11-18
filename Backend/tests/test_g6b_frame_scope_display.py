@@ -114,10 +114,14 @@ rows = wh_run("gi", ["partner_type"], "xuat kho", {"loai_doi_tac": ont_code("loa
 check("wh_scope_partner_type", {r["partner_type"] for r in rows} == {ont_code("loai_doi_tac", "khach_hang")}, rows)
 rows = wh_run("inspection", ["qc_type"], "kiem tra", {"loai_kiem_tra": ont_code("loai_kiem_tra", "oqc")})
 check("wh_scope_qc_type", {r["qc_type"] for r in rows} == {ont_code("loai_kiem_tra", "oqc")}, rows)
-rows = wh_run("gr", ["type"], "nhap kho mua hang")
-check("wh_wording_fallback_no_scope", {r["type"] for r in rows} == {ont_code("loai_nhap", "mua")}, rows)
-rows = wh_run("gi", ["partner_type"], "xuat kho cho khach hang")
-check("wh_wording_fallback_partner", {r["partner_type"] for r in rows} == {ont_code("loai_doi_tac", "khach_hang")}, rows)
+# E312-A1: a gr/gi plan with no scope now asks back (wh_hoi_loai, see
+# test_e312_a1_wh_scope.py) instead of guessing from the wording, so
+# these cases carry the frame scope as a real ticket would; the wording
+# is ignored and the type filter result is what is checked.
+rows = wh_run("gr", ["type"], "nhap kho mua hang", {"loai_nhap": ont_code("loai_nhap", "mua")})
+check("wh_scope_purchase_wording_ignored", {r["type"] for r in rows} == {ont_code("loai_nhap", "mua")}, rows)
+rows = wh_run("gi", ["partner_type"], "xuat kho cho khach hang", {"loai_doi_tac": ont_code("loai_doi_tac", "khach_hang")})
+check("wh_scope_partner_wording_ignored", {r["partner_type"] for r in rows} == {ont_code("loai_doi_tac", "khach_hang")}, rows)
 # --- one shared display helper -----------------------------------------
 partner_rows = [{"partner": "S1", "partner_name": "Sup A", "docs": 2},
                 {"partner": "S2", "partner_name": "Sup B", "docs": 1}]

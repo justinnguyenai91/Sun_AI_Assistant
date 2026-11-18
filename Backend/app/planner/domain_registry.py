@@ -488,11 +488,7 @@ class DomainRegistry:
         cd = cd if isinstance(cd, dict) else {}
         self._chu_de_kho_khop = _compile_list(cd.get("khop"))
         self._chu_de_kho_loai = _compile_list(cd.get("loai_tru"))
-        # B65-4d luot 4: lop thu nguoi dung hoi ma chua cong cu nao lam duoc (serial, khung gio, thong so may)
-        self._chua_co_cc = []
-        for m in self._doc.get("chua_co_cong_cu") or []:
-            if isinstance(m, dict) and m.get("khoa") and m.get("khop"):
-                self._chua_co_cc.append((m, _compile_list(m.get("khop")), _compile_list(m.get("loai_tru"))))
+        # HAM-CHET V4b (GS E516): _chua_co_cc removed, no production caller
         # 1B-G1 (S2): continuation words (ontology.follow_up_markers)
         self._follow_up = _compile_list(self._doc.get("follow_up_markers"))
         self._vague_follow_up = _compile_list(self._doc.get("vague_follow_ups"))
@@ -559,33 +555,7 @@ class DomainRegistry:
             return False
         return any(p.search(t) for p in self._chu_de_kho_khop)
 
-    def chua_co_cong_cu(self, text: str | None, da_co=(), thuc_the_co=()) -> Optional[dict]:
-        """B65-4d luot 4: muc dau tien trong ontology.chua_co_cong_cu khop cau ma khoa KHONG nam trong da_co (khoa
-        cac cong cu dang co: group_by + ho_tro, app.py tinh tu tools.yaml) -> dict muc do; khong thi None.
-        Muc loai "measure" (thuoc do chua co) bi bo qua khi cau DA neu mot thuoc do / loai du lieu ma cong cu dang
-        co tra duoc (thuc_the_co = entity cua tools.yaml): "so luong serial loi hom qua" la so loi, chu "serial" chi
-        la cach goi. Muc filter (khung gio) van xet: co loai du lieu nhung bo loc thi chua co.
-        Cau rong / qua dai / khong phai chuoi -> None: khong chac thi de duong cu."""
-        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
-            return None
-        # Ky tu vo hinh (Cf: zero-width, BOM, WJ) chen giua "19h04<ZWSP> den" lam truot mau -> bo truoc khi do
-        sach = "".join(c for c in text if unicodedata.category(c) != "Cf")
-        t = _bo_dau(sach)
-        co = {str(k) for k in (da_co or ())}
-        tt_co = {str(k) for k in (thuc_the_co or ())}
-        do_co = None  # tinh luoi: chi khi gap muc measure
-        for m, khop, loai in self._chua_co_cc:
-            if str(m.get("khoa")) in co or any(p.search(t) for p in loai):
-                continue
-            if str(m.get("loai")) == "measure" and tt_co:
-                if do_co is None:
-                    ent = self.canonical_entity(sach, fallback=None)
-                    do_co = (ent in tt_co) or any(self.metric_entity(x) in tt_co for x in self.parse_metrics(sach))
-                if do_co:
-                    continue
-            if any(p.search(t) for p in khop):
-                return dict(m)
-        return None
+    # HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller
 
     def known_entities(self) -> list:
         """Ten cac thuc the hop le (production, defect, loss_time, ...).
@@ -668,17 +638,8 @@ class DomainRegistry:
             out.append(d)
         return out
 
-    def parse_chieu_hoi(self, text: str | None) -> List[str]:
-        """Chieu duoc hoi bang dang cau hoi (ontology dimensions.*.dang_hoi), thu tu nhu YAML. Khong khop -> []."""
-        # Gop khoang trang: mau YAML viet mot dau cach ("lỗi gì"), nguoi dung go "lỗi   gì"
-        t = re.sub(r"\s+", " ", (text or "")).strip().lower()
-        if not t:
-            return []
-        out: List[str] = []
-        for m in getattr(self, "_dimension_ask_matchers", []):
-            if m.canonical not in out and m.pattern.search(t):
-                out.append(m.canonical)
-        return out
+    # HAM-CHET V1 (GS E516): parse_chieu_hoi removed, no production caller
+    # (its only caller was the removed bang_cu_thieu). Only tests called it directly.
 
     def parse_metrics(self, text: str | None) -> List[str]:
         t = (text or "").strip().lower()
@@ -727,12 +688,7 @@ def get_registry() -> DomainRegistry:
     return _registry_singleton
 
 
-def chua_co_cong_cu(text: str | None, da_co=(), thuc_the_co=()) -> Optional[dict]:
-    """Loi tat cho registry.chua_co_cong_cu; loi bat ky -> None (khong chac thi khong chan)."""
-    try:
-        return get_registry().chua_co_cong_cu(text, da_co, thuc_the_co)
-    except Exception:
-        return None
+# HAM-CHET V4b (GS E516): chua_co_cong_cu removed, no production caller
 
 
 def is_follow_up(text: str | None) -> bool:

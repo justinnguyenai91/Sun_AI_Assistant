@@ -9,7 +9,7 @@ Lop dau vao:
   (a) 2 ma co tu loai moi ma / chi tu loai dau / 3 ma / tu noi , va and & / voi
   (b) trung khac hoa thuong = 1 ma          (c) 1 ma -> giu nguyen, khong ghi chu
   (d) ma nha may canh ma khong tinh          (e) may / cong doan 2 ma
-  (f) ke hoach gia LLM (schema) da dien lineCode=CA01 -> bi go, ghi chu "CA01, MO01"; ca duong regex resolver
+  (f) ke hoach gia LLM (schema) da dien lineCode=CA01 -> bi go, ghi chu "CA01, MO01"
   (g) _ten_goi_bo san [CA01, RA01] + ma go thang -> du ma, khong trung
   (h) khoa la / gia tri khong phai list bi bo   (i) en/ko khong ma -> {}
   chong bat nham: tu thuong / chu ngan sau "va" khong phai ma
@@ -38,7 +38,6 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.adapters import data_notes  # noqa: E402
 from app.planner import scope_filters as sf  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 fails = 0
@@ -58,7 +57,7 @@ _kfc = sf.known_factory_codes
 sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
 logging.disable(logging.CRITICAL)
 emc = sf.extract_multi_codes
-P = Planner(SemanticResolver(), None, None)
+P = Planner(None, None, None)
 
 
 def schema(q, line="CA01", bo=None, fac="TMS"):
@@ -319,14 +318,6 @@ try:
     p, notes = schema("so sánh line AR01 và line AR02 tháng 8/2026", line="AR01", fac="DJVN")
     check("(f) DJVN: go line, ghi chu nha may DJVN1 (%s %s)" % (p, notes), not p.get("lineCode")
           and p.get("factoryCode") == "DJVN" and len(notes) == 1 and "toàn nhà máy DJVN1" in notes[0][0])
-    # duong regex (khong schema) cung qua _merge_ten_goi
-    data_notes.begin()
-    q = "so sánh sản lượng line CA01 và line MO01 tháng 8/2026"
-    plan = P._semantic_phase({"context": {"factoryCode": "TMS"}, "user_input": q, "original_input": q,
-                              "_ten_goi_bo": {}})
-    notes = data_notes.snapshot()["notes"]
-    check("(f) resolver: lineCode go + ghi chu (%s %s)" % (plan.get("params"), notes),
-          not (plan.get("params") or {}).get("lineCode") and len(notes) == 1 and "CA01, MO01" in notes[0][0])
     # nguoi goi truc tiep (khong _ten_goi_bo) cung duoc
     data_notes.begin()
     plan = {"params": {"factoryCode": "TMS", "lineCode": "CA01"}}

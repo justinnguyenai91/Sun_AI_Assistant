@@ -1,0 +1,20 @@
+KHOAN-KO-MA-LATIN-DANH-TU-HAN-KHOANH (M3) — vong KHOANH chi doc, 0$. Hang A (GS E424/E429, ung vien A1). Mot nhom (E84).
+GOC: muse/M3-TICHHOP + de nay (S2 ghi commit luc giao).
+SU KIEN (vong khoanh M4 KHOAN-KO-TEN-MAY-LATIN-KHOANH-V1, XONG-BO DAT 17/11):
+- Cau ko co ma Latin dinh danh tu Han KHONG phai tieu tu ('CA01라인 오늘 생산량'): span line 'CA01' MAT o lop kiem_khung — hieu_cau._neo (:109) -> _cac_khop_ranh_tu (:185-204): ranh phai sau token Latin/so chi chap nhan tieu tu trong ontology khung.tro_tu_han (E158-B102); '라인' khong phai tieu tu -> _neo None -> span bi bo. Viet 'CA01라인' lien, 'PRC07에서' (tieu tu) thi GIU.
+- M4 dang sua lop KHAC (tool_selector._drop_fabricated_ticket_spans, tach token tai ranh doi chu viet Latin/so | Hangul) — xem docs/phien/DE-KO-TACH-TOKEN-LATIN-HAN.txt.
+VIEC (chi doc + chay ham thuan offline, KHONG sua code san pham):
+1) _cac_khop_ranh_tu / _neo / tro_tu_han_nhom dung o DAU: liet ke moi noi goi (file:dong), moi noi dung de lam gi (neo span cua phieu LLM vao cau? chon gia tri? suy nghia?).
+2) E312 (GS E429): noi nao DOC CAU THO SAU LLM DE SUY NGHIA (tu quyet doi_tuong/thoi_gian/nha may... tu chu trong cau thay vi tu phieu LLM)? Bang: noi goi | doc cau tho de lam gi | co suy nghia khong (co/khong + bang chung). Neu CO: phuong an sua = BO duong do hoac lay tu phieu LLM, KHONG va ranh tu. Neu chi la NEO (kiem span LLM co that trong cau, kieu E296) thi ghi ro.
+3) Pham vi (chay ham offline, bang dat/mat): ma Latin/so + danh tu Han khong phai tieu tu (라인, 공정, 설비, 번, 호기, 자재...), + tieu tu (de doi chung), ten may Latin + danh tu; vi/en tuong ung. Ghi ro ca nao dung la phai MAT (vd 'A1' khi cau noi 'A1B' — Latin dinh Latin).
+4) Neu can sua ranh (chi khi muc 2 cho thay day la NEO hop le): dung CUNG dinh nghia ranh Latin|Hangul voi M4 — ranh doi chu viet giua (chu Latin / chu so) va Hangul (am tiet AC00-D7A3 + jamo U+1100-11FF, U+3130-318F, A960-A97F, D7B0-D7FF), xac dinh bang khoang ma Unicode / unicodedata, KHONG regex cau tho, KHONG mo rong danh sach tieu tu. Ghi ro cho nao dinh nghia nay dat (de xuat 1 ham dung chung SAU khi ca hai vong ap, de tranh chong file vong nay).
+5) Rui ro bia (E296): ten/ma KHONG co trong cau van phai bi bo — dot bien du kien (ma khac, ma dai hon).
+6) E371: grep test_32r*/CT-*/fixture_duyet + tests co 'tro_tu_han' / 'E158' / 'B102': ca nao ky vong ranh tieu tu -> bang.
+KET QUA (XONG.txt): bang noi goi + E312, bang pham vi, phuong an + khuyen nghi (FILE SO HUU du kien — KHONG gom tool_selector.py cua M4), test moi + dot bien du kien, DO du kien, grep E371.
+KHONG: sua bat ky file .py / yaml / prompt; goi LLM / DO / MES / DB; them thu vien; AP_PATCH (vong nay khong co patch).
+CHI PHI (E372): 0$.
+FILE SO HUU: khong (chi doc). Code thu de lai trong outbox lam bang chung, khong vao repo.
+Code thu + chu thich tieng Anh (luat 10); cau ko trong .py dung \u escape (BAI 59).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+PHIEU CAU NOI: vong nay khong gui phieu DO/AP.
+GS E429: DUYET (A1, vong dau KHOANH 0$).

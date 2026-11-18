@@ -1,0 +1,25 @@
+KHOAN-TON-CUOI-THANG-SUA (M2) — vong SUA, theo GS E452 (B). Mot nhom (E84).
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP song + de nay + kho-du-lieu-MES Q18).
+LUAT (kho-du-lieu-MES Q18 + dong 144, GS E452 c): "cuoi thang N" / "end of <Month>" / "N월 말" + TON = so THUC TE tai ngay chot = NGAY CUOI THANG N.
+ - N da qua -> ton chot ngay cuoi thang N; cau tra loi GHI RO ngay chot (vd "chot ngay 31/10/2026").
+ - N khong kem nam -> luat nam_thieu chung (ky gan nhat DA QUA): hom nay 17/11/2026, "thang 12" -> 31/12/2025, cau tra loi ghi ro 31/12/2025. KHONG doi luat nam_thieu.
+ - N = thang hien tai -> ton hien tai "tinh den" (hanh vi dang H cua vong KHOANH, giu nguyen).
+ - CHI TON (cong cu so thoi diem, loai_so kho). San luong / loi "cuoi thang N" GIU CA THANG — khong doi, khong lam (S2 ghi hoi chu SP sau).
+SU KIEN (vong KHOANH + DO that s2-m2-toncuoithang-do-1711): LLM that ghi dang G: ngay_ten {thang N} (thoi_gian vang tren luot, plan from=01/N to=cuoi N) cho ca vi/en/ko; doi_moc bo qua chu "cuoi" -> ca thang. KHONG co kieu moc cuoi ky.
+NGUYEN TAC (GS E452 a, E440, E312): KHONG them kieu thoi gian moi khi kieu hien co mo rong duoc bang MOT gia tri. Chon cach IT TRUONG NHAT: them vao kieu ngay_ten MOT truong enum (de xuat `moc: [cuoi_ky]`, ten khac duoc neu ly do) — LLM dien `moc: cuoi_ky` khi cau noi "cuoi/het thang N", "end of <Month>", "N월 말"; code CHI tinh ngay. KHONG regex doc cau tho, KHONG mo rong time_expressions.yaml / find().
+VIEC:
+1) ontology khung.thoi_gian_kieu.ngay_ten: them truong enum moc (gia tri duy nhat cuoi_ky) + mo ta 1 dong. Prompt sinh tu ontology (_khoi_thoi_gian_prompt) — KHONG ghi cung chuoi vao tool_selector.
+2) Adapter/ticket: _build_frame giu truong moc cua ngay_ten (hien chi giu field so huu); gia tri ngoai enum -> bo truong (khong doan).
+3) kieu_thoi_gian.doi_moc: ngay_ten co moc=cuoi_ky VA loai_so=kho -> from=to=ngay cuoi thang N (calendar.monthrange, khong hard-code 31; nam theo luat nam_thieu hien co); N = thang hien tai -> giu duong hien tai (cat toi hom nay, ton hien tai tinh den). loai_so khac (san_luong/loi...) -> BO QUA moc, ca thang nhu cu. moc tren thang co ngay cu the (ngay_nguyen_van) -> bo qua moc.
+4) Cau tra loi TON: ngay chot (to) hien trong chu tra loi vi/en/ko tu nguon chung khung_tra_loi (khong ghi cung cau). Kiem: ky da qua noi "chot ngay DD/MM/YYYY"; thang hien tai noi "tinh den". Neu da co, chi ra file:dong, khong them.
+5) Prompt (GS E452 b): duoc them TOI DA 1 example/ngon ngu cho ngay_ten+moc (vi/en/ko), cau KHONG trung bo cham/bien the (KHONG dung: "Tồn kho cuối tháng 10 TMS", "Stock at the end of October at TMS", "10월 말 TMS 재고", "Tồn kho cuối tháng 12 TMS", "Sản lượng TMS cuối tháng 10", va cau trong test_cuoi_thang_n.py). Vd mau (thang/doi tuong khac): "tồn kho cuối tháng 7 của nhà máy", "inventory at the end of March for the plant", "6월 말 재고". Ghi do dai khoi time_examples/schema truoc-sau trong XONG (S2 lam DUYET PROMPT + DO).
+FILE SO HUU: Backend/app/config/ontology.yaml (CHI khoi thoi_gian_kieu.ngay_ten), Backend/app/planner/kieu_thoi_gian.py, Backend/app/planner/ticket_adapter.py (CHI phan giu field ngay_ten), Backend/app/planner/hieu_cau.py (CHI neu kiem_khung loai truong moc — chi ra ly do), file cau tra loi TON (supply_service.py / khung_tra_loi — CHI neu muc 4 chua co), Backend/tests/test_cuoi_thang_n.py (GS E452 e: dung lai ten duoc), Backend/tests/run_all.py (+1 dong). Ngoai danh sach -> CAN-S2, khong sua. Luu y: goc DA CO M4 BUOI-PHIEU V4 (khoi trong_ngay + kieu_thoi_gian._parse_gio + 3 vi du moi) — khong sua lai hai cho do. Goc co ca patch M2 MAN-HINH-DUOC-XEM (chua vao TICHHOP, khong sua lai). KHONG cham tool_selector.py (M1 dang giu) va cho_bo_sung.py (khac lan M4, gom o dot 10).
+TEST (test_cuoi_thang_n.py, 0 LLM/MES/DB that, ngay chuan 17/11/2026):
+ - doi_moc: ngay_ten{thang 10, moc cuoi_ky}, kho -> 2026-10-31..2026-10-31; thang 2/2024 -> 29/02, thang 2/2025 -> 28/02; thang 12 khong nam -> 2025-12-31; thang 11 (hien tai) -> nhu cu (cat hom nay); ngay_ten{thang 10} khong moc -> ca thang (khong doi); san_luong + moc -> ca thang; moc ngoai enum -> bo; moc + ngay_nguyen_van -> bo moc.
+ - duong /analyze stub (phieu viet tay dang G + moc) vi/en/ko -> args from=to=2026-10-31, chu tra loi co ngay chot; thang 12 -> 31/12/2025 ghi ro.
+ - Dot bien (ghi so do): bo nhanh moc trong doi_moc; bo dieu kien loai_so=kho (san_luong doi -> do); hard-code 31; adapter bo truong moc.
+ - Guard: chay goc vs patch cung lenh: test_kieu_thoi_gian*, thoi_gian_chung*, b93/b93b, e138c0, B64-1/4, B65-4b, multi_metric_ratchet/acceptance, select_schema — giong het hai phia (ghi bang).
+DO: S2 chay bien the s2_m2_ton_cuoi_thang.yaml (ky_vong da sua: vi/en/ko 2026-10-31, dec 2025-12-31, sl ca thang 10) LAP 1 sau khi gop vao ung vien; Muse KHONG tu DO.
+XONG.txt: bang file:dong da sua; bang test goc HONG -> patch DAT; dot bien; guard; do dai prompt; CAN-S2 neu co.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

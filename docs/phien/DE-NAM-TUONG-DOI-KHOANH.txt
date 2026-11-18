@@ -1,0 +1,17 @@
+KHOAN-NAM-TUONG-DOI-KHOANH (M3) — KHOANH 0$, CHI DOC. GS E478 (loi that hang A), E479 (2) thu tu cum thoi gian: M4 ngay_tuan (dang chay, giu file) -> M3 nam tuong doi -> M1 LATEST. Vong nay KHONG giu file, chi doc + probe. Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP song + 5 commit TON cua M2 (chot=cuoi) + de nay).
+LOI (S2 probe 17/11, doi_moc truc tiep, hom nay 17/11/2026): khung ngay_ten co nam_nguyen_van tuong doi:
+ - vi "năm ngoái" / "năm trước" + thang_nguyen_van "tháng 3" -> nam 0003 (so thang bi dung lam nam); bien the khac ra 0008.
+ - en "last year" -> 2026 (bo qua, lay nam hien tai).
+ - ko 작년 (작년): chua do — do trong vong nay.
+ Cung lop: "năm nay/this year/올해", "năm sau/next year/내년", "2 năm trước/two years ago". Luot that: request_log 72h 0 ca, ca bang 0 ca; DO lich su nam_nguyen_van chi '2026'. Prod 785a9b6d cung loi.
+CAU HOI:
+1) Duong doi_moc cho nam_nguyen_van: file:dong noi doc nam (ngay_ten, va ky_lich/khoang/tu_moc_den_nay neu co nam), vi sao "năm ngoái" ra 0003 (ham nao lay chu so nao), vi sao "last year" ra 2026. Probe bang (vi/en/ko x ngoai/nay/sau/2 nam truoc x ngay_ten thang / ngay_ten ngay+thang / ky_lich thang) -> ket qua goc.
+2) Co che san co: time_expressions.yaml / kieu_thoi_gian da co bang tu tuong doi cho ngay/tuan/thang (vi_tri truoc/nay/sau) — dung lai duoc cho nam khong (ten ham, file:dong). Khong co che thu hai.
+3) Phieu: nam_nguyen_van (str) du chua, hay can vi_tri_nam / so dich? Ghi ro neu sua chi trong doi_moc (doc nguyen_van tuong doi) la du — uu tien KHONG them truong. Neu can truong moi -> anh huong prompt (DUYET PROMPT), ghi do dai du kien.
+4) Phuong an + FILE SO HUU cho vong SUA (ca file, GS E475) + chong lan voi M4 ngay_tuan (kieu_thoi_gian/ontology/ticket_schema/prompt_build/hieu_cau/ticket_adapter) va M1 LATEST. Nam khong ro (vd "năm kia" neu khong co trong bang) -> HoiLai, khong doan.
+5) Test du kien (ten ca + ky vong viet tay, hom nay co dinh 17/11/2026; ca ky mo "năm nay" cat hom nay theo cat_ky_mo) + dot bien.
+BANG CHUNG: probe tam trong ws (khong sua SP), ghi lenh + ket qua.
+XONG.txt: muc 1-5, CAN-S2. <= 8000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

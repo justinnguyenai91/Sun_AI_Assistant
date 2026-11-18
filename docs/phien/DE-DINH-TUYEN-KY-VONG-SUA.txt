@@ -1,0 +1,18 @@
+KHOAN-DINH-TUYEN-KY-VONG-SUA (M1) — vong SUA nho, CHI FILE TEST, PATCH RIENG E300 (mau GS E500/E503). Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay).
+NGUON: KHOANH M3 /srv/muse/outbox/KHOAN-DINH-TUYEN-KY-VONG-KHOANH-V1/XONG.txt (bang 22 ca: ca | dong | ky vong cu | ky vong moi | luat | bang chung).
+S2 CHOT CAN-S2 cua KHOANH: (1) S2 chay .venv tren 28084148: HONG 22/1119, dung 22 ca cua bang (khong co ca lech stub). (2) Nhom D/F theo 1B.6 (app.py ~:4502-4505: select that bai -> llm_busy + retry_in khi busy, llm_unclear khi khong; 'never a regex route'; BUSY_CODES tool_selector.py ~:321) — dung luat hien hanh lam ky vong; GS soat sau.
+VIEC: sua Backend/tests/test_dinh_tuyen_chung.py dung bang KHOANH:
+- Nhom C (C2,C3,C5,C7,C8; G2 GS-QUYET-0411.md:139): select giu plan about_result khi ctx khong co history; khong ha o select.
+- Nhom D/F (D9,D10,D11,D13,F2,F2b,F2c,F3x2,F3bx2): select that bai -> 200, source 'llm_busy', tuyen chat, 0 planner, khong 500, khong tra bang cu; F2b giu so goi = 0.
+- Nhom pin nguon (E5,E6,F11,F11b): BO pin dang nguon / so lan goi / vi tri chuoi; thay bang 1 kiem HANH VI da co (dan ten ca C13 / D7 / D9-D13 trong comment), KHONG them pin nguon moi.
+- Nhom H (H1,H11; ra_soat.py ~:80-84 KHOAN-410A): NHOM[7:]==('gop_y','chua_co_tri_thuc'); bao cao cu -> [0]*7+[None,None].
+Moi ca doi: comment tieng Anh '<ma luat>: expectation follows current rule (GS E500 pattern)'. KHONG xoa ca nao (doi ky vong hoac thay pin bang kiem hanh vi). KHONG sua code san pham.
+TEST: .venv/stub: goc HONG 22/1119 -> patch DAT 0. Ghi truoc/sau TUNG ca (ten, cu -> moi, ma luat). C1/C4/C6/C13/D7/D12 dang DAT giu nguyen.
+DOT BIEN (tam trong ws, khoi phuc): (a) select ha about_result khi ctx rong -> C8 moi HONG; (b) BUSY_CODES bo 'khong_key' -> F2b moi HONG; (c) ra_soat NHOM bo 'chua_co_tri_thuc' -> H1 HONG. Ghi so.
+GUARD (goc vs patch, giong het): test_reconcile, test_ticket_adapter, test_select_schema, test_ticket_args, test_1b_ask_back_unclear, test_b65_4c (do san giu nguyen).
+FILE SO HUU (ca file, GS E475): Backend/tests/test_dinh_tuyen_chung.py. KHONG file nao khac (test_b65_4c/4d: M2 dang sua). Can file khac -> DUNG, CAN-S2.
+XONG.txt: bang truoc/sau; dot bien; guard; CAN-S2. <= 5000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

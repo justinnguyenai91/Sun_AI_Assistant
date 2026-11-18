@@ -11,8 +11,10 @@ class DecisionEngine:
     """
 
     def decide(self, semantic_plan: Dict[str, Any]) -> Dict[str, Any]:
+        # E312: raw_query is carried through to the execution plan only
+        # (composite adapters read it); decide never derives entity, action
+        # or group_by from the question text.
         raw_query = semantic_plan.get("raw_query") or ""
-        raw_lc = str(raw_query).lower()
         params = dict(semantic_plan.get("params") or {})
 
         registry = get_registry()
@@ -22,12 +24,6 @@ class DecisionEngine:
         # -----------------------------
         metrics = params.pop("metrics", None)
         frame_metrics = params.pop("_frame_metrics", None)
-        # KHOAN-3258-TANG1-V2: remember whether a frame verdict was given
-        # at all. Normalisation below collapses [] to None, but an empty
-        # frame (frame present, no metric asked) is a verdict too: the
-        # defect_percent default below must not fire for it, only when
-        # no frame was given (None, the semantic path).
-        frame_present = frame_metrics is not None
         if isinstance(metrics, str) and metrics.strip():
             metrics = [metrics.strip()]
         if not isinstance(metrics, list):
@@ -49,64 +45,41 @@ class DecisionEngine:
         else:
             frame_metrics = [str(m).strip() for m in frame_metrics if str(m).strip()] or None
 
-        inferred_entity = None
-        if metrics:
-            for mid in metrics:
-                ent = registry.metric_entity(mid)
-                if ent:
-                    inferred_entity = ent
-                    break
-
         # -----------------------------
         # Canonicalize entity and action
         # -----------------------------
-        # LLM entity can be wrong (e.g., "date"); use combined text + fallback to metrics.
-        # Tu ngu NGUOI DUNG viet phai thang phan doan cua LLM: intent parser tung
-        # doan entity='san luong' cho cau "nhap kho ..." -> ghep chuoi lai lam
-        # "san luong" khop truoc va tra ve du lieu san xuat thay vi nhap kho.
-        # Resolver da chot entity theo tu uu tien trong LOI GOC nguoi dung (vd.
-        # "thoi gian van hanh" -> oee) thi khong doan lai tu cau da viet lai.
-        if semantic_plan.get("entity_locked") and semantic_plan.get("entity"):
-            entity = str(semantic_plan["entity"])
-        else:
-            entity = registry.canonical_entity(str(raw_query), fallback=None)
-        if not entity:
-            entity_text = f"{semantic_plan.get('entity') or ''} {raw_query}".strip()
-            entity = registry.canonical_entity(entity_text, fallback=None)
-        if not entity:
-            # Ten chinh tac khong tu khop mau tu ngu cua chinh no ('loss_time' co
-            # gach duoi, mau la "loss time") -> chu de ke thua tu ngu canh bi vut
-            # bo khi nguoi dung chi doi nha may. Nhan lai truc tiep theo danh sach.
-            _se = str(semantic_plan.get("entity") or "").strip()
-            if _se in registry.known_entities():
-                entity = _se
-        if not entity:
-            entity = inferred_entity
+        # GS E564: decide has exactly one input path, the schema path.
+        # tool_selector.to_semantic_plan always locks the entity
+        # (entity_locked=True, _from_schema=True), so the entity is the
+        # plan's own field, taken verbatim: the locked branch was the
+        # only one a schema plan could ever reach. The unlocked branch
+        # (canonicalizing the field text, accepting a known entity name,
+        # inferring the entity from the metrics) served only the
+        # resolver fallback, which no longer reaches decide in
+        # production (S2 prod log: 132/132 turns carry an LLM tool plan)
+        # and is removed separately on the planner side. A plan with no
+        # entity field still gets the text-free noop below.
+        entity = str(semantic_plan["entity"]) if semantic_plan.get("entity") else None
 
-        # intent from upstream (LLM/parser) is treated as action-like.
-        # "unknown" la ket qua fallback, khong phai mot hanh dong: dung no lam
-        # action_text se nuot mat dong tu that ("liet ke" -> action query).
+        # E312: the action comes from the intent field alone, through the
+        # existing action mapping. "unknown" is a fallback marker, not an
+        # action: it keeps decide's own text-free default (statistic)
+        # instead of re-reading the verb from the question text, and no
+        # wording rule flips the field's verdict afterwards (the old
+        # statistic<->query flips read raw_query on the fallback path).
         _intent = str(semantic_plan.get("intent") or "").strip().lower()
-        action_text = raw_query if _intent in ("", "unknown", "fallback") else semantic_plan.get("intent")
-        action = registry.canonical_action(str(action_text), fallback="statistic")
+        if _intent in ("", "unknown", "fallback"):
+            action = "statistic"
+        else:
+            action = registry.canonical_action(_intent, fallback="statistic")
 
         # Map high-level report intent to statistic templates
         if action == "report":
             action = "statistic"
 
-        # Intent parser gan het cau hoi du lieu la "report" -> dong tu that trong cau
-        # ("chi tiet", "liet ke", "tung lenh") bi nuot mat va ket qua bi gop lai.
-        # 1B: a selector plan (_from_schema) carries the LLM verdict (detail -> query, else statistic, group_by from
-        # args); the word rules below were for the old intent parser and must not flip that verdict.
-        from_selector = bool(semantic_plan.get("_from_schema"))
-        if not from_selector and action == "statistic" and registry.matches_action(raw_query, "query"):
-            action = "query"
-
-        # Nguoc lai: intent parser (LLM) doan "list" cho tu viet tat no khong biet
-        # ("cho minh xem sl hom qua") -> do bang PO thay vi thong ke. Chi chap nhan
-        # action=query khi cau THUC SU co dong tu liet ke.
-        if not from_selector and action == "query" and not registry.matches_action(raw_query, "query"):
-            action = "statistic"
+        # 1B / GS E564: every plan reaching decide is a selector plan
+        # (_from_schema) carrying the LLM verdict (detail -> query, else
+        # statistic, group_by from args); there is no second path.
 
         # -----------------------------
         # Group-by from semantic params
@@ -120,8 +93,10 @@ class DecisionEngine:
             # nhom tu cau da viet lai.
             action = "query"
             group_by = None
-        elif not group_by and not from_selector:
-            group_by = registry.parse_group_by(raw_query)
+        # E312: no group_by field -> no grouping (None). Dimensions are
+        # never re-read from the question text: the resolver already put
+        # them in params, and a period word in the text (e.g. the month of
+        # the date phrase) is not a grouping dimension.
 
         # normalize group_by into None | str | list
         if isinstance(group_by, list):
@@ -137,20 +112,21 @@ class DecisionEngine:
         # 1B: a selector plan asking for a metric that no ungrouped template provides (defect_percent needs the
         # production denominator, which only grouped templates join) is grouped by the unit of its own period, read
         # from the resolved dates, never from the wording.
-        if from_selector and not metrics and frame_metrics and action == "statistic":
+        if not metrics and frame_metrics and action == "statistic":
             metrics = _metrics_beyond_default(entity, action, group_by, frame_metrics)
-        if from_selector and metrics and not group_by and action == "statistic":
+        if metrics and not group_by and action == "statistic":
             group_by = _period_unit_group_by(entity, action, metrics, params)
 
         # -----------------------------
-        # Hoi LOI theo LINE/MODEL: template API quality.defect_rate.* tra ve ban ghi
-        # loi tho, roi bi gop bang bo gop "theo line" von danh cho lenh san xuat ->
-        # ra dung 1 dong rong. Duong tinh (metrics) join san luong dung va co
-        # defect_count + defect_percent, nen mac dinh dung duong do.
-        # Trieu chung: "thong ke loi thang 3/2026 theo line" -> bang trong,
-        # trong khi "loi thang 3/2026 theo line" -> 5 dong dung.
-        # Ty le loi khong dinh nghia duoc theo tung dang loi: san luong khong co
-        # chieu symptom. De nguyen se ra bang RONG thay vi top loi.
+        # E312-XOA (GS E589(b)): decide never invents a defect metric. A
+        # defect ticket that asked for no metric runs the plain defect-count
+        # template for its dimension; the rate (defect_percent, the computed
+        # production join) runs only when the ticket asked for it (its frame
+        # metrics, handled above). The old default that silently upgraded
+        # every by-line/model/process defect plan to defect_percent is
+        # removed. A rate is also undefined per symptom (production has no
+        # symptom dimension), so a percent/rate metric grouped by symptom
+        # is dropped to a plain defect count below.
         if entity == "defect" and metrics:
             _gb_sym = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
             if "symptom" in _gb_sym and any("percent" in str(m) or "rate" in str(m) for m in metrics):
@@ -184,21 +160,6 @@ class DecisionEngine:
             _lg3.getLogger(__name__).info(
                 "Dung may: bo metric %s, dung template loss time", metrics)
             metrics = None
-
-        # A frame that already named its metrics (frame_metrics, from the
-        # selector path) is a verdict: the defect_percent default below must
-        # not override it (a frame asking only defect_count stays one plain
-        # defect run, not a computed percent join). An empty frame is a
-        # verdict too. No frame verdict -> the default still applies, as
-        # on the semantic path.
-        if entity == "defect" and not metrics and not frame_present:
-            _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
-            # N9-B93C: the canonical dimension name is processType, not process.
-            if any(g in ("line", "model", "process", "processType") for g in _gb) and "symptom" not in _gb:
-                metrics = ["defect_percent"]
-                import logging
-                logging.getLogger(__name__).info(
-                    "Defect theo %s: dung metric defect_percent de join dung san luong", _gb)
 
         # Build execution plan (config-driven)
         # -----------------------------

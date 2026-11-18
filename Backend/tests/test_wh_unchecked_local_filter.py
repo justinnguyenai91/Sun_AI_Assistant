@@ -92,9 +92,12 @@ def make_service(raw_by_path):
     return svc
 
 
-def plan(view, extra_filters=None, raw_query=""):
+def plan(view, extra_filters=None, raw_query="", scope=None):
     filters = {"factoryCode": "TMS", "from": "2026-06-23", "to": "2026-11-13"}
     filters.update(extra_filters or {})
+    if scope is not None:
+        # Frame scope as the planner carries it (filters _scope).
+        filters["_scope"] = scope
     return {"adapter": "wh", "filters": filters, "fixed_params": {"view": view},
             "group_by": [], "raw_query": raw_query}
 
@@ -157,10 +160,13 @@ def main():
           all("model" not in r for r in res_pm_filter) and sum(r.get("planned") or 0 for r in res_pm_filter) == 2,
           str(res_pm_filter))
 
-    # gr view: materialCode maps to the material field of gr rows.
+    # gr view: materialCode maps to the material field of gr rows. The
+    # fake gr rows come from the purchase search, so the plan carries
+    # the frame scope loai_nhap PURCHASE as a real ticket would; without
+    # it the gr view asks back (wh_hoi_loai, E312-A1) before any fetch.
     svc_gr = make_service({"/gr/purchase/search": [gr_row("MAT-A", 10), gr_row("MAT-B", 20)],
                            "/gr/production/search": []})
-    res = run(svc_gr.execute(plan("gr", {"materialCode": "MAT-A"})))
+    res = run(svc_gr.execute(plan("gr", {"materialCode": "MAT-A"}, scope={"loai_nhap": "PURCHASE"})))
     check("gr + materialCode: only MAT-A rows are counted and the material column is kept",
           bool(res) and all(r.get("material") == "MAT-A" for r in res)
           and sum(r.get("plan_qty") or 0 for r in res) == 10, str(res))

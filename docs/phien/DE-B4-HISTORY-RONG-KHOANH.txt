@@ -1,0 +1,13 @@
+KHOAN-B4-HISTORY-RONG-KHOANH (M3) — KHOANH 0$, CHI DOC (GS E489: lane khong ranh trong luc S2 cham T9N-B3). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP + de nay; CHUA co patch T9N-B3 — S2 dang cham).
+BOI CANH (B-4, S2 ghi khi cham KHOAN-B53B1-SAI-SUA-V1 cua M4): app.py ~4058-4072 cua so history cho selector: recent_turns NEM loi -> khoa "history" vang mat (khong cua so); tra [] (phien moi that) -> history=[]. test_b53b1_ngu_canh D10-D12 (about_result 'giam bao nhieu?' voi filters lay tu ngu canh da luu) chi xanh khi fake Ctx.recent_turns NEM AttributeError; voi [] trung thuc thi duong di khac (nghi: rewriter/chat, mat filters). Nghia la phien moi that co the mat filters cua ngu canh da luu.
+CAU HOI:
+1) Lan toan bo duong 'history' vang mat vs [] vs co luot: moi noi doc _ctx_ts["history"] / _hist_cl / info None (tool_selector 1B-G2 'missing history (info None)', app.py ~4440, ~4058) — file:dong, nhanh nao re khac nhau.
+2) Probe D10-D12 (chep y cua test, fake tra [] trung thuc va fake nem loi): ket qua (intent, source, filters) tung bien the. Bien the nao la hanh vi dung theo luat 1B.5/1B-G2/GS E521(3) (one-brain, khong doc cau tho)? Trich luat.
+3) Phan loai: (A) test ghim sai (fake nem loi la gia), (B) san pham hong that — chi ra cho sua 1 cho (file:dong), huong sua theo nguon chung, khong regex/bang moi, (D) khong du bang chung -> CAN-S2.
+4) Neu B: test du kien (vi/en/ko) + dot bien cho vong sua; co cham file nao ngoai app.py khong (de S2 xep FILE SO HUU, M4 dang giu test_b53b1_ngu_canh.py).
+FILE SO HUU: khong (chi doc).
+XONG.txt <= 6000 ky tu: bang (bien the | duong | ket qua | dung/sai + luat), phan loai, de xuat, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.

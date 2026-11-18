@@ -1,0 +1,8 @@
+KHOAN-GOP10-NHIEU-LAN-A-KHOANH (M2) — KHOANH 0$, CHI DOC (chuan bi GOP DOT 10, GS E507). Mot nhom (E84). Khong sua file, khong commit/patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay + docs/phien/gop10e/: moi file trong danh sach x 5 ban <ten_phang>.{M1,M2,M3,M4,BASE}; ten_phang = duong dan thay '/' bang '__'; ban rong = file khong co o lan do).
+DANH SACH (38 file, moi file >= 2 lan doi so BASE; cac file khac da co KHOANH rieng): xem docs/phien/gop10e/DANH-SACH.txt.
+CAU HOI: Voi TUNG file: diff BASE vs tung lan + lan-vs-lan, xep 1 loai: (I) cac lan doi giong het -> lay bat ky; (S) mot lan bao trum cac lan khac -> lay lan do; (G) doi khac cho, khong chong -> ghep (liet ke hunk); (X) chong that -> mo ta 2 phia, de xuat ban giu + test quyet (ten ca). Danh dau [CHU-SP] neu la test chap nhan cua chu SP (test_32r*, acceptance_70, CT-*) — khong de xuat doi ky vong, chi ghi.
+XONG.txt: bang gon 1 dong/file (file | loai | lay ban | ghi chu ngan); chi (G)/(X) duoc mo ta them. <= 6000 ky tu. CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py).
+Code probe + comment 100% tieng Anh.

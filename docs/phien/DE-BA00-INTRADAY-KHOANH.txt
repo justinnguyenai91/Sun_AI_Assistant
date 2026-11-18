@@ -1,0 +1,16 @@
+KHOAN-BA00-INTRADAY-KHOANH (M3) — vong KHOANH, GS E456. Mot nhom (E84). 0$ (khong DO, khong LLM/MES that), KHONG SUA FILE SAN PHAM.
+GOC: muse/M3-TICHHOP song + de nay + docs/phien/DE-BA00-hotfix3.diff (= git diff 36e1f575 a69be24f -- Backend/app, toan bo thay doi code cua hotfix 3 dang chay prod). Cay goc CHUA co hotfix 3: dung file diff de so sanh truoc/sau (ap tam trong ban sao ws neu can test stub hai phia).
+SU KIEN:
+ - Phien chu SP (truoc hotfix 3, tin 12087, buoi sang 17/11): "ket qua san xuat sang gio TMS theo line" -> 4 nhom CA01 257, MO01 310, SA01 359, RA01 232, tong 1158.
+ - aidev 15:1x 17/11 sau hotfix 3 (probe S2, cung cau, locale vi, TMS): 5 dong SA01 705, CA01 489, RA01 468, MO01 500, BA00 1344, tong 3506. BA00 ~ gap 3 lan line khac.
+ - Hotfix 3 (36e1f575 -> a69be24f) o production_intraday.py chi them khoa "group_by": list(dims) vao dong tra ve (:497-502); response_blocks rai groups thanh dong Line | Output.
+CAU HOI (bang chung file:dong; so lieu that S2 doi chieu sau — Muse KHONG goi MES/kho):
+1) production_intraday lay so tu dau (API MES nao / bang nao, tham so), nhom theo truong nao (line code lay tu dau: line cua PO, cua workstation, cua thiet bi?), cua so gio "sang gio" tinh the nao (start..now). Chi ra file:dong.
+2) BA00 co the la gi theo code: line that trong danh muc (t_md_line / KG / ten_goi.yaml co BA00 cho FAC01/TMS?), hay nhom mac dinh / gop (vd line rong, ma lap rap, nhom "khac") do code tao ra? Grep danh muc trong repo + fixture.
+3) Hotfix 3 co doi TAP NHOM hay SO khong: so sanh 36e1f575 vs a69be24f tren duong production_intraday -> response_blocks (_group_rows, ensure_scalar_cells, table_total_row): co nhanh nao them/gop/tach nhom, cong don, hay doi tong? Chung minh bang test stub: cung "groups" dau vao -> hai cay ra cung tap dong + cung tong (hoac chi ra cho khac).
+4) Vi sao lech 4 nhom (1158) vs 5 nhom (3506): lieu co the giai thich chi bang khac thoi diem (buoi sang som vs 15:1x, cua so dai hon, line BA00 bat dau chay muon)? Liet ke dieu kien code de mot line XUAT HIEN trong groups (vd so > 0 trong cua so). Neu chi giai thich duoc bang so that -> ghi CAN-S2 cau truy van/API can S2 chay (factory, ngay, gio_tu/gio_den, group_by) de doi chieu.
+5) Ket luan dang: (A) dung, BA00 la line that + khac thoi diem; (B) loi code (ghi file:dong + ca tai hien stub); (C) chua du du kien -> CAN-S2 cu the.
+CAM SUA: moi file san pham. Chi probe/test tam trong ws (ghi duong dan). Stub MES; khong khoa that, khong chep du lieu that.
+XONG.txt: bang 1-5 kem file:dong; ket qua test stub hai cay; ket luan A/B/C; CAN-S2 (truy van can chay) neu co.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
