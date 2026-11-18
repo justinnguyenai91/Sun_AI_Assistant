@@ -259,7 +259,7 @@ svc._dw_checked = _checked
 svc._view_stock_dw = lambda rows, factory, raw, scope=None: [{"m": 1}]
 svc._view_inout_dw = lambda rows, factory: ([{"m": 1}], False, 0, 0)
 data_notes.begin()
-asyncio.run(svc._stock_from_dw({}, "TMS", "2025-08", "ton kho"))
+asyncio.run(svc._stock_from_dw({}, "TMS", "2025-08"))
 s = data_notes.snapshot()
 check("ton chot ky kho -> origin kho + 04/10 (%s)" % s["origins"], s["origins"] == ["kho"]
       and s["snapshot_date"] == "04/10")

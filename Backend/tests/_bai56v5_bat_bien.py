@@ -260,7 +260,7 @@ def main():
     dw_ton = [{"scope": sc, "material_code": mc, "material_name": "VT " + mc, "unit": u, "closing_qty": q}
               for sc, mc, u, q in (("warehouse", "M1", "EA", 10.0), ("line", "M1", "EA", 4.0), ("supplier", "M2", "KG", 2.5),
                                    ("warehouse", "M2", "KG", 1.0), ("warehouse", "M1", "KG", 3.0))]
-    chay("supply.stock_dw", lambda: svc._view_stock_dw(copy.deepcopy(dw_ton), "TMS", "tồn kho tháng 9"), "stock")
+    chay("supply.stock_dw", lambda: svc._view_stock_dw(copy.deepcopy(dw_ton), "TMS"), "stock")
     dw_nxt = []
     for i, mc in enumerate(("M1", "M2", "M3")):
         r = {"material_code": mc, "material_name": "VT " + mc, "start_known": i != 2}

@@ -414,7 +414,7 @@ else:
             print("  (C 46) thieu snapshot thang 10 -> BO QUA")
         else:
             from app.adapters.supply_service import SupplyService
-            r46 = SupplyService()._view_stock(wh, ln, spp, "TMS", "tồn kho hiện tại")
+            r46 = SupplyService()._view_stock(wh, ln, spp, "TMS")
             check("C 46 tai dung 145 dong", len(r46) == 145, len(r46))
             check("C 46 Σ Tồn kho 70 dong dau = 1 921 142 (so LLM viet)",
                   round(sum(r["stock_qty"] for r in r46[:70])) == 1921142)

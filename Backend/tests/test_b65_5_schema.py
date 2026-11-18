@@ -212,7 +212,7 @@ ss = open(os.path.join(CAY, "app", "adapters", "supply_service.py"), encoding="u
 check("G4 doi chieu supply_service: line-stock-report searchType line, supplier-stock-report, stock-closing-report, shipping",
       all(x in ss for x in ('"/line-stock-report/search", {**common, "month": month, "searchType": "line"}',
                             '"/supplier-stock-report/search"', '"/stock-closing-report/search"',
-                            '"/shipping/search-v2"', "if self._stock_inout(raw):")))
+                            '"/shipping/search-v2"')))
 
 # ================================================================ H. nhan / lo / serial
 CL = "truy vết lô 2410150001 máy 50153"

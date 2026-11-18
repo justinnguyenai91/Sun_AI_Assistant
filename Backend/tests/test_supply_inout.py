@@ -2,7 +2,7 @@
 """B09c2b1 — "nhap xuat ton (kho) thang X": ky INVENTORY da dong doc kho (fact_stock_period), con lai API.
 
 Chay `execute` THAT (khong stub _token_ok / _dw_checked / _fetch); chi thay mes_gateway.request va asyncpg.connect:
-  (a) nhan dien cau: "nhap xuat ton", "xuat nhap ton", "bien dong ton"; "nhap kho" / "xuat kho" / "ton kho" thi khong
+  (a) phieu mang view=inout -> bao cao bien dong; view=stock -> bang ton cu (E312: khong doc cau)
   (b) ky dong + token hop le + routing production -> so kho, 0 luot lay du lieu MES (chi 1 lan kiem token)
   (c) cot bang dung thu tu; Chenh lech chi hien khi co o khac 0; RETURN am giu nguyen; start_known false -> ghi chu
   (d) ky mo / khong token / MES TEST / kho loi / kho tat / kho rong -> API /stock-closing-report, gop theo material.code
@@ -139,9 +139,10 @@ def env(enabled="true"):
     os.environ.pop("DW_READ_TIMEOUT_S", None)
 
 
-def plan(raw="nhập xuất tồn kho tháng 8/2026", factory="TMS", token=TOKEN, month="2026-08"):
+def plan(raw="nhập xuất tồn kho tháng 8/2026", factory="TMS", token=TOKEN, month="2026-08", view="inout"):
+    # E312: mac dinh inout vi hau het ca trong bo nay kiem bao cao bien dong; (f) truyen view="stock" ro rang.
     p = {"filters": {"factoryCode": factory, "from": month + "-01", "to": month + "-28"},
-         "fixed_params": {"view": "stock"}, "raw_query": raw}
+         "fixed_params": {"view": view}, "raw_query": raw}
     if token is not None:
         p["auth"] = {"mes_token": token}
     return p
@@ -184,13 +185,16 @@ def main():
     env()
     S = ss.SupplyService
 
-    # (a) nhan dien cau
+    # (a) E312: phan biet hai bao cao theo TRUONG PHIEU, khong theo cau hoi
     for q in ("nhập xuất tồn kho tháng 8/2026", "nhap xuat ton thang 8", "xuất nhập tồn tháng 8",
               "nhập - xuất - tồn tháng 8", "nhập/xuất/tồn kho t8", "biến động tồn kho tháng 8", "bien dong ton t8"):
-        check("(a) nhan: %r" % q, S._stock_inout(q))
+        out, _ = run(plan(view="inout", raw=q, token=None), api_rows=API)
+        check("(a) phieu inout %r -> bang bien dong, 1 bao cao" % q,
+              out and "grToWH" in out[0] and data_fetches() == ["/stock-closing-report/search"])
     for q in ("nhập kho tháng 8", "xuất kho tháng 8", "tồn kho tháng 8/2026", "tồn trên line tháng 8",
               "nhập kho và tồn kho tháng 8", "xuất hàng tháng 8"):
-        check("(a) khong nhan: %r" % q, not S._stock_inout(q))
+        out, _ = run(plan(view="stock", raw=q, token=None), api_rows=API)
+        check("(a) phieu stock %r -> bang ton cu, 3 bao cao" % q, len(data_fetches()) == 3)
 
     # (b)(c) ky dong + token + production -> kho
     out, notes = run(plan(), kho_rows=KHO)
@@ -283,16 +287,16 @@ def main():
     check("(e) API rong -> bang rong, khong loi", out == [])
 
     # (f) ton kho thang 8 giu bang cu
-    out, _ = run(plan(raw="tồn kho tháng 8/2026"), kho_rows=KHO)
+    out, _ = run(plan(view="stock", raw="tồn kho tháng 8/2026"), kho_rows=KHO)
     check("(f) ton kho + token + ky dong -> bang ton chot cu (fact_stock_month) %r" % (out,),
           by(out, "KM") is not None and "stock_qty" in by(out, "KM") and "grToWH" not in by(out, "KM"))
     check("(f) ton kho khong doc fact_stock_period", not any("fact_stock_period" in s for s in Kho.sqls))
-    out, _ = run(plan(raw="tồn kho tháng 8/2026", token=None), api_rows=API)
+    out, _ = run(plan(view="stock", raw="tồn kho tháng 8/2026", token=None), api_rows=API)
     check("(f) ton kho khong token -> 3 bao cao ton nhu cu (%s)" % data_fetches(),
           sorted(data_fetches()) == sorted(["/stock-closing-report/search", "/line-stock-report/search",
                                             "/supplier-stock-report/search"]))
     check("(f) ton kho khong token -> cot cu", out and "factory_stock_qty" in out[0] and "grToWH" not in out[0])
-    out, _ = run(plan(raw="nhập kho tháng 8/2026", token=None), api_rows=API)
+    out, _ = run(plan(view="stock", raw="nhập kho tháng 8/2026", token=None), api_rows=API)
     check("(f) 'nhap kho' -> bang ton cu", len(data_fetches()) == 3)
 
     # (g) token bi tu choi

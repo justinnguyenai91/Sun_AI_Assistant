@@ -304,7 +304,7 @@ try:
         from _khai_auth import khai_auth  # BAI 54 v4: token = khai bao, khong doc plan
         with khai_auth({"mes_token": raw}):
             try:
-                asyncio.run(svc._stock_from_dw({}, "TMS", "2026-08", ""))
+                asyncio.run(svc._stock_from_dw({}, "TMS", "2026-08"))
             except TokenHong:
                 pass  # 12345: khai hong -> khong kiem token (seen rong), luot MES sau se TokenHong
         check("11 _stock_from_dw mes_token=%r -> kiem token bang %r (duoc %r)" % (raw, want, seen),
