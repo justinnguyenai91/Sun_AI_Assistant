@@ -24,13 +24,12 @@ def _hint_for_frame_result(result):
         return "date"
     try:
         from datetime import date as _hint_date
-        import calendar as _hint_calendar
         _f = _hint_date.fromisoformat(_from)
         _t = _hint_date.fromisoformat(_to)
     except Exception:  # noqa: BLE001 - unparsable range carries no hint
         return None
     if (_f.day == 1 and _f.year == _t.year and _f.month == _t.month
-            and _t.day == _hint_calendar.monthrange(_t.year, _t.month)[1]):
+            and _t == time_expressions._month_range(_t.year, _t.month)[1]):  # shared hub (B64-8)
         return "month"
     if (_f.year == _t.year and _f.month == 1 and _f.day == 1
             and _t.month == 12 and _t.day == 31):
