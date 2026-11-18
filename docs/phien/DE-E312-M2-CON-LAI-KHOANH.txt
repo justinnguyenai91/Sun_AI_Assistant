@@ -1,9 +1,12 @@
-KHOAN-E312-M2-CON-LAI-KHOANH (M2) — GS E554(4a) lan M2: supply, hoi_sau, station_scope, scan_count, danh_muc. KHOANH truoc sua (wh V1 lo ra can co che hoi lai chung — M3 ASKBACK dang lam). Chi doc + chay le, KHONG sua file. Mot nhom (E84). 0$.
-MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+KHOAN-E312-M2-CON-LAI-KHOANH (M2) — KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
 GOC: <S2 dien luc giao>.
-CHO (bang E312 cua ban, docs/phien/E312-BANG-M2-1811.md): supply_service.py:979, hoi_sau_service.py:193, station_scope.py:130, scan_count_service.py:255, danh_muc_service.py:422.
-LUAT (GS E554): thieu truong -> HOI LAI (khong regex du phong); truong co -> dung truong; can LLM dien truong moi = ung vien DUYET PROMPT. Hoi lai qua CauLoi.tu_ma (app.py se bat chung sau ASKBACK; muc cho ghi theo slot).
-MOI CHO: (1) chuoi goi that tu POST /analyze (file:dong), song prod chinh khong; (2) truong thay the DA CO (trich dong phieu/ontology/tools.yaml); (3) khi truong vang: hoi lai (ma catalog co san nao / can ma moi + cau vi/en/ko de xuat) hay luat nguon docs/kho-du-lieu-MES.md (trich); (4) co che hoi lai cu the (CauLoi.tu_ma voi slot nao) — co can gi them ngoai ASKBACK khong; (5) ca chat that cung loai trong fixtures (chi id) cho S2 kho_ab; (6) test ghim nhanh regex (ten + ca) -> retire E300; (7) thu tu sua + uoc do lon (dong).
-KHONG sua file. KHONG chay tang1/run_all. XONG.txt <= 3500 ky tu: bang 5 cho x 7 muc; CAN-S2.
+LUAT E312: khong suy nghia tu cau tho; nghia lay tu truong phieu (tool_plan / khung / args). Muc A-E cua M2 (supply, hoi_sau, station, scan_count, danh_muc) da sua.
+CAN TRA LOI (moi y kem file:dong), CHI trong file M2: Backend/app/adapters/*.py va Backend/app/services/*.py (tru phan da sua o muc A-E — chi liet ke neu con sot):
+(1) Moi noi con doc cau tho (user_input / raw_query / plan['text'] / message) de QUYET DINH (regex, 'in' chuoi, ham phep_tinh/chi_ra_top/nhan dien goi tren cau). Bo qua: log, luu lich su, truyen nguyen van cho LLM, so sanh ten KG da co truong phieu.
+(2) Moi noi: quyet dinh gi; truong phieu nao DA mang nghia (tools.yaml/ontology.yaml/prompt_spec.yaml — git grep) hay CHUA (= DUYET PROMPT, S2/GS lo); co test ghim (git grep Backend/tests, ten file + so ca, file lan khac ghi lan).
+(3) Xep loai: X = xoa duoc ngay (da co truong); P = can truong prompt; G = giu (khong phai suy nghia, neu ly do).
+(4) De xuat chia vong SUA (thu tu, uoc so dong, FILE SO HUU tung vong; khong cham app.py/tool_selector.py = M3, planner.py/semantic_resolver.py/kieu_thoi_gian.py = M1, hieu_cau.py = M4).
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
 BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
 Code + comment 100% tieng Anh, Hangul trong .py viet \u.
