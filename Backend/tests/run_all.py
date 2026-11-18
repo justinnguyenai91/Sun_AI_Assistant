@@ -1162,6 +1162,8 @@ UNIT = [
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("KHOAN-XACNHAN-NGAN-V3 — brief go-ahead confirmation after a data turn is du_lieu (R4.4, spec mode), plain acknowledgement stays chao_hoi, legacy hash + describe_turn unchanged", ["tests/test_xacnhan_ngan.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
+    ("KHOAN-E312-A1-WH-SUA-V2 — wh gr/gi scope type from _scope only (E312/E554): missing or unknown type raises CauLoi wh_hoi_loai before any MES fetch, present type beats contradicting wording, raw_query None vs wording gives the same ask-back", ["tests/test_e312_a1_wh_scope.py"], ""),
+
     ("KHOAN-PHAMVI-PHRASE-V1 — LLM scope value written as a phrase resolves to its own key's code; unknown value is dropped with a warning", ["tests/test_pham_vi_phrase.py"], ""),
 
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),

@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 
 from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError  # noqa: F401 (B93d: loi quyen dung o mes_gateway.loi_quyen)
+from app.ai import khung_tra_loi as ktl  # E312-A1: ask-back sentence for a missing gr/gi scope type
 from app.planner import chi_so as _cs  # B71b
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
@@ -45,6 +46,10 @@ logger = logging.getLogger(__name__)
 
 PAGE_SIZE = mes_cau_hinh.PAGE_SIZE  # one shared constant (mes_cau_hinh)
 GR_GI_STATUSES = ["D019001", "D019002", "D019003", "D019004", "D019005", "D019007"]
+# E312-A1: the only scope types a gr/gi answer may filter on (ontology.yaml
+# pham_vi loai_nhap / loai_doi_tac gia_tri); anything else asks back.
+_GR_RECEIPT_TYPES = {"PURCHASE", "PRODUCTION"}
+_GI_PARTNER_TYPES = {"VENDOR", "CUSTOMER", "INTERNAL"}
 PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
 
 SCREEN_IDS = {
@@ -505,36 +510,29 @@ class WhService:
                 _scope = _src["_scope"]
                 break
 
+        # E312-A1: a gr/gi answer depends on the type, so a missing or
+        # unknown scope type asks back (CauLoi, caught by app.py) instead of
+        # guessing from the question wording; checked before any MES fetch.
+        if view == "gr" and _scope.get("loai_nhap") not in _GR_RECEIPT_TYPES:
+            raise ktl.CauLoi.tu_ma("wh_hoi_loai", "thieu_loai_nhap")
+        if view == "gi" and _scope.get("loai_doi_tac") not in _GI_PARTNER_TYPES:
+            raise ktl.CauLoi.tu_ma("wh_hoi_loai", "thieu_loai_doi_tac")
         if view == "gr":
             purchase, production = await asyncio.gather(
                 self._fetch(factory, "/gr/purchase/search", {**common, "grStatuses": GR_GI_STATUSES}),
                 self._fetch(factory, "/gr/production/search", {**common, "grStatuses": GR_GI_STATUSES}),
             )
             rows = self._norm_gr(purchase, "PURCHASE") + self._norm_gr(production, "PRODUCTION")
-            # Frame scope wins; the wording regex below is only the fallback
-            # when the frame carries no loai_nhap key (frame mode off).
-            if _scope.get("loai_nhap") is not None:
-                rows = [r for r in rows if r["type"] == _scope["loai_nhap"]]
-            elif re.search(r"mua\s*h[àa]ng|purchase", raw):
-                rows = [r for r in rows if r["type"] == "PURCHASE"]
-            elif re.search(r"s[ảa]n\s*xu[ấa]t|production|inhouse", raw):
-                rows = [r for r in rows if r["type"] == "PRODUCTION"]
+            # Scope type was validated above, so filter on it only.
+            rows = [r for r in rows if r["type"] == _scope["loai_nhap"]]
             rows, _local_fields = _apply_local_filters(rows, filters, view)
             dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["type", "month", "date", "material", "partner", "partner_type", "status"])
         elif view == "gi":
             raw_gi = await self._fetch(factory, "/gi/shipping/search", {**common, "giStatuses": GR_GI_STATUSES})
             rows = self._norm_gi(raw_gi)
-            # Frame scope wins; the wording regex below is only the fallback
-            # when the frame carries no loai_doi_tac key (frame mode off).
-            if _scope.get("loai_doi_tac") is not None:
-                rows = [r for r in rows if r["partner_type"] == _scope["loai_doi_tac"]]
-            elif re.search(r"vendor|nh[àa]\s*cung\s*c[ấa]p|gia\s*c[ôo]ng|outsourc", raw):
-                rows = [r for r in rows if r["partner_type"] == "VENDOR"]
-            elif re.search(r"kh[áa]ch\s*h[àa]ng|customer", raw):
-                rows = [r for r in rows if r["partner_type"] == "CUSTOMER"]
-            elif re.search(r"n[ộo]i\s*b[ộo]|internal", raw):
-                rows = [r for r in rows if r["partner_type"] == "INTERNAL"]
+            # Scope type was validated above, so filter on it only.
+            rows = [r for r in rows if r["partner_type"] == _scope["loai_doi_tac"]]
             rows, _local_fields = _apply_local_filters(rows, filters, view)
             dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["partner_type", "partner", "month", "date", "material", "status"])
