@@ -25,6 +25,7 @@ behaviour where the later item overwrites the earlier one.
 import logging
 from typing import Any, Dict, List, Optional
 
+from .follow_up_dims import read_dims_mode
 from .time_expressions import safe_log_text
 
 logger = logging.getLogger(__name__)
@@ -738,10 +739,24 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
         frame["hien_thi"] = {"ten_ma": _str(hien_thi.get("ten_ma")),
                               "bieu_do": _str(hien_thi.get("bieu_do")),
                               "cot": [], "an_cot": _str_list(hien_thi.get("an_cot"))}
+    # E312 dot 12: the ticket's dims_mode rides the frame when valid
+    # ('add' / 'replace'); a missing or invalid value leaves the key
+    # absent (never ''), so the frame stays byte-identical to before.
+    _dims_mode = read_dims_mode(ticket)
+    if _dims_mode:
+        frame["dims_mode"] = _dims_mode
     sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
     if _str(sap_xep.get("chieu")):
-        frame["sap_xep"] = {"chieu": _str(sap_xep.get("chieu")),
-                             "nguyen_van": _str(sap_xep.get("so_luong_nguyen_van"))}
+        _sx = {"chieu": _str(sap_xep.get("chieu")),
+               "nguyen_van": _str(sap_xep.get("so_luong_nguyen_van"))}
+        # E312 dot 12: the count span also rides the frame under its own
+        # key, like the legacy hieu_cau frame does; the merged nguyen_van
+        # above stays because no frame reader was found for it, so keeping
+        # both cannot change any behaviour. An empty span adds no key.
+        _so_luong = _str(sap_xep.get("so_luong_nguyen_van"))
+        if _so_luong:
+            _sx["so_luong_nguyen_van"] = _so_luong
+        frame["sap_xep"] = _sx
     nguong = ticket.get("nguong") if isinstance(ticket.get("nguong"), dict) else {}
     if _str(nguong.get("che_do")):
         parts = _str_list(nguong.get("nguyen_van"))
