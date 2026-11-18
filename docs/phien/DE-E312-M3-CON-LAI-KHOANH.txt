@@ -1,0 +1,12 @@
+KHOAN-E312-M3-CON-LAI-KHOANH (M3) — KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT E312: khong suy nghia tu cau tho; nghia lay tu truong phieu (tool_plan / khung / args). Fallback decision_engine da go (vong GO-FB-DE-ENGINE).
+CAN TRA LOI (moi y kem file:dong), CHI trong file M3: app.py, tool_selector.py, dinh_tuyen.py, decision_engine.py:
+(1) Moi noi con doc cau tho (user_input / raw_query / plan['text'] / message) de QUYET DINH (regex, 'in' chuoi, ham phep_tinh/chi_ra_top/nhan dien goi tren cau). Bo qua: log, luu lich su, truyen nguyen van cho LLM, so sanh ten KG da co truong phieu.
+(2) Moi noi: quyet dinh gi; truong phieu nao DA mang nghia (tools.yaml/ontology.yaml/prompt_spec.yaml — git grep) hay CHUA (= DUYET PROMPT, S2/GS lo); co test ghim (git grep Backend/tests, ten file + so ca, file lan khac ghi lan).
+(3) Xep loai: X = xoa duoc ngay (da co truong); P = can truong prompt; G = giu (khong phai suy nghia, neu ly do).
+(4) De xuat chia vong SUA (thu tu, uoc so dong). Luu y: M1 dang sua test intent-parser va se go fallback planner.py — khong de xuat sua planner.py/semantic_resolver.py; app.py vong SUA chi giao sau khi M1 intent-parser AP (GS E561).
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
