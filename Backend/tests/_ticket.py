@@ -26,13 +26,13 @@ def named_day(verbatim, day="", month="", year=""):
 
 
 def today(verbatim="hôm nay"):
-    """Today as a trong_ngay frame (vi_tri hom_nay)."""
-    return time_frame(kieu="trong_ngay", nguyen_van=verbatim, vi_tri="hom_nay")
+    """Today as a ky_lich frame (don_vi ngay, vi_tri nay)."""
+    return time_frame(kieu="ky_lich", nguyen_van=verbatim, don_vi="ngay", vi_tri="nay")
 
 
 def yesterday(verbatim="hôm qua"):
-    """Yesterday as a trong_ngay frame (vi_tri truoc, per ontology time examples)."""
-    return time_frame(kieu="trong_ngay", nguyen_van=verbatim, vi_tri="truoc")
+    """Yesterday as a ky_lich frame (don_vi ngay, vi_tri truoc)."""
+    return time_frame(kieu="ky_lich", nguyen_van=verbatim, don_vi="ngay", vi_tri="truoc")
 
 
 def range_(start, end):

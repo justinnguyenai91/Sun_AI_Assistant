@@ -256,7 +256,7 @@ CAU = [("sản lượng TMS hôm qua theo line", "vi"), ("nhập kho TMS hôm qu
 # (NO_PERIOD -> khong luot MES, loi la khong thanh 500); "hien tai" = hom nay.
 _HQ = fs.calendar("hôm qua", "ngay", "truoc")
 _YD = fs.calendar("yesterday", "ngay", "truoc")
-_HT = fs.calendar("hiện tại", "ngay", "hien_tai")
+_HT = fs.calendar("hiện tại", "ngay", "nay")
 _PLANS = {
     "sản lượng TMS hôm qua theo line": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS"),
     "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS"),
