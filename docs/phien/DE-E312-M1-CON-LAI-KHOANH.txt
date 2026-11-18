@@ -1,0 +1,12 @@
+KHOAN-E312-M1-CON-LAI-KHOANH (M1) — KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M1-TICHHOP + GO-FB-PLANNER V3).
+LUAT E312: khong suy nghia tu cau tho; nghia lay tu truong phieu (tool_plan / khung / args / khung.thoi_gian).
+CAN TRA LOI (moi y kem file:dong), CHI trong file M1: Backend/app/planner/kieu_thoi_gian.py, planner.py, semantic_resolver.py, time_expressions.py (+ config/time_expressions.yaml):
+(1) Moi noi con doc cau tho (user_input / raw / text / nguyen_van dung nhu cau / request.text) de QUYET DINH (regex, 'in' chuoi, tim tu khoa). Bo qua: log, truyen nguyen van cho LLM, doi *_nguyen_van ma LLM DA cat dung o truong khung.thoi_gian (do la truong phieu, khong phai cau tho) — nhung ghi rieng cho nao doc ca cau thay vi truong *_nguyen_van.
+(2) Moi noi: quyet dinh gi; truong phieu nao DA mang nghia (prompt_spec.yaml / ontology.yaml — git grep) hay CHUA (= DUYET PROMPT); duong nay con song tren prod khong (ai goi — git grep call-site, file lan khac ghi lan); co test ghim (ten file + so ca).
+(3) semantic_resolver.py: thu tu go (theo XONG GO-FB-PLANNER: analysis_service.py:70 live, app.py:34/6955 debug, Planner.__init__ 607/611); voi analysis_service.run_analysis: ai goi tren prod (route nao)? Neu khong ai goi -> ghi bang chung.
+(4) Xep loai: X = xoa duoc ngay; P = can truong prompt; G = giu (ly do). De xuat chia vong SUA (thu tu, uoc dong, FILE SO HUU; khong cham app.py/tool_selector.py = M3, adapters/services = M2, hieu_cau.py = M4).
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
