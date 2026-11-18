@@ -1,0 +1,12 @@
+KHOAN-GO-DUONG-CU-INTENT-PARSER-SUA (M1) — GS E554(4a) GO DUONG CU, buoc 1 (rui ro thap nhat theo khoanh cua ban: muc [3]). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+S2 TRA LOI CAN-S2 khoanh: prod TOOL_SCHEMA_ENABLED=true (S2 doc env deploy, chi khoa nay) -> duong legacy CHET tren prod; _llm_intent_allowed = not ENABLED = False -> llm_intent_parser chi chay rules-only, ket qua chi resolve() doc. Khong can marker them.
+VIEC: go llm_intent_parser.py + intent_pipeline.py: xoa goi app.py:5741 (parse moi luot) + planner_request['intent'] + import app.py:48; neu resolve() (semantic_resolver) con doc intent -> truyen rong/None giu duong legacy chay duoc toi khi vong go resolver (khong sua semantic_resolver vong nay neu khong bat buoc — bat buoc thi DUNG, CAN-S2). KHONG doi duong schema.
+CHU Y E475: app.py la file M3 — vong nay S2 cho phep M1 sua DUNG cac dong lien quan intent_parser trong app.py (import + goi + gan planner_request['intent']), khong dong nao khac; S2 kiem diff.
+TEST: test_1b3_one_turn.py:181/:204 ghim parse -> E300 commit rieng (ly do: chu SP 03/11 xoa duong cu, E554); ~20 file mock intent_parser.parse -> neu import vo, sua mock toi thieu (liet ke file — file lan khac -> CAN-S2, khong sua).
+CHAP NHAN (goc vs patch, chay le): test_dinh_tuyen_chung, test_e4_phieu, test_b65_4c, test_1b3_one_turn (sau E300), test_pr_prompt_build (van tay khong doi), moi test import intent_pipeline/llm_intent_parser (liet ke: truoc/sau). grep -rn 'llm_intent_parser\|intent_pipeline' Backend/app = 0 sau patch.
+FILE SO HUU: xoa Backend/app/ai/llm_intent_parser.py (hoac duong that) + intent_pipeline.py; app.py (chi dong intent); tests E300 lien quan. Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
