@@ -1,0 +1,15 @@
+KHOAN-E624-DIMS-MODE-DUONG-THAT vong 2 (M1) — S2 cham vong 1: phat hien cua ban DUNG va quan trong (S2 kiem lai: _kiem_khung khong chep dims_mode -> merge tool_selector khong bao gio chay tren duong that). Vong nay SUA. Ung vien dot 14 (khong prod). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong 1 584339de + commit test vong 1 cua ban (54ff0c06).
+LUAT (E312): chi doc PHIEU/khung, KHONG doc cau, KHONG regex moi. Truong vang/ngoai enum -> hanh vi Y HET hien nay.
+VIEC:
+1. hieu_cau._kiem_khung (~2382): chep dims_mode tu khung LLM (k) sang out QUA planner/follow_up_dims.read_dims_mode (khong viet lai enum): gia tri 'add'/'replace' -> out["dims_mode"] = gia tri; '' / vang / ngoai enum -> KHONG dat khoa (out y het goc). 1 cho, toi da ~5 dong + 1 comment tieng Anh. KHONG doi cac truong khac.
+2. Kiem tieu dung khoa nay: tool_selector.reconcile_with_text doc read_dims_mode(_khung) — xac nhan _khung o do chinh la out cua kiem_khung (khung_luot); neu khac duong -> CAN-S2, khong sua tool_selector.
+3. test_e624_dims_mode_real_path.py: giu nguyen ca, ky vong add -> [line, shift] nay phai DAT 0/62; ca replace/empty/missing/luot dau/ngoai enum giu nhu goc. Them 1 ca: khung qua kiem_khung co 'dims_mode' chi khi add/replace.
+4. Kiem khong lam hong: khung luu vao ban ghi luot / log co mang them khoa nay khong (grep cho ghi khung_luot / last_frame); neu co ghi -> ghi ra, khong sua.
+DOT BIEN (khoi phuc sau): (a) xoa dong chep o hieu_cau -> ca add do; (b) gate 'add' tool_selector -> False -> ca add do; (c) bo follow_up -> ca luot dau do. Nay (b)(c) phai khac nhau ro (ghi so SAI).
+DOI CHUNG giong goc: test_e624_dims_mode_real_path (truoc 10/62), test_e312_ke_thua_chieu, test_e312_noi_day_dot12, test_e622_onto_mo_ta, test_ticket_schema, test_ticket_adapter, test_pr_prompt_build, test_kiem_khung (neu co, so loi giu nguyen), test_hieu_cau_thoi_gian (do san giu so), test_e312_adapter_dot12 (3 do san).
+FILE SO HUU: Backend/app/planner/hieu_cau.py (chi _kiem_khung, cho chep dims_mode), tests/test_e624_dims_mode_real_path.py. KHONG cham tool_selector.py, ticket_adapter.py, ontology.yaml, prompt_spec.yaml, app.py.
+XONG.txt <= 1500: diff hieu_cau; bang ca truoc|sau; dot bien a/b/c; ket qua muc 4; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
