@@ -2320,7 +2320,13 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     with _la_chuoi_con) — but only when dropping it could let the
     selector inherit a previous period (co_ky_ke_thua: a continuation
     turn, or a previous checked frame carrying a period). On a fresh turn
-    there is nothing to inherit, so the old drop stands."""
+    there is nothing to inherit, so the old drop stands. Round 2 of
+    the same ticket adds the real rejected "now" frame to that
+    exception: kind trong_ngay with an explicitly empty start (bat_dau
+    present but "") ending now (ket_thuc "bay_gio") and no invented
+    absolute dates asks back the same way, under the same inheritance
+    condition. A missing bat_dau is not an empty one, so the bare
+    "hien tai" frame (K6-C1) still drops."""
     if not isinstance(frame, dict) or not isinstance(bang, dict):
         return None
     # GS E502: the ask-back is dropped only when the rejection reason is
@@ -2342,6 +2348,26 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     # still drops; nothing is read from the sentence beyond that check.
     if (kieu in ("ky_lich", "ngay_ten")
             and {"from", "to", "tu_ngay", "den_ngay"} & set(frame)
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if doan is not None:
+                return {"kieu": "khong_ro", "nguyen_van": doan}
+        return None
+    # KHOAN-E312-KHONG-RO-CUM-KY-V2 (GS E610): the same ask-back for
+    # the real rejected "now" frame: kind trong_ngay with an explicitly
+    # empty start (bat_dau present but "") ending now (ket_thuc
+    # "bay_gio"), no invented absolute dates, whose already-checked
+    # period phrase the sentence itself contains — again only when a
+    # previous period could be inherited. A missing bat_dau is not an
+    # empty one: the bare "hien tai" frame (K6-C1) carries no bat_dau
+    # key at all and still drops, so presence is required, not just a
+    # falsy value. A one-ended hour span (bat_dau "gio") and a frame
+    # ending at an hour (ket_thuc "gio") are not this shape.
+    if (kieu == "trong_ngay"
+            and "bat_dau" in frame and frame.get("bat_dau") == ""
+            and frame.get("ket_thuc") == "bay_gio"
+            and not ({"from", "to", "tu_ngay", "den_ngay"} & set(frame))
             and co_ky_ke_thua):
         if isinstance(cum, str) and cum.strip():
             doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
