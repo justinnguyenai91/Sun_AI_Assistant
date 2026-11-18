@@ -1,0 +1,1527 @@
+{
+  "ten": "KHOAN-E624-DO-DOT14-DS",
+  "mo_ta": "Case list for the merged dot-14 prompt DO run after dot-10 deploy (GS E617(2) + E625 + E626). S2 runs the real DO; this file only lists cases and estimates cost. No LLM call was made to build it.",
+  "model": "openai/gpt-oss-120b",
+  "model_nguon": "Backend/app/planner/tool_selector.py:38 TOOL_SCHEMA_MODEL default",
+  "ham_phan_tich": "app.planner.tool_selector.goi_tool_select (async, Groq, temperature 0, max_tokens 1024)",
+  "bien_the": [
+    {
+      "id": "prod",
+      "mo_ta": "production prompt today",
+      "system_chars": 24072
+    },
+    {
+      "id": "khong_d5",
+      "mo_ta": "GON-A + P1/P2 without D5",
+      "system_chars": 24056
+    },
+    {
+      "id": "co_d5",
+      "mo_ta": "GON-A + P1/P2 with D5 (this tree)",
+      "system_chars": 24022
+    }
+  ],
+  "ticket_fmt_chars": 2953,
+  "user_block_chars_uoc": 250,
+  "uoc_tinh_token": {
+    "phuong_phap": "chars/4 per call on system + ticket format + user block; no tokenizer in repo (see test_tra_kho_llm.py:440 for the Vietnamese byte/token note)",
+    "token_vao_moi_luot": {
+      "prod": 6819,
+      "khong_d5": 6815,
+      "co_d5": 6806
+    },
+    "token_ra_moi_luot_uoc": 150,
+    "so_luot": 285,
+    "token_vao_tong": 1941800,
+    "token_ra_tong": 42750,
+    "token_tong": 1984550
+  },
+  "gia": {
+    "usd_per_million_input": null,
+    "usd_per_million_output": null,
+    "ghi_chu": "No Groq price in the repo (only Claude Haiku rates in Backend/app/ai/claude_client.py, a different channel). CAN-S2: S2 supplies the Groq rate for openai/gpt-oss-120b before the real run. Threshold: at a blended rate of 0.20 USD per 1M tokens the total is 0.40 USD; above that rate the 0.40 USD target is missed."
+  },
+  "ky_vong_quy_uoc": {
+    "khoa_thuong": "exact ticket field (dot path allowed); string values match by containment",
+    "khoa_khac": "key ending in _khac: value must differ",
+    "null": "field must be absent or empty",
+    "list": "exact list match; doi_tuong list items match by nguyen_van containment"
+  },
+  "nhom": {
+    "a_gon": 28,
+    "b_e92": 4,
+    "c_p1_p2": 18,
+    "d_bo_co_san": 45,
+    "tong": 95
+  },
+  "cases": [
+    {
+      "id": "d1_1",
+      "nhom": "a_gon",
+      "cau": "Còn DJVN thì sao?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "tham_chieu": "cau_truoc",
+        "thieu": []
+      },
+      "nguon": "gon D1 R3.4 test_e624_p_dot14_gon.py:90-93",
+      "lich_su": [
+        {
+          "cau": "Tháng này TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d1_2",
+      "nhom": "a_gon",
+      "cau": "And for TMS?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "tham_chieu": "cau_truoc",
+        "thieu": []
+      },
+      "nguon": "gon D1 R3.4 test_e624_p_dot14_gon.py:90-93",
+      "lich_su": [
+        {
+          "cau": "How much did DJVN produce this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "d2_1",
+      "nhom": "a_gon",
+      "cau": "Cùng kỳ thì DJVN lỗi mấy cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu": "khong_co",
+        "tham_chieu": "cau_truoc"
+      },
+      "nguon": "gon D2 R3.8 test_e624_p_dot14_gon.py:94-97",
+      "lich_su": [
+        {
+          "cau": "Tháng 10 TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d2_2",
+      "nhom": "a_gon",
+      "cau": "같은 기간 TMS는요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "khong_co",
+        "tham_chieu": "cau_truoc"
+      },
+      "nguon": "gon D2 R3.8 test_e624_p_dot14_gon.py:94-97",
+      "lich_su": [
+        {
+          "cau": "10월 DJVN 불량이 몇 개야?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "d3_1",
+      "nhom": "a_gon",
+      "cau": "Máy TMS-022-0001 hôm nay dừng mấy lần?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-022-0001"
+          }
+        ]
+      },
+      "nguon": "gon D3 R3.1 test_e624_p_dot14_gon.py:98-101"
+    },
+    {
+      "id": "d3_2",
+      "nhom": "a_gon",
+      "cau": "How many defects did line ASSB log today?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi"
+      },
+      "nguon": "gon D3 R3.1 test_e624_p_dot14_gon.py:98-101"
+    },
+    {
+      "id": "d4_1",
+      "nhom": "a_gon",
+      "cau": "Hôm nay cái máy bên TMS cho ra mấy chiếc rồi?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "hoi_lai",
+        "doi_tuong": [
+          {
+            "nguyen_van": "cái máy"
+          }
+        ]
+      },
+      "nguon": "gon D4 R3.9 test_e624_p_dot14_gon.py:102-105; hoi_lai vi may chua xac dinh, nhu v_d13_r39"
+    },
+    {
+      "id": "d4_2",
+      "nhom": "a_gon",
+      "cau": "What did the machine at DJVN produce today?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "hoi_lai",
+        "doi_tuong": [
+          {
+            "nguyen_van": "machine"
+          }
+        ]
+      },
+      "nguon": "gon D4 R3.9 test_e624_p_dot14_gon.py:102-105"
+    },
+    {
+      "id": "d5_1",
+      "nhom": "a_gon",
+      "cau": "Sao tỷ lệ lỗi tháng này lại là 0,37%?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi"
+      },
+      "nguon": "gon D5 R2.11 test_e624_p_dot14_gon.py:106-109",
+      "lich_su": [
+        {
+          "cau": "Tháng này TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d5_2",
+      "nhom": "a_gon",
+      "cau": "That number is wrong.",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "gop_y"
+      },
+      "nguon": "gon D5 R2.11 test_e624_p_dot14_gon.py:106-109",
+      "lich_su": [
+        {
+          "cau": "How much did DJVN produce this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "d6_1",
+      "nhom": "a_gon",
+      "cau": "Còn của nó tháng trước thì sao?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "gon D6 R2.10 test_e624_p_dot14_gon.py:110-113",
+      "lich_su": [
+        {
+          "cau": "Tháng này TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d6_2",
+      "nhom": "a_gon",
+      "cau": "What about its output last month?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "gon D6 R2.10 test_e624_p_dot14_gon.py:110-113",
+      "lich_su": [
+        {
+          "cau": "How much did DJVN produce this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "d7_1",
+      "nhom": "a_gon",
+      "cau": "DJVN thì sao?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN"
+      },
+      "nguon": "gon D7 R2.10 test_e624_p_dot14_gon.py:114-117",
+      "lich_su": [
+        {
+          "cau": "Tháng 10 TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d7_2",
+      "nhom": "a_gon",
+      "cau": "And DJVN?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "DJVN"
+      },
+      "nguon": "gon D7 R2.10 test_e624_p_dot14_gon.py:114-117",
+      "lich_su": [
+        {
+          "cau": "How many times did TMS machines stop yesterday?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "dung_may",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "d8_1",
+      "nhom": "a_gon",
+      "cau": "Tỷ lệ lỗi tháng 10 của TMS là bao nhiêu?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS"
+      },
+      "nguon": "gon D8 priority header prompt_build.py:133"
+    },
+    {
+      "id": "d8_2",
+      "nhom": "a_gon",
+      "cau": "What was the defect rate for TMS in October?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS"
+      },
+      "nguon": "gon D8 priority header prompt_build.py:133"
+    },
+    {
+      "id": "d9_1",
+      "nhom": "a_gon",
+      "cau": "Máy TMS-022-0001 hôm nay quét được mấy mã serial?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-022-0001"
+          }
+        ]
+      },
+      "nguon": "gon D9 san_luong contract test_e624_p_dot14_gon.py:122-125"
+    },
+    {
+      "id": "d9_2",
+      "nhom": "a_gon",
+      "cau": "How many serials did machine TMS-023-0001 scan today?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS"
+      },
+      "nguon": "gon D9 san_luong contract test_e624_p_dot14_gon.py:122-125"
+    },
+    {
+      "id": "c6_r38_1",
+      "nhom": "a_gon",
+      "cau": "Cùng kỳ năm trước, TMS sản xuất được bao nhiêu?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "c6 R3.8 year-before clause test_e624_p_dot14_gon.py:128-131"
+    },
+    {
+      "id": "c6_r38_2",
+      "nhom": "a_gon",
+      "cau": "Same period last year, how much did DJVN produce?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "c6 R3.8 year-before clause test_e624_p_dot14_gon.py:128-131"
+    },
+    {
+      "id": "c6_r210_1",
+      "nhom": "a_gon",
+      "cau": "Tháng 8, DJVN lỗi mấy cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "c6 R2.10 month sentence test_e624_p_dot14_gon.py:132-135"
+    },
+    {
+      "id": "c6_r210_2",
+      "nhom": "a_gon",
+      "cau": "8월 DJVN 불량이 몇 개야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu_khac": "khong_co"
+      },
+      "nguon": "c6 R2.10 month sentence test_e624_p_dot14_gon.py:132-135"
+    },
+    {
+      "id": "c6_r36_1",
+      "nhom": "a_gon",
+      "cau": "Tháng này TMS làm ra bao nhiêu cái, mục tiêu là 50000 cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "phep_tinh.muc_tieu_nguyen_van": "50000"
+      },
+      "nguon": "c6 R3.6 target wording test_e624_p_dot14_gon.py:136-139"
+    },
+    {
+      "id": "c6_r36_2",
+      "nhom": "a_gon",
+      "cau": "How far above last month is TMS output this month?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "phep_tinh.muc_tieu_nguyen_van": null
+      },
+      "nguon": "c6 R3.6 target wording test_e624_p_dot14_gon.py:136-139"
+    },
+    {
+      "id": "c6_loi_1",
+      "nhom": "a_gon",
+      "cau": "Tỷ lệ lỗi thành phẩm tháng này của TMS là bao nhiêu?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS"
+      },
+      "nguon": "c6 loi contract test_e624_p_dot14_gon.py:140-143"
+    },
+    {
+      "id": "c6_loi_2",
+      "nhom": "a_gon",
+      "cau": "What is the defect PPM for DJVN this month?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN"
+      },
+      "nguon": "c6 loi contract test_e624_p_dot14_gon.py:140-143"
+    },
+    {
+      "id": "c6_dungmay_1",
+      "nhom": "a_gon",
+      "cau": "Tháng này máy TMS dừng mấy lần?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS"
+      },
+      "nguon": "c6 dung_may contract test_e624_p_dot14_gon.py:144-147"
+    },
+    {
+      "id": "c6_dungmay_2",
+      "nhom": "a_gon",
+      "cau": "이번 달 TMS 기계가 몇 번 멈췄어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS"
+      },
+      "nguon": "c6 dung_may contract test_e624_p_dot14_gon.py:144-147"
+    },
+    {
+      "id": "e92_q4_goc",
+      "nhom": "b_e92",
+      "cau": "Sao sản lượng tháng này lại là 78082 chiếc?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong"
+      },
+      "nguon": "V16 Q4 test_pr_tool_contracts.py:366: Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up; it is not a challenge under H41.",
+      "lich_su": [
+        {
+          "cau": "Tháng này TMS làm ra bao nhiêu cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "e92_1",
+      "nhom": "b_e92",
+      "cau": "Why is the defect rate 0.37%?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi"
+      },
+      "nguon": "V16 Q4 same meaning as e92_q4_goc",
+      "lich_su": [
+        {
+          "cau": "What is the defect rate for TMS this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "e92_2",
+      "nhom": "b_e92",
+      "cau": "왜 생산량이 78082개예요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong"
+      },
+      "nguon": "V16 Q4 same meaning as e92_q4_goc",
+      "lich_su": [
+        {
+          "cau": "이번 달 TMS 생산량이 몇 개야?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "e92_3",
+      "nhom": "b_e92",
+      "cau": "Vì sao số lần dừng máy hôm qua cao thế?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may"
+      },
+      "nguon": "V16 Q4 same meaning as e92_q4_goc",
+      "lich_su": [
+        {
+          "cau": "Hôm qua máy TMS dừng mấy lần?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "dung_may",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "p1_vi_1",
+      "nhom": "c_p1_p2",
+      "cau": "Ngày 27/8, DJVN lỗi mấy cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_vi_2",
+      "nhom": "c_p1_p2",
+      "cau": "Ngày 3/9, TMS sản xuất được bao nhiêu?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_vi_3",
+      "nhom": "c_p1_p2",
+      "cau": "Ngày 21/10, TMS xuất xưởng mấy chiếc?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_en_1",
+      "nhom": "c_p1_p2",
+      "cau": "On 12 Nov 2026, how many defects did DJVN log?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_en_2",
+      "nhom": "c_p1_p2",
+      "cau": "What did TMS produce on 3 November?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_en_3",
+      "nhom": "c_p1_p2",
+      "cau": "On 27 August, how many stoppages did TMS have?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_ko_1",
+      "nhom": "c_p1_p2",
+      "cau": "11월 3일에 TMS 생산량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_ko_2",
+      "nhom": "c_p1_p2",
+      "cau": "8월 27일에 DJVN 불량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p1_ko_3",
+      "nhom": "c_p1_p2",
+      "cau": "2026년 9월 5일 TMS 기계가 몇 번 멈췄어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS",
+        "thoi_gian_kieu": "ngay_ten"
+      },
+      "nguon": "P1 R3.8 test_e624_p_dot14_gon.py:56-58"
+    },
+    {
+      "id": "p2_vi_1",
+      "nhom": "c_p1_p2",
+      "cau": "Nhìn bảng này, dây nào nên xử lý trước?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "Tháng này mỗi chuyền TMS lỗi mấy cái?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "p2_vi_2",
+      "nhom": "c_p1_p2",
+      "cau": "Theo bảng vừa hiện, chuyền nào làm tốt nhất?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "Tháng này mỗi chuyền DJVN làm ra bao nhiêu?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "p2_vi_3",
+      "nhom": "c_p1_p2",
+      "cau": "Bảng này cho thấy máy nào dừng nhiều nhất, gợi ý giúp tôi nên kiểm tra máy nào trước?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "Hôm nay máy TMS dừng mấy lần?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "dung_may",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "p2_en_1",
+      "nhom": "c_p1_p2",
+      "cau": "Looking at this table, which line looks best?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "How many defects did each DJVN line log this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "p2_en_2",
+      "nhom": "c_p1_p2",
+      "cau": "From the table shown, what do you suggest we fix first?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "How much did each TMS line produce this month?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "p2_en_3",
+      "nhom": "c_p1_p2",
+      "cau": "Which row in the table stands out, in your opinion?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "How many times did DJVN machines stop today?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "dung_may",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "p2_ko_1",
+      "nhom": "c_p1_p2",
+      "cau": "이 표를 보고 어느 라인이 가장 잘했어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "이번 달 DJVN 각 라인 생산량이 몇 개야?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "san_luong",
+          "nha_may": "DJVN"
+        }
+      ]
+    },
+    {
+      "id": "p2_ko_2",
+      "nhom": "c_p1_p2",
+      "cau": "이 표를 보면 어떤 기계를 먼저 점검해야 할까요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "오늘 TMS 기계가 몇 번 멈췄어요?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "dung_may",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "p2_ko_3",
+      "nhom": "c_p1_p2",
+      "cau": "방금 나온 표에서 제일 눈에 띄는 줄이 뭐야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "P2 R2.2 test_e624_p_dot14_gon.py:59-61",
+      "lich_su": [
+        {
+          "cau": "이번 달 TMS 각 라인 불량이 몇 개야?",
+          "loai_cau": "du_lieu",
+          "cong_cu": "loi",
+          "nha_may": "TMS"
+        }
+      ]
+    },
+    {
+      "id": "v_d14_p1_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "DJVN ghi nhận mấy lỗi vào 12/11/2026?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p1_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "5/11, TMS dừng máy tổng cộng mấy phút?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-05",
+        "thoi_gian_den": "2026-11-05"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p1_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "What unit count has TMS posted on 12 Nov 2026?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p1_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "On 3 Nov, DJVN idle time totalled what?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-03",
+        "thoi_gian_den": "2026-11-03",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p1_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "2026년 11월 12일 DJVN에서 불량이 몇 개 나왔어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p1_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "11월 5일에 TMS 생산량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-05",
+        "thoi_gian_den": "2026-11-05"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Ngày 18/11, mỗi chuyền DJVN lỗi mấy cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Nhìn con số vừa hiện, anh gợi ý xem nên xử lý dây nào trước?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Yesterday, each TMS line logged what fault number?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "From that table, what fix order do you suggest, one line after another?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "어제 DJVN 각 라인 불량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_p2_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "그 표를 보고 어느 라인부터 손봐야 할지 의견을 줘.",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "ve_ket_qua"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Ngày 21 của tháng trước, TMS xuất xưởng mấy chiếc?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Tháng trước, TMS xuất xưởng tổng mấy chiếc?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-10-01",
+        "thoi_gian_den": "2026-10-31"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Last month, on the 14th, what unit count has DJVN posted?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "In total last month, DJVN turned out how much?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-10-01",
+        "thoi_gian_den": "2026-10-31"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "지난달 21일에 TMS 생산량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_gt_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "지난달 DJVN 생산량이 몇 개였어요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-10-01",
+        "thoi_gian_den": "2026-10-31"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_ng_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Từ 9 giờ đến 10 giờ ngày 12 tháng 11, máy TMS-022-0001 quét được mấy mã serial?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-022-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_ng_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "From 9 to 10 on 12 November, the serial total off TMS-023-0001 was what?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-023-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d14_ng_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "11월 12일 9시부터 10시까지, 기계 TMS-024-0001 시리얼 개수가 몇 개야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-12",
+        "thoi_gian_den": "2026-11-12",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-024-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot14.yaml"
+    },
+    {
+      "id": "v_d13_r36_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Tháng này bên TMS làm ra hơn tháng rồi bao nhiêu cái?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r36_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Against October, how far did DJVN output move up or down?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r36_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "이번 달 DJVN 생산량, 지난달과 비교한 비율이 어떻게 돼요?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r36_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Hôm kia, mỗi dây chuyền bên DJVN dính mấy lỗi, chỉ cần con số, đừng tính gì.",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "loi",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-17",
+        "thoi_gian_den": "2026-11-17",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r36_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Show me today's halt tally for every line at DJVN, and skip any arithmetic.",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r36_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "오늘 DJVN 각 라인이 만든 개수만 알려줘, 계산하지 말고.",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "chia_theo": [
+          "line"
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r37_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Hôm kia ở DJVN, zentrix dính mấy lỗi?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r37_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Yesterday the vorblax unit at TMS, what defect figure did it record?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r37_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "어제 DJVN 조블락 설비 불량 몇 개야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "hoi_lai"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r39_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Hôm nay, cái máy bên TMS cho ra mấy chiếc rồi?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "hoi_lai",
+        "doi_tuong": [
+          {
+            "nguyen_van": "máy"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r39_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "What serial tally did today's DJVN machine turn out?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "hoi_lai",
+        "doi_tuong": [
+          {
+            "nguyen_van": "machine"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r39_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "오늘 DJVN 설비에서 나온 수량이 얼마야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "hoi_lai",
+        "doi_tuong": [
+          {
+            "nguyen_van": "설비"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Trong tháng này, dây chuyền nào có sản lượng chưa hẳn đứng đầu?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "This month, which DJVN lines fell short of the top output spot?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "TMS 생산량이 가장 높지 않은 라인, 이번 달에는 어디야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "san_luong",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-01",
+        "thoi_gian_den": "2026-11-19",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Trong các máy DJVN, máy nào hôm qua dừng không phải nhiều nhất?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Yesterday, which machines stayed far from the worst at stopping?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_r310_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "어제 DJVN에서 가장 많이 멈추지 않은 기계는 뭐야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dung_may",
+        "nha_may": "DJVN",
+        "thoi_gian_tu": "2026-11-18",
+        "thoi_gian_den": "2026-11-18",
+        "sap_xep.chieu": "tang"
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_vi_1",
+      "nhom": "d_bo_co_san",
+      "cau": "Kể từ khi ca này bắt đầu, TMS-022-0001 đã có mấy serial?",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-022-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_vi_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Liệt kê từng serial vừa đếm ở máy đó ra cho tôi xem.",
+      "ngon_ngu": "vi",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-022-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_en_1",
+      "nhom": "d_bo_co_san",
+      "cau": "TMS-024-0001, since this shift started, has banked how many serials?",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-024-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_en_2",
+      "nhom": "d_bo_co_san",
+      "cau": "Now list each of those serials one by one.",
+      "ngon_ngu": "en",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-024-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_ko_1",
+      "nhom": "d_bo_co_san",
+      "cau": "오늘 TMS-025-0001 기계에서 나온 시리얼이 몇 개야?",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-025-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    },
+    {
+      "id": "v_d13_4206_ko_2",
+      "nhom": "d_bo_co_san",
+      "cau": "그 시리얼들을 하나씩 다 보여줘.",
+      "ngon_ngu": "ko",
+      "ky_vong": {
+        "loai_cau": "du_lieu",
+        "cong_cu": "dem_serial",
+        "nha_may": "TMS",
+        "thoi_gian_tu": "2026-11-19",
+        "thoi_gian_den": "2026-11-19",
+        "doi_tuong": [
+          {
+            "nguyen_van": "TMS-025-0001"
+          }
+        ]
+      },
+      "nguon": "/srv/muse/cau_noi/bien_the/m2_dot13.yaml"
+    }
+  ]
+}
