@@ -1,0 +1,15 @@
+KHOAN-K4-FAKE-PHIEU-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E534 K4, E489 khoanh giao khong cho soat). Mot nhom (E84). KHONG sua file san pham/test, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay). Luu y: goc M2 co the chua du moi vong cua dot 10 — neu bo duoi DAT tren goc ban thi ghi ro, va doc ma cua cac file lien quan de tra loi theo logic.
+BOI CANH: tang 1 cay gop dot 10 (18/11) co 15 bo cung dang '/analyze 200 nhung 0 luot MES / chay sai nhanh': BAI 53 S1, BAI 54/54 tester/v5 tester/v7/v7 chap nhan/v7 luat (doi chung), BAI 55 tester, B66-noi, B102, B102b, E201-1, KHOAN-31B, MUSE-B108, 1B gate F multi-metric. Dong loi dau: test_bai54_v7 'E1 doi chung /analyze khai A: 200, co luot MES ... | (200, None, [])'; test_e201_ask_back_context 'MAIN L1 runs san_luong (200 period)'; test_1b_period_in_args 'A1 one tool run (no ask-back) -> []'.
+GIA THUYET S2: tu GS E525 bo chon None khong con du phong doc cau tho -> nhanh 1B.6 tra llm_busy/llm_unclear. Neu fake LLM cua cac test nay KHONG tra phieu (plan/khung) thi /analyze tra 200 hoi lai / ban -> 0 luot MES.
+CAU HOI (chi 2 bo: test_bai54_v7.py ca E1, test_e201_ask_back_context.py ca MAIN L1; them test_1b_period_in_args A1 neu re):
+1) Fake LLM cua bo do la gi (file:dong: monkeypatch/stub nao, tra gi cho cuoc goi hieu cau/chon cong cu)? No CO tra phieu hop le (tool + args + khung) khong?
+2) Chay bo tren goc ban (python ws, stub groq_keys neu thieu): ca do DAT hay SAI? Neu SAI: /analyze di nhanh nao (in kind/ly do: llm_busy / llm_unclear / hoi lai / khac) — probe in ra, khong sua file.
+3) KET LUAN mot trong hai: (A) fake KHONG tra phieu -> huong E300 fixture: cho fake tra phieu dung dang hien hanh, KHONG doi ky vong dau ra (liet ke file:dong fixture can sua, cung mot helper chung neu 15 bo dung chung); (B) fake CO phieu ma van llm_busy/0 luot MES -> LOI SAN PHAM: chi file:dong noi phieu bi bo + bang chung probe. (B) -> ghi dong dau XONG.txt 'K4-B LOI SAN PHAM' (S2 bao GS ngay).
+4) Lap bang 15 bo: dung chung fake nao (file helper:dong) -> du kien cung (A)/(B) hay khac.
+FILE SO HUU: khong (chi doc). Vong sua sau se xep FILE SO HUU theo bang (4); luu y GS E524: M2 khong cham app.py/tool_selector.py/dinh_tuyen.py.
+KHONG chay tang1/run_all.
+XONG.txt <= 5000 ky tu: tra loi 1-4, ket luan A/B, bang 15 bo, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
