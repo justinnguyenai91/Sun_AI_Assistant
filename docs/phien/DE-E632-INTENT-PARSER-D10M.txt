@@ -1,0 +1,18 @@
+KHOAN-E632-INTENT-PARSER-D10M (M1) — GS E632(1): mang GO-INTENT-PARSER V1+V2 (cua ban, DAT 18/11) vao ung vien d10m. S2 da ap 4 patch len 7b8529f7 (= d10m 511f4739 + e35878f): sach. Guard 18 bo goc = patch, TRU 3 bo test dot 10 viet SAU goc vong cua ban, van mock app.intent_parser -> crash:
+ test_c4_ask_back_e2e.py:319/328/349 (KeyError 'get' o restore :346)
+ test_e312_askback_generic.py:128/135/149 (AttributeError: module 'app.app' has no attribute 'intent_parser')
+ test_e312_semres_app.py:146/154/169 (cung loi)
+Goc 7b8529f7: c4 HONG 3/19 (lech dong ho; goc vong nay da co ghim E624), askback_generic CO LOI 4/31, semres_app DAT 0/14. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M2 (test_hoi_sau_chat.py), M3 (kieu_thoi_gian.py, test_k6_c2_recent_scope, test_rv_32_G1_L2), M4 (hieu_cau.py + test kiem_khung/rv_32_G2/b66). Ban KHONG sua Backend/app/** (app.py da xong o V1). Chi 3 file test tren.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = 7b8529f7 + 4 patch GO-INTENT-PARSER V1+V2 + 7 patch E624 DONG-HO cua ban: c4 da ghim 10:00 -> goc c4 0/19).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Bo mock intent_parser trong 3 file y cach V2 cua ban (5 bo E300 hom 18/11): fake_intent khong con duong vao -> bo; ca nao ky vong phu thuoc fake_intent -> chuyen sang duong that hien co (tool_plan / phieu LLM gia ma file da dung), ky vong NGHIA giu. Doi ky vong -> E300 rieng kem ly do (ghi so GS E554/E632), khong chac -> CAN-S2.
+2. Kiem (cd Backend && <python> tests/<file>.py </dev/null): semres_app 0/14; askback_generic <= 4/31 cung ten SAI nhu goc (liet ke); c4 0/19 (goc da ghim dong ho).
+3. Doi chung giu y het goc: test_go_intent_factory_guard 0/9, test_dinh_tuyen_chung 0, test_1b3_one_turn 0/26, test_1b56_one_brain_busy 0/77, test_b65_4b 0/449, test_kiem_so_chung 0, test_b54s_tester 0, test_b54s_tester2 0, test_scrub_b54s 0, test_truy_vet_chat 1/125, test_bai59_chap_nhan 1/238.
+4. grep 'intent_parser' trong Backend/tests/test_*.py sau sua: chi con test_go_intent_factory_guard (chuoi kiem) va cho chi la chuoi/chu thich — liet ke.
+FILE SO HUU: Backend/tests/test_c4_ask_back_e2e.py, test_e312_askback_generic.py, test_e312_semres_app.py.
+XONG.txt <= 1000: truoc/sau 3 bo, doi chung, grep, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
