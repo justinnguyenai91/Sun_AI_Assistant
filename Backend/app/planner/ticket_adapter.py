@@ -475,7 +475,8 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     phrase, so the turn asks back instead of answering for a period the
     user never stated. A stray value absent from the question, or no
     question at all, is dropped silently like the base. The nested parts are
-    rebuilt structurally: trong_ngay/ca carry ngay as {vi_tri};
+    rebuilt structurally: trong_ngay/ca carry ngay as {vi_tri}, except
+    a trong_ngay with a named day carries ngay as {kieu: ngay_ten};
     tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
     the time engine (_moc_subframe); khoang carries tu/den sub-frames
     parsed from each endpoint's own verbatim by the same engine
@@ -508,7 +509,32 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                 out[field] = flat[field].strip().lower()
                 continue
             out[field] = flat[field]
-    if kieu in ("trong_ngay", "ca") and flat.get("vi_tri"):
+    if kieu == "trong_ngay":
+        # E624-A: a named day inside the day overrides the day position.
+        # The named-date fields are owned by trong_ngay (ontology
+        # nguyen_van_cho_phep), so they reach here instead of the stray
+        # ask-back; the flat copies from _TIME_COPY_FIELDS are consumed
+        # into the nested ngay sub-frame and dropped from the top level.
+        # A named value counts only when the question is given and the
+        # value occurs in it (_la_chuoi_con, as in V2): an invented value,
+        # or no question at all, drops silently like the base and the
+        # frame keeps its day position / today default. The sub-frame
+        # needs its own phrase (nguyen_van): hieu_cau drops a ngay_ten
+        # sub-frame without one, so the first named field stands for it.
+        named = [f for f in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van") if flat.get(f)]
+        for f in named:
+            out.pop(f, None)
+        if named and question:
+            from .hieu_cau import _bo_dau, _chuan, _la_chuoi_con
+            cau = _chuan(question)
+            if all(_la_chuoi_con(flat[f], cau, _bo_dau(cau)) is not None for f in named):
+                ngay = {"kieu": "ngay_ten", "nguyen_van": flat[named[0]]}
+                for f in named:
+                    ngay[f] = flat[f]
+                out["ngay"] = ngay
+        if "ngay" not in out and flat.get("vi_tri"):
+            out["ngay"] = {"vi_tri": flat["vi_tri"]}
+    elif kieu == "ca" and flat.get("vi_tri"):
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
     if kieu == "trong_ngay":
         _hour_marks(out)

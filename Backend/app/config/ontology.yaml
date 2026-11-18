@@ -1695,7 +1695,7 @@ khung:
       bat_dau: [dau_ca, current_shift, dau_ngay_lam_viec, gio]
       ket_thuc: [bay_gio, het_ca, gio]
       ngay: {vi_tri: [nay, truoc]}
-      nguyen_van_cho_phep: [nguyen_van, gio_bat_dau_nguyen_van, gio_ket_thuc_nguyen_van]
+      nguyen_van_cho_phep: [nguyen_van, gio_bat_dau_nguyen_van, gio_ket_thuc_nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
       examples:
         - {text: "sản lượng từ đầu ca tới nay", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca tới nay", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "sản lượng từ đầu ca hôm qua tới cuối ca", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca hôm qua tới cuối ca", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
