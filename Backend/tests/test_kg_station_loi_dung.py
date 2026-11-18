@@ -162,21 +162,24 @@ async def defect_dw_cases():
     try:
         adapter = ApiDataAdapter()
         eff = {"from": "2026-01-05", "to": "2026-01-05"}
-        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua", "endpoint": "/process-defect/search-v2"}
+        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua", "endpoint": "/process-defect/search-v2", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}}  # E312/E300: station comes from the ticket frame, not the question text
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: airleak dung defects_by_station", recs is not None and ("station", ["WS-AIRLEAK-1", "WS-AIRLEAK-2"]) in calls and "range" not in calls, str(calls))
         check("loi kho: tong 8 kem chi tiet tram", recs is not None and sum(x["defectQty"] for x in recs) == 8.0 and {x["workstationCode"] for x in recs} == {"WS-AIRLEAK-1", "WS-AIRLEAK-2"}, str(recs))
         calls.clear()
         plan["raw_query"] = "l\u1ed7i h\u00f4m qua"
+        plan["khung"] = {"doi_tuong": []}
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: khong nhac tram dung defect_range", recs is not None and calls == ["range"] and sum(x["defectQty"] for x in recs) == 99.0, str(calls))
         calls.clear()
         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua"
+        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}
         plan["group_by"] = ["symptom"]
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: nhom symptom -> nhuong duong API (None)", recs is None and calls == [], str(calls))
         plan["group_by"] = ["line"]
         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua"
+        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
         check("loi kho: EOLE goi y -> None khong goi kho", recs is None and calls == [], str(recs))
     finally:
@@ -196,13 +199,15 @@ async def load_dw_cases():
     dw_reader.loss_range = fake_loss
     try:
         svc = get_oee_service()
-        plan = {"filters": {"factoryCode": "TMS"}, "raw_query": "m\u00e1y airleak d\u1eebng bao l\u00e2u h\u00f4m qua"}
+        plan = {"filters": {"factoryCode": "TMS"}, "raw_query": "m\u00e1y airleak d\u1eebng bao l\u00e2u h\u00f4m qua", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: airleak chi 2 may", data is not None and len(data["mc_loss"]) == 2 and sum(x["minutes"] for x in data["mc_loss"]) == 42.0, str(data))
         plan["raw_query"] = "d\u1eebng m\u00e1y h\u00f4m qua"
+        plan["khung"] = {"doi_tuong": []}
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: khong nhac tram giu het", data is not None and len(data["mc_loss"]) == 3 and sum(x["minutes"] for x in data["mc_loss"]) == 141.0, str(data))
         plan["raw_query"] = "m\u00e1y EOLE d\u1eebng bao l\u00e2u"
+        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}
         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
         check("dung kho: EOLE goi y -> None (nhuong API)", data is None, str(data))
     finally:
@@ -216,11 +221,11 @@ async def execute_clarify_cases():
     dw_reader.kg_index = _fake_index
     try:
         adapter = ApiDataAdapter()
-        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua", "endpoint": "/process-defect/search-v2", "locale": "vi"}
+        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua", "endpoint": "/process-defect/search-v2", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
         rows = await adapter.execute(plan)
         check("loi execute: EOLE goi y -> [] khong goi MES", rows == [], str(rows))
         svc = get_oee_service()
-        plan2 = {"filters": {"factoryCode": "TMS", "from": "2026-01-05", "to": "2026-01-05"}, "fixed_params": {"view": "loss_machine"}, "group_by": ["equipment"], "raw_query": "m\u00e1y EOLE d\u1eebng bao l\u00e2u", "locale": "vi"}
+        plan2 = {"filters": {"factoryCode": "TMS", "from": "2026-01-05", "to": "2026-01-05"}, "fixed_params": {"view": "loss_machine"}, "group_by": ["equipment"], "raw_query": "m\u00e1y EOLE d\u1eebng bao l\u00e2u", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
         rows = await svc.execute(plan2)
         check("dung execute: EOLE goi y -> []", rows == [], str(rows))
     finally:

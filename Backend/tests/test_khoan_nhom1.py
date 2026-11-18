@@ -191,31 +191,33 @@ async def _loader(factory):
     return _INDEX
 
 
-def _dm(text, factory="TMS", args=None):
-    return run(dms.chay({"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi"},
-                        index_loader=_loader))
+def _dm(text, factory="TMS", args=None, phrase=None):
+    plan = {"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi"}
+    if phrase is not None:
+        plan["khung"] = {"doi_tuong": [{"nguyen_van": phrase, "loai": "doi_tuong"}]}
+    return run(dms.chay(plan, index_loader=_loader))
 
 
-def _dm_raises(text, factory="TMS"):
+def _dm_raises(text, factory="TMS", phrase=None):
     try:
-        _dm(text, factory)
+        _dm(text, factory, phrase=phrase)
     except dms.DmClarify as e:
         return e
     return None
 
 
-_r = _dm("tram Dong Goi thuoc line nao")
+_r = _dm("tram Dong Goi thuoc line nao", phrase="tram Dong Goi")
 check("DM same-name stations grouped by their lines",
       all(x in _r["chat_text"] for x in ("SA1", "LA01", "SB1", "LB01")) and len(_r["rows"]) == 2, _r["chat_text"])
-_r = _dm("tram Kiem Tra thuoc line nao")
+_r = _dm("tram Kiem Tra thuoc line nao", phrase="tram Kiem Tra")
 check("DM single station -> its line", "SA2" in _r["chat_text"] and "LA01" in _r["chat_text"] and len(_r["rows"]) == 1, _r["chat_text"])
-_r = _dm("line LA01 co nhung tram nao")
+_r = _dm("line LA01 co nhung tram nao", args={"line": "LA01"}, phrase="line LA01")
 check("DM line -> its stations", {x["code"] for x in _r["rows"]} == {"SA1", "SA2"}, _r["rows"])
-_r = _dm("may May Han Mot dat o tram nao")
+_r = _dm("may May Han Mot dat o tram nao", phrase="may May Han Mot")
 check("DM machine -> its station and line", "SA1" in _r["chat_text"] and "LA01" in _r["chat_text"], _r["chat_text"])
 _r = _dm("nhà máy có mấy line")
 check("DM no node -> factory lines", {x["code"] for x in _r["rows"]} == {"LA01", "LB01"}, _r["rows"])
-_e = _dm_raises("tram Tram Khong Co thuoc line nao")
+_e = _dm_raises("tram Tram Khong Co thuoc line nao", phrase="tram Tram Khong Co")
 check("DM unknown named station -> clarify not_found", _e is not None and _e.reason == "node_not_found", _e)
 _e = _dm_raises("tram Dong Goi thuoc line nao", factory="")
 check("DM no factory -> clarify missing_factory", _e is not None and _e.reason == "missing_factory", _e)

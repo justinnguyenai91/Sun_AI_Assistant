@@ -190,33 +190,38 @@ def _install_fake_readers():
 
 def scan_count_cases():
     _install_fake_readers()
-    plan = {"filters": {"factoryCode": "FAC01"}, "args": {"day": "2026-10-22"}, "text": "bao nhiêu số serial đi qua trạm Air leak test 1 hôm nay", "locale": "vi"}
+    plan = {"filters": {"factoryCode": "FAC01"}, "args": {"day": "2026-10-22"}, "text": "bao nhiêu số serial đi qua trạm Air leak test 1 hôm nay", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "trạm Air leak test 1", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
     check("dem_serial station with machine: two sources", out["result"]["source1"]["serials"] == 10 and out["result"]["source2"]["serials"] == 9, str(out["result"]))
     check("dem_serial station with machine: gap -1", out["result"]["gap"] == -1, str(out["result"]))
     plan["text"] = "từ sáng tới giờ line CA01 có bao nhiêu serial đi qua trạm final ?"
     plan["args"] = {"day": "2026-10-22", "line": "CA01"}
+    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm final", "loai": "doi_tuong"}]}
     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
     check("dem_serial station without machine: only source (i)", out["result"]["source1"]["serials"] == 10 and out["result"]["source2"] is None and out["result"]["source2_reason"] == "no_machine", str(out["result"]))
     plan["text"] = "bao nhiêu số serial qua trạm Laser printer hôm nay"
     plan["args"] = {"day": "2026-10-22"}
+    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm Laser printer", "loai": "doi_tuong"}]}
     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
     check("dem_serial grouped Laser: total over 4 stations", out["result"]["source1"]["serials"] == 40, str(out["result"]))
     check("dem_serial grouped Laser: 1 total + 4 detail rows", len(out["rows"]) == 5, str(len(out["rows"])))
     check("dem_serial grouped Laser: detail names each station", "WS-LASER-CA" in out["chat_text"] and "WS-LASER-SA" in out["chat_text"], out["chat_text"])
     plan["text"] = "bao nhiêu số serial đi qua trạm EOLE hôm nay"
+    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm EOLE", "loai": "doi_tuong"}]}
     try:
         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
         check("EOLE asks with a suggestion", False)
     except scs.ScanClarify as e:
         check("EOLE asks with a suggestion", "EOL test machine" in e.text("vi") and "Không có trạm" in e.text("vi"), e.text("vi"))
     plan["text"] = "sản lượng line XYZ99 hôm nay"
+    plan["khung"] = {"doi_tuong": [{"nguyen_van": "line XYZ99", "loai": "doi_tuong"}]}
     try:
         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
         check("XYZ99 reports not in catalogue", False)
     except scs.ScanClarify as e:
         check("XYZ99 reports not in catalogue", "chưa có trong danh mục" in e.text("vi"), e.text("vi"))
     plan["text"] = "bao nhiêu số serial qua trạm washing hôm nay"
+    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm washing", "loai": "doi_tuong"}]}
     try:
         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
         check("washing asks to choose", False)
@@ -277,18 +282,22 @@ def extract_cases():
 
 
 def marker_gate_cases():
-    # T6: resolve_for_plan loads the KG index only when the question
-    # types a station / machine name after a type marker (ontology);
-    # otherwise the loader is never called, so a station-less question
-    # never touches the warehouse for an index it cannot use. A marker
-    # with no word after it ("dung may") types no name either.
+    # T6 (E312/E300): resolve_for_plan loads the KG index only when the
+    # ticket frame names a station / machine (khung.doi_tuong); otherwise
+    # the loader is never called, so a station-less question never touches
+    # the warehouse for an index it cannot use. A ticket with no object
+    # names no station either. (The old text gate - a typed name after a
+    # type marker in the question - is gone: the name comes from the ticket.)
     from app.adapters import station_scope as ss
     calls = []
     def loader(factory):
         calls.append(factory)
         return INDEX
-    def plan_for(text):
-        return {"filters": {"factoryCode": "FAC01"}, "raw_query": text}
+    def plan_for(text, phrase=None):
+        plan = {"filters": {"factoryCode": "FAC01"}, "raw_query": text}
+        if phrase is not None:
+            plan["khung"] = {"doi_tuong": [{"nguyen_van": phrase, "loai": "doi_tuong"}]}
+        return plan
     for text in ("lỗi hôm qua", "dừng line", "có mấy lỗi hôm qua", "dừng máy"):
         calls.clear()
         check("gate: no marker %r -> None, loader 0" % text,
@@ -297,14 +306,14 @@ def marker_gate_cases():
     check("gate: has_type_marker may airleak", kg.has_type_marker("lỗi của máy airleak hôm qua") is True)
     check("gate: has_type_marker may so luong", kg.has_type_marker("có mấy lỗi hôm qua") is False)
     calls.clear()
-    got = run(ss.resolve_for_plan(plan_for("lỗi của máy airleak hôm qua"), index_loader=loader))
-    check("gate: marker + name -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
+    got = run(ss.resolve_for_plan(plan_for("lỗi của máy airleak hôm qua", "máy airleak"), index_loader=loader))
+    check("gate: frame object + name -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
     calls.clear()
-    got = run(ss.resolve_for_plan(plan_for("máy TMS-029-0001 dừng bao lâu"), index_loader=loader))
-    check("gate: marker + code -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
+    got = run(ss.resolve_for_plan(plan_for("máy TMS-029-0001 dừng bao lâu", "TMS-029-0001"), index_loader=loader))
+    check("gate: frame object + code -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
     calls.clear()
-    got = run(ss.resolve_for_plan(plan_for("lỗi của máy EOLE hôm qua"), index_loader=loader))
-    check("gate: marker + near name -> clarify, loader 1", isinstance(got, dict) and got.get("kind") == "clarify" and len(calls) == 1, str(got))
+    got = run(ss.resolve_for_plan(plan_for("lỗi của máy EOLE hôm qua", "máy EOLE"), index_loader=loader))
+    check("gate: frame object + near name -> clarify, loader 1", isinstance(got, dict) and got.get("kind") == "clarify" and len(calls) == 1, str(got))
     calls.clear()
     got = run(ss.resolve_for_plan({"filters": {"factoryCode": "FAC01", "equipment": "TMS-029-0001"}}, index_loader=loader))
     check("gate: plan signal -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
