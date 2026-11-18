@@ -1,0 +1,10 @@
+KHOAN-HF5-C5-PORT-PROD (M1) — VONG SUA V2: CHI DOI TEN (quy tac cung 10). Logic V1 S2 da do. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= goc HF5 ab18344e910c + patch V1 cua ban (0626740) + de nay).
+DOI TEN (ten MOI cua V1 dat tieng Viet): kieu_thoi_gian.py _ket_thuc_gio_co_ban -> ten tieng Anh (vd _bare_hour_end); _ke_buoi_doc_duoc -> (vd _readable_day_part_adjacent); tham so gio_span -> (vd span_hour). Cap nhat moi cho goi + test_hf5_day_part_port.py neu co ten tieng Viet MOI (ten ham/bien/ca test). KHONG doi ten cu da co tren prod, KHONG doi khoa config/du lieu, KHONG doi logic.
+CAN-S2 V1 (ko 'jeonyeok 7si'): S2 quyet GIU HOI LAI (jeonyeok thuoc buoi_khong_doc; HF5 pham vi vi/en — GS E554(1)); test giu nhu V1.
+CHAP NHAN: test_hf5_day_part_port 0/19 va moi guard V1 GIONG HET V1 (chay le, ghi so). S2 grep dong '+'.
+FILE SO HUU: Backend/app/planner/kieu_thoi_gian.py, Backend/tests/test_hf5_day_part_port.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all. XONG.txt <= 1500 ky tu, 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
