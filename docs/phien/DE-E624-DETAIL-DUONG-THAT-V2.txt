@@ -1,0 +1,15 @@
+KHOAN-E624-DETAIL-DUONG-THAT vong 2 (M3) — S2 cham vong 1 DAT (test duong that, tai lap HONG 12/30 tren goc; gay o ticket_adapter._build_args: grep 'detail' = 0). Vong nay SUA cho detail tu PHIEU toi args. UNG VIEN DUNG (nhanh dot 14, prod chua co truong detail trong schema) — khong AP, khong prod. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong 1 + test_e624_detail_real_path.py cua ban (commit caaa42e, S2 da ap vao goc).
+LUAT (E312): chi doc PHIEU, KHONG doc cau, KHONG regex moi. Phieu khong co detail / detail false -> hanh vi Y HET goc.
+VIEC:
+1. ticket_adapter._build_args (~549-640): ticket.get("detail") is True (dung kieu bool, khong nhan "true"/1) VA "detail" nam trong allowed (tool cho phep, vd dem_serial) -> args["detail"] = True. Tool khong cho phep -> bo im (nhu goc). Gon nhu CAN-S2 cua ban (1-3 dong).
+2. ticket_schema.py:205-208 sua comment cho dung duong: adapter -> args legacy -> hieu_cau _KHOA_ARGS -> dem_serial_service. Chi comment, khong doi schema (schema gui LLM khong doi: do sha256 json schema truoc|sau = y het, ghi XONG).
+3. test_e624_detail_real_path.py: 12 ca do -> DAT (khong sua ky vong, chi sua code). Them: detail="true" (chuoi) -> khong vao args; detail=true + tool khong cho phep (san_luong) -> khong vao; luot dau va theo sau ca vi/en/ko.
+DOT BIEN: bo dong them o adapter -> 12 do lai; bo dieu kien 'in allowed' -> ca san_luong do.
+DOI CHUNG giong goc: test_e624_dims_mode_real_path (10/62 do san tren goc nay), test_e312_adapter_dot12 (3 do san), test_one_brain_dem_serial 0/15, test_ticket_schema, test_pr_prompt_build, test_e619_adapter_value_fields, test_e622_onto_mo_ta (neu co tren goc), test_44v2_g3_scan_count. ticket_adapter test HONG ImportError groq_keys san -> stub groq_keys trong ws (KHONG chep tu ws khac) roi chay that, ghi so goc|sau.
+FILE SO HUU: Backend/app/planner/ticket_adapter.py CHI ham _build_args (M4 dang sua _legacy_thoi_gian + tap stray cung file — KHONG cham cac doan do), ticket_schema.py chi comment :205-208, tests/test_e624_detail_real_path.py. KHONG cham hieu_cau.py, tool_selector.py, app.py, ontology.yaml, prompt_spec.yaml.
+Commit day du de patch outbox co du.
+XONG.txt <= 1500: diff tom tat; bang ca goc|sau; sha schema truoc|sau; dot bien; doi chung; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
