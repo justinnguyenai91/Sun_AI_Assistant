@@ -129,6 +129,31 @@ def _pt(plan, cau, rows, src=SRC_TMS, locale="vi", cat=False, chi_du_bao=False, 
         appmod._gio_hien_tai = _REAL_GIO
 
 
+# E300 (GS E312/E574): _phep_tinh_cho_bang reads the spec only from the plan
+# built by the real ticket conversion (ticket_adapter.to_legacy_obj +
+# hieu_cau.kiem_khung); the ticket carries phep_tinh.loai /
+# muc_tieu_nguyen_van from the legacy plan spec. cot / dong have no ticket
+# field, so a ticket plan never carries them.
+import _ticket_plan as _tp_s3  # noqa: E402
+from app.planner import ticket_adapter as _ta_s3  # noqa: E402
+from app.planner.hieu_cau import kiem_khung as _kk_s3  # noqa: E402
+
+
+def _pt_phieu(plan, cau, loai=None):
+    t = _tp_s3.to_ticket(plan)
+    spec = plan.get("phep_tinh") if isinstance(plan, dict) else None
+    spec = spec if isinstance(spec, dict) else {}
+    t["phep_tinh"] = {"loai": loai or spec.get("loai") or "",
+                       "muc_tieu_nguyen_van": str(spec["muc_tieu"]) if spec.get("muc_tieu") is not None else ""}
+    obj = _ta_s3.to_legacy_obj(copy.deepcopy(t))
+    obj["khung"] = _kk_s3(obj, cau, {}) or {}
+    return obj
+
+
+def _ptf(plan, cau, rows, loai=None, **kw):
+    return _pt(_pt_phieu(plan, cau, loai=loai), cau, rows, **kw)
+
+
 def _so(kq, i=0):
     try:
         return kq["ket_qua"][i]["gia_tri"]
@@ -215,8 +240,10 @@ def phan_b():
 def phan_c():
     kq = _pt({"kind": "about_result", "phep_tinh": {"loai": "tong", "cot": "totalActualQty"}}, "tổng", SX)
     check("C1 spec tong -> 1500", _so(kq) == 1500 and not kq.get("khong_tinh_duoc"))
-    kq = _pt({"kind": "about_result", "phep_tinh": {"loai": "tong", "cot": "khongCo"}}, "tổng sản lượng", SX)
-    check("C2 cot khong co -> bo spec, du phong tu khoa 'tong' -> hoi lai cot nao (%r)" % (kq or {}).get("khong_tinh_duoc"),
+    # E300: cot has no ticket field; the ticket carries only loai=tong, and a
+    # tong spec with no column on a multi-column table asks which column.
+    kq = _ptf({"kind": "about_result", "phep_tinh": {"loai": "tong", "cot": "khongCo"}}, "tổng sản lượng", SX)
+    check("C2 phieu loai tong, khong cot -> hoi lai cot nao (%r)" % (kq or {}).get("khong_tinh_duoc"),
           (kq or {}).get("loai") == "tong" and "cột nào" in ((kq or {}).get("khong_tinh_duoc") or ""))
     check("C3 cot khong co + cau khong xin phep -> None",
           _pt({"kind": "about_result", "phep_tinh": {"loai": "tong", "cot": "khongCo"}}, "vì sao thấp", SX) is None)
@@ -246,24 +273,27 @@ def phan_c():
     check("C11 tu khoa 'cuoi ca' tren ky DA DONG -> None (khong hoi du bao)",
           _pt({"kind": "about_result"}, "sản lượng cuối ca hôm qua", SX,
               src=dict(SRC_TMS, **{"from": "2026-09-09", "to": "2026-09-09"})) is None and Lich.goi == [])
-    kq = _pt({"kind": "about_result"}, "đến cuối ca được bao nhiêu", SX, src=dict(SRC_TMS, factory="DJVN"))
-    check("C12 tu khoa + DJVN hom nay -> tu choi co ly do", kq and "TMS" in (kq.get("khong_tinh_duoc") or ""))
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, lich=None)
+    # E300: C12-C20 ride on a ticket carrying phep_tinh.loai=du_bao_cuoi_ca
+    # (the old keyword-only input is no longer read, GS E312).
+    _DB = "du_bao_cuoi_ca"
+    kq = _ptf({"kind": "about_result"}, "đến cuối ca được bao nhiêu", SX, loai=_DB, src=dict(SRC_TMS, factory="DJVN"))
+    check("C12 phieu du bao + DJVN hom nay -> tu choi co ly do", kq and "TMS" in (kq.get("khong_tinh_duoc") or ""))
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, lich=None)
     check("C13 khong lay duoc lich -> ly do 'không có lịch'", kq and "lịch" in (kq.get("khong_tinh_duoc") or ""))
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, lich="rong")
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, lich="rong")
     check("C14 lich rong -> ly do + ghi chu", kq and kq.get("khong_tinh_duoc") and kq.get("ghi_chu"))
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, now=vn(19, 0))
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, now=vn(19, 0))
     check("C15 19:00 VN (sau SHIFT 1) -> ngoai ca", kq and "ngoài ca" in (kq.get("khong_tinh_duoc") or ""))
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, now=vn(10, 15))
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, now=vn(10, 15))
     check("C16 giua gio nghi 10:15 -> van 240 phut da qua (%r)" % _so(kq, 1), _so(kq, 1) == 4125)
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, now=vn(2, 0, ngay=11))
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, now=vn(2, 0, ngay=11))
     check("C17 02:00 VN 11/09 thuoc ngay SX 10/09 -> ky 10/09 dang chay (goi lich 10/09) (%r)" % Lich.goi,
           Lich.goi == [("TMS", NGAY)])
-    kq = _pt({"kind": "about_result"}, "forecast to end of shift", SX, locale="en")
+    kq = _ptf({"kind": "about_result"}, "forecast to end of shift", SX, loai=_DB, locale="en")
     check("C18 EN -> 'forecast'", kq and "forecast" in P.khoi_van_ban(kq, "en"))
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX, cat=True)
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB, cat=True)
     check("C19 bang cat -> khong du bao", kq and kq.get("khong_tinh_duoc") and not kq["ket_qua"])
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", LOI)
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", LOI, loai=_DB)
     check("C20 bang loi (khong cot san luong) -> ly do", kq and kq.get("khong_tinh_duoc"))
     # ---- duong data: chi du bao
     check("C21 duong data + spec tong -> None (chi du bao)",
@@ -281,7 +311,7 @@ def phan_c():
     check("C24 can moi ngay ky da dong -> ly do", kq and kq.get("khong_tinh_duoc"))
     # ---- ghi nguon tang 7
     kiem_so.begin()
-    kq = _pt({"kind": "about_result"}, "dự báo cuối ca", SX)
+    kq = _ptf({"kind": "about_result"}, "dự báo cuối ca", SX, loai=_DB)
     ng = kiem_so.nguon_hien_tai()
     check("C25 so du bao co nguon (tang 7)", 4125.0 in kiem_so.tap_hop_le(ng))
     # ---- dau vao rac
@@ -326,8 +356,26 @@ class PlannerSX(Planner):
 SET_LOG = []
 
 
-def ask2(client, text, plan, sid, saved=None, bang=None, cat=None):
-    Groq.plan = plan
+def _phieu_pt(text, plan):
+    """E300: the selector answer for /analyze cases is a real ticket (the
+    dinh_tuyen _phieu conversion) that also carries the plan phep_tinh spec
+    (loai / muc_tieu), which _ticket_plan.to_ticket does not copy."""
+    t = NS["_phieu"](text, plan)
+    if isinstance(t, dict) and "loai_cau" in t and isinstance(plan, dict) \
+            and plan.get("kind") == "about_result" and not t.get("tham_chieu"):
+        # A follow-up about the table on screen: the model ticket names the
+        # reference explicitly (ticket_adapter docstring, E574).
+        t["tham_chieu"] = "ket_qua_tren_man"
+    if isinstance(t, dict) and "loai_cau" in t and isinstance(plan, dict) \
+            and isinstance(plan.get("phep_tinh"), dict):
+        spec = plan["phep_tinh"]
+        t["phep_tinh"] = {"loai": spec.get("loai") or "",
+                           "muc_tieu_nguyen_van": str(spec["muc_tieu"]) if spec.get("muc_tieu") is not None else ""}
+    return t
+
+
+def ask2(client, text, plan, sid, saved=None, bang=None, cat=None, phieu=False):
+    Groq.plan = _phieu_pt(text, plan) if phieu else plan
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     if bang is not None:
@@ -386,7 +434,7 @@ def phan_d():
               code == 200 and "KẾT QUẢ PHÉP TÍNH" in ct and ("1,500" in ct or "1.500" in ct or "1500" in ct))
         check("D2b khong lo ten cot ky thuat", "totalActualQty" not in ct)
         dbp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "du_bao_cuoi_ca"}}
-        code, b = ask2(client, "hôm nay TMS đến cuối ca được bao nhiêu", dbp, "pt3")
+        code, b = ask2(client, "hôm nay TMS đến cuối ca được bao nhiêu", dbp, "pt3", phieu=True)
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         check("D3 duong data hoi du bao -> phan tich nhan du bao 4125, 1 luot lich (%s %r %r)"
               % (code, _so(kq, 1), Lich.goi),
@@ -398,12 +446,12 @@ def phan_d():
         check("D4b co cat cuoi cung = gia tri that (bang du -> False)",
               FC.store.get("session:pt3:last_result_cat") is False)
         code, b = ask2(client, "hôm nay TMS được bao nhiêu", {"kind": "data", "tool": "san_luong",
-                                                            "args": {"factory": "TMS"}}, "pt4")
+                                                            "args": {"factory": "TMS"}}, "pt4", phieu=True)
         check("D5 khong hoi du bao -> phep_tinh None, <= 1 lich (chi cho moc nhip, B65-3d L2) (%r)" % CAP["analysis"],
               code == 200 and CAP["analysis"] == [None] and len(Lich.goi) <= 1)
         PlannerSX.fac = "DJVN"
         code, b = ask2(client, "hôm nay DJVN đến cuối ca được bao nhiêu",
-                       dict(dbp, args={"factory": "DJVN"}), "pt5")
+                       dict(dbp, args={"factory": "DJVN"}), "pt5", phieu=True)
         PlannerSX.fac = "TMS"
         kq = CAP["analysis"][0] if CAP["analysis"] else None
         check("D6 DJVN -> tu choi du bao co ly do, 0 lich (%s %r %r %r)" % (code, CAP["analysis"], len(Planner.requests), str(b)[:300]),
