@@ -21,28 +21,28 @@ from typing import Any, Dict, Optional, Tuple
 from app.ai.khung_tra_loi import ngon_ngu
 from app.planner.chi_so import so as _so_chung
 
-_NHAN_COT_KO_CACHE = None
+_KOREAN_COLUMN_LABELS_CACHE = None
 
 
-def _nhan_cot_ko():
+def _korean_column_labels():
     """Korean labels for the dem_serial detail columns, from ontology.yaml.
 
-    Reads khung.nhan_cot_ko (ratchet-exempt data), reusing the registry
+    Reads khung.korean_column_labels (ratchet-exempt data), reusing the registry
     singleton when it is already loaded, else reading the file directly
     (same pattern as data_freshness._tu_nha_may_han). A YAML syntax error
     raises; a missing file or key yields an empty mapping, so the caller
     fails loudly on a missing label instead of showing a wrong one.
     """
-    global _NHAN_COT_KO_CACHE
-    if _NHAN_COT_KO_CACHE is not None:
-        return _NHAN_COT_KO_CACHE
+    global _KOREAN_COLUMN_LABELS_CACHE
+    if _KOREAN_COLUMN_LABELS_CACHE is not None:
+        return _KOREAN_COLUMN_LABELS_CACHE
     raw = {}
     try:
         from app.planner import domain_registry as _dr
 
         _reg = getattr(_dr, "_registry_singleton", None)
         if _reg is not None:
-            raw = ((getattr(_reg, "_doc", None) or {}).get("khung") or {}).get("nhan_cot_ko") or {}
+            raw = ((getattr(_reg, "_doc", None) or {}).get("khung") or {}).get("korean_column_labels") or {}
     except Exception:
         raw = {}
     if not isinstance(raw, dict) or not raw.get("serial"):
@@ -52,13 +52,13 @@ def _nhan_cot_ko():
             _p = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
             with open(_p, "r", encoding="utf-8") as _f:
                 _doc = nap_chat(_f) or {}
-                raw = ((_doc.get("khung") or {}).get("nhan_cot_ko") or {})
+                raw = ((_doc.get("khung") or {}).get("korean_column_labels") or {})
         except YamlChatLoi:
             raise
         except Exception:
             raw = {}
     out = {str(k): str(v) for k, v in raw.items() if isinstance(raw, dict) and str(v)}
-    _NHAN_COT_KO_CACHE = out
+    _KOREAN_COLUMN_LABELS_CACHE = out
     return out
 
 # ten cu -> ten chuan. Chi doi khi dong CHUA co ten chuan (khong ghi de). Day la phia DAU VAO (ten cot nguoi dung /
@@ -100,10 +100,10 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "model": ("Model", "Model", "모델"),
     # dem_serial detail listing (KHOAN-LIET-KE-SERIAL-P2-SUA-V1): the six
     # detail columns share these labels; no per-table override exists.
-    "serial": ("Serial", "Serial", _nhan_cot_ko()["serial"]),
-    "scan_time": ("Giờ quét", "Scan time", _nhan_cot_ko()["scan_time"]),
+    "serial": ("Serial", "Serial", _korean_column_labels()["serial"]),
+    "scan_time": ("Giờ quét", "Scan time", _korean_column_labels()["scan_time"]),
     "po": ("PO", "PO", "PO"),
-    "station": ("Trạm", "Station", _nhan_cot_ko()["station"]),
+    "station": ("Trạm", "Station", _korean_column_labels()["station"]),
     "modelCode": ("Mã model", "Model code", "모델 코드"),
     "modelName": ("Tên model", "Model name", "모델명"),
     "process": ("Công đoạn", "Process", "공정"),

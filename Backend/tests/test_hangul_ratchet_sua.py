@@ -36,7 +36,7 @@ def _yaml(rel):
 
 # 1. columns: ko labels come from ontology.yaml, byte-equal to the old literals
 _onto = _yaml("ontology.yaml")
-_ko = (_onto.get("khung") or {}).get("nhan_cot_ko") or {}
+_ko = (_onto.get("khung") or {}).get("korean_column_labels") or {}
 check("columns ko serial from yaml", nhan("serial", "ko") == _ko.get("serial") == "\uC2DC\uB9AC\uC5BC", nhan("serial", "ko"))
 check("columns ko scan_time from yaml", nhan("scan_time", "ko") == _ko.get("scan_time") == "\uC2A4\uCE94 \uC2DC\uAC04", nhan("scan_time", "ko"))
 check("columns ko station from yaml", nhan("station", "ko") == _ko.get("station") == "\uC2A4\uD14C\uC774\uC158", nhan("station", "ko"))
