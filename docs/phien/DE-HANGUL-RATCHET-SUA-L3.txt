@@ -1,0 +1,16 @@
+KHOAN-HANGUL-RATCHET-SUA (M2) — luot 3 (S2 cham luot 2: doi ten DUNG; con 1 SAI moi test_bai56_v5 N9 tu luot 1). 0$. Mot nhom. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP 80dcb2e2 + luot 1 + luot 2 cua ban da ap san + de nay). KHONG lam lai luot 1/2.
+S2 CHAM (.venv, 77 bo guard goc vs luot 1): tap SAI = goc tru 1 SAI moi: test_bai56_v5 N9 columns.py [(104,'Gio quet'),(106,'Tram')]. Dung chan doan cua ban: N9 chi mien phan tu vi cua bo 3 TOAN hang chuoi; luot 1 doi phan tu ko thanh loi goi ham.
+S2 QUYET (CAN-S2 (1) cua ban): KHONG sua test_bai56_v5 (test cu = luat chu SP, ngoai FILE SO HUU), KHONG chap nhan HONG. Sua CAU TRUC trong columns.py:
+ - 3 muc serial/scan_time/station trong _NHAN tro lai bo 3 TOAN hang chuoi (vi, en, va 1 hang cho phan ko KHONG chua Hangul — vd chuoi rong "").
+ - Nhan ko cua 3 cot lay tu _korean_column_labels() o MOT cho dung chung khi dung NHAN (columns.py:280 hoac ham doc nhan), chi cho muc co phan ko rong; thieu khoa yaml -> van nem loi to (KeyError), KHONG hien nhan sai/rong.
+ - Ket qua NHAN[k]["ko"] cua 3 cot byte bang luot 2 (test_hangul_ratchet_sua giu chung minh byte bang nhau). Cac muc khac cua _NHAN khong doi.
+ - Khong them ham doc cau, khong bang moi, khong khoa yaml moi. Ten moi (neu co) 100% tieng Anh.
+GUARD (goc vs patch, chay le tung bo): test_bai56_v5 (N9 phai DUNG, khong them SAI), test_hangul_ratchet_sua, test_columns, test_bai59_chap_nhan (ratchet khong tang), test_liet_ke_serial* neu co, test_pr_prompt_build (van tay khong doi).
+DOT BIEN: (a) dat lai loi goi _korean_column_labels() vao phan tu ko cua _NHAN -> bai56_v5 N9 HONG; (b) bo nhanh dien ko tu yaml -> test_hangul_ratchet_sua HONG (nhan ko rong/sai).
+FILE SO HUU (ca file, E475): Backend/app/columns.py, Backend/tests/test_hangul_ratchet_sua.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 4000 ky tu: file:dong truoc/sau; guard; dot bien; CAN-S2. Nop 1 patch tren goc (chi phan luot 3).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
