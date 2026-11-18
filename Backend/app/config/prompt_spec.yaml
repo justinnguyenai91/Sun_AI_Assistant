@@ -66,7 +66,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds:\n- the message asks for something but its subject, or one specific object it refers to, cannot be identified;\n- it is a bare question with no content to continue from.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic. Only ask back, offering two or three readings, when the earlier turn gives no subject. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns; resolve them from HISTORY first. A missing period is not a reason for `hoi_lai`: leave the time span empty. A month without a year is a complete period. A question naming a period but no object asks about the whole factory. A follow-up for a different tool continues the earlier turn: set `tham_chieu` to `cau_truoc`."
+        text: "`hoi_lai` applies only when one of these holds:\n- the message asks for something but its subject, or one specific object it refers to, cannot be identified;\n- it is a bare question with no content to continue from.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic. Only ask back, offering two or three readings, when the earlier turn gives no subject. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns; resolve them from HISTORY first. A missing period is not a reason for `hoi_lai`: leave the time span empty. A month without a year is complete. A question naming a period but no object asks about the whole factory. A follow-up for a different tool continues the earlier turn: set `tham_chieu` to `cau_truoc`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
@@ -101,7 +101,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.6
         source: "CLAUDE.md luật 5"
-        text: "Fill `phep_tinh` only when the user asks for a calculation, using a `phep_tinh.loai` name. Fill a target number (`phep_tinh.muc_tieu_nguyen_van`) only when the user typed it. When the user refuses a calculation, fill no calculation field."
+        text: "Fill `phep_tinh` only when the user asks for a calculation, using a `phep_tinh.loai` name. Fill the target (`phep_tinh.muc_tieu_nguyen_van`) only when the user typed it. When the user refuses a calculation, fill no calculation field."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
@@ -109,7 +109,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message: copy the period phrase into `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period, not covered by that rule. A specific date (day and month, with or without a year) is `ngay_ten`, with its day, month and year as typed, never `ky_lich`. For example, 'ngay 27/8' is `ngay_ten`."
+        text: "Take time only from the current message: copy the period phrase into `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period. A specific date (day and month, with or without a year) is `ngay_ten`, with its day, month and year as typed, never `ky_lich`. For example, 'ngay 27/8' is `ngay_ten`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"

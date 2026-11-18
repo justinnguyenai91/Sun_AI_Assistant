@@ -8,9 +8,13 @@ P2 (R2.2): a suggestion/remark/proposal about the table on screen is
 D1 R3.4, D3 R3.1, D4 R3.9, D6/D7 R2.10 (safe trim, commit 1);
 D2 R3.8, D9 tools.yaml san_luong, D8 prompt_build.py priority header
 (trim with E300 pin updates, commit 2); D5 R2.11 (commit 3, CAN GS E92).
-Lengths on the full stack (commit 4): system 24084/24100,
-parameters 4015/4027, sentence_kind 3189/3245. Without D5 the system
-total is 24118, over by 18, so D5 is what makes the stack fit.
+Commit 6 trims outside R2.11: R3.8 year-before clause, R2.10 month
+sentence, R3.6 target wording, loi contract PPM, dung_may contract
+stop counts (62 chars saved in total).
+Lengths on the full stack (commit 6): system 24022/24100,
+parameters 3984/4027, sentence_kind 3180/3245. Without D5 the system
+total is 24056, within the ceiling by 44, so the stack fits with
+or without D5.
 
 No Groq / MES / DB. Run:  python tests/test_e624_p_dot14_gon.py
 (from the Backend directory)
@@ -73,7 +77,7 @@ check("sentence_kind within its budget",
 check("no section over budget",
       not any(s["over_budget"] for s in STATS.values()),
       {k: v["chars"] for k, v in STATS.items()})
-check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "4ca4eff39d83",
+check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "c50cd8ce1d17",
       hashlib.sha256(PROMPT.encode()).hexdigest()[:12])
 
 # --- Old ky_lich examples untouched (ontology time examples) -------------
@@ -119,6 +123,28 @@ check("D9 old dem_serial clause gone",
       "dem_serial counts serials and scans by station instead" not in PROMPT)
 check("D9 san_luong contract says 'use dem_serial instead'",
       "use dem_serial instead" in PROMPT)
+
+# --- Commit 6 trims (outside R2.11): new wording in, old wording out ---
+check("C6 R3.8 old 'not covered by that rule' gone",
+      "not covered by that rule" not in PROMPT)
+check("C6 R3.8 keeps 'names its own period.'",
+      "names its own period." in _RULES.get("R3.8", ""))
+check("C6 R2.10 old 'is a complete period' gone",
+      "is a complete period" not in PROMPT)
+check("C6 R2.10 keeps 'A month without a year is complete.'",
+      "A month without a year is complete." in _RULES.get("R2.10", ""))
+check("C6 R3.6 old 'Fill a target number' gone",
+      "Fill a target number" not in PROMPT)
+check("C6 R3.6 keeps 'Fill the target'",
+      "Fill the target (`phep_tinh.muc_tieu_nguyen_van`)" in _RULES.get("R3.6", ""))
+check("C6 loi old 'defect parts per million' gone",
+      "defect parts per million" not in PROMPT)
+check("C6 loi contract says 'defect PPM'",
+      "defect counts, defect rates, defect PPM, scrap quantity" in PROMPT)
+check("C6 dung_may old 'the number of stops' gone",
+      "the number of stops" not in PROMPT)
+check("C6 dung_may contract says 'stop counts'",
+      "downtime hours and stop counts, summed over the period" in PROMPT)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
