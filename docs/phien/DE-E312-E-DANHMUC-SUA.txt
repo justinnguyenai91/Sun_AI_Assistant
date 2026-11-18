@@ -1,0 +1,13 @@
+KHOAN-E312-E-DANHMUC-SUA (M2) — E312 khoanh M2-CON-LAI muc E (thu tu 5). Mot nhom. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/adapters/danh_muc_service.py chay() ~:422: plan KHONG co khung -> _answer_text(index, factory, args, text, lang) doc/tach token cau tho (_code_tokens, _named_node_asked, has_type_marker / extract_typed_name tren text). app.py:5065 luon truyen 'text': user_input; khung chi khi tool_plan co khung. Duong co khung (_chay_theo_khung, E138-R3) da dung truong phieu.
+SUA (E312/E554): GO duong doc cau tho. Plan khong khung -> xu ly nhu khung rong: chi args (parent/list theo hop dong tools.yaml danh_muc) + filters; thieu ten doi tuong ma can -> DmClarify ly do co san (khong them ly do moi neu co ly do dung nghia; khong co -> them DUNG 1, cau vi/en/ko qua co che DmClarify hien co). chay() KHONG doc plan['text'] nua (giu khoa trong dict cho tuong thich, khong dung). Ham chi duong text dung (_answer_text, _code_tokens, _named_node_asked...) -> xoa khi git grep = 0 (ke ca tests; test ghim -> E300).
+BAT BIEN (tieu chi chinh): cung khung/args, text khac / rong -> ket qua giong het. Plan co khung -> ket qua giong het truoc/sau.
+TEST MOI Backend/tests/test_e312_danhmuc_ticket_only.py (fake index_loader, ma/ten lay tu KG fixture san co): co khung (doi_tuong tram/may/line) -> nhu cu; khong khung + args.list=line -> liet ke line; khong khung + khong args -> DmClarify; bat bien text x3.
+E300/E558: test ghim duong text (git grep -ln danh_muc_service Backend/tests) -> commit rieng: plan mang khung.doi_tuong dung dang phieu that (vd bct-SR05-B106 {"loai": "tram", "nguyen_van": "EOLE"}), ky vong giu; phai doi ky vong -> CAN-S2.
+CHAP NHAN (goc vs patch, chay le): test moi; moi test import danh_muc_service; test_pr_prompt_build (van tay khong doi); test_e312_station_from_ticket; test_kg_station_resolver giong het hoac tot hon.
+DOT BIEN: tra lai doc text khi khong khung -> bat bien do.
+FILE SO HUU: danh_muc_service.py, test moi, test E300 lien quan. KHONG app.py (GS E561). XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
