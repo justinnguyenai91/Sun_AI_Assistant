@@ -6441,18 +6441,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # the raw question text (E312). When the exception names the
                 # missing slot (ly_do), record the waiting item with the
                 # existing cho_bo_sung mechanism so the next turn's reply
-                # ticket can merge into the waiting question.
+                # ticket can merge into the waiting question. GS E556: ly_do
+                # is a REASON (kho_loi, token_tu_choi, ...), not a slot, and
+                # cho_bo_sung only ever merges a real slot, so record only
+                # when the reason maps to a slot through the existing
+                # _CLARIFY_MISSING table, and record the MAPPED slot. An
+                # unmapped reason records nothing (a waiting item already
+                # stored is never overwritten with the raw reason) but the
+                # ask-back sentence is still returned.
                 logger.info("[CauLoi] ask-back: %s", e.ly_do)
                 msg = e.cau(locale)
                 kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
-                _thieu_cl = str(getattr(e, "ly_do", "") or "").strip()
-                if _thieu_cl:
+                _slot_cl = _clarify_missing(str(getattr(e, "ly_do", "") or "").strip())
+                if _slot_cl:
                     try:
                         from app.planner import cho_bo_sung as _cho_bs_cl
                         await context_manager.update_context(
                             session_id, {"cho_bo_sung": _cho_bs_cl.ghi(
                                 str(tool_plan.get("tool") or "") if isinstance(tool_plan, dict) else "",
-                                user_input, _thieu_cl)})
+                                user_input, _slot_cl[0])})
                     except _auth_plan.LOI_KHAI_BAO:
                         raise
                     except Exception as _e_cho_cl:

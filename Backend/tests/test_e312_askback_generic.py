@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 '''KHOAN-E312-ASKBACK-APP-SUA-V1 (GS E554/E556): a plain khung_tra_loi.CauLoi raised by an adapter through planner.execute must become an ask-back turn in POST /analyze, not an unhandled error.
-Cases: G generic CauLoi (hand-written vi/en/ko sentences, ly_do "khung_gio") -> HTTP 200, chat_text is the sentence of the turn locale. S1..S5 the five specific classes keep their old branch (if the generic branch came first, S2/S4 would return source "cau_loi"). X1 RuntimeError is NOT turned into an ask-back and records no waiting item. W two turns (GS E556): turn 1 CauLoi naming the missing slot -> waiting item recorded via cho_bo_sung.ghi; turn 2 hand-written ticket only fills that slot (time window, refers to previous question, names no object) -> merged into the waiting question (waiting object filled into the ticket the adapter receives), adapter succeeds, no second ask-back.
+Cases: G generic CauLoi (hand-written vi/en/ko sentences, ly_do "khung_gio") -> HTTP 200, chat_text is the sentence of the turn locale. S1..S5 the five specific classes keep their old branch (if the generic branch came first, S2/S4 would return source "cau_loi"). X1 RuntimeError is NOT turned into an ask-back and records no waiting item. N1/N1b (GS E556 round 2): a CauLoi whose ly_do is a reason that maps to no slot (kho_loi) still asks back but records no waiting item and never overwrites one with the raw reason. N2: a CauLoi whose ly_do maps through the existing _CLARIFY_MISSING table (missing_period) records the MAPPED slot (period), not the raw reason. W two turns (GS E556): turn 1 CauLoi naming the missing slot -> waiting item recorded via cho_bo_sung.ghi; turn 2 hand-written ticket only fills that slot (time window, refers to previous question, names no object) -> merged into the waiting question (waiting object filled into the ticket the adapter receives), adapter succeeds, no second ask-back.
 Adapter stubbed at planner.execute (the seam test_b93b_tester uses); selector scripted with hand-written tickets (_fake_selector). No real LLM / MES / DB.
 Run: python tests/test_e312_askback_generic.py (from Backend).'''
 import os as _os_ga, sys as _sys_ga
@@ -213,6 +213,34 @@ def main():
         code, b = ask(q, sid)
         check("X1 RuntimeError not an ask-back (code=%s)" % code, not (code == 200 and b.get("chat_text") == VI))
         check("X1 no waiting item recorded", not (Ctx.by_sid.get(sid) or {}).get("cho_bo_sung"))
+        sid = "e312-n1"
+        Ctx.by_sid.pop(sid, None)
+        q = "oee tms tháng 9/2026 n1"
+        TICKETS[q] = _ticket()
+        EXEC["exc"] = ktl.CauLoi(VI, EN, "kho_loi", KO)
+        EXEC["calls"] = []
+        code, b = ask(q, sid)
+        check("N1 unmapped reason ask-back 200 + sentence", code == 200 and b.get("chat_text") == VI)
+        check("N1 unmapped reason records no waiting item (%s)" % ((Ctx.by_sid.get(sid) or {}).get("cho_bo_sung"),), not (Ctx.by_sid.get(sid) or {}).get("cho_bo_sung"))
+        sid = "e312-n1b"
+        Ctx.by_sid[sid] = {"cho_bo_sung": {"tool": "oee", "cau_goc": "earlier question", "thieu": "khung_gio", "luc": "2026-11-18T00:00:00+07:00"}}
+        q = "oee tms tháng 9/2026 n1b"
+        TICKETS[q] = _ticket()
+        EXEC["exc"] = ktl.CauLoi(VI, EN, "kho_loi", KO)
+        EXEC["calls"] = []
+        code, b = ask(q, sid)
+        muc = (Ctx.by_sid.get(sid) or {}).get("cho_bo_sung") or {}
+        check("N1b unmapped reason does not overwrite the waiting item with the raw reason (%s)" % (muc,), muc.get("thieu") != "kho_loi")
+        sid = "e312-n2"
+        Ctx.by_sid.pop(sid, None)
+        q = "oee tms tháng 9/2026 n2"
+        TICKETS[q] = _ticket()
+        EXEC["exc"] = ktl.CauLoi(VI, EN, "missing_period", KO)
+        EXEC["calls"] = []
+        code, b = ask(q, sid)
+        check("N2 mapped reason ask-back 200 + sentence", code == 200 and b.get("chat_text") == VI)
+        muc = (Ctx.by_sid.get(sid) or {}).get("cho_bo_sung") or {}
+        check("N2 waiting item records the mapped slot period, not the raw reason (%s)" % (muc,), muc.get("tool") == "oee" and muc.get("thieu") == "period")
         sid = "e312-w"
         Ctx.by_sid.pop(sid, None)
         q1 = "oee tms tháng 9/2026 w1"
