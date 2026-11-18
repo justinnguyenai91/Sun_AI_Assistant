@@ -3,12 +3,14 @@
 follow-up changing tool keeps tham_chieu=cau_truoc, a per-dimension trigger
 fills chia_theo; priority (3) P-TOPN fills sap_xep.so_luong_nguyen_van.
 
-No schema change in this round: dims_mode and phu_dinh are deferred to
-dot 13 (CAN-S2) -- adding either field would break the pinned 17-field
-top-level list in test_ticket_schema S2/S3 and the removed-field checks in
-test_e312_p_dot11_spec, and neither has an ontology mo_ta description yet
-(B4 already red on origin for thoi_gian.chot). The three fields used here
-already exist in the schema.
+DOT13 (KHOAN-PROMPT-GON-DOT13-V1, E300) added dims_mode to the schema
+(enum ["", "add", "replace"], 18 top-level fields) and raised the
+parameters budget 3539 -> 4027; the checks in sections 1 and 4 were
+updated to match. phu_dinh stays a prompt-only rule (no field): the
+removed-field checks in test_e312_p_dot11_spec forbid the field name.
+Neither new item has an ontology mo_ta description yet (B4 already red
+on origin for thoi_gian.chot). The three fields used here already
+exist in the schema.
 
 Wired end to end through kiem_khung via ticket_adapter.to_legacy_obj:
 chia_theo (equipment), tham_chieu (cau_truoc), sap_xep top-N count ("3"
@@ -73,7 +75,7 @@ _schema = build_ticket_schema()
 _props = _schema.get("properties") or {}
 _pt = (_props.get("phep_tinh") or {}).get("properties") or {}
 _ng = (_props.get("nguong") or {}).get("properties") or {}
-check("schema has no dims_mode yet (dot 13; CAN-S2)", "dims_mode" not in _props, list(_props))
+check("schema has dims_mode (KHOAN-PROMPT-GON-DOT13-V1 E300)", (_props.get("dims_mode") or {}).get("enum") == ["", "add", "replace"], _props.get("dims_mode"))
 check("schema phep_tinh still only loai + muc_tieu_nguyen_van",
       list(_pt) == ["loai", "muc_tieu_nguyen_van"], _pt)
 check("schema nguong still only che_do + nguyen_van",
@@ -120,7 +122,7 @@ for _name, _s in _REMOVED.items():
 
 # --- 4. Prompt: budgets kept ----------------------------------------------
 _sections = pb.section_stats()
-check("parameters within 3539", _sections["parameters"]["chars"] <= 3539, _sections["parameters"])
+check("parameters within 4027 (KHOAN-PROMPT-GON-DOT13-V1 E300, supersedes 3539)", _sections["parameters"]["chars"] <= 4027, _sections["parameters"])
 check("sentence_kind within 3245", _sections["sentence_kind"]["chars"] <= 3245, _sections["sentence_kind"])
 check("history_askback still 1027", _sections["history_askback"]["chars"] == 1027, _sections["history_askback"])
 check("spec total within 24100", sum(v["chars"] for v in _sections.values()) <= 24100,
