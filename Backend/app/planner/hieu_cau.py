@@ -1092,16 +1092,21 @@ def _cau_noi_12h(cau: str, cfg: Any) -> bool:
 
 def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
     """Sort direction (tang = low -> high / bottom, giam = high -> low / top): keep the LLM-written direction
-    as-is (GS E567). It is accepted only when it belongs to the category and nguyen_van is a substring of the
-    question; code never re-derives or flips the direction from question keywords."""
+    as-is (GS E567). It is accepted when it belongs to the category, even when nguyen_van is empty: the
+    direction alone decides the order and the span is only the top-N count. When nguyen_van is present but
+    is not a substring of the question, only the span is dropped, never the direction; code never
+    re-derives or flips the direction from question keywords."""
     if not isinstance(v, dict):
         return {}
     c = v.get("chieu")
     c = c.strip().lower() if isinstance(c, str) else ""
-    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
-    if c not in _chuoi_list(danh_muc) or not nv:
+    if c not in _chuoi_list(danh_muc):
         return {}
-    return {"chieu": c, "nguyen_van": nv}
+    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
+    out: Dict[str, str] = {"chieu": c}
+    if nv:
+        out["nguyen_van"] = nv
+    return out
 
 
 def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:

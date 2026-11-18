@@ -117,7 +117,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
-        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to and `sap_xep.nguyen_van` with the negated phrase as typed. For example, a request for the lines that are 'not the highest' asks for the lowest first, so `sap_xep.chieu` is `tang`."
+        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to. For example, a request for the lines that are 'not the highest' asks for the lowest first, so `sap_xep.chieu` is `tang`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 1027

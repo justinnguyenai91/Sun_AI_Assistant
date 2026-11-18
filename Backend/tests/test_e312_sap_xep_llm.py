@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """E312 sap_xep (GS E567): _sap_xep keeps the LLM-written direction as-is.
 
-No Groq / MES / DB. The direction is accepted only when it belongs to the
-category (tang / giam) and nguyen_van is a substring of the question; code
-never re-derives or flips it from question keywords, so a negated direction
+No Groq / MES / DB. The direction is accepted when it belongs to the
+category (tang / giam), even when nguyen_van is empty: the span is only the
+top-N count. When nguyen_van is present but is not a substring of the
+question, only the span is dropped, never the direction; code never
+re-derives or flips it from question keywords, so a negated direction
 phrase ('not low' style) is kept with the direction the LLM wrote for it.
 
 Run:  python tests/test_e312_sap_xep_llm.py   (from the Backend directory)
@@ -76,10 +78,26 @@ check("chieu empty -> {}",
       got("cho xem 5 line co ke hoach khong thap", "", "không thấp") == {})
 check("khung not a dict -> {}",
       hc._sap_xep("giam", ["tang", "giam"], "cho xem 5 line", "cho xem 5 line") == {})
-check("nguyen_van not in question -> {}",
-      got("cho xem 5 line co ke hoach cao", "giam", "không thấp") == {})
-check("nguyen_van None -> {}",
-      got("cho xem 5 line co ke hoach khong thap", "giam", None) == {})
+check("nguyen_van not in question -> keep chieu, drop span",
+      got("cho xem 5 line co ke hoach cao", "giam", "không thấp") == {"chieu": "giam"})
+check("nguyen_van None -> keep chieu",
+      got("cho xem 5 line co ke hoach khong thap", "giam", None) == {"chieu": "giam"})
+
+# Empty top-N span keeps the direction (FIX-V1: a direction without a count).
+check("giam + empty span keeps giam (vi)",
+      got("line nào cao nhất", "giam", "") == {"chieu": "giam"})
+check("tang + empty span keeps tang ('not the highest', en)",
+      got("show the lines that are not the highest", "tang", "") == {"chieu": "tang"})
+
+# A span that is a substring is kept together with the direction.
+check("'top 3' span is a substring -> keep both",
+      got("top 3 line kế hoạch cao nhất", "giam", "top 3")
+      == {"chieu": "giam", "nguyen_van": "top 3"})
+
+# A span that is not a substring drops only the span, never the direction.
+check("span not a substring -> keep chieu, drop span",
+      got("cho xem 5 line sản lượng cao nhất", "giam", "không thấp")
+      == {"chieu": "giam"})
 
 # Invariance: the same khung gives the same result when the question gains
 # a keyword of the opposite direction (old code dropped the direction).
