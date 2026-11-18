@@ -723,7 +723,7 @@ def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
     return gio, end, marked
 
 
-def _ket_thuc_gio_co_ban(t: str, pos: int) -> Optional[int]:
+def _bare_hour_end(t: str, pos: int) -> Optional[int]:
     """End of the bare hour starting at pos: digits, an optional hour unit
     and optional minutes (config don_vi_gio), but no am/pm or day-part
     suffix. The shared reader (_gio_tai_chi_tiet) swallows such a suffix
@@ -760,12 +760,12 @@ def _ket_thuc_gio_co_ban(t: str, pos: int) -> Optional[int]:
     return end
 
 
-def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
+def _readable_day_part_adjacent(t: str, pos: int, span: Any, span_hour: Any) -> bool:
     """True when a day-part word the hour parser CAN read (config
     dau_buoi_truoc_gio / hau_to_gio / hau_to_buoi: exactly the words
     _parse_gio reads) sits right before pos or right after the bare hour,
     but the span does not carry it, AND reading the hour with that word
-    would change its value (gio_span). The span is the model's own record
+    would change its value (span_hour). The span is the model's own record
     of the day part, so a dropped word that changes the hour means the hour
     must not be read as a bare hour: the caller asks back instead of
     guessing AM/PM. A dropped morning word that leaves the value unchanged
@@ -782,7 +782,7 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
     if not words:
         return False
     span_words = {w for w, _s, _e in _cac_khop(_van_ban(span), words)}
-    end = _ket_thuc_gio_co_ban(t, pos)
+    end = _bare_hour_end(t, pos)
     if end is None:
         return False
     core = t[pos:end]
@@ -808,7 +808,7 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
                 continue
         cand = (w + " " + core) if before else (core + " " + w)
         val = _parse_gio(cand)
-        if val is None or val != gio_span:
+        if val is None or val != span_hour:
             return True
     return False
 
@@ -838,7 +838,7 @@ def _gio_khung(span: Any, cum: Any) -> Optional[str]:
         if pos == 0 or not t[pos - 1].isdigit():
             if _gio_tai_chi_tiet(t, pos) == _BUOI_KHONG_DOC:
                 return None
-            if _ke_buoi_doc_duoc(t, pos, span, gio):
+            if _readable_day_part_adjacent(t, pos, span, gio):
                 return None
         i = t.find(s, i + 1)
     return gio
