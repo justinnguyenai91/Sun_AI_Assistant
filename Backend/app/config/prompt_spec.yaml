@@ -66,7 +66,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds:\n- the message asks for something but its subject, or one specific object it refers to, cannot be identified;\n- it is a bare question with no content to continue from.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic. Only ask back, offering two or three readings, when the earlier turn gives no subject. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty; code keeps the table's period or asks back itself. A month without a year is a complete period. A question naming a period but no object asks about the whole factory. A follow-up for a different tool continues the earlier turn: set `tham_chieu` to `cau_truoc`."
+        text: "`hoi_lai` applies only when one of these holds:\n- the message asks for something but its subject, or one specific object it refers to, cannot be identified;\n- it is a bare question with no content to continue from.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic. Only ask back, offering two or three readings, when the earlier turn gives no subject. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns; resolve them from HISTORY first. A missing period is not a reason for `hoi_lai`: leave the time span empty. A month without a year is a complete period. A question naming a period but no object asks about the whole factory. A follow-up for a different tool continues the earlier turn: set `tham_chieu` to `cau_truoc`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
@@ -77,7 +77,7 @@ sections:
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
-        text: "Choose the tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a similar-looking tool: a near tool returns wrong figures."
+        text: "Choose the tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a similar-looking tool."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
         source: "lỗi DJVN bị hiểu là mã model, 04/11; H64; chu SP H62=a"
@@ -89,11 +89,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
-        text: "A follow-up changing one thing keeps the table's tool, factory and filters. Set `tham_chieu` to the earlier turn it continues, and list in `thieu` only what it leaves unidentified."
+        text: "Set `tham_chieu` to the earlier turn it continues, and list in `thieu` only what it leaves unidentified."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.9
         source: "GS E484; GS E496"
-        text: "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: as typed}, so the server can ask which; do not drop it or treat the question as factory-wide."
+        text: "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: as typed}, do not drop it or treat the question as factory-wide."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"
