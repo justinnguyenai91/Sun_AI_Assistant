@@ -1,0 +1,13 @@
+KHOAN-E312-CHI-RA-TOP-E300 (M2) — GS E591(2). Chi test. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= dong M4: M4B + CHI-RA-TOP-XOA). Tren goc nay chi_ra_top.nhan_dien va nhan_dien_chi_so DA XOA (con nhan_dien_tu_phieu, tra_loi, tra_loi_chi_so, ma_doi_tuong_hop_le, doi_tuong_top). 9 bo duoi crash AttributeError.
+FILE SO HUU (S2 giao vong nay, GS E591): Backend/tests/test_b65_2b_l1.py, test_b53b5_cot_computed.py, test_b53b5_tester1.py, test_b53b5_lay_so.py, test_b53b5_tester2.py, test_b53b5_decimal.py, test_b53e1_chi_so_nhat.py, test_b53e1_tester.py, test_b53e234_ngu_canh.py, va run_all.py (chi dong mo ta 9 file). KHONG sua code SP (chi_ra_top.py va moi file Backend/app).
+VIEC: moi cho goi nhan_dien / nhan_dien_chi_so:
+- ca goc chat that / tester (ten *_tester*, bct-, CT, luot, hoac chu thich noi nguon chat that) -> CHUYEN sang duong song: nhan_dien_tu_phieu voi khung that dung qua hieu_cau.kiem_khung (E574) — phieu mang chi_so / sap_xep / so_luong / doi_tuong nhu LLM se dien cho cau do; ky vong GIU nguyen (E583).
+- ca chi kiem noi bo 2 ham da xoa (regex, cum tu, bang tu khoa) -> retire, ghi ly do.
+- ca chuyen duong song ma ky vong cu KHONG dat duoc -> KHONG doi ky vong, ghi CAN-S2 kem dau vet (GS duyet tung ca).
+CHAP NHAN (goc -> patch): 9 bo crash -> chay xong, 0 SAI tren ca giu (SAI con lai chi la ca CAN-S2 liet ke); b53b2*, chi_ra_top, b65_2b_l1_tester, b65_2b_l1b_tester, pr_prompt_build giong goc. git grep 'nhan_dien(\|nhan_dien_chi_so' Backend/tests = 0 (tru chu thich).
+DOT BIEN: lam nhan_dien_tu_phieu bo chi_so -> it nhat 1 ca chuyen duong do.
+XONG.txt <= 2200 ky tu, bang moi file: file | giu-chuyen | retire | CAN-S2 | goc -> patch | nguon ca (chat that / noi bo).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
