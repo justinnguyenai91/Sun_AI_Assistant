@@ -4,7 +4,8 @@
 A. HAM-CHET V1 (GS E516): bang_cu_thieu / chinh_theo_bang_cu removed, no production caller;
    section A called them directly and was removed with them. E4 now routes by ticket
    (route_plan_by_prior_table), covered live in section C.
-B. _dinh_tuyen_du_phong voi co bang_cu_khong_du: rewriter xep "hoi ve bang cu" khong keo lai ve bang cu.
+B. GS E525/E312: raw-text branch removed — _dinh_tuyen_du_phong da xoa; rewrite_meta/bang_cu_khong_du
+   mot minh khong con dinh tuyen (tuyen None khi khong phieu / khong du phong); duong E4 song o phan C.
 C. Through /analyze (fake Groq / planner / Redis, reused from test_dinh_tuyen_chung):
    the ticket carries the fields E4 routes on (GS E509/E510: E4 routes by LLM ticket
    fields only, never the question text). H11.2, H07.2, H08.2, DTH4.4 carry a full
@@ -102,18 +103,24 @@ def _sl_no_tham_chieu():
 # Section A called them directly; the live E4 path is covered by sections B and C.
 
 def phan_b():
-    dp = appmod._dinh_tuyen_du_phong
+    # GS E525/E312: raw-text branch removed — _dinh_tuyen_du_phong is deleted, so
+    # the five contexts that used to pin its bang_cu_khong_du behaviour now pin
+    # the new law: rewrite_meta / the flag alone never routes; dinh_tuyen with
+    # chon=None and no fallback returns tuyen None (no ticket -> no route; at
+    # /analyze level a real about_result ticket is routed by E4, see phan_c).
+    from app.planner import dinh_tuyen as _dt
+    check("B0 fallback removed", not hasattr(appmod, "_dinh_tuyen_du_phong"))
     rm_qa = {"rewritten": "x", "is_followup": True, "kind": "question_about_result"}
-    r = dp("line nào bị lỗi nhiều nhất?", {"rewrite_meta": rm_qa})
-    check("B1 khong co co -> about_result nhu 12273de (%s)" % r, r.get("tuyen") == "about_result")
-    r = dp("line nào bị lỗi nhiều nhất?", {"rewrite_meta": rm_qa, "bang_cu_khong_du": True})
-    check("B2 co bang_cu_khong_du + rewriter qa -> data (%s)" % r, r.get("tuyen") == "data")
-    r = dp("trong bảng vừa rồi model nào cao nhất", {"rewrite_meta": None, "bang_cu_khong_du": True})
-    check("B3 co + 'bang vua roi' -> data (%s)" % r, r.get("tuyen") == "data")
-    r = dp("cảm ơn nhé", {"rewrite_meta": {"kind": "other"}, "needs_rewriter_ok": True, "bang_cu_khong_du": True})
-    check("B4 co khong doi nhanh chat (%s)" % r, r.get("tuyen") == "chat")
-    r = dp("line nào?", {"rewrite_meta": rm_qa, "bang_cu_khong_du": "true"})
-    check("B5 co phai dung True (chuoi khong tinh)", r.get("tuyen") == "about_result")
+    r = _dt.dinh_tuyen("line nào bị lỗi nhiều nhất?", None, {"rewrite_meta": rm_qa})
+    check("B1 khong co co -> tuyen None (%s)" % r, r.get("tuyen") is None)
+    r = _dt.dinh_tuyen("line nào bị lỗi nhiều nhất?", None, {"rewrite_meta": rm_qa, "bang_cu_khong_du": True})
+    check("B2 co bang_cu_khong_du + rewriter qa -> tuyen None (%s)" % r, r.get("tuyen") is None)
+    r = _dt.dinh_tuyen("trong bảng vừa rồi model nào cao nhất", None, {"rewrite_meta": None, "bang_cu_khong_du": True})
+    check("B3 co + 'bang vua roi' -> tuyen None (%s)" % r, r.get("tuyen") is None)
+    r = _dt.dinh_tuyen("cảm ơn nhé", None, {"rewrite_meta": {"kind": "other"}, "needs_rewriter_ok": True, "bang_cu_khong_du": True})
+    check("B4 co khong doi nhanh chat -> tuyen None (%s)" % r, r.get("tuyen") is None)
+    r = _dt.dinh_tuyen("line nào?", None, {"rewrite_meta": rm_qa, "bang_cu_khong_du": "true"})
+    check("B5 co phai dung True (chuoi khong tinh) -> tuyen None", r.get("tuyen") is None)
 
 
 def _intent(b):
