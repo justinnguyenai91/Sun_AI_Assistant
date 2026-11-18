@@ -1687,9 +1687,9 @@ khung:
         - {text: "2024년 3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "2024년 3월", nam_nguyen_van: "2024년", thang_nguyen_van: "3월"}}
         - {text: "sản lượng tháng 9 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "tháng 9", thang_nguyen_van: "tháng 9"}, contrast: "vi"}
         - {text: "9월 생산 실적", frame: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"}, contrast: "ko"}
-        - {text: "vật tư còn lại trong kho vào cuối tháng 3 năm 2025", frame: {kieu: ngay_ten, nguyen_van: "cuối tháng 3 năm 2025", thang_nguyen_van: "tháng 3", nam_nguyen_van: "năm 2025", chot: cuoi}}
-        - {text: "remaining materials in stock at the end of March 2025", frame: {kieu: ngay_ten, nguyen_van: "at the end of March 2025", thang_nguyen_van: "March", nam_nguyen_van: "2025", chot: cuoi}}
-        - {text: "2025년 3월 말 창고에 남아 있는 자재", frame: {kieu: ngay_ten, nguyen_van: "2025년 3월 말", thang_nguyen_van: "3월", nam_nguyen_van: "2025년", chot: cuoi}}
+        - {text: "thành phẩm tồn chốt sổ cuối tháng 8 năm 2024", frame: {kieu: ngay_ten, nguyen_van: "cuối tháng 8 năm 2024", thang_nguyen_van: "tháng 8", nam_nguyen_van: "năm 2024", chot: cuoi}}
+        - {text: "finished goods left at the end of August 2024", frame: {kieu: ngay_ten, nguyen_van: "at the end of August 2024", thang_nguyen_van: "August", nam_nguyen_van: "2024", chot: cuoi}}
+        - {text: "2024년 8월 말 완제품 재고", frame: {kieu: ngay_ten, nguyen_van: "2024년 8월 말", thang_nguyen_van: "8월", nam_nguyen_van: "2024년", chot: cuoi}}
     trong_ngay:
       bat_dau: [dau_ca, current_shift, dau_ngay_lam_viec, gio]
       ket_thuc: [bay_gio, het_ca, gio]
