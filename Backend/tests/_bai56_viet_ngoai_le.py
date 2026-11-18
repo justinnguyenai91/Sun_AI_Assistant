@@ -405,8 +405,6 @@ VIET_NGOAI_LE = {
     ('app/history.py', 'owned_conversation'): (1, 'NO'),
     ('app/history.py', 'post_feedback'): (2, 'NO'),
     ('app/history.py', 'put_profile'): (5, 'NO'),
-    ('app/intent/llm_intent_parser.py', '_build_prompt'): (1, 'PR'),
-    ('app/intent/llm_intent_parser.py', '_rule_based_parse'): (5, 'PR'),
     ('app/locale_detect.py', '<module>'): (1, 'RE'),
     ('app/mes_tunnel.py', 'tom_tat'): (6, 'LOG'),
     ('app/middlewares.py', 'dispatch'): (1, 'NO'),
