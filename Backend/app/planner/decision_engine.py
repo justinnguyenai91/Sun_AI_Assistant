@@ -51,35 +51,21 @@ class DecisionEngine:
         else:
             frame_metrics = [str(m).strip() for m in frame_metrics if str(m).strip()] or None
 
-        inferred_entity = None
-        if metrics:
-            for mid in metrics:
-                ent = registry.metric_entity(mid)
-                if ent:
-                    inferred_entity = ent
-                    break
-
         # -----------------------------
         # Canonicalize entity and action
         # -----------------------------
-        # E312: the entity comes from the plan's own entity field only. The
-        # resolver / selector already settled it (priority words in the
-        # original question included); re-deriving it here from the raw or
-        # rewritten text let the wording override that verdict. The field
-        # can still be wrong (e.g. "date"), so it is canonicalized on its
-        # own text, then accepted verbatim when it is a known entity name
-        # (a canonical name need not match its own synonym pattern:
-        # 'loss_time' has an underscore, its pattern is "loss time"), and
-        # finally the metric inference below remains as the fallback.
-        if semantic_plan.get("entity_locked") and semantic_plan.get("entity"):
-            entity = str(semantic_plan["entity"])
-        else:
-            _se = str(semantic_plan.get("entity") or "").strip()
-            entity = registry.canonical_entity(_se, fallback=None)
-            if not entity and _se in registry.known_entities():
-                entity = _se
-        if not entity:
-            entity = inferred_entity
+        # GS E564: decide has exactly one input path, the schema path.
+        # tool_selector.to_semantic_plan always locks the entity
+        # (entity_locked=True, _from_schema=True), so the entity is the
+        # plan's own field, taken verbatim: the locked branch was the
+        # only one a schema plan could ever reach. The unlocked branch
+        # (canonicalizing the field text, accepting a known entity name,
+        # inferring the entity from the metrics) served only the
+        # resolver fallback, which no longer reaches decide in
+        # production (S2 prod log: 132/132 turns carry an LLM tool plan)
+        # and is removed separately on the planner side. A plan with no
+        # entity field still gets the text-free noop below.
+        entity = str(semantic_plan["entity"]) if semantic_plan.get("entity") else None
 
         # E312: the action comes from the intent field alone, through the
         # existing action mapping. "unknown" is a fallback marker, not an
@@ -97,9 +83,9 @@ class DecisionEngine:
         if action == "report":
             action = "statistic"
 
-        # 1B: a selector plan (_from_schema) carries the LLM verdict (detail -> query, else statistic, group_by from
-        # args).
-        from_selector = bool(semantic_plan.get("_from_schema"))
+        # 1B / GS E564: every plan reaching decide is a selector plan
+        # (_from_schema) carrying the LLM verdict (detail -> query, else
+        # statistic, group_by from args); there is no second path.
 
         # -----------------------------
         # Group-by from semantic params
@@ -132,9 +118,9 @@ class DecisionEngine:
         # 1B: a selector plan asking for a metric that no ungrouped template provides (defect_percent needs the
         # production denominator, which only grouped templates join) is grouped by the unit of its own period, read
         # from the resolved dates, never from the wording.
-        if from_selector and not metrics and frame_metrics and action == "statistic":
+        if not metrics and frame_metrics and action == "statistic":
             metrics = _metrics_beyond_default(entity, action, group_by, frame_metrics)
-        if from_selector and metrics and not group_by and action == "statistic":
+        if metrics and not group_by and action == "statistic":
             group_by = _period_unit_group_by(entity, action, metrics, params)
 
         # -----------------------------
