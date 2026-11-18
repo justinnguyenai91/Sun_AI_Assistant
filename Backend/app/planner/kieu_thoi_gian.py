@@ -1790,7 +1790,7 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
                 return _ket_qua(rg[0], rg[1], "gan_day:%s" % don_vi, "khung")
         raise HoiLai("so_la")
     n = so[0]
-    # KHOAN-E628 (GS E541 Q2, clarified GS E628): the E483 +1 day applies
+    # KHOAN-E628 (GS E541 Q2): the E483 +1 day applies
     # to EVERY counted span reaching this function (so >= 1): a direct
     # gan_day frame IS the counted 'N units past / last N' scope (the
     # ontology examples for gan_day are all counted past spans), and a
@@ -1894,7 +1894,7 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                         return HoiLai("tuong_lai")
                     return _ket_qua(_ngay, _ngay, "ky_lich", "khung")
             if _la_khoang_dem(thoi_gian):
-                # KHOAN-E628 (GS E628): a ky_lich counted span is the same
+                # KHOAN-E628 (GS E541 Q2): a ky_lich counted span is the same
                 # counted scope as a direct gan_day frame; _doi_gan_day
                 # applies the E483 +1 day from the count alone, so no
                 # vi_tri needs to be carried through this bridge.
