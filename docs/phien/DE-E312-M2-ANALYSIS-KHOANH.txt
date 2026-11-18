@@ -1,0 +1,12 @@
+KHOAN-E312-M2-ANALYSIS-KHOANH2 (M2) — KHOANH, CHI DOC, KHONG sua file, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M2-TICHHOP + SUPPLY-INOUT 2 patch).
+VONG TRUOC (V1) DUNG do relay ngung tra ket qua (ha tang, khong phai loi cua ban). Cau (1) DA XONG — S2 kiem: git grep AnalysisService/run_analysis/analysis_service ngoai chinh file = 0 trong app/ va tests/ -> analysis_service.py CHET, xoa duoc (X), khong can tra loi lai (1). Doc TIEN-DO.md / BAO-CAO-M2.md vong V1 neu con.
+CAN TRA LOI (moi y kem file:dong):
+(1) Backend/app/services/analysis_service.py:33,40,70 goi semantic_resolver.resolve (duong regex cu cua M1). Ai goi run_analysis / AnalysisService tren prod (route, app.py dong nao — chi doc)? Con song hay chet? Neu song: thay bang gi da co (tool_plan / phieu LLM)? Test ghim (ten file + so ca, file lan khac ghi lan).
+(2) dem_serial (adapters, ~:1072 theo KHOANH M2 truoc): plan dung bang luat (rule-built) doc cau tho — plan nay sinh o dau, truong phieu nao thay duoc (tools.yaml dem_serial args — git grep), co phieu LLM that nao di qua (git grep Backend/tests/fixtures).
+(3) Con noi nao trong adapters/services doc cau tho de quyet dinh ma KHOANH M2 truoc bo sot (bo qua: log, truyen LLM, ten KG da co truong phieu).
+(4) Xep loai X/P/G + de xuat vong SUA (thu tu, uoc dong, FILE SO HUU; khong app.py/tool_selector.py = M3, planner/semantic_resolver/kieu_thoi_gian = M1, hieu_cau.py/oee_service = M4).
+XONG.txt <= 2500 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
