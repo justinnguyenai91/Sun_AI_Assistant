@@ -1,0 +1,15 @@
+KHOAN-E624-GIO-TRON-SUA (M4) — sua theo do GIO-TRON-DO V1 cua ban (S2 cham DAT): 5 ca gio tron 1 chu so ('from 8 to 10', '8 to 10', 'between 8 and 10', vi 'tu 8 den 10 gio', '8-10h') bi kiem_khung ha khong_ro vi _neo (hieu_cau.py:114-115) bo chuoi < _CUM_TOI_THIEU=2 ky tu. Chon de xuat (1) cua ban: gio 1 chu so neo duoc KHI la token so dung rieng trong cau. Doc '8' tran = 08:00 (_parse_gio da lam; khong co luat buoi trong kho-du-lieu-MES.md — giu hoi lai buoi khong-sang nhu _trong_ngay_lech_buoi). 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi hieu_cau.py + test; khong lan nao khac dang cham hieu_cau.py (M1/M3/M2 vong nay chi test). KHONG cham ticket_adapter.py (GS E627).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc GIO-TRON-DO + commit test cua ban (1dff1ee0).
+VIEC:
+1. Sua NHO NHAT trong hieu_cau.py (_neo hoac cho goi no cho gio): chuoi 1 ky tu SO chi neo khi trong cau co dung token so do (ranh gioi: truoc/sau khong phai chu so/chu cai — vd '8' trong '18', 'CA08', 'line8' KHONG tinh). Chi ap cho gio (gio_*_nguyen_van), KHONG noi long _neo cho truong khac (doi_tuong 1 ky tu van bo).
+2. LOP DAU VAO (khong chi 5 ca): moi gio 0-9 tran; gio 1 chu so xuat hien 2 lan trong cau; so 1 chu so la ma line/may ('line 8 tu 9 den 10'); cau khong co token do (LLM bịa '8') -> van khong_ro; vi/en/ko. Khong chac -> giu hanh vi cu.
+3. tests/test_e624_gio_tron_do.py: 5 ca '# DO (CAN-S2)' doi thanh moc 08:00-10:00; them ca nguoc (bia '8', '18' khong neo '8', ma line).
+4. KHONG regex moi tren cau de doan y (E312) — chi KIEM chuoi phieu co trong cau.
+DOI CHUNG giong goc (chay truoc/sau): test_e624_gio_tron_do, test_thoi_gian_chung*, test_ko_buoi*, test_kiem_khung_thoi_gian_chap_nhan (nen goc 16/2244 — phai giu dung 16, danh sach y het), test_e619_adapter_value_fields neu co, test_e624_ngay_gio_do neu co.
+FILE SO HUU: Backend/app/planner/hieu_cau.py (hoac file _neo that), tests/test_e624_gio_tron_do.py.
+Commit tach: code | test.
+XONG.txt <= 1500: dong sua file:dong; bang 12 ca truoc/sau; ca nguoc; doi chung truoc/sau; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
