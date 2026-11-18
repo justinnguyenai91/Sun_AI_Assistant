@@ -42,6 +42,29 @@ ENV = {
 SAVED = {k: os.environ.get(k) for k in ENV}
 os.environ.update(ENV)
 
+# Cut package has no app/ai/groq_keys.py: stub it in memory (same pattern as
+# Backend/tests/probe_ton_hien_tai.py) so this file can import app. The stub
+# only raises on real LLM use; install() below replaces chat_async/has_keys
+# with fakes before any /analyze call happens.
+import types as _types_mod
+import app.ai as _ai_pkg
+_groq_stub = _types_mod.ModuleType("app.ai.groq_keys")
+
+
+async def _groq_stub_chat_async(*a, **k):
+    raise RuntimeError("b53e234: stub groq_keys, no real LLM")
+
+
+_groq_stub.chat_async = _groq_stub_chat_async
+_groq_stub.has_keys = lambda: False
+_groq_stub.soonest_wait = lambda: 0.0
+_groq_stub.GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+_groq_stub.chat_sync = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("b53e234: stub groq_keys, no real LLM"))
+_groq_stub.status = lambda: {}
+_groq_stub.keys_overview = lambda: []
+sys.modules["app.ai.groq_keys"] = _groq_stub
+_ai_pkg.groq_keys = _groq_stub
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import app as appmod  # noqa: E402
@@ -134,14 +157,26 @@ def phan_b():
           (crt.doi_tuong_top(SP_MAY, [dict(LOSS[0], factoryCode="TMS")]) or {}).get("nha_may") == "TMS")
     # ma la (khoang trang / ky tu la) -> khong nho (se bi chen vao cau nguoi dung)
     check("B9 ma la -> None", crt.doi_tuong_top(SP_MAY, [dict(LOSS[0], equipment="TMS 022; DROP")]) is None)
-    # line (tra_loi san luong) va OEE
-    sp_line = {"kind": "line", "order": "desc", "metric": "san_luong"}
+    # line (tra_loi san luong) va OEE: spec read from the ticket frame by the
+    # product (chi_ra_top.nhan_dien_tu_phieu), not from the raw question.
+    # E138-R5B: frame {chi_so: [actual_production_qty], sap_xep: {chieu: giam}}
+    # with entity production yields exactly the hand spec used before.
+    sp_line = crt.nhan_dien_tu_phieu(
+        {"khung": {"chi_so": ["actual_production_qty"], "sap_xep": {"chieu": "giam"}},
+         "args": {"group_by": ["line"]}}, "production")
+    check("B10 spec from ticket frame == hand spec (%s)" % sp_line,
+          sp_line == {"kind": "line", "order": "desc", "metric": "san_luong"})
     rows_sl = [{"lineCode": "CA01", "totalActualQty": 100}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line san luong cao nhat (%s)" % sp_line,
           crt.doi_tuong_top(sp_line, rows_sl) == {"loai": "line", "ma": "MO01"})
     rows_hoa = [{"lineCode": "CA01", "totalActualQty": 300}, {"lineCode": "MO01", "totalActualQty": 300}]
     check("B10 line hoa -> None", crt.doi_tuong_top(sp_line, rows_hoa) is None)
-    sp_giam = {"kind": "line", "order": "desc", "metric": "giam"}
+    # Same frame rule for the biggest drop: variance_qty maps to metric giam.
+    sp_giam = crt.nhan_dien_tu_phieu(
+        {"khung": {"chi_so": ["variance_qty"], "sap_xep": {"chieu": "giam"}},
+         "args": {"group_by": ["line"]}}, "production")
+    check("B11 spec from ticket frame == hand spec (%s)" % sp_giam,
+          sp_giam == {"kind": "line", "order": "desc", "metric": "giam"})
     rows_g = [{"lineCode": "CA01", "month": "2026-07", "totalActualQty": 100},
               {"lineCode": "CA01", "month": "2026-08", "totalActualQty": 10},
               {"lineCode": "MO01", "month": "2026-07", "totalActualQty": 100},
