@@ -2299,7 +2299,7 @@ def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
     return True
 
 
-def _span_tu_that(span: Any, cau_chuan: str, cau_bo_dau: str) -> bool:
+def _span_is_own_words(span: Any, cau_chuan: str, cau_bo_dau: str) -> bool:
     """True when every word of an hour span is the question's own word:
     each word anchors (word boundary, as _neo does; a bare digit matches
     a digit token, as _khop_tu_gio does), in order. The words need not
@@ -2331,7 +2331,7 @@ def _span_tu_that(span: Any, cau_chuan: str, cau_bo_dau: str) -> bool:
 
 
 
-def _la_khoang_gio(frame: Any) -> bool:
+def _is_hour_range(frame: Any) -> bool:
     """True when the frame states an hour range: kind trong_ngay with
     both ends hour spans (bat_dau and ket_thuc are 'gio'). Read from
     the frame's kind/fields only (state, E312): no sentence read, no
@@ -2357,11 +2357,11 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     a range connector), must ask back instead of vanishing: dropping it
     lets reconcile_with_text read 'today' from the text and answer the
     whole day. Only a known kind (never khong_co, which means no period)
-    that states an hour range (_la_khoang_gio) with an anchored phrase is
+    that states an hour range (_is_hour_range) with an anchored phrase is
     kept, as {"kieu": "khong_ro"} carrying that phrase — and only when
     the rejection is the range's own failure: no invented non-time field
     ('foreign_other'), no invented absolute dates (from/to), and both
-    spans made of the question's own words (_span_tu_that). Any other
+    spans made of the question's own words (_span_is_own_words). Any other
     rejected frame (a calendar period, a named date, a current-state
     frame, a one-ended hour span, a fabricated phrase, an unknown kind)
     still drops, so the deterministic text period can answer for it
@@ -2385,7 +2385,7 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
         return None
     # KHOAN-K6-C1 (GS E541 Q1): only a stated hour range keeps its
     # ask-back; any other rejected frame drops per design section 4.
-    if not _la_khoang_gio(frame):
+    if not _is_hour_range(frame):
         return None
     # KHOAN-K6-C1: invented absolute dates are rejected before any reason
     # is recorded, so the frame itself must carry the drop: a frame with
@@ -2397,9 +2397,9 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     # are real even though the range as one substring never occurs. A
     # span carrying a word that appears nowhere ('zq 14h') is fabricated
     # and drops.
-    if not _span_tu_that(frame.get("gio_bat_dau_nguyen_van"), cau_chuan, cau_bo_dau):
+    if not _span_is_own_words(frame.get("gio_bat_dau_nguyen_van"), cau_chuan, cau_bo_dau):
         return None
-    if not _span_tu_that(frame.get("gio_ket_thuc_nguyen_van"), cau_chuan, cau_bo_dau):
+    if not _span_is_own_words(frame.get("gio_ket_thuc_nguyen_van"), cau_chuan, cau_bo_dau):
         return None
     nv = frame.get("nguyen_van")
     if isinstance(nv, str) and nv.strip():
