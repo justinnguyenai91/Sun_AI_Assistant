@@ -251,16 +251,29 @@ ts._khung_luot.set(None)
 
 # G3 pending answer keeps the asked question's frame
 from app.planner import turn_record as _tr  # noqa: E402
-_ask_fac = [{"question": "san luong hom qua", "answer": {"turn_record": {
-    "question_type": "ask_back", "tool": "san_luong", "asked_back_missing": ["factory"],
-    "period": {"kind": "ky_lich", "frame": {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc"}}}}}]
-_ask_per = [{"question": "san luong TMS", "answer": {"turn_record": {
-    "question_type": "ask_back", "tool": "san_luong", "asked_back_missing": ["period"],
-    "period": {"kind": "ky_lich", "frame": {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc"}}}}}]
+def _real_record(frame, payload):
+    # E624: every record here is written by turn_record.build (the real
+    # writer app.py uses), never hand-written: a real period dict always
+    # carries kind / from / to, and an ask-back record always carries
+    # asked_back_missing.
+    _tr.begin()
+    _tr.note_plan({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}})
+    if frame is not None:
+        _tr.note_frame(frame)
+    return _tr.build(payload) or {}
+
+
+_KY_FRAME = {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc"}
+_rec_fac = _real_record(_KY_FRAME, {"decision": {"mode": "clarify"}, "missing": ["factory"]})
+_ask_fac = [{"question": "san luong hom qua", "answer": {"turn_record": _rec_fac}}]
+# A period ask-back whose payload and plan carry no missing rides the
+# build default: asked_back_missing falls back to ["period"].
+_rec_per = _real_record(_KY_FRAME, {"needs_period": True})
+_ask_per = [{"question": "san luong TMS", "answer": {"turn_record": _rec_per}}]
 check("G3_factory_answer_keeps_frame", (_tr.frame_from_pending(_ask_fac) or {}).get("kieu") == "ky_lich")
 check("G3_period_answer_no_frame", _tr.frame_from_pending(_ask_per) is None)
-check("G3_data_turn_not_pending", _tr.frame_from_pending([{"question": "q", "answer": {"turn_record": {
-    "question_type": "data", "period": {"frame": {"kieu": "ky_lich"}}}}}]) is None)
+_rec_data = _real_record({"kieu": "ky_lich"}, {"planner_result": {"data": [{}], "count": 1}})
+check("G3_data_turn_not_pending", _tr.frame_from_pending([{"question": "q", "answer": {"turn_record": _rec_data}}]) is None)
 check("G3_prompt_rule", "type=ask_back" in ts._ONE_BRAIN_RULES)
 
 # K threshold command: recount vs command is the LLM verdict (khung.lenh_nguong.che_do), one selector call
