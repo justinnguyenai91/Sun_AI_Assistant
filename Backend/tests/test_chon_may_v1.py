@@ -456,8 +456,11 @@ def sc_units():
           and rec["may_ung_vien"][0] == {"ma": "TMS-023-0001", "ten": "Plasma 1A", "tram": ""})
     check("UNIT pending candidates read back from history",
           tr.pending_machine_candidates([{"answer": {"turn_record": rec}}]) == rec["may_ung_vien"])
+    # Real build form (turn_record.build): a khung_gio ask-back records no
+    # candidates -- may_ung_vien is only written when 'may' is asked back.
+    rec_time = tr.build({"missing": ["khung_gio"], "decision": {"mode": "clarify"}, "planner_result": {"data": [], "count": 0}})
     check("UNIT no candidates when the last turn asked for a period",
-          tr.pending_machine_candidates([{"answer": {"turn_record": {"question_type": "ask_back", "asked_back_missing": ["khung_gio"], "may_ung_vien": rec["may_ung_vien"]}}}]) == [])
+          tr.pending_machine_candidates([{"answer": {"turn_record": rec_time}}]) == [])
     # history_block shows the candidates.
     check("UNIT history_block lists the candidates",
           "TMS-023-0001 Plasma 1A" in ts.history_block([{"question": L1_Q, "answer": {"turn_record": rec}}]))
