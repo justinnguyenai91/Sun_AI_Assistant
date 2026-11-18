@@ -225,8 +225,15 @@ check("6 args du -> dem 0 (khong scan nao 07:00-08:00)", r.get("rows") and r["ro
 # 7. doc_khung_gio directly: args only; the 31/12 boundary through args.
 check("7 doc_khung_gio args 31/12 -> (2026-12-31, 19:04, 20:04)",
       D.doc_khung_gio("x", {"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-12-31"}) == (date(2026, 12, 31), "19:04", "20:04"))
+# K7 rewrite: pin the clock to BAY_GIO (2026-10-19 21:00 VN, as Env.run does
+# for cases 1-6) before the no-args call. Unpinned, the real clock decides:
+# at 11:00 VN the 19:04-20:04 window has not arrived yet, so the ask-back
+# reason is hoi_ngay instead of thieu_khung. Pinned past the window, the
+# expectation is thieu_khung again. find stays banned, as before.
 sv_find = time_expressions.find
+_sv_bg7 = gio_vn.bay_gio
 time_expressions.find = _boom
+gio_vn.bay_gio = lambda now=None: BAY_GIO if now is None else _sv_bg7(now)
 try:
     try:
         D.doc_khung_gio(CAU, None)
@@ -237,6 +244,7 @@ try:
         r7 = "find_bi_goi:%s" % type(ex).__name__
 finally:
     time_expressions.find = sv_find
+    gio_vn.bay_gio = _sv_bg7
 check("7 doc_khung_gio khong args + find bi cam -> HoiLai thieu_khung", r7 == "thieu_khung", r7)
 try:
     D.doc_khung_gio("x", {"gio_tu": "20:04", "gio_den": "19:04", "ngay": "2026-10-19"})
