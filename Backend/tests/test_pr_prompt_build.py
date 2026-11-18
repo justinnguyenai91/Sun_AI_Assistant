@@ -116,12 +116,14 @@ check("desc fallback returns after the hook is removed",
 # KHOAN-TRAM-CHUNG-PROMPT-SUA-V1 (GS E484; GS E496): R3.9 added right after
 # R3.4 (bare object-type word rule), so the core carries 28 rule ids with
 # R3.9 between R3.4 and R3.5.
+# KHOAN-E312-SAP-XEP-M4-V1 (GS E567): R3.10 added (negated direction rule),
+# so the core carries 29 rule ids with R3.10 after R3.8. Candidate only.
 CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
-            + ["R3.1", "R3.2", "R3.3", "R3.4", "R3.9", "R3.5", "R3.6", "R3.7", "R3.8"]
+            + ["R3.1", "R3.2", "R3.3", "R3.4", "R3.9", "R3.5", "R3.6", "R3.7", "R3.8", "R3.10"]
             + ["R4.1", "R4.2", "R4.4", "R4.3"])
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 28 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 29 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
 _r39 = [str(r.get("text") or "") for sec in pb.spec_sections() if sec["name"] == "parameters"
         for r in (sec.get("rules") or []) if str(r.get("id")) == "R3.9"]
 check("R3.9 bare object-type rule is in the spec prompt exactly once, with no type example word",
@@ -168,8 +170,11 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # GS E496/E498 (E300): 2979 -> 3204, delta +225, raised ahead of the R3.9
 # bare object-type rule (GS E484; GS E496); the section measures 3204 chars
 # once that rule is added in the following commit.
-check("parameters budget is 3204 (GS E496/E498 (E300), supersedes 2979)",
-      stats["parameters"]["budget_chars"] == 3204, str(stats["parameters"]))
+# KHOAN-E312-SAP-XEP-M4-V1 (GS E567): 3204 -> 3539, delta +335, R3.10
+# negated-direction rule + example; the section measures 3539 chars.
+# The rule is a CANDIDATE for the dot-10 prompt approval, not approved.
+check("parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4-V1 GS E567, supersedes 3204)",
+      stats["parameters"]["budget_chars"] == 3539, str(stats["parameters"]))
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.

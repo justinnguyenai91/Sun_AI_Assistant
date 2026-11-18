@@ -265,9 +265,11 @@ def main():
     # test_pr_prompt_build in E372 (L3-CUNGKY); number only.
     # GS E496/E498 (E300): 2979 -> 3204, same number as test_pr_prompt_build;
     # number only, for the R3.9 bare object-type rule.
+    # KHOAN-E312-SAP-XEP-M4-V1 (GS E567): 3204 -> 3539, same number as
+    # test_pr_prompt_build; number only, for the R3.10 negated-direction rule.
     _par_lint = [s for s in spec_doc["sections"] if s.get("name") == "parameters"][0]
-    check("parameters budget is 3204 (GS E496/E498 (E300), supersedes 2979)",
-          _par_lint.get("budget_chars") == 3204, str(_par_lint.get("budget_chars")))
+    check("parameters budget is 3539 (KHOAN-E312-SAP-XEP-M4-V1 GS E567, supersedes 3204)",
+          _par_lint.get("budget_chars") == 3539, str(_par_lint.get("budget_chars")))
     # Self-tests: each planted violation must be caught (hand-written data).
     fake_q = ["san luong thang nay cua line mot la bao nhieu"]
     e1, _ = lint_prompt(prompt + "\nSan luong thang nay cua line mot la bao nhieu?", spec_doc, fake_q, allowlist)
