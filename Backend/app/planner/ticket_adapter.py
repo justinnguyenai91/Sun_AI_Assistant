@@ -669,6 +669,10 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
     factory = _str(ticket.get("nha_may"))
     if factory and "factory" in allowed:
         args["factory"] = factory
+    # E624: the ticket's detail flag rides the legacy args only when it is
+    # the bool True and the chosen tool allows the detail arg.
+    if ticket.get("detail") is True and "detail" in allowed:
+        args["detail"] = True
     _dm_parent_line = None
     _dm_parent_tram = None
     for item in ticket.get("doi_tuong") or []:

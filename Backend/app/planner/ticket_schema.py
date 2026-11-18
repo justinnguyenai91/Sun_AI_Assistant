@@ -203,8 +203,9 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
         # dims_mode values are prompt-defined (R3.3), not an ontology catalogue.
         "dims_mode": _enum(["", "add", "replace"]),
         # detail is prompt-defined (R2.1, 4206): True when a follow-up after
-        # a serial count asks for the serials themselves. hieu_cau reads it
-        # (v.get("detail")) and dem_serial_service lists the rows.
+        # a serial count asks for the serials themselves. ticket_adapter
+        # copies it into the legacy args, hieu_cau keeps it via _KHOA_ARGS,
+        # and dem_serial_service lists the rows.
         "detail": {"type": "boolean"},
         "sap_xep": _obj({"chieu": _enum(e["sap_xep_chieu"]), "so_luong_nguyen_van": _string()}, required=["chieu", "so_luong_nguyen_van"]),
         "phep_tinh": _obj({"loai": _enum(e["phep_tinh_loai"]), "muc_tieu_nguyen_van": _string()}, required=["loai", "muc_tieu_nguyen_van"]),
