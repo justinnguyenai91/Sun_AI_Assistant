@@ -1,0 +1,14 @@
+KHOAN-E624-PROMPT-DOT14-GON-A (M2) — sau vong do PROMPT-GON-DO cua ban (DAT): dung UNG VIEN 'phuong an A + P1/P2' (chi gon cau D1-D9, KHONG doi vi du, KHONG cham ghim, KHONG cat luat) de GS co ban do that khi trinh chu SP (E623). UNG VIEN DUNG: khong AP, khong prod; GS/chu SP chon A/B/C. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong do cua ban 4c7178b1 + commit DO-PROMPT-GON-DOT14.md cua ban.
+VIEC:
+1. Commit 1 (gon): ap DUNG D1-D9 trong DO-PROMPT-GON-DOT14.md vao prompt_spec.yaml. Moi muc: nghia giu nguyen, khong doi vi du, khong cham chuoi bi ghim (grep test truoc moi muc; muc nao cham ghim -> BO muc do, ghi lai).
+2. Commit 2 (luat): them P1, P2 nguyen van vong PROMPT-DOT14 cua ban (P1 ngay cu the -> ngay_ten; P2 xin goi y tren bang dang hien -> ve_ket_qua). Neu khong con ban du thao -> viet lai dung y (<= 2 cau/luat, khong vi du moi trung kho: grep Backend/tests + bien_the = 0).
+3. Do sau tung commit: system / parameters / sentence_kind (tran 24100 / 4041 / 3245); van tay sha256(build_system_prompt())[:12] goc | commit1 | commit2. Vuot tran o commit 2 -> DUNG, ghi so, KHONG gon them ngoai D1-D9.
+4. tests/test_e624_p_dot14_gon.py: spec co P1, P2 (theo khoa/id, khong khop ca cau dai); 3 do dai <= tran; ca nguoc: luat ky_lich cu con nguyen; moi muc D1-D9: chuoi moi co mat.
+DOI CHUNG giong goc (phai y het): test_pr_prompt_build, test_pr_prompt_lint, test_ticket_schema, test_b16_prompt (12 do san), test_e312_p_dot11_spec, test_e312_p_dot12, test_e312_p_dot13_gon, test_b12_vet_v11 (5 do san), test_hieu_cau_thoi_gian (10 do san), test_e622_onto_mo_ta. Bo nao lech -> E300 commit RIENG neu chi do dai/hash, lech hanh vi -> CAN-S2.
+DOT BIEN: xoa P1 -> test moi do; tra 1 muc D ve cu -> test moi do.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml, tests/test_e624_p_dot14_gon.py (moi), test ghim (chi E300). KHONG cham ontology.yaml, ticket_*, hieu_cau.py, tool_selector.py, app.py.
+XONG.txt <= 1500: bang do dai/van tay 3 cot; muc D bo (neu co); 2 luat nguyen van; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
