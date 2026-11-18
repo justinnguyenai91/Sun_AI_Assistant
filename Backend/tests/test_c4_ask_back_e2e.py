@@ -84,6 +84,14 @@ from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: 
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to a fixed daytime hour so night runs (01:30-05:00 VN)
+# see the same "sang gio" window as daytime runs.
+_REAL_BAY_GIO_C4 = gio_vn.bay_gio
+_REAL_HOM_NAY_C4 = gio_vn.hom_nay
+_FIXED_NOW_C4 = _REAL_BAY_GIO_C4().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_C4 = _FIXED_NOW_C4.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_C4 if now is None else _REAL_BAY_GIO_C4(now)
+gio_vn.hom_nay = lambda: _FIXED_DAY_C4
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import thuc_the  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
