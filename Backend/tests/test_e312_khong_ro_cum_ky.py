@@ -13,6 +13,11 @@ Only the cum phrase _kiem already checked as a sentence substring is
 used, re-anchored with _la_chuoi_con; no new regex, no sentence read
 beyond that check.
 
+V2 (same ticket, GS E610): the real rejected "now" frame — kind
+trong_ngay, bat_dau present but "", ket_thuc "bay_gio", no from/to —
+asks back the same way, under the same inheritance condition. A
+missing bat_dau is not an empty one (K6-C1 bare "hien tai" frame).
+
 Hand-made fake tickets (no fixture copy). Korean is written with unicode
 escapes. Run: PYTHONPATH=Backend python3 Backend/tests/test_e312_khong_ro_cum_ky.py.
 0 LLM / MES / DB.
@@ -156,6 +161,64 @@ expect_drop("DROP hour range with from", "sản lượng từ 8h đến 10h hôm
 expect_drop("DROP bad don_vi no from", "lỗi tháng trước",
              dict(ky("tháng trước"), don_vi="ngay_lam_viec"), "tháng trước",
              khung_truoc=PREV)
+# KHOAN-E312-KHONG-RO-CUM-KY-V2 (GS E610): the real rejected "now"
+# frame — kind trong_ngay, bat_dau present but "", ket_thuc "bay_gio",
+# no from/to — asks back with the checked cum phrase, in each
+# language, when a previous period is in scope. The frame states no
+# hour range (_is_hour_range needs both ends "gio"), so without this
+# branch it drops and the selector inherits the previous period.
+def trong_now(nv):
+    return {"kieu": "trong_ngay", "nguyen_van": nv, "vi_tri": "nay",
+            "bat_dau": "", "ket_thuc": "bay_gio",
+            "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": ""}
+
+expect_unclear("KEEP vi trong_ngay bay gio", "lỗi bây giờ",
+               trong_now("bây giờ"), "bây giờ", "bây giờ", khung_truoc=PREV)
+expect_unclear("KEEP vi trong_ngay hien tai", "lỗi hiện tại",
+               trong_now("hiện tại"), "hiện tại", "hiện tại", khung_truoc=PREV)
+expect_unclear("KEEP en trong_ngay now", "defects now",
+               trong_now("now"), "now", "now", khung_truoc=PREV)
+expect_unclear("KEEP ko trong_ngay now", "\uc9c0\uae08 \ubd88\ub7c9",
+               trong_now("\uc9c0\uae08"), "\uc9c0\uae08", "\uc9c0\uae08",
+               khung_truoc=PREV)
+# Same ask-back through the continuation channel, no previous frame.
+expect_unclear("KEEP vi trong_ngay continuation flag", "lỗi bây giờ",
+               trong_now("bây giờ"), "bây giờ", "bây giờ", tham_chieu=True)
+
+# Reverse cases: the old behaviour stands.
+# Same shape on a fresh turn: nothing to inherit, drop.
+expect_drop("DROP trong_ngay fresh turn", "lỗi bây giờ",
+            trong_now("bây giờ"), "bây giờ")
+# A fabricated cum (not a substring of the sentence) asks nothing.
+expect_drop("DROP trong_ngay cum fabricated", "lỗi bây giờ",
+            trong_now("bây giờ"), "tháng trước", khung_truoc=PREV)
+# The bare "hien tai" frame has NO bat_dau key at all (K6-C1): it is
+# not the empty-start shape, so it still drops even with a previous
+# period in scope.
+expect_drop("DROP trong_ngay bat_dau missing", "vậy thì hiện tại thì sao",
+            {"kieu": "trong_ngay", "nguyen_van": "hiện tại", "vi_tri": "nay",
+             "ket_thuc": "bay_gio"}, "hiện tại", khung_truoc=PREV)
+# Invented absolute dates still drop, even in the new shape.
+expect_drop("DROP trong_ngay with from", "lỗi bây giờ",
+            dict(trong_now("bây giờ"), **FROM_TO), "bây giờ", khung_truoc=PREV)
+# An end at an hour (ket_thuc "gio") is not the "now" shape.
+expect_drop("DROP trong_ngay ket_thuc gio", "lỗi bây giờ",
+            dict(trong_now("bây giờ"), ket_thuc="gio"), "bây giờ",
+            khung_truoc=PREV)
+# A one-ended hour span (bat_dau "gio") is not the empty-start shape.
+expect_drop("DROP trong_ngay one-ended hour span", "sản lượng từ 8h tới giờ",
+            {"kieu": "trong_ngay", "nguyen_van": "từ 8h tới giờ",
+             "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
+             "gio_bat_dau_nguyen_van": "9h", "ket_thuc": "bay_gio"},
+            "từ 8h tới giờ", khung_truoc=PREV)
+# A valid trong_ngay frame (hour start present) is kept with its own
+# kind, not turned into khong_ro.
+expect_keep("KEEP valid trong_ngay one-ended", "sản lượng từ 8 giờ đến giờ",
+            {"kieu": "trong_ngay", "nguyen_van": "từ 8 giờ đến giờ",
+             "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
+             "gio_bat_dau_nguyen_van": "8 giờ", "ket_thuc": "bay_gio"},
+            "trong_ngay", "từ 8 giờ đến giờ", khung_truoc=PREV)
+
 
 print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
