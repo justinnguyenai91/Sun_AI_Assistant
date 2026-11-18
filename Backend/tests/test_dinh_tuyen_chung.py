@@ -733,21 +733,37 @@ def phan_f():
                   code == 200 and Groq.goi == 0 and b.get("chat_text") == "do moi gia")
     finally:
         data_freshness.answer = real_ans
-    check("F5b R0 hoi sau: 'vì sao lỗi line FC01 tháng 9 tăng?' -> luat, khong LLM",
-          (ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9 tăng?", {}) or {}).get("tool") is not None)
-    # B11b2v2(2): may chu / may tinh / Sun loi khong phai hoi sau
+    # E300 (E312/E554): hoi_sau selection is ticket-first. The F5b/F6/F6b/F6c
+    # cases below hand the ticket the LLM would emit for each question to
+    # _rule_tool_params and keep the same business expectations; the raw
+    # text is only the varying input (hoi_sau_plan stays as the
+    # hoi_sau_service chi_so fallback, off this path).
+    def _hs_ticket(items, chi_so):
+        return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {},
+                "khung": {"chi_so": chi_so,
+                          "doi_tuong": [{"loai": k, "nguyen_van": v} for k, v in items]}}
+    check("F5b R0 hoi sau: 'vì sao lỗi line FC01 tháng 9 tăng?' -> phieu, khong LLM",
+          (ts._rule_tool_params(_hs_ticket((("line", "FC01"),), ["defect_count"]),
+                                 "vì sao lỗi line FC01 tháng 9 tăng?", {}) or {}).get("tool") == "hoi_sau")
+    # B11b2v2(2): may chu / may tinh / Sun loi khong phai hoi sau -> the
+    # ticket for those turns names no hoi_sau tool, so this path builds
+    # no hoi_sau plan for them.
     for cau in ("tại sao máy chủ lỗi", "tại sao máy chủ lỗi hôm qua", "vì sao máy tính bị lỗi tháng 9",
                 "tại sao Sun lỗi hôm qua?", "tai sao sun bi loi", "Vì sao SUN báo lỗi hôm nay", "vì sao server down hôm qua"):
-        check("F6 %r -> khong phai hoi sau" % cau, ts.hoi_sau_plan(cau, {}) is None)
-    for cau in ("tại sao máy CA01 dừng nhiều tháng 9", "tai sao dung may chuyen CA01 thang 9",
-                "vì sao Sun báo lỗi line FC01 tháng 9", "vì sao máy chủ lực line FC01 lỗi tháng 9",
-                "tại sao máy lỗi nhiều hôm qua"):
-        check("F6b %r -> van la hoi sau" % cau, ts.hoi_sau_plan(cau, {}) is not None)
+        check("F6 %r -> khong phai hoi sau" % cau,
+              ts._rule_tool_params({"kind": "chat", "args": {}}, cau, {}) is None)
+    for cau, items, chi_so in (("tại sao máy CA01 dừng nhiều tháng 9", (("may", "CA01"),), ["downtime_hours"]),
+                               ("tai sao dung may chuyen CA01 thang 9", (("line", "CA01"),), ["downtime_hours"]),
+                               ("vì sao Sun báo lỗi line FC01 tháng 9", (("line", "FC01"),), ["defect_count"]),
+                               ("vì sao máy chủ lực line FC01 lỗi tháng 9", (("line", "FC01"),), ["defect_count"]),
+                               ("tại sao máy lỗi nhiều hôm qua", (), ["defect_count"])):
+        check("F6b %r -> van la hoi sau" % cau,
+              (ts._rule_tool_params(_hs_ticket(items, chi_so), cau, {}) or {}).get("tool") == "hoi_sau")
     import time as _time
     for xau in ("vì sao lỗi " + "sun bị " * 600 + "x", "tại sao lỗi " + "máy " * 1500 + "chủ",
                 "vì sao dừng " + "máy chủ " * 800, "tại sao lỗi " + "sun " * 1500 + "lỗi" + "​" * 300):
         t0 = _time.process_time()
-        ts.hoi_sau_plan(xau, {})
+        ts._rule_tool_params(_hs_ticket((("line", "FC01"),), ["defect_count"]), xau, {})
         check("F6c ReDoS hoi sau %r... < 1s" % xau[:20], _time.process_time() - t0 < 1.0)
 
     # F7 thieu token MES: chat / about_result khong can MES -> 200; data -> 502 nhu cu

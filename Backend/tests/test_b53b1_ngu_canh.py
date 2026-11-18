@@ -108,13 +108,19 @@ def phan_a():
     # FC01 + "3 ngay" la so luong, khong phai ma thu hai
     a = rec("line FC01 và 3 ngày gần đây", ["line"])
     check("A9 'FC01 va 3 ngay' -> FC01 (%s)" % a.get("line"), a.get("line") == "FC01")
-    # hoi_sau_plan dung chung bo trich ma -> hanh vi cu giu nguyen
-    p = ts.hoi_sau_plan("vì sao lỗi line FC01 và FC02 tháng 9/2026 tăng?", {})
+    # E300 (E312/E554): hoi_sau selection is ticket-first; the same
+    # expectations now run on hand tickets through _rule_tool_params
+    # (the frame names the lines; the text is only the varying input).
+    def _hs_a(items):
+        return {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {},
+                "khung": {"chi_so": ["defect_count"],
+                          "doi_tuong": [{"loai": "line", "nguyen_van": v} for v in items]}}
+    p = ts._rule_tool_params(_hs_a(("FC01", "FC02")), "vì sao lỗi line FC01 và FC02 tháng 9/2026 tăng?", {})
     check("A10 hoi_sau 2 ma -> missing line + 2 lua chon (%s)" % p,
           p and p.get("missing") == ["line"] and p.get("line_options") == ["FC01", "FC02"])
-    p = ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9/2026 tăng?", {})
+    p = ts._rule_tool_params(_hs_a(("FC01",)), "vì sao lỗi line FC01 tháng 9/2026 tăng?", {})
     check("A11 hoi_sau 1 ma -> line FC01", p and p["args"].get("line") == "FC01")
-    p = ts.hoi_sau_plan("vì sao lỗi line 3 tháng 9/2026 tăng?", {})
+    p = ts._rule_tool_params(_hs_a(("3",)), "vì sao lỗi line 3 tháng 9/2026 tăng?", {})
     check("A12 hoi_sau 'line 3' van nhan (ma so thu tu, hanh vi cu)", p and p["args"].get("line") == "3")
     # ke hoach khong phai data / text rong: khong dung
     plan = {"kind": "about_result"}

@@ -185,6 +185,12 @@ p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC
 check("D_E10_aggregate_drops_may", p.get("kind") == "data" and "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "hoi_sau", "args": {"factory": "FAC01"}, "missing": ["line"]}, CTX) or {}
 check("D_hoi_sau_missing_line_dropped", "line" not in (p.get("missing") or []), str(p))
+# E300 (E312/E554): _validate still drops the model's own missing line,
+# but the ticket-first rule path now re-adds it when the ticket names no
+# line (hoi_sau analyses one line), so the ask-back survives selection.
+p = ts._rule_tool_params({"kind": "data", "tool": "hoi_sau", "args": {"factory": "FAC01"},
+                          "khung": {"chi_so": ["defect_count"], "doi_tuong": []}}, "why?", CTX) or {}
+check("D_hoi_sau_rule_path_asks_line", p.get("missing") == ["line"], str(p))
 p = ts._validate({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX) or {}
 check("D_san_luong_missing_may_dropped", "may" not in (p.get("missing") or []), str(p))
 # merge: a rule parser never deletes missing (union, dedup, no KeyError either side)
