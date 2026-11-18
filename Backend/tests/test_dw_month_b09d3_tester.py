@@ -510,7 +510,7 @@ def case_fake():
     # nhom rong / tieng Anh / tieng Han
     for name, p, want_view in (
             ("nhom rong (may)", plan("loss_machine", None, "TMS", "2026-08-01", "2026-08-31"), "m"),
-            ("tieng Anh 'machine downtime'", plan("loss_line", "line", "TMS", "2026-08-01", "2026-08-31",
+            ("tieng Anh 'machine downtime'", plan("loss_machine", "equipment", "TMS", "2026-08-01", "2026-08-31",
                                                   raw="machine downtime August 2026"), "m"),
             ("tieng Han '설비 정지' (khong co tu may) -> dung line", plan("loss_line", "line", "TMS", "2026-08-01",
                                                                      "2026-08-31", raw="8월 설비 정지 시간"), "l")):
