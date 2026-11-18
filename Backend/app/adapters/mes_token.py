@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Token MES cua nguoi hoi: MOT cho duy nhat chon va lam sach token (B10f vong 2).
 
-Truoc day planner (duong schema), semantic_resolver (duong regex), app._mes_user_token va tung adapter moi noi
+Truoc day planner (duong schema), app._mes_user_token va tung adapter moi noi
 tu doc context / tu ghep "Bearer ..." theo cach rieng -> cung mot request ma hai duong mang token khac nhau
 (mesToken="   " + mes_token=that: duong regex mat token), va "Bearer xyz" thanh "Bearer Bearer xyz".
 Moi noi phai di qua day.

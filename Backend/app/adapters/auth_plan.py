@@ -230,7 +230,7 @@ def token_nguoi_hoi() -> Optional[str]:
     BAI 54 v4: NGUON DUY NHAT = nguoi hoi da KHAI (nguoi_hoi(context) / dich_vu(ly_do)). `plan` KHONG con la nguon:
     vong 3 de token chep trong plan["auth"] thang khai bao (khai B ma plan mang A -> A; khai hong ma plan sach -> token
     plan; khai "khong token" ma plan co token -> token plan) = hai duong cho mot su that. Ban chep auth trong plan
-    builder (tool_selector / semantic_resolver / decision_engine / app truy_vet, dem_serial) da bo. BAI 54 v5: bo luon
+    builder (tool_selector / decision_engine / app truy_vet, dem_serial) da bo. BAI 54 v5: bo luon
     tham so `plan` (gia tri da bi bo qua tu v4; giu chu ky chi lam nguoi goi tuong plan con la nguon).
       - CHUA KHAI -> ChuaKhaiNguoiHoi (khong bao gio lui im lang ve token dich vu);
       - khai token hong -> TokenHong (moi luot MES);
