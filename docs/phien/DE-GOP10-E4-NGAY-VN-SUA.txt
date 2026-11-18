@@ -1,0 +1,14 @@
+KHOAN-GOP10-E4-NGAY-VN-SUA (M1) — vong SUA hang A tren cay gop dot 10 (GS E527: M1 ranh -> dat goi). Mot nhom (E84). 0$ (khong doi prompt). Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP 197a1bf4 = cay gop dot 10 + de nay).
+NGUON: KHOANH cua ban KHOAN-GOP10-TANG1-KHOANH-V2 muc G1, S2 xac nhan tren tang 1 .venv cua cay gop: test_b61_hom_nay_vn (6) va test_b64_2_mui_gio (2) HONG 1 ca moi bo, cung 1 dong: Backend/app/planner/tool_selector.py:2542 'day = _date.today().isoformat()' (khoi E4 ky mo, KHOAN-E4-PHIEU-SUA cua M1, commit a8250072). May 113 chay UTC -> 'hom nay' sai ngay tu 00:00-07:00 VN.
+LUAT: B61 — 'hom nay' la ngay VN, lay qua app.dw.gio_vn (tool_selector.py da import gio_vn o dong 30 va dung gio_vn.hom_nay() o ~514). Khong tu lay gio may, khong tu dat mui gio, khong them thu vien.
+SUA: fallback ngay trong khoi E4 dung gio_vn.hom_nay().isoformat() (bo import date cuc bo neu khong con dung). Khong doi logic E4 khac, khong doi ky vong test cu.
+TEST: them vao Backend/tests/test_e4_phieu.py 1 ca (vi/en/ko it nhat 1): today=None, gio may (fake) la ngay UTC hom truoc con gio VN da sang ngay moi, phieu ky = hom nay VN + bang 11 phut -> KHONG lat (table_stale_open_period); doi gio_vn ve cung ngay may -> hanh vi cu giu.
+GUARD (goc vs patch, chay le tung bo): test_b61_hom_nay_vn (HONG 1 -> DAT), test_b64_2_mui_gio (HONG 1 -> DAT), test_e4_phieu, test_b65_4c, test_b65_4d, test_b65_4e, test_dinh_tuyen_chung, test_select_schema, test_pr_prompt_build (van tay khong doi).
+DOT BIEN: tra lai _date.today() -> ca moi + b61 + b64_2 HONG.
+FILE SO HUU (ca file, E475): Backend/app/planner/tool_selector.py, Backend/tests/test_e4_phieu.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 4000 ky tu: file:dong truoc/sau; test moi; guard; dot bien; CAN-S2. Nop 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
