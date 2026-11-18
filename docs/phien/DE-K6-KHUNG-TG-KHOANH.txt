@@ -1,0 +1,34 @@
+KHOAN-K6-KHUNG-TG-KHOANH (M4) — KHOANH 0$, CHI DOC (GS E534 K6: 1 vong khoanh chia cum theo FILE truoc, khong giao sua 20 bo mot luc; E489 khoanh giao khong cho soat). Mot nhom (E84). KHONG sua file san pham/test, khong DO/LLM/MES that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= CAY GOP DOT 10 cac24ef0 — noi 20 bo nay do — + de nay; KHONG phai TICHHOP cua ban). Luu y: viec B4-HISTORY-RONG-SUA cua ban dang cho GS (E524 tool_selector) — giu nguyen BAO-CAO-M4.md, KHONG lam B4 o vong nay.
+BOI CANH: tang 1 cay gop dot 10 (18/11) — 20 bo khung thoi gian moi do sau khi gop cac vong thoi gian cua 4 lan. Danh sach (file test | dong loi dau trong log tang 1):
+tests/test_bo_find_semantic.py | <no detail>
+tests/test_ko_buoi_phieu_sua.py | <no detail>
+tests/test_nam_tuong_doi_doi_moc.py | <no detail>
+tests/test_ngay_tuan.py | <no detail>
+tests/test_thang_nay_nam_truoc_doi_moc.py | <no detail>
+tests/test_kiem_khung_thoi_gian_chap_nhan.py | SAI  B5 ky_lich don_vi ngoai tap: BO thoi_gian -> {'kieu': 'khong_ro', 'nguyen_van': 'tháng trước'}
+tests/test_rv_32_G1_L2.py | <no detail>
+tests/test_rv_32_G2.py | <no detail>
+tests/test_rv_32_G2v2.py | <no detail>
+tests/test_32r_a_v2.py | SAI  v2-2 ontology table covers exactly the tier-2 reasons -> "missing=['nam_tuong_doi_la'] extra=[]"
+tests/test_pr_s2_deterministic.py | <no detail>
+tests/test_1b_open_period_cut.py | SAI D2 sản lượng tuần này theo line -> production ('2026-11-01', '2026-11-04'), want ('2026-11-02', '2
+tests/test_1b_named_period.py | SAI S sản lượng TMS tháng 9/2026 ['kieu', 'nguyen_van'] (None, None)
+tests/test_1b_time_frame_place.py | SAI K10_strict_text_in_ngay {'kieu': 'khong_ro', 'nguyen_van': 'Sáng giờ'}
+tests/test_31a_day_part_unreadable.py | SAI  12h trua, span dropped the word -> ('12:00', '23:30')
+tests/test_b64_5_tuan_ky.py | SAI  (4) resolver 'sản lượng 2025-Q1'
+tests/test_khoan_nhom5.py | SAI V3 kiem_khung drops the continuation today frame (ask-back) {'kind': 'data', 'chu_the': 'san_xuat', 'tool'
+tests/test_khoan_nhom2.py | SAI C3_stated_resolved_data {'kind': 'data', 'tool': 'san_luong', 'entity': 'production', 'args': {'factory': 
+tests/test_e201_future_hour.py | SAI  e2e next year 11:58 keeps old sentence -> Kỳ năm sau chưa tới nên chưa có dữ liệu thực t
+ (5 bo dau cung dong loi tren log: "FAIL no frame + period needed -> hoi_lai {'intent':'statistic','entity':'defect','raw_query':'lỗi tháng 8',...}"; test_rv_32_G1_L2 'bien 31/3 lui 1 thang -> 28/2 -> 2026-03-01..03-31'; test_rv_32_G2/G2v2 'ky_lich + ngay/gio_bat_dau_nguyen_van: BO thoi_gian'; test_pr_s2_deterministic 'T-ky_lich-9 tháng qua want 2026-01-22 got 2026-01-23'.)
+CAU HOI:
+1) Chay tung bo tren goc (python ws, stub groq_keys neu thieu): xac nhan dong loi DAU (co the khac log vi may/ngay chay — ghi ca hai).
+2) Moi bo: ham/file:dong san pham noi lech; commit/vong nao lam lech (git log -L / git log -S tren goc — ten vong KHOAN-*), va vong do co test duyet nao ghim hanh vi MOI khong (E371: hai ky vong duyet mau thuan -> ghi ro, S2 trinh GS).
+3) Phan cum THEO FILE SAN PHAM se phai sua (vd kieu_thoi_gian.py / hieu_cau.py / semantic_resolver.py / doi_moc...): moi cum = danh sach bo + file:dong + loai: (T) loi that do gop (vong sau de vong truoc), (G) ghim cu hanh vi da doi co chu dich (E300 rieng, ghi vong duyet nao doi), (M) moi truong/ngay chay (vd ngay hom nay lam lech tuan).
+4) De xuat thu tu vong sua: moi cum mot vong, FILE SO HUU ca file KHONG chong nhau; ghi cum nao phai cham app.py/tool_selector.py/dinh_tuyen.py (GS E524: M2/M4 khong cham).
+FILE SO HUU: khong (chi doc).
+KHONG chay tang1/run_all.
+XONG.txt <= 5000 ky tu: bang 20 bo (file | dong loi dau | file:dong san pham | vong gay | loai T/G/M | cum), bang cum + thu tu vong, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
