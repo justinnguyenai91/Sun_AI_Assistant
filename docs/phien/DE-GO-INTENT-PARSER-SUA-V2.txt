@@ -1,0 +1,14 @@
+KHOAN-GO-INTENT-PARSER-SUA (M1) — VONG SUA 2 (S2 cham V1: logic app.py DAT, test CHUA). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> = M1-TICHHOP + 3 patch V1 cua ban (A/B/C) + de.
+S2 do .venv goc vs cay V1: test_b54s_tester 0->crash, test_b54s_tester2 0->crash, test_scrub_b54s 0->crash, test_kiem_so_chung 0->crash (AttributeError app.app khong co intent_parser); test_b65_4b D3 ghim cho goi intent parser cu. Cac bo khac giong het. Cay hien tai co 4 bo do -> CHUA AP duoc.
+SUA (E300, commit RIENG, chi file test; S2 cho phep sua 5 file nay theo E558):
+(1) 4 file tren: bo moi fake/mock intent_parser; cho test dieu khien bang PHIEU (tool_plan/khung fake o tool_selector, nhu cac test da quet o patch B). Ky vong GIU NGUYEN. Neu bo fake ma ky vong phai doi (vd E99 'intent.source b65-2' o kiem_so_chung) -> ca do: ghi CAN-S2 kem ly do + de xuat, KHONG tu doi ky vong; ca khac van sua.
+(2) test_b65_4b D3: ghim cho goi parser da xoa -> retire ca D3 (thay bang assert app.py khong con goi intent parser), ghi so ca retire.
+KHONG sua app.py/Backend/app them (logic V1 da DAT). Neu thay bat buoc sua app -> CAN-S2.
+CHAP NHAN (goc vs patch moi, chay le, stub groq_keys): 5 file tren 0 SAI va khong crash (tru ca da ghi CAN-S2); dinh_tuyen_chung, e4_phieu, b65_4c, 1b3_one_turn, pr_prompt_build (van tay khong doi), go_intent_factory_guard, ten_goi_map, 1b56_one_brain_busy, bai59_chap_nhan giong het V1.
+DOT BIEN: tra lai mot dong goi intent parser trong app.py -> test guard + b65_4b thay the do.
+NOP: patch moi chi gom commit test (A/B/C da co trong goc). FILE SO HUU: 5 file test tren. XONG.txt <= 2000 ky tu.
+Sau vong nay S2 giao lai KHOAN-GO-FB-PLANNER (da duyet GS E566(3)).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
