@@ -1,0 +1,19 @@
+KHOAN-E624-DETAIL-DUONG-THAT (M3) — tiep GS E612 (chat that 17/11: sau khi dem 250 serial, nguoi dung xin 'xem chi tiet cac serial' -> Sun noi CHUA ho tro, trong khi dem_serial_service DA co liet ke (bang chi tiet <= 1000)). Vong nay CHI test duong that cho truong phieu 'detail' (schema dot 13, boolean), KHONG sua code. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = ung vien dot 14 (schema dims_mode/detail + mo_ta M1 2b9d7f65) + manh dims_mode M3/M4 + test duong that dims_mode cua M1 (54ff0c06).
+BAI HOC VONG M1 (E624): test cu gan tay khoa vao khung nen xanh, trong khi hieu_cau._kiem_khung lam rot khoa -> duong that gay. Vong nay kiem DUNG chuyen do cho 'detail'.
+VIEC:
+1. Ve duong: phieu LLM (detail: true, tham_chieu cau_truoc, cong cu dem_serial) -> ticket_adapter.to_legacy_obj (detail dat o dau: khung hay args?) -> hieu_cau.kiem_khung (grep 'detail': _KHOA_ARGS ~53, ~510) -> tool_selector -> plan args -> app.py nhanh dem_serial -> dem_serial_service (khoa nao bat liet ke: grep 'liet_ke' / 'detail' / 'list'). Ghi file:dong tung buoc.
+2. File moi tests/test_e624_detail_real_path.py, dung harness duong that co san (mau test_e624_dims_mode_real_path.py cua M1, chat gia, KHONG mang): ca KHAC KHUON tu viet, vi/en/ko >= 1:
+   - luot truoc: dem_serial 1 may + khung gio (ban ghi luot gia), luot sau phieu detail true -> plan toi dem_serial voi khoa liet ke bat (dich vu gia/monkeypatch ghi lai args, KHONG goi MES);
+   - detail false / vang -> Y HET goc (chi dem);
+   - detail true nhung cong cu khac -> khong bat gi moi;
+   - luot dau co detail true + may + khung gio -> ghi hanh vi that ra sao.
+3. Moi ca in: phieu (rut gon) | khung sau kiem_khung (detail) | plan args | dich vu nhan khoa gi.
+NEU duong that GAY: KHONG sua code -> CAN-S2 'file:dong | 1-2 dong can sua' + ca chung minh (nhu M1 vong 1). Neu doan gay nam o hieu_cau._kiem_khung -> ghi ro; M1 dang sua cung ham cho dims_mode.
+DOT BIEN (neu duong DAT): xoa cho mang detail o buoc dau tien tim thay -> ca detail true do.
+DOI CHUNG giong goc: test_e624_dims_mode_real_path (10/62 do san — bang chung M1, khong tinh), test_ticket_schema, test_ticket_adapter, test_e622_serial_pending_wiring (neu co tren goc), test_one_brain_dem_serial, test_pr_prompt_build, test_e312_adapter_dot12 (3 do san).
+FILE SO HUU: chi tests/test_e624_detail_real_path.py (moi). KHONG cham Backend/app/*.
+XONG.txt <= 1500: bang duong file:dong; bang ca; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
