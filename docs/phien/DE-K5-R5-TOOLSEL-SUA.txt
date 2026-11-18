@@ -1,0 +1,12 @@
+KHOAN-K5-BEARER-SUA (M3) — luot 2 (tiep GS E534 K5 / E537, cung huong; CAN-S2 (1) cua ban). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M3-TICHHOP: luot 1 cua ban DA AP + de nay).
+SUA: Backend/app/planner/tool_selector.py ~:3593 _line_bare_code(token) — doi ten tham so token -> word (tu trong cau, khong phai token xac thuc), moi cho dung + comment trong ham; chi doi ten, khong doi logic; kiem moi cho goi (positional/keyword) van dung. Neu test_bai54_v5 R5 con liet ke diem nao khac CUNG MAU trong tool_selector.py -> sua cung vong, ghi tung diem; diem ngoai tool_selector.py -> CAN-S2.
+TEST: test_bai54_v5 R5 het do (goc 7/122 -> ghi so). Khong them test moi.
+GUARD (goc vs patch, chay le, ghi so): test_bai54_v5, test_bai54_v5_tester, test_bai54_quet_dong (0/1670 giu), test_dinh_tuyen_chung, test_b65_4b, test_pr_prompt_build (van tay khong doi), test_select_schema, test_ko_ma_latin_resolve.
+DOT BIEN: tra ten token -> R5 do lai.
+FILE SO HUU (ca file, E475): Backend/app/planner/tool_selector.py. KHONG cham app.py, test_bai54_*. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2000 ky tu: file:dong truoc/sau; guard; dot bien; CAN-S2. Nop patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
