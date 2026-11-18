@@ -227,6 +227,7 @@ UNIT = [
     ("OEE B08e1: ca phá của tester", ["tests/test_oee_b08e1_pha.py"], ""),
     ("OEE B08e1: ca phá _fetch_all vòng 2", ["tests/test_oee_b08e1_pha2.py"], ""),
     ("OEE B08e1: ca phá vòng 3 (vỏ trang qua execute, body lạ mới)", ["tests/test_oee_b08e1_pha3.py"], ""),
+    ("E312 planner OEE budget: plan field (not raw wording) picks 180/90, env wins", ["tests/test_e312_planner_oee_budget.py"], ""),
     ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
     ("MUSE-C20 (B08e4): phan_trang — totalPages/MES_MAX_PAGES lạ không văng, trang đầy không rõ tổng ghi chú", ["tests/test_phan_trang_muse.py"], ""),
     ("MUSE-C21: wh/supply _fetch qua phan_trang (Muse)", ["tests/test_phan_trang_kho_muse.py"], ""),
