@@ -308,8 +308,12 @@ def main():
     reg = get_registry()
     for q in ("NXT tháng 8/2026", "nxt tháng 8/2026", "nhập xuất kho tháng 8/2026", "xuất nhập kho tháng 8/2026",
               "nhập xuất tồn kho tháng 8/2026"):
-        d = DecisionEngine().decide({"raw_query": q, "params": {"from": "2026-08-01", "to": "2026-08-31",
-                                                                "factoryCode": "TMS"}})
+        # E300 (KHOAN-E312-DE-ENGINE): the entity rides on the plan's entity
+        # field (E312/E554); decide no longer derives it from raw_query.
+        # The expectation (inventory -> view=stock) is unchanged.
+        d = DecisionEngine().decide({"raw_query": q, "intent": "statistic", "entity": "inventory",
+                                     "params": {"from": "2026-08-01", "to": "2026-08-31",
+                                                "factoryCode": "TMS"}})
         check("(R) B09c2b3 ontology %r -> inventory, view=stock (%s %s)" % (q, d.get("entity"), d.get("fixed_params")),
               reg.priority_entity(q) == "inventory" and d.get("entity") == "inventory"
               and (d.get("fixed_params") or {}).get("view") == "stock")

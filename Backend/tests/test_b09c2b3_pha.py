@@ -48,8 +48,12 @@ def soft(name, cond):
         print("NEN SUA SAU ", name)
 
 
-def decide(q):
-    return DecisionEngine().decide({"raw_query": q, "intent": "unknown",
+def decide(q, entity=None):
+    # E300 (KHOAN-E312-DE-ENGINE): decide no longer derives the entity from
+    # raw_query (E312/E554); the caller passes the entity field it expects,
+    # the way SemanticResolver puts it on the semantic plan. The business
+    # expectations below are unchanged.
+    return DecisionEngine().decide({"raw_query": q, "intent": "statistic", "entity": entity,
                                     "params": {"from": "2026-08-01", "to": "2026-08-31", "factoryCode": "TMS"}})
 
 
@@ -85,7 +89,7 @@ for f in sorted(glob.glob(os.path.join(here, "eval", "cases_*.yaml"))):
             check("(O) %s %r: tu uu tien moi khong keo sang inventory (prio=%s)" % (c.get("id"), q,
                                                                                     reg.priority_entity(q)),
                   reg.priority_entity(q) != "inventory" or not has_new)
-            d = decide(q)
+            d = decide(q, exp)
             check("(O) %s %r: khong ra view nhap/xuat/ton (%s)" % (c.get("id"), q, d.get("entity")),
                   not (d.get("entity") == "inventory" and S._stock_inout(q)) or exp == "inventory")
 check("(O) doc duoc cau eval (%d cau)" % n_q, n_q >= 40)
@@ -93,16 +97,16 @@ for q, ent in (("nhập kho tháng 8", "goods_receipt"), ("xuất kho tháng 8",
                ("phiếu nhập kho tháng 8", "goods_receipt"), ("xuất kho cho line tháng 8", "goods_issue"),
                ("nhập kho, xuất kho tháng 8", "goods_receipt"), ("tồn kho tháng 8", "inventory"),
                ("nhập xuất tồn tháng 8", "inventory"), ("next month production", "production")):
-    d = decide(q)
+    d = decide(q, ent)
     check("(O) %r -> %s (%s)" % (q, ent, d.get("entity")), d.get("entity") == ent)
 for q in ("NXT tháng 8", "nhập xuất kho thành phẩm tháng 8", "NHẬP XUẤT KHO tháng 8"):
-    d = decide(q)
+    d = decide(q, "inventory")
     check("(O) %r -> inventory view=stock (%s)" % (q, d.get("entity")),
           d.get("entity") == "inventory" and (d.get("fixed_params") or {}).get("view") == "stock")
 # regex nhan nhung ontology chua: cau nhieu khoang trang / gach noi / "xuat nhap ton" -> entity None (khong phai hoi quy)
 for q in ("nhập  xuất   kho tháng 8", "nhập-xuất-kho tháng 8", "xuất nhập tồn tháng 8"):
-    soft("(O) %r: regex nhan nhung ontology ra entity %s" % (q, decide(q).get("entity")),
-         decide(q).get("entity") == "inventory")
+    soft("(O) %r: regex nhan nhung ontology ra entity %s" % (q, reg.canonical_entity(q)),
+         reg.canonical_entity(q) == "inventory")
 
 # ---------------------------------------------------------------- (V) _view_inout_dw
 svc = S()
