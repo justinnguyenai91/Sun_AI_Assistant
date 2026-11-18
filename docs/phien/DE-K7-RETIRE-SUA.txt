@@ -1,0 +1,11 @@
+KHOAN-K7-RETIRE-SUA (M4) — theo khoanh K7 (M2, outbox KHOAN-K7-RETIRE-KHOANH-V1). Chi sua TEST (E300). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M4-TICHHOP: cac vong b53b1 cua ban da o day).
+VIEC (moi nhom 1 commit E300, message ghi ham/nhanh da go + vong go + ca thay the):
+(1) RETIRE 45 ca ghim ham da go 1B.5 p3 (_cho_ky_ghep/_cho_ky_luu/_chi_co_moc_thoi_gian): b53b1 phan_c 18, phan_c_don_vi 17 (C8/C9/C11-C14; GIU C10 _cho_ky_ttl 7 ca), phan_e E3 1; b53b2_chi_ra_top E12/F6/F7, tester T3/K6/K7, tester2 T1b; 1b_follow_group_by k_legacy 2. Doc lai tung ca truoc khi xoa: ca nao CON goi ham song -> GIU, liet ke.
+(2) bo_find_dem_serial ca 7: pin gio_vn.bay_gio (vd 21:00 ngay cua ca) nhu ca 5 — VIET LAI, ky vong khong doi.
+KHONG lam: cho_bo_sung thu_ghep 45 ca (VIET LAI qua apply_ticket — vong rieng), sua2 MAT PHU 2 ca (cho S2), C4.
+CHAP NHAN (goc vs patch, chay le, stub groq_keys): moi file tren: so ca + SAI truoc/sau; khong file nao tang SAI; grep '_cho_ky_ghep\|_cho_ky_luu\|_chi_co_moc_thoi_gian' Backend/tests = 0 (tru C10 _cho_ky_ttl).
+FILE SO HUU: cac file test tren. KHONG sua Backend/app. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
