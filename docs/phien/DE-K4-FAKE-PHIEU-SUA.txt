@@ -1,0 +1,16 @@
+KHOAN-K4-FAKE-PHIEU-SUA (M2) — GS E534 K4 nhanh (A): sua FIXTURE theo E300 (commit rieng, ly do ro), KHONG doi ky vong dau ra, KHONG sua san pham. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+S2 CHAM KHOANH CUA BAN (KHOAN-K4-FAKE-PHIEU-KHOANH-V1): DAT, (A). Validator hieu_cau.kiem_khung_thoi_gian dung luat ontology hien hanh: trong_ngay phai co bat_dau+ket_thuc; ky_lich phai co don_vi+vi_tri. Fake cu tao khung thieu truong -> khung khong_ro -> hoi lai, 0 luot MES.
+SUA (E300, 1 commit rieng 'E300: valid time frames in shared fake tickets (GS E534 K4)'):
+ 1) Backend/tests/_ticket.py yesterday(): tao khung HOP LE dung nghia 'hom qua' (ban da do: ky_lich don_vi ngay vi_tri truoc DAT). Xem lai today() va cac helper khac cung file (range_, ...) — helper nao tao khung ma validator hien hanh bac thi sua cung commit, ghi tung helper.
+ 2) Backend/tests/test_1b_period_in_args.py:40 frame(): 'thang 8' -> ngay_ten + thang_nguyen_van (ban da do DAT).
+ 3) B55 tester :259 'hien tai' (vi_tri hien_tai bi loai): tra ontology dang hop le cho 'hien tai/bay gio' cua ton_kho; co thi sua fixture do (file test_bai55* thuoc so huu vong nay); KHONG co dang hop le -> KHONG sua, ghi CAN-S2.
+ KHONG doi bat ky ky vong dau ra (assert/so/chuoi mong doi) nao. Neu sau sua ca van do ma ly do la ky vong -> DUNG, ghi CAN-S2 (E371).
+GUARD BAT BUOC (goc vs patch, chay le, ghi so tung bo): _ticket.py dung o ~80 file test — chay TAT CA file test_*.py import _ticket (git grep -l _ticket Backend/tests) ca hai phia; bo nao DAT o goc ma do o patch -> sai, sua lai. Cung chay 15 bo cum K4: test_bai53_e2e, test_bai54, test_bai54_tester, test_bai54_v5_tester, test_bai54_v7, test_bai54_v7_chap_nhan, test_bai54_v7_luat_tester (nang — chay cuoi, mot lan), test_bai55_tester, test_b66_noi, B102/B102b (file trong run_all), test_e201_ask_back_context, KHOAN-31B, MUSE-B108, test_1b_period_in_args — ghi bo nao het do, bo nao con do + dong loi dau (de S2 xep vong rieng; KHONG sua them ngoai so huu).
+DOT BIEN: tra yesterday() ve trong_ngay khong bat_dau/ket_thuc -> bai54_v7 E1/E2 do lai.
+FILE SO HUU (ca file, E475): Backend/tests/_ticket.py, Backend/tests/test_1b_period_in_args.py, Backend/tests/test_bai55_tester.py (chi neu (3) co dang hop le). KHONG cham san pham (app/), test cua K5 (test_bai54_* chi CHAY, khong sua), test_b65_4b.py, test_b53b1*. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay). KHONG docker run / container / cong moi (vong truoc cua lan khac da tu dung container probe — cam).
+XONG.txt <= 4000 ky tu: file:dong truoc/sau; bang guard (so file _ticket goc/patch, bo nao doi); bang 15 bo K4; dot bien; CAN-S2. Nop patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
