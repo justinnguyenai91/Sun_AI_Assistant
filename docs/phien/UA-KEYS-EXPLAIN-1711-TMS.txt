@@ -1,0 +1,49 @@
+Append  (cost=3232489.38..4080536.57 rows=11 width=32)
+  CTE j
+    ->  Hash Full Join  (cost=660229.70..2372186.65 rows=13764843 width=66)
+          Output: (true), (true), (ROW(fact_user_action.src_id, fact_user_action.start_time, fact_user_action.date, fact_user_action.user_id, fact_user_action.page_id, fact_user_action.group_page_id, fact_user_action.widget_id, fact_user_action.method, fact_user_action.action_type, fact_user_action.ms, true)), (ROW(t_user_action_log.i_user_action_log_id, t_user_action_log.i_start_time_request, (t_user_action_log.i_action_date)::date, t_user_action_log.i_user_id, t_user_action_log.i_page_id, t_user_action_log.i_group_page_id, t_user_action_log.i_widget_id, t_user_action_log.i_method, t_user_action_log.i_action_type, t_user_action_log.i_time_request, true))
+          Hash Cond: (t_user_action_log.i_user_action_log_id = fact_user_action.src_id)
+          Filter: (((true) IS NULL) OR ((true) IS NULL) OR ((ROW(fact_user_action.src_id, fact_user_action.start_time, fact_user_action.date, fact_user_action.user_id, fact_user_action.page_id, fact_user_action.group_page_id, fact_user_action.widget_id, fact_user_action.method, fact_user_action.action_type, fact_user_action.ms, true)) IS DISTINCT FROM (ROW(t_user_action_log.i_user_action_log_id, t_user_action_log.i_start_time_request, (t_user_action_log.i_action_date)::date, t_user_action_log.i_user_id, t_user_action_log.i_page_id, t_user_action_log.i_group_page_id, t_user_action_log.i_widget_id, t_user_action_log.i_method, t_user_action_log.i_action_type, t_user_action_log.i_time_request, true))))
+          ->  Seq Scan on public.t_user_action_log  (cost=0.00..858167.67 rows=13812778 width=49)
+                Output: t_user_action_log.i_user_action_log_id, true, ROW(t_user_action_log.i_user_action_log_id, t_user_action_log.i_start_time_request, (t_user_action_log.i_action_date)::date, t_user_action_log.i_user_id, t_user_action_log.i_page_id, t_user_action_log.i_group_page_id, t_user_action_log.i_widget_id, t_user_action_log.i_method, t_user_action_log.i_action_type, t_user_action_log.i_time_request, true)
+          ->  Hash  (cost=352221.20..352221.20 rows=13833320 width=49)
+                Output: fact_user_action.src_id, (true), (ROW(fact_user_action.src_id, fact_user_action.start_time, fact_user_action.date, fact_user_action.user_id, fact_user_action.page_id, fact_user_action.group_page_id, fact_user_action.widget_id, fact_user_action.method, fact_user_action.action_type, fact_user_action.ms, true))
+                ->  Seq Scan on mes_core.fact_user_action  (cost=0.00..352221.20 rows=13833320 width=49)
+                      Output: fact_user_action.src_id, true, ROW(fact_user_action.src_id, fact_user_action.start_time, fact_user_action.date, fact_user_action.user_id, fact_user_action.page_id, fact_user_action.group_page_id, fact_user_action.widget_id, fact_user_action.method, fact_user_action.action_type, fact_user_action.ms, true)
+  CTE a
+    ->  CTE Scan on j  (cost=0.00..275296.86 rows=6882422 width=3133)
+          Output: (j.cr).id, (j.cr).st, (j.cr).d, (j.cr).em, (j.cr).pg, (j.cr).gp, (j.cr).wg, (j.cr).me, (j.cr).ac, (j.cr).ms, (j.cr).h
+          Filter: j.hc
+  CTE b
+    ->  CTE Scan on j j_1  (cost=0.00..275296.86 rows=6882422 width=3133)
+          Output: (j_1.wr).id, (j_1.wr).st, (j_1.wr).d, (j_1.wr).em, (j_1.wr).pg, (j_1.wr).gp, (j_1.wr).wg, (j_1.wr).me, (j_1.wr).ac, (j_1.wr).ms, (j_1.wr).h
+          Filter: j_1.hw
+  InitPlan 4 (returns $3)
+    ->  Aggregate  (cost=154854.49..154854.51 rows=1 width=8)
+          Output: count(*)
+          ->  CTE Scan on a a_1  (cost=0.00..137648.44 rows=6882422 width=0)
+                Output: a_1.id, a_1.st, a_1.d, a_1.em, a_1.pg, a_1.gp, a_1.wg, a_1.me, a_1.ac, a_1.ms, a_1.h
+  InitPlan 5 (returns $4)
+    ->  Aggregate  (cost=154854.49..154854.51 rows=1 width=8)
+          Output: count(*)
+          ->  CTE Scan on b b_1  (cost=0.00..137648.44 rows=6882422 width=0)
+                Output: b_1.id, b_1.st, b_1.d, b_1.em, b_1.pg, b_1.gp, b_1.wg, b_1.me, b_1.ac, b_1.ms, b_1.h
+  ->  Result  (cost=0.00..0.01 rows=1 width=32)
+        Output: ((('n|'::text || ($3)::text) || '|'::text) || ($4)::text)
+  ->  Limit  (cost=424023.55..424023.56 rows=5 width=32)
+        Output: (('a|'::text || concat_ws(':'::text, COALESCE((a.id)::text, '<NULL>'::text), COALESCE((a.st)::text, '<NULL>'::text), COALESCE((a.d)::text, '<NULL>'::text), COALESCE((a.pg)::text, '<NULL>'::text), COALESCE((a.me)::text, '<NULL>'::text), COALESCE((a.ac)::text, '<NULL>'::text), COALESCE((a.ms)::text, '<NULL>'::text))))
+        ->  Sort  (cost=424023.55..441229.60 rows=6882422 width=32)
+              Output: (('a|'::text || concat_ws(':'::text, COALESCE((a.id)::text, '<NULL>'::text), COALESCE((a.st)::text, '<NULL>'::text), COALESCE((a.d)::text, '<NULL>'::text), COALESCE((a.pg)::text, '<NULL>'::text), COALESCE((a.me)::text, '<NULL>'::text), COALESCE((a.ac)::text, '<NULL>'::text), COALESCE((a.ms)::text, '<NULL>'::text))))
+              Sort Key: (('a|'::text || concat_ws(':'::text, COALESCE((a.id)::text, '<NULL>'::text), COALESCE((a.st)::text, '<NULL>'::text), COALESCE((a.d)::text, '<NULL>'::text), COALESCE((a.pg)::text, '<NULL>'::text), COALESCE((a.me)::text, '<NULL>'::text), COALESCE((a.ac)::text, '<NULL>'::text), COALESCE((a.ms)::text, '<NULL>'::text))))
+              ->  CTE Scan on a  (cost=0.00..309708.99 rows=6882422 width=32)
+                    Output: ('a|'::text || concat_ws(':'::text, COALESCE((a.id)::text, '<NULL>'::text), COALESCE((a.st)::text, '<NULL>'::text), COALESCE((a.d)::text, '<NULL>'::text), COALESCE((a.pg)::text, '<NULL>'::text), COALESCE((a.me)::text, '<NULL>'::text), COALESCE((a.ac)::text, '<NULL>'::text), COALESCE((a.ms)::text, '<NULL>'::text)))
+  ->  Limit  (cost=424023.55..424023.56 rows=5 width=32)
+        Output: (('b|'::text || concat_ws(':'::text, COALESCE((b.id)::text, '<NULL>'::text), COALESCE((b.st)::text, '<NULL>'::text), COALESCE((b.d)::text, '<NULL>'::text), COALESCE((b.pg)::text, '<NULL>'::text), COALESCE((b.me)::text, '<NULL>'::text), COALESCE((b.ac)::text, '<NULL>'::text), COALESCE((b.ms)::text, '<NULL>'::text))))
+        ->  Sort  (cost=424023.55..441229.60 rows=6882422 width=32)
+              Output: (('b|'::text || concat_ws(':'::text, COALESCE((b.id)::text, '<NULL>'::text), COALESCE((b.st)::text, '<NULL>'::text), COALESCE((b.d)::text, '<NULL>'::text), COALESCE((b.pg)::text, '<NULL>'::text), COALESCE((b.me)::text, '<NULL>'::text), COALESCE((b.ac)::text, '<NULL>'::text), COALESCE((b.ms)::text, '<NULL>'::text))))
+              Sort Key: (('b|'::text || concat_ws(':'::text, COALESCE((b.id)::text, '<NULL>'::text), COALESCE((b.st)::text, '<NULL>'::text), COALESCE((b.d)::text, '<NULL>'::text), COALESCE((b.pg)::text, '<NULL>'::text), COALESCE((b.me)::text, '<NULL>'::text), COALESCE((b.ac)::text, '<NULL>'::text), COALESCE((b.ms)::text, '<NULL>'::text))))
+              ->  CTE Scan on b  (cost=0.00..309708.99 rows=6882422 width=32)
+                    Output: ('b|'::text || concat_ws(':'::text, COALESCE((b.id)::text, '<NULL>'::text), COALESCE((b.st)::text, '<NULL>'::text), COALESCE((b.d)::text, '<NULL>'::text), COALESCE((b.pg)::text, '<NULL>'::text), COALESCE((b.me)::text, '<NULL>'::text), COALESCE((b.ac)::text, '<NULL>'::text), COALESCE((b.ms)::text, '<NULL>'::text)))
+JIT:
+  Functions: 31
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
