@@ -24,8 +24,9 @@ downstream steps are intact (proven by probe: a legacy obj with
 args.detail=True keeps it through kiem_khung and select). The
 expectations below come from the brief, so the detail-true cases fail
 on the base commit: they are the proof for CAN-S2, not a test bug
-(same pattern as test_e624_dims_mode_real_path). No product code is
-changed in this round.
+(same pattern as test_e624_dims_mode_real_path). V2 fix: _build_args
+copies the ticket's detail into the legacy args when it is the bool
+True and the chosen tool allows the detail arg.
 
 Cases are hand-written phrasings in vi / en / ko, none copied from any
 real chat sentence. Korean strings are unicode escapes.
@@ -161,6 +162,21 @@ r = run_turn("san luong hom nay cua nha may la bao nhieu",
                     thoi_gian=NO_TIME))
 check("other-tool-not-dem-serial", r["plan"].get("tool") != "dem_serial", True)
 check("other-tool-no-service", r["svc_args"], None)
+# san_luong DOES allow detail in tools.yaml (it lists single orders), so
+# the adapter copies the flag for it too; the not-allowed gate is pinned
+# by the oee case below, whose tool has no detail arg at all.
+check("other-tool-adapter", r["adapter_detail"], True)
+
+# --- detail true + a tool that does not allow detail -> not in args.
+r = run_turn("oee hom nay cua nha may la bao nhieu",
+             ticket(cong_cu="oee", chi_so=["oee"], detail=True, thoi_gian=NO_TIME))
+check("oee-adapter", r["adapter_detail"], None)
+
+# --- detail as a string / int is not the bool True -> never in args.
+for name, bad in (("fu-str", "true"), ("fu-int", 1)):
+    r = run_turn(FU[0][1], ticket(tham_chieu="cau_truoc", detail=bad, thoi_gian=NO_TIME))
+    check(name + "-adapter", r["adapter_detail"], None)
+    check(name + "-service-detail", (r["svc_args"] or {}).get("detail"), None)
 
 # --- first turn: detail true + machine + window in the SAME ticket.
 # Brief: record the actual behaviour. On the base commit the plan keeps
@@ -174,6 +190,18 @@ check("first-window", bool((first["plan"].get("args") or {}).get("time_window"))
 check("first-adapter", first["adapter_detail"], True)
 check("first-frame", first["frame_detail"], True)
 check("first-service-detail", (first["svc_args"] or {}).get("detail"), True)
+
+# --- first turn in en / ko: same ticket shape, detail must also land.
+FIRST_I18N = [
+    ("first-en", "today from 8 to 10 how many serials did plasma machine 1 count", "en"),
+    ("first-ko", "\uc624\ub298 8\uc2dc\ubd80\ud130 10\uc2dc\uae4c\uc9c0 \uc2dc\ub9ac\uc5bc \uba87 \uac1c", "ko"),
+]
+for name, sentence, locale in FIRST_I18N:
+    r = run_turn(sentence, ticket(doi_tuong=[{"loai": "may", "nguyen_van": "may plasma 1"}],
+                                  thoi_gian=WIN, detail=True), locale)
+    check(name + "-adapter", r["adapter_detail"], True)
+    check(name + "-frame", r["frame_detail"], True)
+    check(name + "-service-detail", (r["svc_args"] or {}).get("detail"), True)
 
 if FAILS:
     print("HONG - %d loi / %d ca" % (len(FAILS), TOTAL[0]))
