@@ -287,8 +287,9 @@ def phan_d():
         check("D5 app.py khong con chuoi %r" % mau, mau not in src)
     check("D6 ten ham giu nguyen", all(("def %s(" % f) in src for f in
                                         ("_keep_user_time", "_keep_user_period", "_keep_user_dates", "_has_time_phrase")))
-    # D7 retired (E300): GS E525/E312: raw-text branch removed - patt / patt_ascii /
-    # _TRO_BANG_CU_RE were deleted with the fallback, so the keep-pin no longer applies.
+    # D7 retired (E300): GS E525/E312: only _TRO_BANG_CU_RE was deleted with the
+    # raw-text fallback (app.py:2312); patt / patt_ascii are still live in app.py
+    # (~3649) and are not re-pinned here, so the keep-pin no longer applies.
 
 
 def phan_e():

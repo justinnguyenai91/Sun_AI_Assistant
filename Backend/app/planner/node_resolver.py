@@ -267,19 +267,19 @@ def _particles_only(text, particles):
     return len(text) in reached
 
 
-def _glued_code(token, type_names):
-    # A token with exactly one Latin/digit | Hangul script boundary (the
+def _glued_code(word, type_names):
+    # A word with exactly one Latin/digit | Hangul script boundary (the
     # shared hieu_cau classification, imported here like the other planner
     # readers of hieu_cau) may carry a glued Korean type name and/or
     # particles on its Hangul side. Return the bare code side when the
-    # Hangul side is exactly that; otherwise None, so the token keeps
+    # Hangul side is exactly that; otherwise None, so the word keeps
     # matching only as written. Two boundaries (Hangul inside a code)
     # never split, and a Hangul side that is not a type name plus
     # particles never splits either.
     from app.planner.hieu_cau import _la_ky_tu_hangul, _la_latin_so
     bounds = []
-    for i in range(1, len(token)):
-        left, right = token[i - 1], token[i]
+    for i in range(1, len(word)):
+        left, right = word[i - 1], word[i]
         if (_la_latin_so(left) and _la_ky_tu_hangul(right)) or (
                 _la_ky_tu_hangul(left) and _la_latin_so(right)):
             bounds.append(i)
@@ -287,20 +287,20 @@ def _glued_code(token, type_names):
         return None
     cut = bounds[0]
     particles = _particle_names()
-    if _la_latin_so(token[cut - 1]):
-        hangul = token[cut:]
+    if _la_latin_so(word[cut - 1]):
+        hangul = word[cut:]
         if _particles_only(hangul, particles):
-            return token[:cut]
+            return word[:cut]
         for name in type_names:
             if hangul.startswith(name) and _particles_only(
                     hangul[len(name):], particles):
-                return token[:cut]
+                return word[:cut]
         return None
-    hangul = token[:cut]
+    hangul = word[:cut]
     for name in type_names:
         if hangul.endswith(name) and _particles_only(
                 hangul[:len(hangul) - len(name)], particles):
-            return token[cut:]
+            return word[cut:]
     return None
 
 

@@ -5424,14 +5424,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.planner.factory_registry import api_code as _ds_api_code
                 _ds_factory = _ds_api_code(_fc_ds)
                 try:
-                    _ds_headers = {"Authorization": "Bearer " + _auth_plan.token_nguoi_hoi()}
+                    # _mh_headers was built once per turn in the
+                    # _analyze_impl preamble, from the same declared
+                    # asker: BAI 54 v4 (auth_plan.authorization is the
+                    # single builder of an Authorization value; the
+                    # service token is None because this path is
+                    # per-user). No second declaration read here, so
+                    # the turn's only read stays in the preamble, like
+                    # the man_hinh branch above.
                     _ds_span = str(_ds_args.get("screen") or "").strip()
                     if _ds_span:
                         _ds_kq = await _ds_ss.check_one_screen(
-                            _ds_span, _ds_factory, _ds_email, _ds_headers)
+                            _ds_span, _ds_factory, _ds_email, _mh_headers)
                     else:
                         _ds_kq = await _ds_ss.list_viewable_screens(
-                            _ds_factory, _ds_email, _ds_headers)
+                            _ds_factory, _ds_email, _mh_headers)
                 except _auth_plan.LOI_KHAI_BAO:
                     raise
                 except MesAuthError as e:
