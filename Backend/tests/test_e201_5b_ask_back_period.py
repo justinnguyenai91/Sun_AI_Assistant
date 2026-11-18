@@ -41,6 +41,14 @@ from app.adapters import supply_service as ss  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to a fixed daytime hour so night runs (01:30-05:00 VN)
+# see the same shift frame as daytime runs (ca_chua_tach at 04:30 otherwise).
+_REAL_BAY_GIO_E2015B = gio_vn.bay_gio
+_REAL_HOM_NAY_E2015B = gio_vn.hom_nay
+_FIXED_NOW_E2015B = _REAL_BAY_GIO_E2015B().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_E2015B = _FIXED_NOW_E2015B.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_E2015B if now is None else _REAL_BAY_GIO_E2015B(now)
+gio_vn.hom_nay = lambda: _FIXED_DAY_E2015B
 from app.dw import hoi_sau as hs  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
