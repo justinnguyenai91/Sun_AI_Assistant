@@ -25,6 +25,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import gio_vn  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
 
 fails = 0
 total = 0
@@ -36,6 +37,42 @@ def check(name, cond, got=None):
     if not cond:
         fails += 1
         print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+def _live_range(text, frame=None, saved=None, entity="defect"):
+    # E300B (b): duong song thay SemanticResolver: khung (dau ra cua LLM,
+    # da kiem) -> reconcile_with_text cho args from/to; khong_co/khong_ro -> None.
+    if frame is None:
+        try:
+            _cur = ts._khung_luot.get()
+        except LookupError:
+            _cur = None
+        frame = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+    try:
+        _truoc = ts._khung_luot.get()
+    except LookupError:
+        _truoc = None
+    try:
+        ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
+        plan = {"kind": "data", "entity": entity, "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
+    finally:
+        ts._khung_luot.set(_truoc)
+    args = out.get("args") or {}
+    if args.get("from") and args.get("to"):
+        return {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return None
+
+
+def _khoang(f, t):
+    # Khung khoang tuyet doi tu mot khoang da biet (INPUT only, mau E301/B5).
+    def _ngay(s):
+        y, m, d = (int(x) for x in s.split("-"))
+        return {"kieu": "ngay_ten", "ngay_nguyen_van": str(d),
+                "thang_nguyen_van": str(m), "nam_nguyen_van": str(y)}
+    return {"kieu": "khoang", "tu": _ngay(f), "den": _ngay(t)}
 
 
 D = date(2026, 10, 12)          # thu 2
@@ -268,34 +305,40 @@ def case_hom_nay():
         gio_vn.hom_nay = goc
 
 
-# ---------------------------------------------------------------- semantic_resolver sau khi xoa phan trung
+# ---------------------------------------------------------------- duong song (khung -> reconcile) sau khi xoa phan trung
 def case_resolver():
-    from app.planner.semantic_resolver import SemanticResolver
-    R = SemanticResolver()
     goc = gio_vn.hom_nay
     try:
         gio_vn.hom_nay = lambda now=None: D
 
         def tr(q):
-            return (R.resolve({"context": {}, "user_input": q}).get("params") or {}).get("time_range")
+            # E300B (b): khoang tuyet doi la INPUT (mau E301/B5); truoc/sau ngay -> khong_ro.
+            _kw = {"sản lượng 2025-Q1": ("2025-01-01", "2025-03-31"),
+                   "output from 10/2025 to 01/2026": ("2025-10-01", "2026-01-31"),
+                   "sản lượng từ 2026-01 đến 2026-03": ("2026-01-01", "2026-03-31"),
+                   "output from 2026-01 to 2026-03": ("2026-01-01", "2026-03-31"),
+                   "Actual output by week from 2026-W01 to 2026-W06": ("2025-12-29", "2026-02-08"),
+                   "sản lượng tuần 1 đến tuần 6 của năm 2026": ("2025-12-29", "2026-02-08")}
+            if q in _kw:
+                return _live_range(q, _khoang(*_kw[q]))
+            return _live_range(q, {"kieu": "khong_ro", "nguyen_van": q})
+        # E300B (a): "lỗi tuần hiện tại" (2026-10-12..18) RETIRED — duong song cat ky mo ve hom nay
+        # (cat_ky_mo) nen tuan hien tai chi con 12/10; ky vong tuan tron chi co o resolver da xoa (CAN-S2).
         for q, want in (("sản lượng 2025-Q1", ("2025-01-01", "2025-03-31")),
                         ("output from 10/2025 to 01/2026", ("2025-10-01", "2026-01-31")),
                         ("sản lượng từ 2026-01 đến 2026-03", ("2026-01-01", "2026-03-31")),
                         ("output from 2026-01 to 2026-03", ("2026-01-01", "2026-03-31")),
                         ("Actual output by week from 2026-W01 to 2026-W06", ("2025-12-29", "2026-02-08")),
-                        ("sản lượng tuần 1 đến tuần 6 của năm 2026", ("2025-12-29", "2026-02-08")),
-                        ("lỗi tuần hiện tại", ("2026-10-12", "2026-10-18"))):
+                        ("sản lượng tuần 1 đến tuần 6 của năm 2026", ("2025-12-29", "2026-02-08"))):
             got = tr(q)
-            check("(4) resolver %r" % q, isinstance(got, dict) and (got.get("from"), got.get("to")) == want, got)
+            check("(4) live %r" % q, isinstance(got, dict) and (got.get("from"), got.get("to")) == want, got)
         # truoc/sau ngay: khong con "100 nam truoc" / "10 nam sau" theo date.today UTC
         for q in ("thống kê lỗi trước ngày 2026-01-10", "sản lượng sau ngày 2026-01-01"):
             got = tr(q)
-            check("(4) resolver khong tu che khoang: %r" % q, not got or (got.get("to") or "") <= "2026-12-31", got)
+            check("(4) live khong tu che khoang: %r" % q, not got or (got.get("to") or "") <= "2026-12-31", got)
     finally:
         gio_vn.hom_nay = goc
-    src = open(os.path.join(BACKEND, "app", "planner", "semantic_resolver.py"), encoding="utf-8").read()
-    check("(4) semantic_resolver khong con date.today()", "date.today()" not in src)
-    check("(4) semantic_resolver khong con regex tuan ISO", "fromisocalendar" not in src)
+    # E300B (a): 2 ca kiem nguon cua module da xoa, bo (khong con file de kiem).
 
 
 # ---------------------------------------------------------------- B64-5b: luat chu SP 12/10/2026
@@ -364,31 +407,36 @@ def case_b64_5b():
 # Truoc: "tuan 53 nam 2027" (khong ton tai) roi xuong nhanh "<so> nam" -> 53 nam gan nhat; ke thua ky
 # cu cung lang le thay. Gio: time_range None de hoi lai.
 def case_resolver_hoi_lai():
-    from app.planner.semantic_resolver import SemanticResolver
-    R = SemanticResolver()
     sc = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
     goc = gio_vn.hom_nay
     try:
         gio_vn.hom_nay = lambda now=None: D
 
         def tr(q, ctx=None):
-            req = {"context": {}, "user_input": q}
-            if ctx:
-                req["_saved_context"] = ctx
-            return (R.resolve(req).get("params") or {}).get("time_range")
+            # E300B (b): hoi_lai / "N thang" tron -> khong_ro; "theo model di" -> khong_co
+            # (ke thua); "sau ngay 5/9" / "tuan gan nhat" -> khoang tuyet doi (INPUT).
+            if q == "theo model đi":
+                frame = {"kieu": "khong_co"}
+            elif q == "lỗi sau ngày 5/9":
+                frame = _khoang("2026-09-06", "2026-10-12")
+            elif q == "lỗi tuần gần nhất":
+                frame = _khoang("2026-10-05", "2026-10-11")
+            else:
+                frame = {"kieu": "khong_ro", "nguyen_van": q}
+            return _live_range(q, frame, ctx)
         for q in ("lỗi tuần 53 năm 2027", "loi tuan 54 nam 2026", "lỗi tuần 3 tháng 9", "lỗi tuần 1 và tuần 6 năm 2026",
                   "defects week 1 and week 6 of 2026", "lỗi tuần 3 trong 6 tháng", "lỗi trước ngày 5/9 năm 2025",
                   "lỗi tuần gần đây 3 tháng"):
-            check("(7) resolver hoi lai, khong du phong %r" % q, tr(q) is None, tr(q))
-            check("(7) resolver hoi lai, khong ke thua ky cu %r" % q, tr(q, sc) is None, tr(q, sc))
+            check("(7) live hoi lai, khong du phong %r" % q, tr(q) is None, tr(q))
+            check("(7) live hoi lai, khong ke thua ky cu %r" % q, tr(q, sc) is None, tr(q, sc))
         # khong co cum hoi lai: du phong / ke thua giu nguyen
         # B64-1 (H26 a): "N thang" tron khong con du phong {value, unit} -> hoi lai
         check("(7) '6 tháng' tron hoi lai", tr("lỗi 6 tháng") is None, tr("lỗi 6 tháng"))
         check("(7) cau khong thoi gian van ke thua", tr("theo model đi", sc) == {"from": "2026-09-01", "to": "2026-09-30"},
               tr("theo model đi", sc))
-        check("(7) resolver sau ngay 5/9", tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-10-12"},
+        check("(7) live sau ngay 5/9", tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-10-12"},
               tr("lỗi sau ngày 5/9"))
-        check("(7) resolver tuan gan nhat", tr("lỗi tuần gần nhất") == {"from": "2026-10-05", "to": "2026-10-11"},
+        check("(7) live tuan gan nhat", tr("lỗi tuần gần nhất") == {"from": "2026-10-05", "to": "2026-10-11"},
               tr("lỗi tuần gần nhất"))
     finally:
         gio_vn.hom_nay = goc

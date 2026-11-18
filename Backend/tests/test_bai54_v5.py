@@ -164,7 +164,6 @@ if all(callable(x) for x in (ch, dh, br)):
 # ======================================================================= S. noi len
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 sv_oee = oee_service.get_oee_service()
 for hong in HONG_DS:
@@ -174,7 +173,7 @@ for hong in HONG_DS:
         check("S lich_hom_nay bao_loi=%s khai hong %r -> TokenHong, 0 luot (khong doi thanh {'_loi': 'token'})"
               % (bl, hong[:3]), isinstance(e, HONG) and not CAP, (r, repr(e)))
 
-P = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+P = Planner(None, DecisionEngine(), ApiDataAdapter())
 TU, DEN = "2026-10-01", "2026-10-05"
 for fc in ("TMS", "DJVN", "FAC01"):
     reset()

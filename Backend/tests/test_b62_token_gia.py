@@ -91,7 +91,6 @@ from app.adapters import oee_service, supply_service, wh_service  # noqa: E402
 from app.adapters.mes_api_adapter import ApiDataAdapter  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -121,7 +120,7 @@ def _xoa_cache():
         oee_service._service._cache.clear()
 
 
-P = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+P = Planner(None, DecisionEngine(), ApiDataAdapter())
 ADAPTER = ApiDataAdapter()
 TU = "2026-10-01"
 DEN = "2026-10-05"

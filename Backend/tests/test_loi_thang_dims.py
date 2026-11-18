@@ -6,7 +6,9 @@ planner's semantic + decision stages (the stages Planner runs for every
 overridden by the defect_percent default.
 
 Class matrix, expectations stated from the business rule (not from any
-existing suite): defect / loss-time x {process, line, model, machine} x
+existing suite). E300B: the semantic stage is now the schema plan (LLM output)
+via to_semantic_plan, not the deleted regex resolver; this file locks that the
+named dimension survives to_semantic_plan + DecisionEngine. Defect / loss-time x {process, line, model, machine} x
 {vi, en, ko} over a single month -> the plan keeps that spatial dimension
 (the month is a filter, not the grouping); explicitly "by month and
 process" keeps both dimensions so the unsupported guard can name them;
@@ -26,7 +28,6 @@ os.environ.setdefault("DATABASE_ENABLED", "false")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402  # E302: dat khung_luot cho ca by-machine
 
@@ -41,16 +42,17 @@ def check(name, cond, info=None):
         print("FAIL ", name, "" if info is None else repr(info)[:300])
 
 
-RES = SemanticResolver()
 DEC = DecisionEngine()
 
 
-def plan_for(question):
-    req = {"intent": {"intent": "statistic", "raw_query": question},
-           "user_input": question, "original_input": question,
-           "context": {"factoryCode": "TMS"}}
-    sem = RES.resolve(req)
-    return DEC.decide(sem)
+def plan_for(question, group_by):
+    # E300B (b): duong song thay SemanticResolver: phieu schema (dau ra cua LLM)
+    # -> to_semantic_plan -> DecisionEngine. Chieu nhom trong phieu la dau vao
+    # (LLM chon), test khoa viec no song sot qua decision stage, ky vong giu nguyen.
+    sp = ts.to_semantic_plan({"kind": "data", "entity": "defect" if "loss" not in question and "dừng máy" not in question and "downtime" not in question else "loss_time",
+                               "args": {"factory": "TMS", "from": "2026-03-01", "to": "2026-03-31",
+                                        "group_by": list(group_by)}}, question)
+    return DEC.decide(sp)
 
 
 CASES = [
@@ -68,21 +70,17 @@ CASES = [
     ("downtime by machine at TMS for March 2026", "loss_time", "equipment"),
 ]
 for q, ent, dim in CASES:
-    p = plan_for(q)
+    p = plan_for(q, [dim])
     gb = p.get("group_by") or []
     check("%s -> %s keeps %s" % (ent, q[:28], dim),
           p.get("entity") == ent and dim in gb and gb != ["month"], (p.get("entity"), gb))
 
 # Explicit month + process: both dimensions survive for the guard.
-p = plan_for("tỷ lệ lỗi theo tháng và công đoạn TMS tháng 3/2026")
+p = plan_for("tỷ lệ lỗi theo tháng và công đoạn TMS tháng 3/2026", ["month", "processType"])
 check("explicit month+process keeps both", set(p.get("group_by") or []) == {"month", "processType"}, p.get("group_by"))
 
 # By machine: equipment only (the month stays a filter).
-# E302/B5: the resolver reads its period from the frame now; pass the
-# March-2026 frame (no chieu) so the single-bucket month cut can fire.
-ts._khung_luot.set({"thoi_gian": {"kieu": "ngay_ten", "thang_nguyen_van": "3", "nam_nguyen_van": "2026"}})
-p = plan_for("tỷ lệ lỗi theo máy TMS tháng 3/2026")
-ts._khung_luot.set(None)
+p = plan_for("tỷ lệ lỗi theo máy TMS tháng 3/2026", ["equipment"])
 check("defect by machine keeps equipment only", (p.get("group_by") or []) == ["equipment"], p.get("group_by"))
 
 # Frame verdict: defect_count only -> no defect_percent override.

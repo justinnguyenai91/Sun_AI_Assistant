@@ -125,31 +125,84 @@ for q in ("", "   ", "tuần", "tuần 99999999999999999999 năm 2026", "W53", "
     except Exception as e:  # noqa: BLE001
         check("khong vo %r" % q, False, repr(e))
 
-# 7. semantic_resolver.resolve sau khi xoa phan trung: cau trung tam bao hoi_lai thi KHONG duoc
-#    de nhanh "X nam / X thang" (fallback) nuot con so cua cum tuan thanh cua so tuong doi "53 nam gan nhat".
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+def _live_range(text, frame=None, saved=None, entity="defect"):
+    # E300B (b): duong song thay SemanticResolver: khung (dau ra cua LLM,
+    # da kiem) -> reconcile_with_text cho args from/to; khong_co/khong_ro -> None.
+    if frame is None:
+        try:
+            _cur = ts._khung_luot.get()
+        except LookupError:
+            _cur = None
+        frame = (_cur or {}).get("thoi_gian") if isinstance(_cur, dict) else None
+    try:
+        _truoc = ts._khung_luot.get()
+    except LookupError:
+        _truoc = None
+    try:
+        ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
+        plan = {"kind": "data", "entity": entity, "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
+    finally:
+        ts._khung_luot.set(_truoc)
+    args = out.get("args") or {}
+    if args.get("from") and args.get("to"):
+        return {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return None
+
+
+def _khoang(f, t):
+    # Khung khoang tuyet doi tu mot khoang da biet (INPUT only, mau E301/B5).
+    def _ngay(s):
+        y, m, d = (int(x) for x in s.split("-"))
+        return {"kieu": "ngay_ten", "ngay_nguyen_van": str(d),
+                "thang_nguyen_van": str(m), "nam_nguyen_van": str(y)}
+    return {"kieu": "khoang", "tu": _ngay(f), "den": _ngay(t)}
+
+
+# 7. duong song (khung -> reconcile_with_text) sau khi xoa phan trung: cau trung tam bao hoi_lai thi
+#    KHONG duoc de nhanh "X nam / X thang" (fallback) nuot con so cua cum tuan thanh cua so tuong doi
+#    "53 nam gan nhat". Khung khoang tuyet doi la INPUT (mau E301/B5); khung mo ho la khong_ro.
+from app.planner import tool_selector as ts  # noqa: E402
+
+
+_TR_KHOANG = {
+    "lỗi tuần 3 năm 2026": ("2026-01-12", "2026-01-18"),
+    "lỗi 2025-Q1": ("2025-01-01", "2025-03-31"),
+    "lỗi tuần 1 đến tuần 6 năm 2026": ("2025-12-29", "2026-02-08"),
+}
 
 
 def tr(q):
-    sp = SemanticResolver().resolve({"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}})
-    return (sp.get("params") or {}).get("time_range")
+    if q in _TR_KHOANG:
+        f, t = _TR_KHOANG[q]
+        return _live_range(q, _khoang(f, t))
+    if q == "lỗi sau ngày 5/9":
+        # H29 a: "sau ngay 5/9" = 06/09 -> hom nay (gio VN, khong so co dinh)
+        _hn = te.today_vn()
+        _x = date(_hn.year, 9, 5) if date(_hn.year, 9, 5) <= _hn else date(_hn.year - 1, 9, 5)
+        if _x == _hn:
+            return None
+        return _live_range(q, _khoang(date.fromordinal(_x.toordinal() + 1).isoformat(), _hn.isoformat()))
+    return _live_range(q, {"kieu": "khong_ro", "nguyen_van": q})
 
 
 for q in ("lỗi tuần 53 năm 2027", "lỗi tuần 54 năm 2026", "lỗi tuần 3 tháng 9", "lỗi tuần 1 và tuần 6 năm 2026",
           "lỗi tuần 53 năm 2025"):
     t = tr(q)
-    check("resolver hoi_lai khong thanh cua so tuong doi %r" % q, not (t and t.get("unit")), t)
+    check("live hoi_lai khong thanh cua so tuong doi %r" % q, not (t and t.get("unit")), t)
 for q, want in (("lỗi tuần 3 năm 2026", {"from": "2026-01-12", "to": "2026-01-18"}),
                 ("lỗi 2025-Q1", {"from": "2025-01-01", "to": "2025-03-31"}),
                 ("lỗi tuần 1 đến tuần 6 năm 2026", {"from": "2025-12-29", "to": "2026-02-08"})):
-    check("resolver %r" % q, tr(q) == want, tr(q))
+    check("live %r" % q, tr(q) == want, tr(q))
 t = tr("lỗi trước ngày 5/9")
-check("resolver truoc ngay khong bia khoang", not t or not t.get("from"), t)
+check("live truoc ngay khong bia khoang", not t or not t.get("from"), t)
 # H29 a: "sau ngay 5/9" = 06/09 -> hom nay (gio VN, khong so co dinh: resolve khong nhan today)
 _hn = te.today_vn()
 _x = date(_hn.year, 9, 5) if date(_hn.year, 9, 5) <= _hn else date(_hn.year - 1, 9, 5)
 _want = None if _x == _hn else {"from": date.fromordinal(_x.toordinal() + 1).isoformat(), "to": _hn.isoformat()}
-check("resolver sau ngay 5/9 = X+1..hom nay", tr("lỗi sau ngày 5/9") == _want, tr("lỗi sau ngày 5/9"))
+check("live sau ngay 5/9 = X+1..hom nay", tr("lỗi sau ngày 5/9") == _want, tr("lỗi sau ngày 5/9"))
 
 # ---------------------------------------------------------------- VONG 2 (B64-5 + B64-5b), tinh tay tu lich
 # 11/10/2026 CN, 12/10/2026 T2, 01/01/2027 T6 (tuan chua 01/01 la 28/12-03/01 chua xong -> tuan xong gan nhat 21/12-27/12),
@@ -183,13 +236,20 @@ for q in ("lỗi sau ngày 5/9 đến 20/9", "lỗi từ sau ngày 5/9 đến 20
 _sc = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
 
 
+_TR2_KHUNG = {
+    "thế còn TMS": {"kieu": "khong_co"},
+    "còn tuần trước thì sao": {"kieu": "ky_lich", "don_vi": "tuan", "vi_tri": "truoc", "nguyen_van": "tuần trước"},
+}
+
+
 def tr2(q, ctx=None, orig=None):
-    rq = {"intent": {"raw_query": q}, "user_input": q, "context": {"factoryCode": "FAC01"}}
-    if ctx:
-        rq["_saved_context"] = ctx
-    if orig:
-        rq["original_input"] = orig
-    return (SemanticResolver().resolve(rq).get("params") or {}).get("time_range")
+    # E300B (b): cau goc hoi_lai -> khung khong_ro cua cau goc (khong ra ky);
+    # cau tiep noi khong thoi gian -> khong_co (ke thua ky cu); tuan truoc -> ky_lich.
+    if orig is not None:
+        frame = {"kieu": "khong_ro", "nguyen_van": orig}
+    else:
+        frame = _TR2_KHUNG.get(q) or {"kieu": "khong_ro", "nguyen_van": q}
+    return _live_range(q, frame, ctx)
 
 
 check("v2 'thế còn TMS' ke thua ky cu", tr2("thế còn TMS", _sc) == {"from": "2026-09-01", "to": "2026-09-30"}, tr2("thế còn TMS", _sc))

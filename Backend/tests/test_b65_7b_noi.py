@@ -31,7 +31,6 @@ from app.adapters import data_notes  # noqa: E402
 from app.planner import nhieu_line_noi as nn  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0

@@ -3,7 +3,7 @@
 must ask with the generic period menu, not with the unclear-period
 question carrying an empty phrase.
 
-T1: no tier-2 reason -> semantic_resolver returns time_result
+T1: no tier-2 reason -> reconcile_with_text returns time_result
 {kieu: "khong_co"}; the period gate still asks, and _hoi_ky renders
 the generic menu, identical to _hoi_ky(locale, None), in vi/en/ko,
 with no empty quotes and no "None".
@@ -31,7 +31,6 @@ for _k in ("HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
 
 from app import app as appmod  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = total = 0
 
@@ -44,15 +43,23 @@ def check(name, cond, got=None):
         print("SAI ", name, "" if got is None else "-> %r" % (str(got)[:300],))
 
 
-def resolve(text, frame=None, saved=None):
+def resolve(text, frame=None, saved=None, kind="data"):
+    # E300B (b): duong song thay SemanticResolver: khung cua phieu (da kiem)
+    # -> reconcile_with_text cho time_result + args from/to; ky ke thua tu
+    # saved context van qua ctx nhu truoc. Tra ve dang giong cu de gate() dung.
     try:
         ts._khung_luot.set({"thoi_gian": frame} if frame is not None else None)
-        req = {"user_input": text, "original_input": text, "context": {}, "intent": {}}
-        if saved is not None:
-            req["_saved_context"] = saved
-        return SemanticResolver().resolve(req)
+        plan = {"kind": kind, "entity": "production", "args": {"factory": "FAC01"}}
+        if frame is not None:
+            plan["khung"] = {"thoi_gian": frame}
+        out = ts.reconcile_with_text(plan, text, saved or {})
     finally:
         ts._khung_luot.set(None)
+    args = out.get("args") or {}
+    params = {}
+    if args.get("from") and args.get("to"):
+        params["time_range"] = {"from": str(args["from"])[:10], "to": str(args["to"])[:10]}
+    return {"time_result": out.get("time_result"), "params": params, "entity": "production"}
 
 
 def gate(res, frame, kind="data"):
@@ -114,7 +121,7 @@ check("T4a-2 period inherited from saved context",
 check("T4a-3 gate does not ask", gate(_r4a, None) is False)
 
 # T4b: a chat turn -> no ask-back at all.
-_r4b = resolve("ch\u00e0o b\u1ea1n", None)
+_r4b = resolve("ch\u00e0o b\u1ea1n", None, kind="chat")
 check("T4b-1 no time_result", _r4b.get("time_result") is None, _r4b.get("time_result"))
 check("T4b-2 gate does not ask", gate(_r4b, None, kind="chat") is False)
 

@@ -39,7 +39,6 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.adapters import data_notes  # noqa: E402
 from app.planner import thuc_the  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 ERRORS = []
 COUNT = [0]
@@ -74,7 +73,7 @@ def _run(factory_arg, others, ctx_codes=None, session="FAC01"):
     global PERMITTED_OTHERS
     PERMITTED_OTHERS = list(others)
     del CALLS[:]
-    planner = Planner(SemanticResolver(), None, None)
+    planner = Planner(None, None, None)
     planner._execute_single = _fake_single
     ctx = {"factoryCode": session} if session else {}
     if ctx_codes is not None:

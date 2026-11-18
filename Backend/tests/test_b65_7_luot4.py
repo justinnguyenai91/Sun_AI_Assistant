@@ -37,7 +37,6 @@ from app.planner import scope_filters as sf  # noqa: E402
 from app.planner import ten_goi_map as tgm  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
 from app.planner.planner import Planner  # noqa: E402
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
@@ -81,7 +80,7 @@ class Kho:
         return list(Kho.quyen)
 
 
-P = Planner(SemanticResolver(), None, None)
+P = Planner(None, None, None)
 
 
 def plan_cuoi(q, fac="TMS", line=None, chon=None, bo_ten_goi=None):
