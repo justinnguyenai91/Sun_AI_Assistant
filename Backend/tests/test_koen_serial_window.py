@@ -281,7 +281,7 @@ check("fabricated machine still drops span from frame",
 
 # (i) A time span settled in a turn record (period frame) is kept even when
 # the follow-up states only the machine.
-_hist_i = [{"answer": {"turn_record": {"period": {"frame": {"kieu": "ky_lich", "nguyen_van": "hôm nay"}}}}}]
+_hist_i = [{"answer": {"turn_record": {"question_type": "data", "period": {"frame": {"kieu": "ky_lich", "nguyen_van": "hôm nay"}}}}}]
 _frame_i = {"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}],
             "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hôm nay"}}
 _tk_i = ticket_with_frame(_frame_i, args={"equipment": "PLASMA1"}, missing=[])
