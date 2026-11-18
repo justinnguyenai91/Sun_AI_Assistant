@@ -97,7 +97,7 @@ tools:
   - name: ton_kho
     entity: inventory
     desc: "Ton kho theo vat tu: trong kho, tren line, o nha cung cap"
-    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, not receipts over a period. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
+    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, or the opening/receipt/issue/closing movement of stock in a month, with closingQty as the closing stock. Use it when the question asks how much of a material remains in stock at a place, or how its stock moved over a month. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
     group_by: []
 
   - name: can_doi_vat_tu
