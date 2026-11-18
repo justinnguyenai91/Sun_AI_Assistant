@@ -1,0 +1,17 @@
+KHOAN-E624-QUET-TRUONG-PHIEU vong 2 (M1) — S2 cham vong 1 = SUA nho: bang 44 leaf tot, nhung 'nha_may ROT' la GIA do moi truong test. CHI test, KHONG sua code. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi tests/test_e624_quet_truong_phieu.py cua ban (vong 1 xong 20:39 UTC).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong 1 + commit 567713c cua ban (S2 da ap).
+VI SAO: scope_filters.is_factory_code doc known_factory_codes() = khoa cua mes_cau_hinh.ban_do_url_nha_may(os.environ). Tren prod ban do co ca khoa routing (TMS, DJVN) lan ma API (FAC01, DJVN1, ...) -> 'TMS'/'DJVN' la factory hop le, hieu_cau._args GIU. Test cua ban chay KHONG env -> roi vao regex du phong [A-Z]{2,6}\d{1,4} -> 'DJVN' bi bo. Chung cu prod: 180 phieu that nha_may='TMS' tra loi binh thuong.
+VIEC:
+1. Test dat env stub TRUOC khi import/goi lan dau (cache _FACTORY_CACHE): MES_FACTORY_BASE_URLS = JSON {TMS, DJVN, FAC01, DJVN1 -> 'http://stub.invalid'} (URL gia, khong mang). Neu da cache -> reset bien module trong test.
+2. nha_may -> DI_TOI (ca: 'DJVN' va 'TMS' qua kiem_khung con args.factory, span co trong cau). Them 1 ca ghi ro: KHONG env -> regex du phong bo 'DJVN' (hanh vi test-only, comment 'not a prod path').
+3. detail: M3 da sua o nhanh khac (ticket_adapter._build_args, cho dot 14) -> giu dong bang ROT kem ghi 'fixed on M3 branch, flips at dot-14 merge', KHONG viet ca test cho detail (de khong vo khi gop).
+4. Cap nhat docstring bang + so dem loai.
+DOT BIEN: bo env stub -> ca nha_may do.
+DOI CHUNG giong vong 1: test_e624_dims_mode_real_path 0/63, test_ticket_schema 0/37, test_ticket_adapter, test_pr_prompt_build 0/97, test_e312_adapter_dot12 (3 do san).
+FILE SO HUU: chi tests/test_e624_quet_truong_phieu.py. KHONG cham Backend/app/*.
+Commit day du de patch outbox co du.
+XONG.txt <= 1200: so loai sau sua; ca nha_may env|khong env; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
