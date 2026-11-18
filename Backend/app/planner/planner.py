@@ -1537,9 +1537,9 @@ class Planner:
 
     @staticmethod
     def _ten_goi_bo(request: Any, params: Dict[str, Any]) -> Dict[str, List[str]]:
-        """{khoa: [ma...]} ten goi bo. app.py LUON dua san _ten_goi_bo (ke ca rong) -> duong chat khong bao gio tinh lai.
-        Nhanh tinh lai ben duoi CHI danh cho nguoi goi Planner truc tiep (khong qua app.py: script, kiem thu) — re, chi
-        la tra YAML da nap."""
+        """{key: [code...]} set keys. app.py ALWAYS supplies _ten_goi_bo (even empty), so the chat path never
+        recomputes it from the sentence. A direct Planner caller without _ten_goi_bo gets {} here (plus typed
+        codes merged by _gop_ma_go_thang); name lookup from the sentence is app.py's job, not Planner's."""
         if not isinstance(request, dict):
             return {}
         text = request.get("original_input") or request.get("user_input")
@@ -1548,16 +1548,6 @@ class Planner:
             bo = bo if isinstance(bo, dict) else {}
         else:
             bo = {}
-            ctx = request.get("context") if isinstance(request.get("context"), dict) else {}
-            fac = params.get("factoryCode") or ctx.get("factoryCode") or ctx.get("factory")
-            if text and fac:
-                from .ten_goi_map import tim_ten_goi
-
-                try:
-                    bo = tim_ten_goi(text, fac, chon=ctx.get("ten_goi")).get("bo") or {}
-                except Exception as e:  # khong de loi tra ten goi lam hong ca cau hoi
-                    logger.warning("[TenGoi] khong tinh lai duoc khoa bo: %s", e)
-                    bo = {}
         return Planner._gop_ma_go_thang(bo, text, request.get("_ma_go"))
 
     @staticmethod
