@@ -97,7 +97,7 @@ tools:
   - name: ton_kho
     entity: inventory
     desc: "Ton kho theo vat tu: trong kho, tren line, o nha cung cap"
-    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, or the opening/receipt/issue/closing movement of stock in a month, with closingQty as the closing stock. Use it when the question asks how much of a material remains in stock at a place, or how its stock moved over a month. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
+    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, or the opening/receipt/issue/closing movement of stock in a month. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
     group_by: []
 
   - name: can_doi_vat_tu
@@ -175,7 +175,7 @@ tools:
     entity: scan_count
     metrics: [so_serial, so_luot_quet]
     desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
-    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period, from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials (dem_serial); for scans grouped by shift or a closed period with no named node, because tra_kho answers those; or for total production quantity (san_luong). No grouping."
+    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials, scans by shift or a closed period with no node, or production quantity, because dem_serial, tra_kho and san_luong answer those."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
@@ -184,7 +184,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
-    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials were recorded for one machine or station in a time window. Do not use it for scan counts, because scan_count counts scans at a node. Do not use loi, oee or dung_may for serial counts, and not for total production quantity (san_luong); there is no grouping, but when the question asks to list the serials behind the count, set detail to true: at most 1000 rows first by scan time, with the count summary unchanged."
+    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials one machine or station recorded in a time window. Do not use it for scan counts, defects, OEE, downtime or production quantity, because scan_count, loi, oee, dung_may and san_luong answer those. To list the serials behind the count, set detail to true (at most 1000 rows by scan time)."
     requires_one: [may]
     group_by: []
     extra:
