@@ -19,11 +19,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.2
         source: "CLAUDE.md luật 5"
-        text: "Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`cong_cu`), and the user's own words for period, factory, objects and scope (the `nguyen_van` fields of `thoi_gian`, `doi_tuong` and `pham_vi`). Services compute every figure from MES data, so never put a number or a date of your own into the output."
+        text: "Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`cong_cu`), and the user's own words for period, factory, objects and scope (the `nguyen_van` fields of `thoi_gian`, `doi_tuong` and `pham_vi`)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.3
         source: "thiết kế 1B \"một bộ não\""
-        text: "Copy every span (`thoi_gian.nguyen_van`, `doi_tuong.nguyen_van`, `pham_vi.nguyen_van`, `nha_may_nguyen_van`) exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup."
+        text: "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.4
         source: "GS-QUYET B; CLAUDE.md luật 6"
@@ -34,11 +34,11 @@ sections:
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
-        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question, and a follow-up that changes one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name, or a request to show an earlier data question again, also asks for data."
+        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question. In a follow-up, a bare metric name, or a request to show an earlier data question again, also asks for data."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
+        text: "`ve_ket_qua`: a question or request about the answer just shown. It only applies while a table is on screen (see NGU CANH and HISTORY)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -85,11 +85,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
         source: "lỗi DJVN bị hiểu là mã model, 04/11; H64; chu SP H62=a"
-        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory. When the message scopes both or all factories, whether it names them or only counts them, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62)."
+        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. When the message names no factory, leave it empty and code uses the session factory. When the message scopes both or all factories, whether it names them or only counts them, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"
-        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. A request for a total stays unsplit. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank."
+        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
@@ -113,7 +113,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
+        text: "Take time only from the current message. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
