@@ -1753,6 +1753,7 @@ UNIT = [
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
+    ("HF5 port (GS E547): span dropping a readable day-part word asks back when it would change the hour (vi/en), separator 'toi' keeps 08:00, 19 checks", ["tests/test_hf5_day_part_port.py"], ""),
     ("3.1a (GS E192 DO): trong_ngay ticket with an hour verbatim but an empty mark reads the hour or asks back, never drops the period, 8 checks", ["tests/test_31a_empty_hour_mark.py"], ""),
     ("3.1a (GS E195 DO): period phrase joined across a separating word keeps the period, digit gap refuses, hour spans stay one substring, 11 checks", ["tests/test_31a_joined_period_phrase.py"], ""),
     ("E168: HR person columns — only worker_name/worker_code, only in an HR person table; other HR columns stay forbidden, no core SQL reads raw HR", ["tests/test_e168_hr_columns.py"], ""),
