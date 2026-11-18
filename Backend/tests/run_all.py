@@ -329,6 +329,10 @@ UNIT = [
     ("E4-phieu — E4 theo phieu (GS E509/E510): phieu du truong khop bang -> about_result, "
      "thieu truong / khac nha may / ky / chieu -> truy van lai, bang ky mo cu >10 phut khong lap",
      ["tests/test_e4_phieu.py"], ""),
+    ("K4-E4 inherited scope - E4 does not flip when period and factory match the table only by "
+     "inheritance (the _inherited mark); a stated scope still flips, a differing stated scope "
+     "still returns period_differs / factory_differs",
+     ["tests/test_k4_e4_inherited_scope.py"], ""),
     ("E5-phieu — E5 theo phieu (GS E509/E510): phieu chat neu nha may / ky / chi so / chieu khac bang cu "
      "-> du phong (planner), thieu truong / chi kho / khong bang -> giu chat, khong doc cau hoi",
      ["tests/test_e5_phieu.py"], ""),
