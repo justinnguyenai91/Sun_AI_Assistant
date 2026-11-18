@@ -1,0 +1,13 @@
+KHOAN-E312-PLANNER-OEE-SUA (M1) — GS E554(4a) lan M1: planner.py:1071 (1 cho). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/planner/planner.py ~:1069-1072 (_ghep_oee): _asked_oee = re.search(r"\b(oee|oa|op|oq)\b", raw_query) -> chon timeout 180s/90s. Doc cau tho = E312 cam. Khong doi so lieu, chi doi thoi gian cho.
+LUAT (E554): truong co -> dung truong; vang -> mac dinh hien hanh (90s, PROD_TABLE_REAL_OEE_TIMEOUT), KHONG regex du phong. fixed_params.view=oee o oee_plan la hang so (khong noi nguoi dung co hoi OEE) -> KHONG dung no.
+VIEC: tim truong CO SAN trong execution_plan / _tool_plan (vd chi so/cot/metric phieu yeu cau: trich file:dong tools.yaml / ontology / to_semantic_plan) noi nguoi dung yeu cau chi so OEE/OA/OP/OQ; dung truong do thay regex; xoa regex (va import re neu het dung). Khong co truong nao -> DUNG, CAN-S2 kem danh sach truong da xet (khong tu them truong — doi schema = DUYET PROMPT).
+TEST MOI Backend/tests/test_e312_planner_oee_budget.py (plan viet tay, stub get_oee_service ghi lai timeout, khong mang): plan co truong OEE -> 180; plan khong -> 90; BAT BIEN: cung plan, raw_query doi giua 'oee' / 'xyz' / '' -> timeout KHONG doi; env PROD_TABLE_REAL_OEE_TIMEOUT van thang.
+CHAP NHAN (goc vs patch, chay le, ghi so): test moi; grep test dang ghim regex raw_query oee (ten + ca -> E300 rieng, khong sua trong vong nay); test_prod_table* / *ghep_oee* / *oee* co lien quan planner, test_pr_prompt_build (van tay khong doi) GIONG HET hoac tot hon.
+DOT BIEN: tra lai regex -> ca bat bien raw_query do.
+FILE SO HUU (ca file, E475): Backend/app/planner/planner.py, test moi (+1 dong run_all.py). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh — grep dong '+' truoc khi ghi XONG. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu, 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
