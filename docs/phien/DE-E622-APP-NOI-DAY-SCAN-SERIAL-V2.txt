@@ -1,0 +1,14 @@
+KHOAN-E622-APP-NOI-DAY-SCAN-SERIAL vong 2 (M3) — S2 cham vong 1: PHAN B DAT huong; PHAN A SUA (bo). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong 1 32ec0f7a + commit vong 1 cua ban (e0c41f9).
+KET QUA VONG 1: do A1 cua ban dung va quan trong: tools.yaml scan_count group_by = [] va contract ghi 'No grouping' + 'scans grouped by shift ... tra_kho answers those'; adapters/scan_count_service.py KHONG doc group_by (grep = 0). Nghia: cong cu scan_count KHONG chia chieu -> de A (GS E609) dua tren gia dinh sai. Ban dung tu vung HOP cac cong cu lam allowed -> ghi args.group_by = [line, shift] cho cong cu khong chia: dich vu bo qua (so khong doi) nhung ban ghi luot / last_group_by luot sau mang chieu ma bang khong co -> luot ke thua sai. De vong 1 ghi 'allowed = chieu scan_count hop le' = rong -> dung ra la no-op.
+VIEC:
+1. BO toan bo phan A: helper _scan_count_follow_up_group_by va cho goi trong nhanh scan_count app.py -> nhanh scan_count Y HET goc. Xoa tests/test_e622_scan_count_dims.py (va dong run_all neu co).
+2. GIU phan B nguyen nhu vong 1 (_restore_pending_serial_objects -> pending_objects), test_e622_serial_pending_wiring.py giu DAT 0/44.
+3. Them 1 test nho vao test_e622_serial_pending_wiring.py hoac file moi tests/test_e622_scan_count_no_grouping.py: tools.yaml scan_count group_by == [] va plan scan_count follow_up + dims_mode add qua duong app -> args khong co khoa group_by moi (ghim no-op; neu sau nay scan_count co chieu thi test nay do co chu dich).
+DOI CHUNG giong goc 32ec0f7a: nhu vong 1 (dot12, ke_thua_chieu, serial_pending, 44v2_g3, scan_count_llm, pr_prompt_build, one_brain_dem_serial, e138h2, bo_find, e201_ask_back).
+DOT BIEN: tra 'may' viet tay vao helper B -> B do (nhu vong 1); them lai merge A -> test no-op do.
+FILE SO HUU: Backend/app/app.py (chi nhanh scan_count ve goc + khoi E201-1), tests/test_e622_serial_pending_wiring.py, tests/test_e622_scan_count_no_grouping.py (neu tach), tests/run_all.py. KHONG cham tools.yaml, tool_selector.py, ticket_adapter.py, ontology.yaml, prompt_spec.yaml, adapters/*.
+XONG.txt <= 1200: diff app.py so goc (chi B); bang ca; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
