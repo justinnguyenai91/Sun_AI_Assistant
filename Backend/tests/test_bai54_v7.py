@@ -523,8 +523,6 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     async def _cam(payload, timeout):
         raise RuntimeError("b54v7: khong Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b54v7"}
 
     async def _none(**kw):
         return None
@@ -537,7 +535,6 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _none

@@ -107,8 +107,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("e158: khong Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "e158"}
 
 
 async def _none(**kw):
@@ -132,7 +130,6 @@ async def _spy_api(self, plan):
 mes_api_adapter.ApiDataAdapter._execute_api = _spy_api
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

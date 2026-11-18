@@ -131,8 +131,6 @@ async def fake_mes_request(method, url, *a, **kw):
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "e150"}
 
 
 async def fake_record(**kw):
@@ -161,7 +159,7 @@ async def fake_dm_chay(plan, *a, **kw):
 
 
 RC = redis_cache.cache
-REAL = {"intent": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+REAL = {"analysis": synthesis.generate_analysis,
         "ctx": appmod.context_manager, "record": history.record_exchange,
         "route": llm_router.route_llm, "prior": turn_record.has_prior_table,
         "dm": danh_muc_service.chay, "req": mes_gateway.request,
@@ -170,7 +168,6 @@ REAL = {"intent": appmod.intent_parser.parse, "analysis": synthesis.generate_ana
 
 
 def install():
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -185,7 +182,6 @@ def install():
 def restore():
     RC.get, RC.set, RC.delete = REAL["rc"]
     mes_gateway.request = REAL["req"]
-    appmod.intent_parser.parse = REAL["intent"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

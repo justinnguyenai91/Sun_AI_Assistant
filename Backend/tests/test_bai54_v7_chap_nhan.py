@@ -166,8 +166,6 @@ def con():
                 {"kind": "data", "tool": OPTS["cong_cu"], "args": {}})}}]}
         raise RuntimeError("b54v7: khong Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b54v7"}
 
     async def _none(**kw):
         return None
@@ -206,7 +204,6 @@ def con():
         }.get(q)
 
     _fs54cn.install(_ticket_cn)
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _none

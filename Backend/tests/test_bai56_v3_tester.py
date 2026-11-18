@@ -173,15 +173,12 @@ def e2e():
     async def _cam(*a, **k):
         raise RuntimeError("v3t: khong duoc goi Groq")
 
-    async def _intent(q):
-        return {"intent": "statistic", "source": "v3t"}
 
     async def _rong(**kw):
         return None
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
     synthesis._groq_chat = _cam
-    appmod.intent_parser.parse = _intent
     appmod.context_manager = _Ctx()
     history.record_exchange = _rong
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"

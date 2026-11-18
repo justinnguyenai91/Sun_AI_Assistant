@@ -796,7 +796,7 @@ def g8():
 
     # end to end: /analyze with fake LLM (tool_select + understand_time) and replay MES
     saved = {"chat_async": groq_keys.chat_async, "has_keys": groq_keys.has_keys, "ENABLED": ts.ENABLED,
-             "parse": appmod.intent_parser.parse, "ctx": appmod.context_manager, "record": history.record_exchange,
+             "ctx": appmod.context_manager, "record": history.record_exchange,
              "route": llm_router.route_llm, "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
              "stale": cm_mod.CONTEXT_STALE_HOURS}
     cache = Cache()
@@ -806,8 +806,6 @@ def g8():
     async def fake_none(*a, **kw):
         return None
 
-    async def fake_intent(query):
-        return {"intent": "statistic", "source": "32r"}
 
     async def fake_request(method, url, **kw):
         return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
@@ -815,7 +813,6 @@ def g8():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = LLM.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     appmod.context_manager = Ctx()
     history.record_exchange = fake_none
     llm_router.route_llm = lambda messages, *a, **kw: "TRA LOI GIA"
@@ -862,7 +859,7 @@ def g8():
     finally:
         with_flags()
         groq_keys.chat_async, groq_keys.has_keys, ts.ENABLED = saved["chat_async"], saved["has_keys"], saved["ENABLED"]
-        appmod.intent_parser.parse, appmod.context_manager = saved["parse"], saved["ctx"]
+        appmod.context_manager = saved["ctx"]
         history.record_exchange, llm_router.route_llm = saved["record"], saved["route"]
         synthesis.generate_analysis, mes_gateway.request = saved["analysis"], saved["request"]
         cm_mod.CONTEXT_STALE_HOURS = saved["stale"]

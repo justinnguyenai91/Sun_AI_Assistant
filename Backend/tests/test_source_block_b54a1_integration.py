@@ -166,8 +166,6 @@ class Ctx:
         return None
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b54a1"}
 
 
 async def fake_record(**kw):
@@ -183,7 +181,7 @@ REAL = {
     "AsyncClient": mes_gateway.httpx.AsyncClient, "closed_period": dw_reader.closed_period,
     "stock_month": dw_reader.stock_month,
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange,
 }
 
@@ -195,7 +193,6 @@ def install():
     dw_reader.stock_month = Kho.stock_month
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -208,7 +205,6 @@ def restore():
     dw_reader.stock_month = REAL["stock_month"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

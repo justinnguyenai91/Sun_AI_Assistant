@@ -128,7 +128,6 @@ PLANS = {
 
 fs.install(lambda q: tp.to_ticket(PLANS.get(q)))
 groq_keys.has_keys = lambda: True
-appmod.intent_parser.parse = lambda query: {"intent": "statistic", "source": "m139"}
 synthesis.generate_analysis = lambda **kw: "nhan xet gia"
 llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
 oee_service.get_oee_service = lambda: SVC

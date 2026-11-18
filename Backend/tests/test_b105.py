@@ -123,8 +123,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("b105: no Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "b105"}
 
 
 async def _none(**kw):
@@ -173,7 +171,6 @@ def _m105(q):
         return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["line"])
     return None
 _fs105.install(_m105)
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

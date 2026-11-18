@@ -170,8 +170,6 @@ async def fake_request(method, url, **kw):
     if "productionOrder" in str(url):
         return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": MES_ROWS[0], "totalElements": len(MES_ROWS[0])}))
     return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": []}))
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b108"}
 async def fake_none(*a, **kw):
     return None
 async def fake_analysis(**kw):
@@ -181,14 +179,12 @@ def fake_route(messages, *a, **kw):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
- "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
- "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,  "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
  "analysis": synthesis.generate_analysis, "request": mes_gateway.request}
 def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx  # turn_record.save() reads the module-global reference
@@ -202,7 +198,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

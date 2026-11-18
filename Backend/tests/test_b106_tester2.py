@@ -119,8 +119,6 @@ async def _httpx_send(self, request, *a, **kw):
     return httpx.Response(200, json={"data": []}, request=request)
 
 
-async def _intent(q):
-    return {"intent": "statistic", "source": "b106t2"}
 
 
 async def _rewrite(user_input, saved_ctx, locale="vi", **kw):
@@ -290,7 +288,7 @@ class RedisGia:
 
 REAL = {
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "chat_sync": groq_keys.chat_sync,
-    "parse": A.intent_parser.parse, "ctx": A.context_manager, "route": llm_router.route_llm,
+    "ctx": A.context_manager, "route": llm_router.route_llm,
     "analysis": synthesis.generate_analysis, "mes": mes_gateway.request, "send": httpx.AsyncClient.send,
     "rewrite": query_rewriter.rewrite_query, 
     "db": DBMOD.get_db_session, "redis": CGD._redis, "cho": CGD.CHO_TOI_DA, "chu_ky": CGD.CHU_KY_CHO,
@@ -301,7 +299,6 @@ def cai_gia():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _groq_async
     groq_keys.chat_sync = _groq_sync
-    A.intent_parser.parse = _intent
     A.context_manager = Ctx()
     llm_router.route_llm = _route
     synthesis.generate_analysis = _analysis
@@ -314,7 +311,7 @@ def cai_gia():
 
 def go_gia():
     groq_keys.has_keys, groq_keys.chat_async, groq_keys.chat_sync = REAL["has_keys"], REAL["chat_async"], REAL["chat_sync"]
-    A.intent_parser.parse, A.context_manager = REAL["parse"], REAL["ctx"]
+    A.context_manager = REAL["ctx"]
     llm_router.route_llm, synthesis.generate_analysis = REAL["route"], REAL["analysis"]
     mes_gateway.request, httpx.AsyncClient.send = REAL["mes"], REAL["send"]
     query_rewriter.rewrite_query = REAL["rewrite"]

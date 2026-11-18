@@ -236,8 +236,6 @@ def _run_analyze():
     async def _no_groq(*a, **k):
         raise RuntimeError("hfb1: Groq must not be called")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "hfb1"}
 
     async def _none(**kw):
         return None
@@ -247,7 +245,6 @@ def _run_analyze():
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _no_groq
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _analysis
     appmod.context_manager = _Ctx()
     history.record_exchange = _none

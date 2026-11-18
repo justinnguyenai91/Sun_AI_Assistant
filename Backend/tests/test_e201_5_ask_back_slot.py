@@ -178,8 +178,6 @@ async def fake_request(method, url, **kw):
     if "productionOrder" in str(url):
         return mes_gateway.CachedResponse(200, json.dumps({"data": MES_ROWS[0], "totalElements": len(MES_ROWS[0])}))
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "e2015"}
 async def fake_none(*a, **kw):
     return None
 async def fake_analysis(**kw):
@@ -224,8 +222,7 @@ async def _fake_rights(factory):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
- "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
- "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,  "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
  "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
  "machines": tt.nap_danh_muc_may, "rights": tt.nha_may_co_quyen,
  "snap": dw_reader.snapshot_date, "hoi_sau": dw_reader.hoi_sau, "truy_vet": dw_reader.truy_vet}
@@ -233,7 +230,6 @@ def install():
     groq_keys.has_keys = lambda: True
     fs.install(lambda q: Groq.plan(q) if callable(Groq.plan) else Groq.plan)
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx
@@ -252,7 +248,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

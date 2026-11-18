@@ -108,8 +108,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("n9-b93c: no Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "n9-b93c"}
 
 
 async def _none(**kw):
@@ -156,7 +154,6 @@ _PLANS9 = {
     "lỗi hàng tháng theo line TMS tháng 9/2026": _p9(0, "vi", ["month", "line"]),
 }
 _fs9.install(lambda q: _PLANS9.get(q))
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

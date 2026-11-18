@@ -756,8 +756,6 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         raise RuntimeError("b54qd: khong Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b54qd"}
 
     async def _none(**kw):
         return None
@@ -808,7 +806,6 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             return mp.plan(OPTS["cong_cu"], "TMS", OPTS["thoi_gian"], nm="TMS")
         return JOB_PLANS.get(q)
     fs.install(_reply_for)
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _none
