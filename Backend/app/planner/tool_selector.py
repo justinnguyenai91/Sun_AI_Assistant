@@ -3607,7 +3607,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
         if is_ticket(obj):
             try:
-                obj = to_legacy_obj(obj)
+                obj = to_legacy_obj(obj, question=user_input)
             except TicketConfigError as e:
                 # A config fault is Sun's own failure, not an unclear question:
                 # the busy reply, never a conversion against an empty config.
