@@ -1670,6 +1670,9 @@ khung:
         - {text: "sản lượng thứ năm tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "thứ năm tuần trước", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "vi"}
         - {text: "output for Thursday last week", frame: {kieu: ky_lich, nguyen_van: "Thursday last week", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "en"}
         - {text: "지난주 목요일 생산 실적", frame: {kieu: ky_lich, nguyen_van: "지난주 목요일", don_vi: tuan, vi_tri: truoc, ngay_tuan: thu5}, contrast: "ko"}
+        - {text: "tình hình dừng máy hôm nay", frame: {kieu: ky_lich, nguyen_van: "hôm nay", don_vi: ngay, vi_tri: nay}, contrast: "vi"}
+        - {text: "downtime today at the plant", frame: {kieu: ky_lich, nguyen_van: "today", don_vi: ngay, vi_tri: nay}, contrast: "en"}
+        - {text: "오늘 설비 정지 현황", frame: {kieu: ky_lich, nguyen_van: "오늘", don_vi: ngay, vi_tri: nay}, contrast: "ko"}
     ngay_ten:
       # chot: end-of-month marker (optional); the LLM sets cuoi only when the question says the end of month N, and doi_moc reads the closing day for kho only.
       chot: [cuoi]
