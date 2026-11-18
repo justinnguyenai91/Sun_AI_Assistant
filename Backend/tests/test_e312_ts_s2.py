@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """E312-TS-S2-FIX - reconcile takes the period from the ticket frame result.
 
-GS E574: every frame in this file is built by the real conversion
-(ticket_adapter.to_legacy_obj on an LLM-shaped ticket); no frame dict is
-written by hand, so a change in the conversion is seen here.
+GS E574: every frame in this file is built by the real conversion --
+ticket_adapter.to_legacy_obj on an LLM-shaped ticket, then
+hieu_cau.kiem_khung on that legacy obj (TS-S3); no frame dict is
+written by hand, so a change in the conversion or the checker is seen
+here.
 
 Sections:
   A. Frame states with no stated period keep the pre-existing behaviour:
@@ -35,6 +37,7 @@ gio_vn.hom_nay = lambda now=None: _NOW.date()  # noqa: E731
 
 from app.planner import ticket_adapter as ta  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner.hieu_cau import kiem_khung  # noqa: E402
 
 LOI = []
 TONG = [0]
@@ -49,7 +52,7 @@ def check(label, cond, detail=""):
 def run(ticket, text, ctx=None):
     """(from, to, time_result) of reconcile for one real-converted ticket."""
     obj = ta.to_legacy_obj(ticket)
-    khung = obj.get("khung") or {}
+    khung = kiem_khung(obj, text, ctx or {}) or {}
     tool = ts.tool_by_name(str(ticket.get("cong_cu") or "")) or {}
     plan = {"kind": "data", "tool": ticket.get("cong_cu"),
             "entity": tool.get("entity"), "args": {}, "khung": khung}
@@ -114,8 +117,11 @@ f, t, tr = run(tk("san_luong", {"kieu": "latest_day_with_data", "nguyen_van": "g
 check("B7 latest marking kept", (f, t) == ("2026-08-06", "2026-11-04")
       and (tr or {}).get("do_chi_tiet") == "latest_day_with_data", repr((f, t, tr)))
 
-f1, t1, _ = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "kiem tra vat tu")
-f2, t2, _ = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "vat tu thang 5 thi sao")
+# Both wordings carry the ticket's stated span (kiem_khung anchors the
+# frame period in the sentence, as in production); the rest of the
+# wording differs, so a raw-text period reader would still diverge.
+f1, t1, _ = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "kiem tra vat tu thang 9")
+f2, t2, _ = run(tk("can_doi_vat_tu", THANG9, ["coverage"]), "vat tu thang 9 thi sao, thang 5 chua can")
 check("B8 text never overrides the frame", (f1, t1) == (f2, t2) == ("2026-09-01", "2026-09-30"), repr(((f1, t1), (f2, t2))))
 
 f, t, tr = run(tk("can_doi_vat_tu", {"kieu": "ky_lich", "nguyen_van": "thang sau",

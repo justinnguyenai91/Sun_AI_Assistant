@@ -1411,6 +1411,35 @@ def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str = "
         return False
     return _last_record_type(ctx) == "ask_back"
 
+def _pending_askback_tool(ctx: Any) -> Optional[dict]:
+    """The tool the newest ask-back turn in the selector window was about,
+    or None. Turn records carry the plan's tool (turn_record.build), so an
+    ask-back that asked for an object of one tool names that tool here; an
+    ask-back about a topic (or with no tool) names nothing, and an older
+    ask-back behind a newer one is never used."""
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == "ask_back":
+            name = str(rec.get("tool") or "").strip()
+            return tool_by_name(name) if name else None
+    return None
+
+
+def _period_fragment(khung: Any) -> bool:
+    """A follow-up fragment that only restates a period: the frame refers
+    to the previous turn, names no object and no breakdown dimension (the
+    bare-fragment reading), and states a period -- a time kind other than
+    khong_co / khong_ro, with no frame time error. Guidance wording never
+    decides this; only the checked frame's fields do."""
+    if not _bare_fragment_followup(khung):
+        return False
+    tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    if not isinstance(tg, dict) or tg.get("loi"):
+        return False
+    return str(tg.get("kieu") or "").strip() not in ("", "khong_co", "khong_ro")
+
+
 def _ontology_metrics() -> dict:
     """ontology.metrics, through the same stamp cache _ontology_khung keeps."""
     _ontology_khung()
@@ -1506,9 +1535,26 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     kind = str(obj.get("kind") or "").strip().lower()
     if kind not in ("data", "about_result", "chat", "clarify"):
         return None
+    # E312-TS-S3 (B): a period-only fragment after an ask-back about one
+    # tool continues that tool's question -- the same continuation the
+    # bare-fragment rule below applies when the ticket itself names the
+    # tool. It is not guidance chat and not a new topic, whichever kind
+    # the model filed the fragment under. Route it as a data plan of the
+    # asked tool with its requires_one keys missing; the data checks
+    # below decide the object (named / inherited / ask back again).
+    _continued = False
+    if kind in ("chat", "clarify") or (kind == "data"
+                                        and isinstance(khung, dict)
+                                        and str(khung.get("chu_the") or "").strip().lower() == "cach_dung"):
+        _pend = _pending_askback_tool(ctx) if _period_fragment(khung) else None
+        if _pend is not None and str(obj.get("tool") or "").strip() in ("", _pend["name"]):
+            logger.info("[Schema] period fragment after %s ask-back -> continue %s", _pend["name"], _pend["name"])
+            obj = dict(obj, tool=_pend["name"], missing=[str(x).strip() for x in (_pend.get("requires_one") or []) if str(x).strip()])
+            kind = "data"
+            _continued = True
     # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
     # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
-    if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
+    if not _continued and isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
         if kind == "chat" and _factory_only_turn(question, khung):
             # The turn names only a factory; that is not a how-to topic, so
             # the topic ask-back stands (see the helper).

@@ -14,17 +14,6 @@
 # prints desc/group_by/extra). Tools without metrics are chosen by other
 # criteria and are skipped by the metric-alignment rule.
 
-# B66 (vong sua): chu de KHAC lam cau co chu "serial" khong con la "dem serial cua may trong khung gio".
-# Moi muc la regex, so tren cau da bo dau + ha chu thuong (Han giu nguyen); khop mot muc la tool_selector.dem_serial_plan
-# tra None de cau di duong khac (truy vet, loi, ton kho...). Them chu de moi = them mot dong, khong sua ma.
-dem_serial_loai_tru:
-  - '(?<!\w)(?:loi|ng|defects?|defective|failed|fail|ko\s*dat)(?!\w)|불량'      # loi / NG
-  - '(?<!\w)(?:ton\s*kho|inventory|stock)(?!\w)|재고'                           # ton kho
-  - '(?<!\w)(?:po|lo|lot|lots|batch)(?!\w)'                                      # PO / lo
-  - '(?<!\w)(?:truy\s*vet|trace|tracing|lich\s*su|history|may\s*nao|which\s*machines?)(?!\w)|추적|이력'  # truy vet
-  - '(?<!\w)(?:oee|san\s*luong|output|yield|ty\s*le)(?!\w)'                       # OEE / san luong
-  - '(?<!\w)(?:trung|duplicates?|duplicated)(?!\w)|중복'                          # serial trung
-
 # 4.4 round 2 (G3): scan-count questions (two sources) are routed by rule to the scan_count
 # service, not to dem_serial (one machine, source (i) only). Each entry is a regex matched on
 # the NFC text and on the diacritic-stripped lowercase text (Korean matched on NFC). A question
