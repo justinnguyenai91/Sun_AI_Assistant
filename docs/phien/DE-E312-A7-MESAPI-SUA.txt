@@ -1,0 +1,12 @@
+KHOAN-E312-A7-MESAPI-SUA (M2) — GS E554(4a) muc mes_api:122 (dua len truoc vi wh cho co che hoi lai chung o app.py — S2 18/11, KHONG-XONG wh V1 la THAT). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M2-TICHHOP + de nay).
+CHO (bang E312 cua ban): Backend/app/adapters/mes_api_adapter.py ~:116-122 _dw_plan_needs_tact quet DW_PO_USER_KEYS + ("raw_query",); noi goi duy nhat ~:1080 chi truyen {filters, having} -> raw_query khong bao gio toi. Docstring :117-119 con ghi 'tin hieu chac chan duy nhat la cau goc raw_query' (sai voi E312).
+SUA: bo "raw_query" khoi danh sach quet; sua docstring cho dung (ham chi doc truong co cau truc). git grep moi noi goi _dw_plan_needs_tact / _dw_text_has_tact tren goc: noi nao khac truyen plan co raw_query -> DUNG, CAN-S2 kem file:dong (luc do khong con la 'khong doi hanh vi').
+TEST MOI Backend/tests/test_e312_a7_tact_raw_query.py (0 LLM/MES/DB): (1) plan chi co raw_query chua tu tact -> False (truoc patch True); (2) filters/having co tactTimeMin -> True nhu cu; (3) bat bien: cung plan co/khong raw_query -> ket qua giong het.
+GUARD (goc vs patch, chay le, ghi so): moi test git grep -l 'tact' trong Backend/tests co goi mes_api_adapter (vd test_dw_b09d*), test_pr_prompt_build (van tay khong doi). Ca cu nao doi -> liet ke + ly do, khong sua ky vong.
+DOT BIEN: tra 'raw_query' vao danh sach -> ca (1)(3) do.
+FILE SO HUU (ca file, E475): Backend/app/adapters/mes_api_adapter.py, test moi (+1 dong run_all.py). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh (quy tac 10). KHONG chay tang1/run_all. XONG.txt <= 1800 ky tu, 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
