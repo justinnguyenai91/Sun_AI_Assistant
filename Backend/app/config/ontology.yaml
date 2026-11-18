@@ -1642,6 +1642,7 @@ khung:
     loai_so_la: hoi_ky_khong_ro
     moc_la: hoi_ky_khong_ro
     nam_mo_ho: hoi_ky_nam_mo_ho
+    nam_tuong_doi_la: hoi_ky_khong_ro
     ngay_la: hoi_ky_ngay_la
     ngay_ten_la: hoi_ky_ngay_ten_la
     so_la: hoi_ky_khong_ro
