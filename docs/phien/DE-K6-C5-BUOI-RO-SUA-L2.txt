@@ -1,0 +1,15 @@
+KHOAN-K6-C5-BUOI-RO-SUA (M1) — luot 2 (tiep GS E541/E542, cung huong; S2 cham V1 = SUA nho). Mot nhom (E84). 0$. Khong DO/LLM/MES that. GAP: loi so prod, sau DAT S2 lam hotfix (E542(3)).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M1-TICHHOP + de nay; V1 cua ban CHUA AP — lam lai tu patch V1 cua ban: outbox KHOAN-K6-C5-BUOI-RO-SUA-V1/0001-*.patch la cua chinh ban, duoc dung).
+S2 CHAM V1: hanh vi DUNG (probe S2: 3 cau vi/en/ko span bo chu buoi -> ask:gio_la; phieu co buoi -> 19:00; khong chu buoi -> 07:00; 31a 0/43; guard giong goc; dot bien tot). 2 diem phai sua:
+ (1) E542 'danh sach tu config, khong danh sach trong code': _ke_buoi_doc_duoc co nhanh so cung chu `w == "toi"`. Thay bang dieu kien tu CONFIG: chu buoi dong thoi la dau khoang gio (w nam trong cfg dau_khoang_gio, so khop cung cach _cac_khop) -> ap dung nhanh 'co the la dau khoang'. Khong con chuoi chu buoi/dau khoang nao viet tay trong code. Hanh vi phai GIONG V1 tren moi ca 31a (43) + 'tu 8h toi bay gio' -> 08:00 khong hoi.
+ (2) E300 commit RIENG: tach thanh 2 commit — commit 1 san pham (kieu_thoi_gian.py) + ca test MOI; commit 2 'E300: 31a expectations moved by GS E447 (17/11)' chi 3 ky vong :62/:85/:100 (ghi ly do tung dong trong message). Nop 2 patch (0001, 0002) trong outbox.
+TEST: them 1 ca chung minh (1): ca dung chu buoi khong dau 'toi' o vi tri dau khoang ('tu 8h toi bay gio' -> 08:00) va o vi tri buoi ('tu 7h toi den gio' span '7h' -> ask). Mot ca config-driven: test thay dau_khoang_gio gia (monkeypatch _cau_hinh_gio) bo 'toi' -> 'tu 8h toi bay gio' span '8h' -> ask (chung minh doc tu config, khong so cung).
+GUARD (goc vs patch, chay le, ghi so): nhu V1 (31a x4, ko_buoi_phieu_sua, thoi_gian_chung(+tester), ngay_tuan, pr_prompt_build, b64_8(+tester), k3_monthrange_hub, 1b_time_frame_place).
+DOT BIEN: so cung lai "toi" -> ca monkeypatch do.
+UNG VIEN PROMPT: giu nhu V1 trong XONG.
+FILE SO HUU (ca file, E475): Backend/app/planner/kieu_thoi_gian.py, Backend/tests/test_31a_day_part_unreadable.py. KHONG cham config yaml, ontology.yaml, semantic_resolver.py, hieu_cau.py, app.py/tool_selector.py/dinh_tuyen.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500 ky tu: dong truoc/sau cua (1); 2 commit; ca moi; guard; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
