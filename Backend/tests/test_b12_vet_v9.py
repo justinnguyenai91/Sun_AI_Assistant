@@ -70,7 +70,10 @@ check("history_askback budget 1027 (GS E257, XACNHAN-V4 R4.4)", stats["history_a
       stats["history_askback"])
 check("history_askback khong vuot budget", not stats["history_askback"]["over_budget"],
       stats["history_askback"])
-check("sentence_kind 3245/3245 (GS E126 R2.6 + GS E239 R2.10)", stats["sentence_kind"]["chars"] == 3245
+# GS E629 accepts the dot-10 cut (1eba4901 KHOAN-PROMPT-CAT10-SPEC-SUA-V1):
+# the section now measures 3227 chars; the budget in prompt_spec.yaml stays 3245 (not raised, not lowered here).
+check("sentence_kind 3227/3245 (GS E126 R2.6 + GS E239 R2.10; GS E629 accepts the dot-10 cut (1eba4901))",
+      stats["sentence_kind"]["chars"] == 3227
       and stats["sentence_kind"]["budget_chars"] == 3245, stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
