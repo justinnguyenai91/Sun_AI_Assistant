@@ -1,0 +1,14 @@
+KHOAN-E312-ADAPTER-DOT12 (M1) — GS E603: ticket_adapter mang truong dot 12 vao khung. 0$. Khong DO/LLM/MES that. Truong VANG = hanh vi Y HET nay (test bat bien).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= CHI-RA-TOP-SONG M4 da cham: ticket_adapter da giu phu_dinh; + module planner/follow_up_dims.py cua vong KE-THUA-CHIEU).
+VIEC (planner/ticket_adapter.py, to_legacy_obj / _build_frame):
+1. dims_mode (GS E601, 'add'|'replace'|''): phieu co -> khung['dims_mode'] = gia tri hop le; la/vang -> khong dat khoa (khong dat '').
+2. sap_xep.so_luong_nguyen_van: dua RIENG vao khung (khung['sap_xep']['so_luong_nguyen_van']) thay vi chi gop vao nguyen_van; giu nguyen hanh vi gop cu neu code khac con doc (grep nguoi doc truoc khi doi; khong chac -> giu ca hai, ghi XONG).
+3. phu_dinh: da co tu CHI-RA-TOP-SONG -> chi them test bat bien, khong sua.
+KHONG sua: ticket_schema.py / prompt_spec.yaml / ontology.yaml (M4 dot 12, M3), tool_selector.py / app.py (M3 NOI-DAY-DOT12 doc khung['dims_mode']).
+TEST test_e312_adapter_dot12.py (kiem_khung E574, phieu dict tu viet, khac khuon): moi truong co/khong; BAT BIEN: phieu khong co 3 truong -> to_legacy_obj + khung giong het goc (so sanh dict toan bo voi ham goc chup trong test bang 3-5 phieu mau co san trong test hien co).
+DOI CHUNG goc vs patch giong het: test_e312_chi_ra_top_song, b53e1_chi_so_nhat, b53e1_tester, b53b5_cot_computed, ticket_schema, pr_prompt_build, e312_ke_thua_chieu, test_1b_ask_back_unclear, b65_4b.
+DOT BIEN: bo dong dims_mode -> ca add do; dat khoa '' khi vang -> ca bat bien do.
+FILE SO HUU: planner/ticket_adapter.py, tests/test_e312_adapter_dot12.py. XONG.txt <= 1500.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
