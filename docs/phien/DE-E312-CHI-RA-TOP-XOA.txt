@@ -1,0 +1,9 @@
+KHOAN-E312-CHI-RA-TOP-XOA (M4) — E312 R1 theo M4-CON-LAI-KHOANH: xoa code chet doc cau tho trong Backend/app/ai/chi_ra_top.py. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+VIEC: (1) xoa chi_ra_top.nhan_dien (:81) va nhan_dien_chi_so (:536) + ham phu chi chung dung (git grep moi ten trong Backend/app = 0 caller live sau xoa). GIU: nhan_dien_tu_phieu, tra_loi, _chuan, _PHU_DINH va moi ten tool_selector.py / app.py dang import (git grep 'chi_ra_top' Backend/app — liet ke ten duoc import, khong doi chu ky). (2) E300 commit RIENG: test_b53b2_* chi ghim 2 ham xoa -> retire ca/file, liet ke tung file + so ca mat; ca ghim nhan_dien_tu_phieu/tra_loi GIU nguyen. File test ma vong khac dang sua (test_e312_app_s3, b09d2h, 1b_open_period_cut, b65_5_schema_tester2/3) -> KHONG sua, ghi CAN-S2.
+CHAP NHAN (goc vs patch): moi test git grep 'chi_ra_top' (<= 25 bo, ghi ten) giong goc hoac tot hon (tru ca retire da liet ke); python -c 'import app.app' OK (stub groq_keys); pr_prompt_build van tay khong doi.
+DOT BIEN: test nguon moi (ast) kiem chi_ra_top khong con dinh nghia nhan_dien/nhan_dien_chi_so; tra lai 1 ham -> do.
+FILE SO HUU: Backend/app/ai/chi_ra_top.py, test_b53b2_*, test moi. KHONG app.py / tool_selector.py (M3). XONG.txt <= 1500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
