@@ -1,0 +1,16 @@
+KHOAN-PROMPT-DOT12-UNG-VIEN (M4) — GS E603: UNG VIEN PROMPT dot 12 (chua DUYET PROMPT). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= 8520851b dot 10 + DOT11-SPEC-SUA cua ban rebase sach a636646b: spec 23289). DOC TRUOC: docs/phien/P-DOT12-CHAP-NHAN-CHI-RA-TOP.md, docs/phien/P-DOT12-CHAP-NHAN-AGG-FOLLOW.md.
+TRAN: spec <= 24100 (lenh ngan sach chu SP, KHONG BAO GIO nang). Con ~800 ky tu. KHONG cat luat cu (E598: moi cat luat can DO chuoi ngu canh). Khong vua -> dung, ghi muc con lai 'dot 13'.
+THU TU UU TIEN (GS E603), lam lan luot den khi het ngan sach:
+(1) tham_chieu khi doi cong cu (cau tiep noi doi chi so -> tham_chieu cau_truoc) + chia_theo cho 'tung/moi/each/마다 <chieu>' -> 7 ca chu SP/G4 (P-DOT12-CHAP-NHAN-AGG-FOLLOW).
+(2) dims_mode ('add'|'replace'|'', GS E601): them vao ticket_schema + mo_ta ontology (ontology la file M3: ghi CAN-S2 dong mo_ta can them, KHONG sua) + 1 luat ngan.
+(3) P-TOPN (so_luong_nguyen_van cho 'top 3 / nhung') + P-PHU-DINH (phu_dinh; schema da bo o DOT11 -> them lai CHI khi co luat + mo_ta).
+(4) P-LOSS-COUNT. (5) P-PHAM-VI, P07-P09 (nguyen van trong XONG DOT11-SPEC-SUA).
+Moi luat: 1 cau tieng Anh; vi du (neu can) phai KHAC KHUON: grep = 0 trong Backend/tests, /srv/muse/cau_noi/bien_the (GS se grep voi bo m2_dot12_chap_nhan.yaml), ~/giam_sat/cau_noi/fixture_duyet, ~/giam_sat/kho_cht (doc duoc thi grep, khong -> CAN-S2).
+TEST: test_e312_p_dot12.py (kiem_khung E574): moi muc da them co mat nguyen van + schema co truong; truong moi di qua ticket_schema.validate; test_b16_prompt khong them SAI (moi truong moi co mo_ta, hoac CAN-S2 neu mo_ta o ontology); test_pr_prompt_build chi khac van tay (E300 commit rieng); lint 12/12; tschema, b12, contracts giong goc.
+DOT BIEN: bo cau luat (1) -> test moi do.
+FILE SO HUU: prompt_spec.yaml, ticket_schema.py, prompt_build.py, test_e312_p_dot12.py, test_pr_prompt_build.py (van tay). KHONG ontology.yaml / tool_selector.py / ticket_adapter.py.
+XONG.txt <= 2500: bang muc uu tien | lam/dot 13 | ky tu; spec truoc/sau; van tay cu/moi; CAN-S2 mo_ta ontology nguyen van.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
