@@ -1,0 +1,17 @@
+KHOAN-B4-HISTORY-RONG-SUA (M4) — luot 4 (tiep GS E530(3)/E538, cung huong; S2 cham V5 = SUA). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + patch V5 cua ban (d8aa07a) + de nay).
+S2 CHAM V5: SUA, dung CAN-S2 (1) cua ban (THAT, S2 doc lai context_manager.py:575-593). Phien moi khi DB bat: get_context tra dict row DU KEY nhung gia tri rong (factory_code/last_time_from/to/last_entity None, cac list [], nguong_gia_dinh {}, last_scope_frame {}, updated_at CO gia tri). _has_saved_ctx dem KEY -> phien moi bi coi la 'DB loi' -> None -> D15 khong dung o prod. Fake test khong co key nen che loi.
+SUA (chi turn_record.py + test):
+ 1) _has_saved_ctx theo GIA TRI: True khi co it nhat 1 key NGOAI _APP_ADDED_CTX_KEYS va ngoai key sieu du lieu (updated_at) mang gia tri KHAC rong (None, '', [], {}, 0-length). Danh sach key bo qua = hang so dat ten trong code (tieng Anh), ly do ghi 1 dong comment (key sieu du lieu, khong phai trang thai). Khong doc cau, khong regex (E312).
+ 2) GIU nguyen 3 dong tool_selector V5 (khong doi gi them trong tool_selector.py).
+TEST them (test_b53b1_ngu_canh.py phan_d): U7 [] + row phien moi THAT HINH (copy dung bo key :575-593, gia tri rong, updated_at co) -> {found False}; U8 [] + row co last_time_from (hoac last_entity / line_codes khong rong) -> None; U9 [] + {} -> {found False}; D15 chay lai voi saved_ctx = row phien moi (vi/en/ko \u) -> ha about_result xuong chat. D10-D12, U1a-U6 giu.
+GUARD (goc vs patch, chay le, ghi so): nhu V5 — test_b53b1_ngu_canh (29 loi san giu nguyen, 0 loi moi), test_g2_kind_by_context (9/171 = goc), test_1b_ask_back_unclear (2/113 = goc), test_pr_prompt_build (van tay khong doi), test_select_schema*, test_b53b2*, test_dinh_tuyen_chung, test_b65_4c, test_b65_4e, test_e4_phieu, test_e5*.
+DOT BIEN: (a) quay lai dem key -> U7 + D15-row do; (b) bo qua ca last_time_from -> U8 do; (c) bo saved_ctx o 3 cho goi -> D10-D12 do.
+CAN-S2 (2) cua V5 (phan_c / _cho_ky_ghep da go): KHONG lam o vong nay; S2 xep rieng.
+FILE SO HUU (ca file, E475): Backend/app/planner/turn_record.py, Backend/tests/test_b53b1_ngu_canh.py, Backend/app/planner/tool_selector.py (CHI giu 3 dong V5, khong sua them). KHONG cham app.py, context_manager.py, dinh_tuyen.py, test_g2_kind_by_context.py, test_1b_ask_back_unclear.py. Ngoai -> DUNG, CAN-S2.
+NHO: COMMIT trong ws truoc khi nop.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 3500 ky tu: file:dong truoc/sau; danh sach key bo qua + ly do; test moi; guard (goc/patch); dot bien; CAN-S2. Nop 1 patch tren goc (goc da gom V5).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
