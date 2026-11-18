@@ -1,0 +1,11 @@
+KHOAN-E312-TS-S3-SUA (M3) — don sau chuoi TS-S1/S2. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + TS-S1 + TS-S2 + TS-S1-FIX + TS-S2-FIX).
+(A) GS E574: test_e312_ts_s1.py (va test_e312_ts_s2.py neu con) dung khung CHEP TAY (_HD_FRAME...) -> doi sang khung qua ham doi that hieu_cau.kiem_khung(phieu LLM moi dang, cau, ctx) (hieu_cau.py ~:1921). Ky vong giu.
+(B) S2 phat lai kho (khung LLM that): bct-CT1311-01/02/03 — cau CHI CO KY ('tu dau ca toi gio', go sai) ngay sau luot he thong hoi chon may cho dem_serial; ky vong du_lieu dem_serial may da chon. Goc truoc TS: hoi_lai topic; sau TS-S1-FIX: chat (te hon). Tim cho dau tien lech (in khung da kiem tai _validate: kind/chu_the/tham_chieu_cau_truoc/thoi_gian), sua CHI theo truong khung: manh ky + luot truoc hoi lai co tool -> noi tiep tool do (co che hoi tiep san co — git grep), khong ve chat. Khung thieu truong de phan biet -> CAN-S2 (ung vien prompt), KHONG doc cau.
+(C) dem_serial_plan (tool_selector.py:3223) chet (git grep 'dem_serial_plan(' trong app = 0): xoa ham + regex/khoa tools.yaml chi phuc vu no (tools.yaml:18 muc regex — git grep tung khoa = 0 truoc khi xoa).
+CHAP NHAN: test_e312_ts_s1/ts_s2, g2_kind_by_context, 1b_follow_group_by, dinh_tuyen_chung, pr_prompt_build (van tay khong doi tru khi (C) cham khoi vao prompt — ghi ro), moi test import tool_selector giong goc hoac tot hon. S2 phat lai kho: CT1311 x3 khong ve chat, 4 cau huong dan van chat.
+DOT BIEN: (B) bo nhanh noi tiep -> test do.
+FILE SO HUU: tool_selector.py, tools.yaml (chi khoa cua dem_serial_plan), test_e312_ts_s1.py, test_e312_ts_s2.py, test moi neu can. KHONG app.py. XONG.txt <= 1800 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
