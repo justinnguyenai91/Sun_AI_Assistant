@@ -1,0 +1,15 @@
+KHOAN-E624-NGAY-GIO-DO (M4) — sau ADAPTER-GIA-TRI V2 (DAT): cau co CA ngay cu the VA khung gio ('tu 19h04 den 20h04 ngay 15/10') hien thanh khong_ro -> hoi lai, vi ontology khung.thoi_gian_kieu KHONG co kieu nao so huu ca ngay_nguyen_van va gio_*_nguyen_van. Vong nay CHI DO + 2 PHUONG AN cho GS quyet, KHONG sua code/ontology/prompt. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = muse/M4-TICHHOP ba976d8e + commit V2 cua ban (8acfe690).
+VIEC:
+1. Do duong hien tai cho kieu trong_ngay: ontology (khung.thoi_gian_kieu, cac truong so huu), ticket_schema, ticket_adapter._legacy_thoi_gian, hieu_cau.kiem_khung, cho tinh moc (doi_moc / time engine): trong_ngay lay NGAY o dau (mac dinh hom nay?). Ghi file:dong cho tung buoc.
+2. Liet ke test co san ghim hanh vi trong_ngay / gio (grep 'trong_ngay', 'gio_bat_dau_nguyen_van' trong tests) — ten file + so ca.
+3. Hai phuong an, moi phuong an: file:dong can doi | so dong uoc | prompt/schema co doi khong (doi = can GS DUYET PROMPT E41) | test nao doi ky vong | rui ro:
+   (A) trong_ngay nhan them ngay_nguyen_van (+ thang/nam) tuy chon: co ngay -> khung gio tren ngay do; vang -> nhu hien nay (hom nay).
+   (B) kieu moi 'ngay_gio' (ngay + gio_bat_dau/ket_thuc).
+   Ghi phuong an nao it doi hon, phuong an nao giu nguyen hanh vi cu khi truong vang.
+4. Viet ca thu NHO (khung dict tu viet, KHONG chat that) chay tren goc, ghi ket qua hien tai: (vi) 'tu 9h den 10h ngay 12/11', (en) 'from 9am to 10am on 12 Nov', (ko) '11월 12일 9시부터 10시까지' -> khung sau adapter + moc tinh duoc (hoac khong_ro). Dat trong tests/test_e624_ngay_gio_do.py, ky vong = hanh vi HIEN TAI (ghim de do so sanh sau).
+SAN PHAM: XONG.txt <= 2000 (bang buoc file:dong; bang 2 phuong an; ket qua 3 ca) + tests/test_e624_ngay_gio_do.py.
+FILE SO HUU: chi tests/test_e624_ngay_gio_do.py (moi). KHONG cham Backend/app/*.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
