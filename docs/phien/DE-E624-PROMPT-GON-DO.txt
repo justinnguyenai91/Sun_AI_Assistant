@@ -1,0 +1,13 @@
+KHOAN-E624-PROMPT-GON-DO (M2) — GS E623: dot 14 vuot tran (+322 system, +153 parameters), KHONG nang tran; GS dua chu SP 'phuong an gon'. Vong nay CHI DO + DE XUAT, KHONG sua prompt_spec/ontology/code. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = ung vien gop 11-13 c25fe981 + sua import dot 10 (bc29e6f4) + mo_ta dot 12 cua M1 (2b9d7f65) + manh dims_mode (M3/M4). Prompt build bang ham co san (nhu test_pr_prompt_build).
+CAN: so ky tu de 2 luat P1/P2 dot 14 cua ban (vong PROMPT-DOT14: +322 system, +153 parameters) lot tran system <= 24100, parameters <= 4041 MA KHONG cat luat nao (GS E622).
+VIEC:
+1. Bang do: moi khoi/khoa trong prompt_spec.yaml sinh ra trong system va parameters: ten khoi | ky tu | % tong. Sap giam dan. Ghi tong hien tai (24072 / 4027 tren bc29e6f4 — do lai tren goc).
+2. Tim cho TRUNG LAP / LAP NGHIA (cung 1 luat noi 2 noi, vi du lap, cum tu dai co the gon ma giu nghia): moi muc ghi khoi:dong | chuoi hien tai (rut 120 ky tu) | de xuat thay | tiet kiem ky tu | rui ro (luat nao co the bi doi nghia). KHONG tinh 'xoa luat' la phuong an.
+3. 3 phuong an tong: (A) chi gon cau chu (khong doi vi du); (B) A + bo/rut vi du trung lap (vi du nao, luat nao con vi du khac che); (C) chuyen bot noi dung tu system sang mo_ta schema (neu co cho trung) — moi phuong an: tong tiet kiem system | parameters, du cho +322/+153 chua, danh sach muc.
+4. Moi de xuat phai chi ra test ghim nao se doi (grep test_pr_prompt_build / test_b16_prompt / p_dot11/12/13 cho chuoi do) — KHONG sua test.
+SAN PHAM: chi XONG.txt <= 2500 (bang + 3 phuong an) va 1 file docs/phien/DO-PROMPT-GON-DOT14.md trong ws (commit duoc, chi file nay).
+FILE SO HUU: docs/phien/DO-PROMPT-GON-DOT14.md (moi). KHONG cham Backend/*.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
