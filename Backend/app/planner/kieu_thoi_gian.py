@@ -723,14 +723,108 @@ def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
     return gio, end, marked
 
 
+def _ket_thuc_gio_co_ban(t: str, pos: int) -> Optional[int]:
+    """End of the bare hour starting at pos: digits, an optional hour unit
+    and optional minutes (config don_vi_gio), but no am/pm or day-part
+    suffix. The shared reader (_gio_tai_chi_tiet) swallows such a suffix
+    into its end, so a dropped-word check needs this bare end instead."""
+    m = re.match(r"\d{1,2}(?::\d{2})?", t[pos:])
+    if not m:
+        return None
+    end = pos + len(m.group(0))
+    if ":" in m.group(0):
+        return end
+    cfg = _cau_hinh_gio()
+    gio_cfg = cfg.get("gio") or {}
+    units = sorted((str(x).strip().lower() for x in (gio_cfg.get("gio") or []) if str(x).strip()),
+                   key=len, reverse=True)
+    seg = t[end:end + 6]
+    body = seg.lstrip()
+    for u in units:
+        if body.startswith(u):
+            end += (len(seg) - len(body)) + len(u)
+            break
+    else:
+        return end
+    seg = t[end:end + 6]
+    body = seg.lstrip()
+    m2 = re.match(r"\d{1,2}", body)
+    if m2:
+        end += (len(seg) - len(body)) + len(m2.group(0))
+        seg = t[end:end + 5]
+        body = seg.lstrip()
+        for u in (str(x).strip().lower() for x in (gio_cfg.get("phut") or []) if str(x).strip()):
+            if body.startswith(u):
+                end += (len(seg) - len(body)) + len(u)
+                break
+    return end
+
+
+def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
+    """True when a day-part word the hour parser CAN read (config
+    dau_buoi_truoc_gio / hau_to_gio / hau_to_buoi: exactly the words
+    _parse_gio reads) sits right before pos or right after the bare hour,
+    but the span does not carry it, AND reading the hour with that word
+    would change its value (gio_span). The span is the model's own record
+    of the day part, so a dropped word that changes the hour means the hour
+    must not be read as a bare hour: the caller asks back instead of
+    guessing AM/PM. A dropped morning word that leaves the value unchanged
+    keeps the bare reading, as does a word already in the span. A word that
+    is also a range-separator head (config dau_khoang_gio) counts only when
+    it cannot be the separator: when the text after it is a now-word, a
+    second hour, or nothing with no separator before the hour, it is read
+    as the separator and skipped."""
+    cfg = _cau_hinh_gio()
+    words: List[str] = []
+    for grp in (cfg.get("truoc") or {}, cfg.get("hau") or {}, cfg.get("hau_buoi") or {}):
+        for vals in grp.values():
+            words.extend(str(x).strip().lower() for x in (vals or []) if str(x).strip())
+    if not words:
+        return False
+    span_words = {w for w, _s, _e in _cac_khop(_van_ban(span), words)}
+    end = _ket_thuc_gio_co_ban(t, pos)
+    if end is None:
+        return False
+    core = t[pos:end]
+    seps = {str(x).strip().lower() for x in (cfg.get("dau_khoang_gio") or []) if str(x).strip()}
+    now_words = [str(x).strip().lower()
+                 for x in ((cfg.get("tu_bay_gio") or []) + (cfg.get("tu_hom_nay") or []))
+                 if str(x).strip()]
+    for w, s, e in _cac_khop(t, words):
+        if w in span_words:
+            continue
+        before = e <= pos and not t[e:pos].strip()
+        after = s >= end and not t[end:s].strip()
+        if not before and not after:
+            continue
+        if w in seps:
+            rest = t[e:].strip()
+            if not rest:
+                if not _cac_khop(t[:pos], cfg.get("dau_khoang_gio") or []):
+                    continue
+            elif rest[0].isdigit():
+                continue
+            elif any(rest == nw or rest.startswith(nw + " ") for nw in now_words):
+                continue
+        cand = (w + " " + core) if before else (core + " " + w)
+        val = _parse_gio(cand)
+        if val is None or val != gio_span:
+            return True
+    return False
+
+
 def _gio_khung(span: Any, cum: Any) -> Optional[str]:
     """Hour of an intraday frame's start/end span (_parse_gio), or None when
     the span's hour stands in the frame's own phrase (nguyen_van) next to a
-    day-part word the parser cannot read ('10h' inside '10h dem', '7시' after
-    the Korean evening word): the caller then asks back instead of reading
-    the hour without its word. Readable day-part words are NOT re-read from
-    the phrase: unaccented 'toi' is both 'toi' (evening) and 'toi' (until),
-    and only the model's span tells which one the user meant."""
+    day-part word the span dropped: an unreadable word ('10h' inside '10h
+    dem', an hour after the Korean evening word) or a readable word whose
+    reading would change the hour ('7h' inside '7h toi', '7' before 'in the
+    evening'). The caller then asks back instead of reading the hour
+    without its word. The word is never re-read to infer AM/PM here: a
+    readable word in the span itself keeps the span's reading, a dropped
+    morning word that leaves the value unchanged keeps the bare-hour
+    reading, and a word that is also a range separator in separator
+    position ('tu 8h toi bay gio') keeps the bare-hour reading."""
     gio = _parse_gio(span)
     s, t = _van_ban(span), _van_ban(cum)
     if gio is None or not s or not t:
@@ -741,8 +835,11 @@ def _gio_khung(span: Any, cum: Any) -> Optional[str]:
     i = t.find(s)
     while i >= 0:
         pos = i + m.start()
-        if (pos == 0 or not t[pos - 1].isdigit()) and _gio_tai_chi_tiet(t, pos) == _BUOI_KHONG_DOC:
-            return None
+        if pos == 0 or not t[pos - 1].isdigit():
+            if _gio_tai_chi_tiet(t, pos) == _BUOI_KHONG_DOC:
+                return None
+            if _ke_buoi_doc_duoc(t, pos, span, gio):
+                return None
         i = t.find(s, i + 1)
     return gio
 
