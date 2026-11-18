@@ -4,8 +4,14 @@
 - dims_mode: a valid ticket value ('add' / 'replace') lands in
   khung['dims_mode']; a missing, empty or invalid value leaves the key
   absent, never ''.
-- sap_xep.so_luong_nguyen_van: rides khung['sap_xep'] under its own key;
-  the merged nguyen_van stays because no frame reader was found for it.
+- sap_xep.so_luong_nguyen_van: rides khung['sap_xep'] under its own key
+  only when the span is a real count (it carries a digit, or it is exactly
+  'nhung' per the prompt rule); a direction word ('nhieu nhat', 'highest',
+  ...) leaves the key absent, while the merged nguyen_van stays because
+  no frame reader was found for it (SUA-V1).
+- detail: ticket['detail'] is True and the tool allows the key (tools.yaml
+  extra) -> args['detail'] is True; any other value, or a tool without the
+  key, adds nothing (SUA-V1).
 - phu_dinh: already carried by to_legacy_obj (CHI-RA-TOP-SONG); only
   invariance cases here, no product change.
 - Invariance: a ticket with none of the three fields converts to a
@@ -152,6 +158,37 @@ check("span ko", _sx == {"chieu": "tang", "nguyen_van": "5\ub300", "so_luong_ngu
 _sx = _khung(_ticket(sap_xep={"chieu": "tang", "so_luong_nguyen_van": ""})).get("sap_xep")
 check("span empty", _sx == {"chieu": "tang", "nguyen_van": ""}, str(_sx))
 check("span no chieu", "sap_xep" not in _khung(_ticket(sap_xep={"chieu": "", "so_luong_nguyen_van": "top 4"})))
+
+# ---------------------------------------------------------------- sap_xep count span, SUA-V1 gating
+# A bare digit span and 'top N' are real counts; 'nhung' (many, no number)
+# is one too, matched after strip/lower. A direction word in any language
+# is not a count: the key stays absent while nguyen_van keeps the span.
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "3"})).get("sap_xep")
+check("span bare digit", _sx == {"chieu": "giam", "nguyen_van": "3", "so_luong_nguyen_van": "3"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "top 5"})).get("sap_xep")
+check("span top 5", _sx == {"chieu": "giam", "nguyen_van": "top 5", "so_luong_nguyen_van": "top 5"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhung"})).get("sap_xep")
+check("span nhung", _sx == {"chieu": "giam", "nguyen_van": "nhung", "so_luong_nguyen_van": "nhung"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": " Nhung "})).get("sap_xep")
+check("span nhung padded", _sx == {"chieu": "giam", "nguyen_van": "Nhung", "so_luong_nguyen_van": "Nhung"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhi\u1ec1u nh\u1ea5t"})).get("sap_xep")
+check("span direction vi", _sx == {"chieu": "giam", "nguyen_van": "nhi\u1ec1u nh\u1ea5t"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "highest"})).get("sap_xep")
+check("span direction en", _sx == {"chieu": "giam", "nguyen_van": "highest"}, str(_sx))
+_sx = _khung(_ticket(sap_xep={"chieu": "giam", "so_luong_nguyen_van": "\uac00\uc7a5 \ub9ce\uc740"})).get("sap_xep")
+check("span direction ko", _sx == {"chieu": "giam", "nguyen_van": "\uac00\uc7a5 \ub9ce\uc740"}, str(_sx))
+
+# ---------------------------------------------------------------- detail -> args (SUA-V1)
+def _args(ticket):
+    return _ta.to_legacy_obj(ticket).get("args") or {}
+
+
+check("detail dem_serial true", _args(_ticket(cong_cu="dem_serial", detail=True)).get("detail") is True)
+check("detail san_luong true", _args(_ticket(cong_cu="san_luong", detail=True)).get("detail") is True)
+check("detail dem_serial false", "detail" not in _args(_ticket(cong_cu="dem_serial", detail=False)))
+check("detail dem_serial missing", "detail" not in _args(_ticket(cong_cu="dem_serial")))
+check("detail dem_serial string", "detail" not in _args(_ticket(cong_cu="dem_serial", detail="true")))
+check("detail oee true", "detail" not in _args(_ticket(cong_cu="oee", detail=True)))
 
 # ---------------------------------------------------------------- phu_dinh (no product change)
 _pt = _ta.to_legacy_obj(_ticket(phep_tinh={"loai": "", "muc_tieu_nguyen_van": "", "phu_dinh": True})).get("phep_tinh")

@@ -637,6 +637,12 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
     num = _first_number_text(_str(sap_xep.get("so_luong_nguyen_van")))
     if num and "top" in allowed:
         args["top"] = int(float(num.replace(",", ".")))
+    # E617 adapter dot12 SUA-V1: the ticket's detail flag rides args only
+    # when the ticket states exactly True and the tool allows the key
+    # (tools.yaml extra: dem_serial, san_luong). Any other value, or a
+    # tool without the key, adds nothing.
+    if ticket.get("detail") is True and "detail" in allowed:
+        args["detail"] = True
     for item in ticket.get("pham_vi") or []:
         if not isinstance(item, dict):
             continue
@@ -742,12 +748,16 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
     if _str(sap_xep.get("chieu")):
         _sx = {"chieu": _str(sap_xep.get("chieu")),
                "nguyen_van": _str(sap_xep.get("so_luong_nguyen_van"))}
-        # E312 dot 12: the count span also rides the frame under its own
-        # key, like the legacy hieu_cau frame does; the merged nguyen_van
-        # above stays because no frame reader was found for it, so keeping
-        # both cannot change any behaviour. An empty span adds no key.
+        # E312 dot 12 (SUA-V1): the count span rides the frame under its
+        # own key only when it is a real count: it carries a digit (via
+        # _first_number_text, as _build_args does for args['top']) or it
+        # is exactly 'nhung' per the prompt rule (many with no number).
+        # A direction word ('nhieu nhat', 'highest', ...) is not a count:
+        # chi_ra_top reads the key as top-N / plural, so carrying it
+        # dropped the top-1 deterministic answer. The merged nguyen_van
+        # above stays because no frame reader was found for it.
         _so_luong = _str(sap_xep.get("so_luong_nguyen_van"))
-        if _so_luong:
+        if _first_number_text(_so_luong) or _so_luong.strip().lower() == "nhung":
             _sx["so_luong_nguyen_van"] = _so_luong
         frame["sap_xep"] = _sx
     nguong = ticket.get("nguong") if isinstance(ticket.get("nguong"), dict) else {}
