@@ -1,0 +1,14 @@
+KHOAN-E312-TS-S2-FIX (M3) — vong SUA cua TS-S2 (S2 cham: SUA). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M3-TICHHOP + TS-S1 + TS-S2 + TS-S1-FIX).
+LOI (S2: guard .venv goc TS-S1 vs +TS-S2, va phat lai kho 0$ khung LLM that fp-88cbf057cf16):
+- kho ct 187->185: bct-KH02-A010 'voi hang dang ve thi thang 9 co du vat tu khong', bct-KH02-A014 — phieu thoi_gian {kieu: ngay_ten, nguyen_van/thang_nguyen_van: 'thang 9'} -> truoc: du_lieu from 2026-09-01..09-30; nay: hoi_lai. bct-KH01-A008 'hang dang ve' (kieu khong_co): truoc from=to=hom nay (moc mac dinh), nay from/to None. KH01-A026, SR07-A049/B081 plan doi.
+- Guard xau di: test_1b_open_period_cut 4->15 SAI ('Production by line this month' -> (None,None), muon 2026-11-01..11-04); test_ton_khong_ky 0->3 (C6 thang 9 -> doc thang hien tai); test_unreceived_docs 0->10 (hoi ky thay vi bang); test_bai59_chap_nhan 1->5 (supply t9 khong goi MES); bai53_tester 6->8; bai54_v5 6->8.
+GOC LOI: nhanh 'else: period = time_expressions.find(text)' bi xoa la noi DUY NHAT gan args from/to (+ _cut_open_period, latest_day_with_data) o reconcile — ke ca khi khung CO thoi_gian. Ket qua doi_moc cua khung (time_result) KHONG duoc gan vao args o day.
+SUA (chi tool_selector.py): khi khung.thoi_gian cho time_result co from/to -> gan args from/to tu do, qua cung _cut_open_period / latest_day_with_data / log nhu period cu; khung kieu khong_co -> giu dung hanh vi mac dinh cu ma KHONG doc cau (git grep moc mac dinh / 'now' / hieu_la_hom_nay — lay tu truong phieu hoac default cua tool, khong find(text)). Khong tim duoc nguon khong doc cau cho ca khong_co -> CAN-S2, dung lai.
+TEST: sua test_e312_ts_s2.py dung khung qua ham doi that (GS E574, khong dict tay): 'thang 9' ngay_ten -> 09-01..09-30; 'this month' -> cat ky mo; khong_co -> mac dinh nhu goc.
+CHAP NHAN: 7 bo tren ve <= so SAI goc TS-S1; test_e312_ts_s1/ts_s2, dinh_tuyen_chung, pr_prompt_build (van tay khong doi). S2 phat lai kho: KH02-A010/A014 ve du_lieu 09-01..09-30, khong ca nao xau hon goc.
+DOT BIEN: bo gan from/to tu time_result -> test do.
+FILE SO HUU: tool_selector.py, test_e312_ts_s2.py. XONG.txt <= 1500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
