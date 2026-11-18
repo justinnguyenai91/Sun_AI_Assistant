@@ -1,0 +1,15 @@
+KHOAN-MOC-PHU-KHO-KHOANH (M2) — KHOANH 0$, CHI DOC (GS E528, E489 khoanh giao khong cho soat). Mot nhom (E84). KHONG SUA FILE SAN PHAM, khong DO/LLM/MES that, khong noi DB that. Probe tam xoa truoc XONG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP 3bd65c47 sau AP HANGUL luot 3 + de nay).
+BOI CANH: job dem 18/11 HONG o buoc kiem -> kho (sun_core, schema core_tms/core_djvn) van la ban 16/11 (max date fact_production_scan = 16/11). Ngay 17/11 da dong nhung CHUA co trong kho. Luat (kho-du-lieu-MES, mes-live): kho chi bo sung; ky dang mo / khong co trong kho -> MES API.
+CAU HOI:
+1) Duong chon nguon kho vs MES API cho cau hoi ky da dong (vd 'san luong TMS 17/11', '15/11-17/11'): file:dong noi quyet dinh. Co doc moc phu cua kho (max date / bang meta / manifest / ten raw_*_YYYYMMDD) khong, hay dung luat co dinh (vd 'truoc hom nay = kho')?
+2) Voi kho dung o 16/11: cau hoi 17/11 va khoang 15-17/11 di dau, tra gi — (a) chuyen MES API dung, (b) tra so kho thieu ngay 17 ma khong bao (SAI SO — nghiem trong), (c) tra 0/khong co du lieu, (d) khac. Chung minh bang probe offline (fake DB tra max date 16/11, fake MES), in nguon duoc chon + params.
+3) Khoang cat ngang moc phu (15-17/11): co ghep kho + API hay khong; neu khong thi so tra la gi.
+4) Phan loai: (B) san pham hong — 1 cho sua (file:dong) + huong sua theo du lieu (moc phu doc tu kho, khong so cung, khong regex); hoac (A) da dung — ghi test nao ghim; hoac (D) CAN-S2. Liet ke file vong sua se cham (luu y GS E524: M2 KHONG cham app.py/tool_selector.py/dinh_tuyen.py — neu sua phai o do thi ghi ro de S2 xep lan).
+5) Test du kien cho vong sua (vi/en/ko, ko viet \u) + dot bien.
+FILE SO HUU: khong (chi doc).
+KHONG chay tang1/run_all.
+XONG.txt <= 5000 ky tu: bang (buoc | file:dong | nguon | dung/sai), ket luan (2)(3), phan loai, de xuat + test, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh, Hangul trong .py viet \u.
