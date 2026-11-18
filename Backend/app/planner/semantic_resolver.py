@@ -289,22 +289,6 @@ class SemanticResolver:
                         elif _res is not None and hasattr(_res, "ly_do"):
                             _frame_hoi_lai = {"hoi_lai": str(_res.ly_do),
                                               "nguyen_van": _tg_phrase, "phrase": _tg_phrase}
-                            # KHOAN-E312-TS-KY-TUONG-LAI (GS E585(2)): a
-                            # "tuong_lai" HoiLai carrying its whole future
-                            # span (C7a tham_so) states that period: the
-                            # span becomes the time range instead of an
-                            # ask-back with no period (which the decision
-                            # engine then defaulted to the current month).
-                            # A spanless "tuong_lai" (an hour still ahead
-                            # today, a weekday still ahead) keeps the old
-                            # ask-back shape exactly.
-                            _tham_so_sr = getattr(_res, "tham_so", None)
-                            if str(_res.ly_do) == "tuong_lai" and isinstance(_tham_so_sr, dict) \
-                                    and _tham_so_sr.get("from") and _tham_so_sr.get("to"):
-                                time_range = {"from": str(_tham_so_sr["from"])[:10],
-                                              "to": str(_tham_so_sr["to"])[:10]}
-                                _frame_hoi_lai["from"] = time_range["from"]
-                                _frame_hoi_lai["to"] = time_range["to"]
                         else:
                             logging.getLogger(__name__).info(
                                 "Frame period unresolvable (%s); asking back instead of guessing",
