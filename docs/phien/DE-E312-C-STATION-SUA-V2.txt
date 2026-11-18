@@ -1,0 +1,12 @@
+KHOAN-E312-C-STATION-SUA (M2) — VONG SUA 2 (S2 cham V1 18/11, GS E560). Mot nhom (E84). 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M2-TICHHOP + V1 cua ban).
+S2 CHAM V1: bo doc raw_query dung huong; test moi 17/17; dot bien do. NHUNG nguon thay the THIEU truong phieu that: S2 doc 16 chat that co nhac tram (s2-dot8-chat-that-r2-1611: bct-SR05-B106 'tram EOLE', bct-SR10-B159 'tram han leadwire', bct-SR07-A049 'may airleak test 1', ...): phieu LLM KHONG dien equipment/node_code; ten tram nam o khung.doi_tuong = [{loai: 'tram'|'may', nguyen_van: 'EOLE'}] (plan mang 'khung'). V1 chi doc equipment/node_code -> cau loi/dung theo tram mat pham vi tram.
+SUA: resolve_for_plan doc them khung.doi_tuong (loai tram/may theo ontology — trich dong; nguyen_van la truong LLM dien, KHONG phai cau tho) -> tra KG nhu nhanh equipment hien hanh (khop -> scope; khong khop -> clarify nhu cu). Thu tu: equipment/node_code truoc, roi doi_tuong. Van KHONG doc raw_query, khong regex.
+TEST them: plan chi co khung.doi_tuong tram 'EOLE' (khong equipment) -> scope dung; doi_tuong loai khac (line/model) -> khong lay lam tram; bat bien raw_query giu.
+E300/E558: test_kg_station_resolver (3 ca marker_gate) + test_kg_station_loi_dung (6 SAI + crash) — chay lai sau V2, liet ke ca nao CON do va vi sao (ca chi co tram trong raw_query, phieu khong co doi_tuong -> ung vien prompt, KHONG cuu bang code). KHONG sua 2 file do (lan khac) — ghi CAN-S2.
+CHAP NHAN: test moi; 31e_station_in_choice, pr_prompt_build (van tay khong doi) giong het; 2 file tren: liet ke so truoc/sau.
+FILE SO HUU: Backend/app/adapters/station_scope.py, test_e312_station_from_ticket.py. 1 patch tren goc.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
