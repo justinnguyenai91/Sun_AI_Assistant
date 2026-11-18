@@ -292,10 +292,6 @@ async def fake_request(method, url, **kw):
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "c4"}
-
-
 async def fake_none(*a, **kw):
     return None
 
@@ -324,7 +320,7 @@ def install():
     svc = get_oee_service()
     REAL.update({"get": RC.get, "set": RC.set, "delete": RC.delete,
                  "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
-                 "parse": appmod.intent_parser.parse, "ctx": appmod.context_manager,
+                 "ctx": appmod.context_manager,
                  "record": history.record_exchange, "route": llm_router.route_llm,
                  "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
                  "fetch": svc._fetch_all, "cong_doan": dss._cong_doan,
@@ -333,7 +329,6 @@ def install():
     fs.install(_reply_for)
     groq_keys.has_keys = lambda: True
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx
@@ -354,7 +349,6 @@ def restore():
     RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

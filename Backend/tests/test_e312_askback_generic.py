@@ -95,8 +95,6 @@ class Ctx:
         return request
     async def extract_and_save_context(self, session_id, semantic_plan, execution_plan):
         return None
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "e312"}
 async def fake_analysis(**kw):
     return "nhan xet gia"
 def fake_route(messages, *a, **kw):
@@ -125,14 +123,13 @@ async def fake_execute(req):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
- "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
  "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
  "analysis": synthesis.generate_analysis, "execute": appmod.planner.execute}
 def install():
     groq_keys.has_keys = lambda: True
     fs.install(reply_for)
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx
@@ -146,7 +143,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
