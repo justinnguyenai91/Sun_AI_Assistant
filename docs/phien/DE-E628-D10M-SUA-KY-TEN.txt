@@ -1,0 +1,22 @@
+KHOAN-E628-D10M-SUA-KY-TEN (M3) — d10m 511f4739 (= prod 5a134879 + dot 10, GS E628/E629 duyet van tay) co 2 bo DO ma prod 5a134879 XANH -> chan deploy. Tim goc + sua TAN GOC, giu nghia prod + nghia dot 10, KHONG khoi phuc doc cau tho (E312). 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M2 vong nay sua duong hoi lai dem_serial/hoi_sau (test_1b_ask_back_unclear, test_g2_kind_by_context); M4 dang sua hieu_cau.py (GIO-TRON-SUA). Ban KHONG sua hieu_cau.py; neu goc nam o do -> dung, ghi CAN-S2 kem dong + ca toi thieu.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 511f4739 = DUNG (goc nay dung tren d10m).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+DO (S2 do tren d10m, prod 5a134879 = DAT ca 2):
+A) tests/test_1b_named_period.py: CO LOI 5/23. SAI:
+   S 'sản lượng TMS tháng 9/2026' ['kieu','nguyen_van'] (None, None)
+   S 'sản lượng TMS tháng 9 năm 2026 nhé' ; S 'sản lượng TMS tháng 9/2026 theo line' (+don_vi) ; S 'production TMS september 2026'
+   M_mutations_caught [True, True, True, False]
+B) tests/test_b12_vet_v9.py: HONG 1/13: 'sentence_kind 3245/3245 (GS E126 R2.6 + GS E239 R2.10)' -> do duoc chars 3227, budget 3245. GS E629 CHAP NHAN ban cat cua dot 10 (1eba4901 KHOAN-PROMPT-CAT10-SPEC-SUA-V1) -> day la so ghim cu trong test, KHONG sua prompt_spec.yaml.
+VIEC:
+1. A: tim vi sao khung 'thang 9/2026' (thang + nam) ra None tren d10m ma prod ra dung. So duong that: ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung -> tool_selector.reconcile_with_text (dot 10 doi sang khung E312). Ghi ro: test dua ke hoach kich ban khong co phieu (ky vong cu doc cau tho) HAY code dot 10 that su mat 'thang/nam'. Neu la test cu doc cau tho -> sua test sang phieu that (cach test_ton_khong_ky._khung_that da lam tren d10m), ky vong nghia prod giu nguyen. Neu code that sai -> sua code (ngoai hieu_cau.py), them ca vi/en/ko cho thang+nam.
+2. M_mutations_caught phan tu thu 4 False: doc dot bien nao khong bat duoc, sua cho bat duoc.
+3. B: cap nhat so ghim sentence_kind theo so do that, ghi chu 'GS E629 accepts the dot-10 cut (1eba4901)'. Khong doi budget trong prompt_spec.yaml.
+4. Dot bien: moi sua -> bo sua -> do lai dung ca.
+DOI CHUNG (phai giu): test_1b_named_period 0/23, test_b12_vet_v9 0/13, test_hf5_day_part_port 0/19, test_b98_hour_range_spans 0/21, test_ton_khong_ky, test_pr_prompt_build 0/99, test_e201_ask_back_context.
+FILE SO HUU: tests/test_1b_named_period.py, tests/test_b12_vet_v9.py, + file code ban phai sua (ghi trong XONG; KHONG hieu_cau.py, KHONG Backend/app/config/*.yaml).
+Commit tach: A | B.
+XONG.txt <= 1500: goc re A (test cu hay code), truoc/sau 2 bo, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
