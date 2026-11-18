@@ -14,8 +14,8 @@ Cases:
   I1..I3 period inherited from the saved context (MUSE-R-1BF2 F1): open full month of a planned turn -> cut for
          actual figures; planned figures keep it; closed period unchanged
   H1..H3 cut_open_period_for_entity (multi-metric runs inheriting the saved period)
-  S1..S2 planner fallback semantic_resolver inheriting the saved period (MUSE-R-1BF3 S1): actual -> cut; plan -> full
-  D1..D5 one chokepoint DecisionEngine.decide (MUSE-R-1BF4): resolver + decide, period named in the words, no saved
+  S1..S2 live path inheriting the saved period (MUSE-R-1BF3 S1): actual -> cut; plan -> full
+  D1..D5 one chokepoint DecisionEngine.decide (MUSE-R-1BF4): live plan + decide, period named in the words, no saved
          context -> actual cut (this month / this week), plan full, closed and future untouched
   M2 mutation: the decide chokepoint returns its input -> its unit check goes red
   M  mutation: _cut_open_period returns its input -> its unit check and I1 go red
@@ -121,21 +121,11 @@ check("H2", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "productio
       == ("2026-11-01", "2026-11-30"))
 check("H3", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", None) == ("2026-11-01", "2026-11-30"))
 
-from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
-
-
 def resolver_inherited(text, tool):
-    khung = _frame(tool, {"kieu": "khong_co"}, text)
-    ts._khung_luot.set(khung)
-    ts._thoi_gian_luot.set(None)
-    try:
-        res = SemanticResolver().resolve({"user_input": text, "original_input": text, "context": {}, "intent": {},
-                                          "_saved_context": {"last_time_from": "2026-11-01", "last_time_to": "2026-11-30"}})
-    finally:
-        ts._khung_luot.set(None)
-        ts._thoi_gian_luot.set(None)
-    tr = (res.get("params") or {}).get("time_range") or {}
-    return res.get("entity"), (tr.get("from"), tr.get("to"))
+    # E300C: live path, same as inherited() — real khung via kiem_khung +
+    # reconcile_with_text with the saved period as ctx; entity from tools.yaml.
+    entity = (ts.tool_by_name(tool) or {}).get("entity")
+    return entity, inherited(tool, "2026-11-01", "2026-11-30")
 
 
 _e, _r = resolver_inherited("sản lượng theo line đi", "san_luong")
@@ -148,11 +138,16 @@ from app.planner import decision_engine as de  # noqa: E402
 
 
 def decided(text, tg, tool="san_luong"):
+    # E300C: live path — real khung via kiem_khung -> reconcile_with_text ->
+    # to_semantic_plan -> the decide chokepoint; no resolver hunk (GS E590(1)).
     khung = _frame(tool, tg, text)
     ts._khung_luot.set(khung)
     ts._thoi_gian_luot.set(None)
     try:
-        sem = SemanticResolver().resolve({"user_input": text, "original_input": text, "context": {}, "intent": {}})
+        sel = {"kind": "data", "tool": tool, "entity": (ts.tool_by_name(tool) or {}).get("entity"),
+               "args": {}, "khung": khung}
+        out = ts.reconcile_with_text(sel, text, {})
+        sem = ts.to_semantic_plan(out, text)
         plan = de.DecisionEngine().decide(sem)
     finally:
         ts._khung_luot.set(None)
@@ -183,7 +178,7 @@ check("H4", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "inspectio
 
 _real_de = de._cut_open_actual_period
 de._cut_open_actual_period = lambda p: p
-# GS E579 note: with a real frame the resolver's doi_moc already cuts D1, so
+# GS E579 note: with a real frame the live path's doi_moc already cuts D1, so
 # the chokepoint mutation is checked on the chokepoint unit itself (same
 # dates, same intent: an identity _cut_open_actual_period must not cut).
 check("M2", de._cut_open_actual_period({"entity": "production", "filters": {"from": "2026-11-01", "to": "2026-11-30"}})["filters"]["to"] != "2026-11-04", "mutation not caught")

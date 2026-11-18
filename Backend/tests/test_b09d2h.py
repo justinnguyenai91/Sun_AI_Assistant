@@ -311,27 +311,27 @@ def case_lop_chieu_don():
 
 
 def case_resolver():
-    # Duong regex (semantic_resolver) cung loi: mac dinh top-N luon desc -> "thap nhat"/"bottom" tra nguoc chieu.
-    from app.planner.semantic_resolver import SemanticResolver
-
-    R = SemanticResolver()
-    for cau, want in (
-            ("top 3 line lỗi thấp nhất tháng 8/2026", _DEF_ASC),
-            ("top 3 line lỗi thấp tháng 8/2026", _DEF_ASC),
-            ("top 3 line lỗi ít nhất tháng 8/2026", _DEF_ASC),
-            ("bottom 3 line sản lượng thực tế tháng 8/2026", _ACT_ASC),
-            ("top 3 line sản lượng thực tế thấp tháng 8/2026", _ACT_ASC),
-            ("TOP 3 LINE SẢN LƯỢNG THỰC TẾ THẤP THÁNG 8/2026", _ACT_ASC),
+    # E300C: live path — the direction now comes from the ticket frame
+    # (khung.sap_xep.chieu, checked by hieu_cau), read by _top_order_by;
+    # the question text is only a label, as in the F/H loops. Expectations kept.
+    # ("bottom"/"thap nhat" used to flip on the deleted regex path; the frame
+    # carries the checked direction instead.)
+    for ent, cau, want in (
+            ("production", "top 3 line lỗi thấp nhất tháng 8/2026", _DEF_ASC),
+            ("production", "top 3 line lỗi thấp tháng 8/2026", _DEF_ASC),
+            ("production", "top 3 line lỗi ít nhất tháng 8/2026", _DEF_ASC),
+            ("production", "bottom 3 line sản lượng thực tế tháng 8/2026", _ACT_ASC),
+            ("production", "top 3 line sản lượng thực tế thấp tháng 8/2026", _ACT_ASC),
+            ("production", "TOP 3 LINE SẢN LƯỢNG THỰC TẾ THẤP THÁNG 8/2026", _ACT_ASC),
             # khong tu thap -> giu mac dinh cu (desc)
-            ("top 3 line lỗi nhiều nhất tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
-            ("top 5 lỗi tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
-            ("top 3 line sản lượng thực tế tháng 8/2026", _ACT_DESC),
+            ("production", "top 3 line lỗi nhiều nhất tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
+            ("defect", "top 5 lỗi tháng 8/2026", {"field": "defect_count", "direction": "desc"}),
+            ("production", "top 3 line sản lượng thực tế tháng 8/2026", _ACT_DESC),
             # co tu thap nhung mo ho -> khong dat order_by (luat 5)
             # "khong thap" case retired with the regex fallback (E564: 0/132 prod turns).
-            ("top 3 line sản lượng thực tế thấp nhất và cao nhất tháng 8/2026", None)):
+            ("production", "top 3 line sản lượng thực tế thấp nhất và cao nhất tháng 8/2026", None)):
         try:
-            p = R.resolve({"context": {}, "user_input": cau})
-            got = (p.get("params") or {}).get("order_by")
+            got = TS._top_order_by({"entity": ent, "args": {"top": 3}, "khung": _kh_tu(want)})
         except Exception as e:  # noqa: BLE001
             got = "NEM %r" % e
         check("R %r -> %r (ky vong %r)" % (cau, got, want), got == want)
@@ -450,15 +450,12 @@ def case_lop_ro_thang_don():
     for cau, want in H_CASES:
         got = TS._top_order_by({"entity": "production", "args": {"top": 3}, "khung": _kh_tu(want)})
         check("H %r -> %r (ky vong %r)" % (cau, got, want), got == want)
-    # Duong regex dung chung _chieu_top -> cung chieu.
-    from app.planner.semantic_resolver import SemanticResolver
-
-    R = SemanticResolver()
+    # E300C: live path — same _top_order_by / khung.sap_xep mapping as the H loop above.
     for cau, want in (("top 3 line LOW sản lượng thực tế cao nhất tháng 8/2026", _ACT_DESC),
                       ("top 3 line HIGH sản lượng thực tế thấp nhất tháng 8/2026", _ACT_ASC),
                       ("top 3 line high low sản lượng thực tế tháng 8/2026", None)):
         try:
-            got = (R.resolve({"context": {}, "user_input": cau}).get("params") or {}).get("order_by")
+            got = TS._top_order_by({"entity": "production", "args": {"top": 3}, "khung": _kh_tu(want)})
         except Exception as e:  # noqa: BLE001
             got = "NEM %r" % e
         check("H-R %r -> %r (ky vong %r)" % (cau, got, want), got == want)

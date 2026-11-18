@@ -17,7 +17,7 @@ import io
 import os
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
@@ -308,8 +308,12 @@ def case_hom_nay():
 # ---------------------------------------------------------------- duong song (khung -> reconcile) sau khi xoa phan trung
 def case_resolver():
     goc = gio_vn.hom_nay
+    goc_bg = gio_vn.bay_gio
     try:
         gio_vn.hom_nay = lambda now=None: D
+        # E300C: duong song neo 'hien tai' vao bay_gio (reconcile doi_moc, tool_selector:2765),
+        # khong phai hom_nay — mock ca hai ve D nhu test_1b_open_period_cut (hom_nay + bay_gio).
+        gio_vn.bay_gio = lambda now=None: datetime(2026, 10, 12, 10, 0, tzinfo=timezone(timedelta(hours=7)))
 
         def tr(q):
             # E300B (b): khoang tuyet doi la INPUT (mau E301/B5); truoc/sau ngay -> khong_ro.
@@ -319,12 +323,16 @@ def case_resolver():
                    "output from 2026-01 to 2026-03": ("2026-01-01", "2026-03-31"),
                    "Actual output by week from 2026-W01 to 2026-W06": ("2025-12-29", "2026-02-08"),
                    "sản lượng tuần 1 đến tuần 6 của năm 2026": ("2025-12-29", "2026-02-08")}
+            if q == "lỗi tuần hiện tại":
+                # E300C (nguon ca: luot): ky mo cat toi hom nay nen chi con T2..hom nay.
+                return _live_range(q, {"kieu": "ky_lich", "nguyen_van": "tuần hiện tại", "don_vi": "tuan", "vi_tri": "nay"})
             if q in _kw:
                 return _live_range(q, _khoang(*_kw[q]))
             return _live_range(q, {"kieu": "khong_ro", "nguyen_van": q})
-        # E300B (a): "lỗi tuần hiện tại" (2026-10-12..18) RETIRED — duong song cat ky mo ve hom nay
-        # (cat_ky_mo) nen tuan hien tai chi con 12/10; ky vong tuan tron chi co o resolver da xoa (CAN-S2).
-        for q, want in (("sản lượng 2025-Q1", ("2025-01-01", "2025-03-31")),
+        # E300C: "lỗi tuần hiện tại" them lai tren duong song (nguon ca: luot — cau chat that, GS E590(2), E583);
+        # ky vong MOI (GS duyet): ky mo cat toi hom nay (cat_ky_mo) nen tuan hien tai chi con 12/10 (T2..hom nay).
+        for q, want in (("lỗi tuần hiện tại", ("2026-10-12", "2026-10-12")),
+                        ("sản lượng 2025-Q1", ("2025-01-01", "2025-03-31")),
                         ("output from 10/2025 to 01/2026", ("2025-10-01", "2026-01-31")),
                         ("sản lượng từ 2026-01 đến 2026-03", ("2026-01-01", "2026-03-31")),
                         ("output from 2026-01 to 2026-03", ("2026-01-01", "2026-03-31")),
@@ -338,6 +346,7 @@ def case_resolver():
             check("(4) live khong tu che khoang: %r" % q, not got or (got.get("to") or "") <= "2026-12-31", got)
     finally:
         gio_vn.hom_nay = goc
+        gio_vn.bay_gio = goc_bg
     # E300B (a): 2 ca kiem nguon cua module da xoa, bo (khong con file de kiem).
 
 
