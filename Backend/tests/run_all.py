@@ -2046,6 +2046,9 @@ UNIT = [
     # run_all chuan: moi bo dang ky dung MOT file (bo gop 3 file bi S2 bat o vong 4 — file sau bi bo qua)
     ("MUSE-44V2-G3 — 4.4 round 2: scan_count service + routing",
      ["tests/test_44v2_g3_scan_count.py"], ""),
+    # KHOAN-E312-D-SCANCOUNT-SUA-V1 (M2): scan node/period from the ticket only (E312).
+    ("KHOAN-E312-D-SCANCOUNT-SUA-V1 — scan node/period from ticket only",
+     ["tests/test_e312_scan_from_ticket.py"], ""),
     # KHOAN-NHOM-0811 group 1 (08/11): harvest — C1 bare-number dates, B2 new-day
     # session factory (gio_vn), danh_muc catalogue service + guard (fake KG).
     ("KHOAN-NHOM-0811-V1 — group 1 harvest: C1 dates + B2 day/factory + danh_muc",
