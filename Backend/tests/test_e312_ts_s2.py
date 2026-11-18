@@ -189,6 +189,80 @@ check("D5b table material_demand is ke_hoach", _tbl.get("material_demand") == "k
 _inv = ((_ont.get("entities") or {}).get("inventory") or {})
 check("D5c inventory default_period is snapshot", _inv.get("default_period") == "snapshot", repr(_inv.get("default_period")))
 
+# ---------------------------------------------------------------- E: future calendar period (GS E585(2)/E586)
+# A whole future period stated on the ticket is kept, never asked back:
+# actual figures keep the span in args and the "tuong_lai" mark so
+# app._cau_ky_tuong_lai answers with the fixed not-yet sentence; planning
+# tools run the whole span with no mark and no not-yet sentence. A future
+# HoiLai without a span (an hour still ahead today) keeps the old shape.
+import os as _os  # noqa: E402
+
+for _k, _v in (("BACKEND", "groq"), ("API_KEYS", "x"), ("RATE_LIMIT", "10"), ("ALLOW_ORIGINS", "x"), ("PORT", "1"),
+               ("GROQ_API_KEY", ""), ("MES_BASE_URL", "http://127.0.0.1:9")):
+    _os.environ.setdefault(_k, _v)
+from app import app as _appmod  # noqa: E402
+
+
+def plan_of(ticket, text, ctx=None):
+    obj = ta.to_legacy_obj(ticket)
+    khung = kiem_khung(obj, text, ctx or {}) or {}
+    tool = ts.tool_by_name(str(ticket.get("cong_cu") or "")) or {}
+    plan = {"kind": "data", "tool": ticket.get("cong_cu"),
+            "entity": tool.get("entity"), "args": {}, "khung": khung}
+    ts._khung_luot.set(khung)
+    ts._thoi_gian_luot.set(None)
+    try:
+        return ts.reconcile_with_text(plan, text, ctx or {})
+    finally:
+        ts._khung_luot.set(None)
+        ts._thoi_gian_luot.set(None)
+
+
+_THANG_SAU = {"kieu": "ky_lich", "nguyen_van": "thang sau", "don_vi": "thang", "vi_tri": "sau"}
+_DEC = ("2026-12-01", "2026-12-31")
+
+for _lbl, _tg, _txt, _loc in (
+        ("E1 vi next month", dict(_THANG_SAU, nguyen_van="th\u00e1ng sau"), "s\u1ea3n l\u01b0\u1ee3ng th\u00e1ng sau", "vi"),
+        ("E2 en next month", dict(_THANG_SAU, nguyen_van="next month"), "production next month", "en"),
+        ("E3 ko next month", dict(_THANG_SAU, nguyen_van="\ub2e4\uc74c \ub2ec"), "\ub2e4\uc74c \ub2ec \uc0dd\uc0b0\ub7c9", "ko")):
+    _p = plan_of(tk("san_luong", _tg, ["actual_production_qty"]), _txt)
+    _a = _p.get("args") or {}
+    _tr = _p.get("time_result") or {}
+    check(_lbl + " keeps the whole span", (_a.get("from"), _a.get("to")) == _DEC, repr((_a, _tr)))
+    check(_lbl + " mark carries the span", _tr.get("hoi_lai") == "tuong_lai"
+          and (_tr.get("from"), _tr.get("to")) == _DEC, repr(_tr))
+    check(_lbl + " fixed not-yet sentence", bool(_appmod._cau_ky_tuong_lai(locale=_loc, today="2026-11-04", tool_plan=_p)))
+
+_p = plan_of(tk("lich_san_xuat", dict(_THANG_SAU, nguyen_van="th\u00e1ng sau")), "l\u1ecbch s\u1ea3n xu\u1ea5t th\u00e1ng sau")
+_a = _p.get("args") or {}
+_tr = _p.get("time_result") or {}
+check("E4 schedule next month keeps the whole span", (_a.get("from"), _a.get("to")) == _DEC, repr((_a, _tr)))
+check("E4 schedule next month has no ask-back mark", not _tr.get("hoi_lai") and _tr.get("nguon") == "ky_tuong_lai", repr(_tr))
+check("E4 schedule next month has no not-yet sentence",
+      _appmod._cau_ky_tuong_lai(locale="vi", today="2026-11-04", tool_plan=_p) is None)
+
+_p = plan_of(tk("lich_san_xuat", {"kieu": "ky_lich", "nguyen_van": "tu\u1ea7n sau", "don_vi": "tuan", "vi_tri": "sau"}),
+             "k\u1ebf ho\u1ea1ch s\u1ea3n xu\u1ea5t tu\u1ea7n sau")
+_a = _p.get("args") or {}
+_tr = _p.get("time_result") or {}
+check("E5 production plan next week keeps the whole week (GS E586)",
+      (_a.get("from"), _a.get("to")) == ("2026-11-09", "2026-11-15"), repr((_a, _tr)))
+check("E5 production plan next week runs, no mark, no not-yet sentence",
+      not _tr.get("hoi_lai") and _appmod._cau_ky_tuong_lai(locale="vi", today="2026-11-04", tool_plan=_p) is None, repr(_tr))
+
+_p = plan_of(tk("hang_dang_ve", dict(_THANG_SAU, nguyen_van="th\u00e1ng sau")), "h\u00e0ng \u0111ang v\u1ec1 th\u00e1ng sau")
+_a = _p.get("args") or {}
+_tr = _p.get("time_result") or {}
+check("E6 inbound next month keeps the whole span, no mark",
+      (_a.get("from"), _a.get("to")) == _DEC and not _tr.get("hoi_lai"), repr((_a, _tr)))
+
+_TG_20H = {"kieu": "trong_ngay", "nguyen_van": "t\u1eeb 20h h\u00f4m nay", "ngay": {"vi_tri": "nay"},
+           "bat_dau": "gio", "gio_bat_dau_nguyen_van": "20h", "ket_thuc": "bay_gio", "gio_ket_thuc_nguyen_van": ""}
+f, t, tr = run(tk("san_luong", _TG_20H, ["actual_production_qty"]), "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb 20h h\u00f4m nay")
+check("E7 hour still ahead today keeps the old ask-back shape",
+      (f, t) == (None, None) and tr == {"hoi_lai": "tuong_lai", "nguyen_van": "t\u1eeb 20h h\u00f4m nay",
+                                         "phrase": "t\u1eeb 20h h\u00f4m nay"}, repr((f, t, tr)))
+
 # ---------------------------------------------------------------- report
 if LOI:
     print("HONG — %d loi / %d ca" % (len(LOI), TONG[0]))

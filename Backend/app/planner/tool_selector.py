@@ -2809,6 +2809,27 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                             for _key in ("from", "to"):
                                 if _tham_so.get(_key):
                                     time_result[_key] = _tham_so[_key]
+                        # KHOAN-E312-TS-KY-TUONG-LAI (GS E585(2)): a whole
+                        # future calendar period is a stated period, not a
+                        # missing one: its span is assigned to args below
+                        # (the _tr_period path accepts a "tuong_lai" mark
+                        # that carries from/to). A planning turn (planning
+                        # figure kind, a schedule / inbound tool, or a
+                        # plan-check intent on the frame) runs the whole
+                        # span, so the ask-back mark is dropped and only
+                        # the span stays; an actual-figures turn keeps the
+                        # mark so app._cau_ky_tuong_lai answers with the
+                        # fixed not-yet sentence instead of a period
+                        # question. A "tuong_lai" HoiLai without a span
+                        # (an hour still ahead today, a weekday still
+                        # ahead this week) keeps the old shape exactly.
+                        if reason == "tuong_lai" and time_result.get("from") and time_result.get("to"):
+                            _kh_tl = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+                            _yd_tl = _kh_tl.get("y_dinh") if isinstance(_kh_tl, dict) else None
+                            if loai_so == "ke_hoach" or str(plan.get("tool") or "") in ("lich_san_xuat", "hang_dang_ve") \
+                                    or _yd_tl == "kiem_tra_ke_hoach":
+                                time_result = {"from": time_result["from"], "to": time_result["to"],
+                                               "nguon": "ky_tuong_lai", "nguyen_van": phrase, "phrase": phrase}
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
                 else:
                     DEM_THOI_GIAN_BAT["khong_moc"] += 1
@@ -2832,8 +2853,15 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     # gian" log the removed text period went through. A latest result keeps
     # the marking doi_moc set on it (do_chi_tiet latest_day_with_data), so
     # the period gate and the planner treat it exactly as on the old path.
+    # KHOAN-E312-TS-KY-TUONG-LAI (GS E585(2)): the one exception is a
+    # "tuong_lai" mark that carries its whole future span (from/to set by
+    # the HoiLai branch above): the span is a stated period and is assigned
+    # like any resolved result; the mark stays on time_result so the app
+    # layer answers with the fixed not-yet sentence, never a period
+    # question. Every other hoi_lai keeps the old exclusion.
     _tr_period = time_result if (isinstance(time_result, dict) and time_result.get("from")
-                                 and time_result.get("to") and not time_result.get("hoi_lai")
+                                 and time_result.get("to")
+                                 and (not time_result.get("hoi_lai") or time_result.get("hoi_lai") == "tuong_lai")
                                  and not time_result.get("loi")) else None
     if _tr_period is not None and not _dm_no_period:
         _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10]}, plan, tool, reg)
