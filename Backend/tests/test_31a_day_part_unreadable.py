@@ -64,7 +64,7 @@ cases = [
     ("10h dem, span dropped the word", frame("tu 10h dem den gio", "10h"), ASK),
     ("10h đêm accented, span dropped the word", frame("từ 10h đêm đến giờ", "10h"), ASK),
     ("2h dem (= 02:00 or 14:00?) span dropped the word", frame("tu 2h dem toi gio", "2h"), ASK),
-    ("12h trua, span dropped the word", frame("từ 12h trưa tới giờ", "12h"), ASK),
+    ("12h trua, span dropped the word (E447: noon reads 12:00)", frame("từ 12h trưa tới giờ", "12h"), ("12:00", "23:30")),
     ("Korean evening word before the hour", frame("저녁 7시부터 지금까지", "7시"), ASK),
     ("Korean night word before the hour", frame("밤 10시부터 지금까지", "10시"), ASK),
     ("English 'at night' after the hour", frame("from 10 at night until now", "10"), ASK),
@@ -103,7 +103,9 @@ check("range '10h dem den 2h sang' -> None (ask back)", KT.hour_range_in_text("t
       KT.hour_range_in_text("từ 10h đêm đến 2h sáng"))
 check("range '8h, 10h dem den 2h' -> None (no 8h-2h pairing)",
       KT.hour_range_in_text("tu 8h, 10h dem den 2h") is None, KT.hour_range_in_text("tu 8h, 10h dem den 2h"))
-check("range Korean evening 7-9 -> None", KT.hour_range_in_text("\uc800\ub141 7\uc2dc\ubd80\ud130 9\uc2dc\uae4c\uc9c0") is None)
+rng_ko = KT.hour_range_in_text("\uc800\ub141 7\uc2dc\ubd80\ud130 9\uc2dc\uae4c\uc9c0")
+check("range Korean evening 7-9 reads, start span keeps the word (E447)",
+      isinstance(rng_ko, dict) and rng_ko.get("gio_bat_dau_nguyen_van") == "\uc800\ub141 7\uc2dc", rng_ko)
 rng = KT.hour_range_in_text("từ 2h chiều đến 5h chiều")
 check("range 2h chieu - 5h chieu still read",
       isinstance(rng, dict) and rng.get("gio_bat_dau_nguyen_van") == "2h chiều"
@@ -118,8 +120,15 @@ check("no clock hour in 'dem serial may 1'", not KT.has_clock_hour(["dem serial 
 
 # Part 4: the word list lives in config, not in code.
 words = KT._cau_hinh_gio().get("buoi_khong_doc") or []
-check("config buoi_khong_doc has dem/trua/Korean evening+night",
-      all(w in words for w in ("đêm", "dem", "trưa", "trua", "\uc800\ub141", "\ubc24")), words)
+check("config buoi_khong_doc has dem/night, not trua/evening (E447)",
+      all(w in words for w in ("đêm", "dem", "\ubc24")) and "trưa" not in words and "trua" not in words
+      and "\uc800\ub141" not in words, words)
+check("config buoi_trua_12 has trua/noon (E447)",
+      all(w in (KT._cau_hinh_gio().get("buoi_trua_12") or []) for w in ("trưa", "trua", "noon", "\uc815\uc624")))
+pm_truoc = (KT._cau_hinh_gio().get("truoc") or {}).get("pm") or []
+pm_hau = (KT._cau_hinh_gio().get("hau_buoi") or {}).get("pm") or []
+check("config readable pm lists have jeonyeok (E447)",
+      "\uc800\ub141" in pm_truoc and "\uc800\ub141" in pm_hau)
 
 # Part 5: the separator-head branch reads dau_khoang_gio from config, not
 # from a hardcoded word. With the word removed from dau_khoang_gio, the
