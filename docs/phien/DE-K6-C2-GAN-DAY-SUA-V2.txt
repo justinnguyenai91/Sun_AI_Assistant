@@ -1,0 +1,13 @@
+KHOAN-K6-C2-GAN-DAY-SUA (M1) — VONG SUA V2: CHI DOI TEN (quy tac cung so 10, chu SP 28/10: code moi 100% tieng Anh). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= goc C2 c393a23787b5 + 2 patch V1 cua ban DA AP SAN trong cay + de nay). KHONG lam lai logic.
+S2 CHAM V1: logic DAT (S2 do .venv goc->patch: test moi 0/18, rv_32_G1_L2 1->0, pr_s2 3->0 sau E300, 14 bo khac giong het; khoan_nhom2 C3 giu 1 = CAN-S2 cua ban -> S2 trinh GS; dot bien S2 qua=True -> test moi 2, rv 1 SAI).
+SUA DUY NHAT: ten moi dat tieng Viet trong cac dong '+' cua V1 -> tieng Anh, cap nhat moi cho dung:
+ kieu_thoi_gian.py (_doi_gan_day): qua -> counted_past; bat -> start.
+ test_k6_c2_recent_scope.py: _gan, _ky, _ten -> ten Anh ro nghia (vd _recent_frame, _calendar_frame, _named_day_frame); bien/hang moi khac neu tieng Viet -> tieng Anh. LOAI_SO giu neu chi mirror tham so loai_so cu cua doi_moc.
+ KHONG doi ten ham/bien CU co truoc V1 (doi ten code cu theo viec E.1). Chu thich da tieng Anh — giu.
+GUARD (chay le; phai GIONG HET V1): test_k6_c2_recent_scope 0/18, test_rv_32_G1_L2 0/9, test_pr_s2_deterministic 0/31, test_ngay_tuan 0/21, test_khoan_nhom2 1/17. Ghi lenh grep chung minh khong con ten tieng Viet moi.
+FILE SO HUU (ca file, E475): Backend/app/planner/kieu_thoi_gian.py, Backend/tests/test_k6_c2_recent_scope.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all. XONG.txt <= 1500 ky tu. Nop 1 patch tren goc. KHONG tu AP (GS E547). Vong sau cua ban: HF5 port (GS E547(2)).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
