@@ -424,6 +424,33 @@ def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False,
     out["ket_thuc"] = "bay_gio"
 
 
+_VALUE_FIELDS = ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van",
+                "tu_nguyen_van", "den_nguyen_van", "gio_bat_dau_nguyen_van",
+                "gio_ket_thuc_nguyen_van")
+
+# Value fields a kind's structural branch already consumes from the flat
+# ticket, so they are not stray for that kind: tu_moc_den_nay reads the
+# named-date fields into its moc sub-frame (_moc_subframe); khoang reads
+# its endpoints through _parse_time_span / _khoang_moc_subframe.
+_STRUCTURE_CONSUMED_VALUE_FIELDS = {
+    "tu_moc_den_nay": frozenset(("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")),
+    "khoang": frozenset(("tu_nguyen_van", "den_nguyen_van")),
+}
+
+
+def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str) -> Optional[str]:
+    """First value field the frame carries but its kind neither owns nor
+    consumes structurally, or None. A non-empty verbatim value (a day, a
+    month, a year, an endpoint, an hour) that belongs to another kind is
+    evidence the frame mixes two periods: silently dropping it would let
+    the frame answer for a period the user never stated."""
+    consumed = _STRUCTURE_CONSUMED_VALUE_FIELDS.get(kieu, frozenset())
+    for field in _VALUE_FIELDS:
+        if flat.get(field) and field not in owned and field not in consumed:
+            return field
+    return None
+
+
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                       co_chi_so: bool = False, tiep_noi: bool = False) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
@@ -431,7 +458,11 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
     emitted: a field of another kind left flat makes hieu_cau drop the
     whole thoi_gian, which is how stray tu_/den_/gio_* fields on real
-    trong_ngay tickets used to erase the period. The nested parts are
+    trong_ngay tickets used to erase the period. A non-empty value field
+    the kind neither owns nor consumes structurally is not dropped
+    silently either: the whole frame becomes {"kieu": "khong_ro"} carrying
+    the ticket phrase, so the turn asks back instead of answering for a
+    period the user never stated. The nested parts are
     rebuilt structurally: trong_ngay/ca carry ngay as {vi_tri};
     tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
     the time engine (_moc_subframe); khoang carries tu/den sub-frames
@@ -444,6 +475,11 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else None
     bang = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
     owned = _kind_owned_fields(bang if isinstance(bang, dict) else {}, kieu)
+    if _stray_value_field(flat, owned, kieu) is not None:
+        out: Dict[str, Any] = {"kieu": "khong_ro"}
+        if flat.get("nguyen_van"):
+            out["nguyen_van"] = flat["nguyen_van"]
+        return out
     out: Dict[str, Any] = {"kieu": kieu}
     if flat.get("nguyen_van"):
         out["nguyen_van"] = flat["nguyen_van"]
