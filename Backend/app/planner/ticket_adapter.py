@@ -438,21 +438,31 @@ _STRUCTURE_CONSUMED_VALUE_FIELDS = {
 }
 
 
-def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str) -> Optional[str]:
+def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str,
+                       question: Optional[str] = None) -> Optional[str]:
     """First value field the frame carries but its kind neither owns nor
     consumes structurally, or None. A non-empty verbatim value (a day, a
     month, a year, an endpoint, an hour) that belongs to another kind is
     evidence the frame mixes two periods: silently dropping it would let
-    the frame answer for a period the user never stated."""
+    the frame answer for a period the user never stated. Only a stray
+    value that is also a substring of the question counts
+    (hieu_cau._la_chuoi_con): a value the model invented is dropped
+    silently like the base, and with no question there is nothing to
+    check the value against, so the base drop applies."""
+    if not question:
+        return None
+    from .hieu_cau import _bo_dau, _chuan, _la_chuoi_con
     consumed = _STRUCTURE_CONSUMED_VALUE_FIELDS.get(kieu, frozenset())
     for field in _VALUE_FIELDS:
         if flat.get(field) and field not in owned and field not in consumed:
-            return field
+            if _la_chuoi_con(flat[field], _chuan(question), _bo_dau(_chuan(question))) is not None:
+                return field
     return None
 
 
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
-                      co_chi_so: bool = False, tiep_noi: bool = False) -> Dict[str, Any]:
+                      co_chi_so: bool = False, tiep_noi: bool = False,
+                      question: Optional[str] = None) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
@@ -460,9 +470,11 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     whole thoi_gian, which is how stray tu_/den_/gio_* fields on real
     trong_ngay tickets used to erase the period. A non-empty value field
     the kind neither owns nor consumes structurally is not dropped
-    silently either: the whole frame becomes {"kieu": "khong_ro"} carrying
-    the ticket phrase, so the turn asks back instead of answering for a
-    period the user never stated. The nested parts are
+    silently either when the question is given and the value occurs in
+    it: the whole frame becomes {"kieu": "khong_ro"} carrying the ticket
+    phrase, so the turn asks back instead of answering for a period the
+    user never stated. A stray value absent from the question, or no
+    question at all, is dropped silently like the base. The nested parts are
     rebuilt structurally: trong_ngay/ca carry ngay as {vi_tri};
     tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
     the time engine (_moc_subframe); khoang carries tu/den sub-frames
@@ -475,7 +487,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else None
     bang = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
     owned = _kind_owned_fields(bang if isinstance(bang, dict) else {}, kieu)
-    if _stray_value_field(flat, owned, kieu) is not None:
+    if _stray_value_field(flat, owned, kieu, question) is not None:
         out: Dict[str, Any] = {"kieu": "khong_ro"}
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
@@ -707,7 +719,8 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
     return args
 
 
-def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
+def _build_frame(ticket: dict, ontology_doc: dict,
+                 question: Optional[str] = None) -> Dict[str, Any]:
     khung_cfg = ontology_doc.get("khung") if isinstance(ontology_doc.get("khung"), dict) else {}
     scope_keys = set((khung_cfg.get("pham_vi") or {}).keys())
     frame: Dict[str, Any] = {}
@@ -807,7 +820,8 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
     if chua_hieu:
         frame["chua_hieu"] = chua_hieu
     tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so),
-                           tiep_noi=_str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"))
+                           tiep_noi=_str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"),
+                           question=question)
     if tg:
         frame["thoi_gian"] = tg
     return frame
@@ -844,10 +858,14 @@ def _display_only_as_result_view(ticket: dict) -> dict:
 
 
 def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
-                  ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
+                  ontology_doc: Optional[dict] = None,
+                  question: Optional[str] = None) -> Dict[str, Any]:
     """Convert one ticket into the PR-SCHEMA select shape. A ticket whose
     loai_cau is unknown to sentence_kind passes through unchanged, so the
-    existing validator rejects it exactly like a bad legacy answer."""
+    existing validator rejects it exactly like a bad legacy answer.
+    question is the user's own question: a stray verbatim value only
+    asks back when it occurs in it (see _legacy_thoi_gian); without it
+    the base drop applies."""
     from .sentence_kind import resolve_sentence_kind
     ticket = _display_only_as_result_view(ticket)
     if resolve_sentence_kind(ticket.get("loai_cau")) is None:
@@ -881,6 +899,6 @@ def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
             out["phep_tinh"]["phu_dinh"] = True
     elif _phu_dinh:
         out["phep_tinh"] = {"phu_dinh": True}
-    out["khung"] = _build_frame(ticket, ontology_doc)
+    out["khung"] = _build_frame(ticket, ontology_doc, question=question)
     return out
 

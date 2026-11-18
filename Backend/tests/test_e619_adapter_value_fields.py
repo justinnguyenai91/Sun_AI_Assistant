@@ -8,6 +8,13 @@ the frame's own period: _legacy_thoi_gian returns {"kieu": "khong_ro"}
 carrying the ticket phrase, kiem_khung keeps it, and tool_selector asks
 back (time_result hoi_lai khong_ro, no from/to).
 
+V2 (GS E621): the ask-back only applies when the question is given and
+the stray value occurs in it (hieu_cau._la_chuoi_con). A value the model
+invented (absent from the question) is dropped silently like the base
+and the frame answers for its own period; with no question the base drop
+applies too. _chain passes the question by default, like tool_selector;
+pass question=None for the no-question path.
+
 Value fields: ngay/thang/nam/tu/den/gio_bat_dau/gio_ket_thuc _nguyen_van.
 Structurally consumed, so not stray: tu_moc_den_nay reads ngay/thang/nam
 into its moc sub-frame; khoang reads tu/den as its endpoints. Silently
@@ -70,9 +77,17 @@ def _ticket(tg, tool="loi"):
             "doi_tuong": [], "pham_vi": [], "chia_theo": [], "thoi_gian": full}
 
 
-def _chain(cau, tg, tool="loi"):
-    """(adapter frame, kiem_khung frame, reconcile plan) for one ticket."""
-    leg = ta.to_legacy_obj(copy.deepcopy(_ticket(tg, tool)))
+_USE_CAU = object()
+
+
+def _chain(cau, tg, tool="loi", question=_USE_CAU):
+    """(adapter frame, kiem_khung frame, reconcile plan) for one ticket.
+
+    question defaults to the question itself, like tool_selector passing
+    user_input; pass question=None for the no-question path.
+    """
+    q = cau if question is _USE_CAU else question
+    leg = ta.to_legacy_obj(copy.deepcopy(_ticket(tg, tool)), question=q)
     adapter_tg = (leg.get("khung") or {}).get("thoi_gian") or {}
     cleaned = hc.kiem_khung(copy.deepcopy(leg), cau, {}) or {}
     kiem_tg = cleaned.get("thoi_gian") or {}
@@ -114,20 +129,71 @@ _ask_back("ky_lich + year value", "l\u1ed7i n\u0103m 2025 th\u00e1ng tr\u01b0\u1
 _ask_back("ca + month value", "s\u1ea3n l\u01b0\u1ee3ng ca 2 h\u00f4m qua th\u00e1ng 10",
           {"kieu": "ca", "nguyen_van": "ca 2 h\u00f4m qua", "ca_nguyen_van": "ca 2",
            "vi_tri": "truoc", "thang_nguyen_van": "10"}, "ca 2 h\u00f4m qua", "san_luong")
-_ask_back("ngay_ten + endpoint value", "l\u1ed7i ng\u00e0y 3 th\u00e1ng 4",
+_ask_back("ngay_ten + endpoint value", "l\u1ed7i ng\u00e0y 3 th\u00e1ng 4 tu\u1ea7n tr\u01b0\u1edbc",
           {"kieu": "ngay_ten", "nguyen_van": "ng\u00e0y 3 th\u00e1ng 4", "ngay_nguyen_van": "ng\u00e0y 3",
            "thang_nguyen_van": "th\u00e1ng 4", "tu_nguyen_van": "tu\u1ea7n tr\u01b0\u1edbc"},
           "ng\u00e0y 3 th\u00e1ng 4")
-_ask_back("gan_day + day value", "l\u1ed7i 3 ng\u00e0y v\u1eeba qua",
+_ask_back("gan_day + day value", "l\u1ed7i ng\u00e0y 3, 3 ng\u00e0y v\u1eeba qua",
           {"kieu": "gan_day", "nguyen_van": "3 ng\u00e0y v\u1eeba qua", "so_nguyen_van": "3 ng\u00e0y",
            "don_vi": "ngay", "ngay_nguyen_van": "ng\u00e0y 3"}, "3 ng\u00e0y v\u1eeba qua")
-_ask_back("khoang + hour value", "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb tu\u1ea7n tr\u01b0\u1edbc \u0111\u1ebfn tu\u1ea7n n\u00e0y",
+_ask_back("khoang + hour value", "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb tu\u1ea7n tr\u01b0\u1edbc \u0111\u1ebfn tu\u1ea7n n\u00e0y 8 gi\u1edd",
           {"kieu": "khoang", "nguyen_van": "t\u1eeb tu\u1ea7n tr\u01b0\u1edbc \u0111\u1ebfn tu\u1ea7n n\u00e0y",
            "tu_nguyen_van": "tu\u1ea7n tr\u01b0\u1edbc", "den_nguyen_van": "tu\u1ea7n n\u00e0y",
            "gio_bat_dau_nguyen_van": "8 gi\u1edd"}, "t\u1eeb tu\u1ea7n tr\u01b0\u1edbc \u0111\u1ebfn tu\u1ea7n n\u00e0y", "san_luong")
 _ask_back("tu_moc_den_nay + endpoint value", "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay",
           {"kieu": "tu_moc_den_nay", "nguyen_van": "t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay",
            "tu_nguyen_van": "th\u00e1ng tr\u01b0\u1edbc"}, "t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay", "san_luong")
+
+
+# ---------------------------------------------------------------- invented values: dropped, frame answers
+# (b) from test_ticket_adapter: tu_nguyen_van '3/11' is not in the question.
+_adapter, _kiem, _out = _chain("s\u1ea3n l\u01b0\u1ee3ng t\u1eeb 7 gi\u1edd t\u1edbi gi\u1edd c\u1ee7a line CA01",
+                               {"kieu": "trong_ngay", "nguyen_van": "t\u1eeb 7 gi\u1edd t\u1edbi gi\u1edd",
+                                "vi_tri": "nay", "bat_dau": "gio", "ket_thuc": "bay_gio",
+                                "gio_bat_dau_nguyen_van": "7 gi\u1edd", "tu_nguyen_van": "3/11"}, "san_luong")
+check("fab vi trong_ngay + invented tu: adapter keeps trong_ngay", _adapter.get("kieu") == "trong_ngay", str(_adapter))
+check("fab vi trong_ngay + invented tu: kiem keeps trong_ngay", _kiem.get("kieu") == "trong_ngay", str(_kiem))
+check("fab vi trong_ngay + invented tu: plan answers today, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-11-18"
+      and (_out.get("args") or {}).get("to") == "2026-11-18", str(_out))
+_adapter, _kiem, _out = _chain("defects last month",
+                               {"kieu": "ky_lich", "nguyen_van": "last month", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "21"})
+check("fab en last month + invented day 21: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab en last month + invented day 21: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab en last month + invented day 21: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+_adapter, _kiem, _out = _chain("\uc9c0\ub09c\ub2ec",
+                               {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "21\uc77c"})
+check("fab ko last month + invented day: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab ko last month + invented day: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab ko last month + invented day: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+
+
+# ---------------------------------------------------------------- no question: base drop
+_adapter, _kiem, _out = _chain("s\u1ea3n l\u01b0\u1ee3ng t\u1eeb \u0111\u1ea7u ca t\u1edbi nay",
+                               {"kieu": "trong_ngay", "nguyen_van": "t\u1eeb \u0111\u1ea7u ca t\u1edbi nay",
+                                "vi_tri": "nay", "bat_dau": "dau_ca", "ket_thuc": "bay_gio",
+                                "tu_nguyen_van": "3/11", "den_nguyen_van": "5/11", "don_vi": "tuan"},
+                               "san_luong", question=None)
+_want = {"kieu": "trong_ngay", "nguyen_van": "t\u1eeb \u0111\u1ea7u ca t\u1edbi nay", "bat_dau": "dau_ca",
+         "ket_thuc": "bay_gio", "ngay": {"vi_tri": "nay"}}
+check("no question trong_ngay + tu/den: adapter drops stray like base", _adapter == _want, str(_adapter))
+check("no question trong_ngay + tu/den: plan today",
+      (_out.get("args") or {}).get("from") == "2026-11-18" and (_out.get("args") or {}).get("to") == "2026-11-18", str(_out))
+_adapter, _kiem, _out = _chain("l\u1ed7i 3 ng\u00e0y qua",
+                               {"kieu": "gan_day", "nguyen_van": "3 ng\u00e0y qua", "don_vi": "ngay",
+                                "so_nguyen_van": "3 ng\u00e0y qua", "thang_nguyen_van": "th\u00e1ng 9"},
+                               question=None)
+check("no question gan_day: adapter keeps so_nguyen_van, drops thang_nguyen_van",
+      _adapter.get("so_nguyen_van") == "3 ng\u00e0y qua" and "thang_nguyen_van" not in _adapter, str(_adapter))
 
 
 # ---------------------------------------------------------------- edges
@@ -188,7 +254,7 @@ ta._stray_value_field = lambda *a, **k: None
 try:
     _m_adapter = (ta.to_legacy_obj(copy.deepcopy(_ticket(
         {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
-         "vi_tri": "truoc", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}))).get("khung") or {}).get("thoi_gian")
+         "vi_tri": "truoc", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"})), question="l\u1ed7i ng\u00e0y 21 th\u00e1ng tr\u01b0\u1edbc").get("khung") or {}).get("thoi_gian")
     check("M1 no stray check: case goes ky_lich again", (_m_adapter or {}).get("kieu") == "ky_lich", str(_m_adapter))
 finally:
     ta._stray_value_field = _real_stray
@@ -197,7 +263,7 @@ ta._VALUE_FIELDS = _real_fields + ("so_nguyen_van", "ca_nguyen_van")
 try:
     _m_adapter = (ta.to_legacy_obj(copy.deepcopy(_ticket(
         {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
-         "vi_tri": "truoc", "ca_nguyen_van": "ca 2"}))).get("khung") or {}).get("thoi_gian")
+         "vi_tri": "truoc", "ca_nguyen_van": "ca 2"})), question="l\u1ed7i ca 2 th\u00e1ng tr\u01b0\u1edbc").get("khung") or {}).get("thoi_gian")
     check("M2 silent fields in value list: inverse goes khong_ro", (_m_adapter or {}).get("kieu") == "khong_ro", str(_m_adapter))
 finally:
     ta._VALUE_FIELDS = _real_fields
