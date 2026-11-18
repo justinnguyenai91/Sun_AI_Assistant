@@ -1,13 +1,13 @@
 """
-B53b2 — tra loi tat dinh cho cau "line nao ... nhat?" (H03.3, H05.4, H06.3).
+B53b2 - deterministic answers for "which line ... most?" questions (H03.3, H05.4, H06.3).
 
-Truoc day ca bang line duoc dua cho LLM viet nhan xet; LLM liet ke du moi line nen nguoi
-dung khong biet line nao la dap an (va cham eval coi la "tra lai ca bang"). O day:
-  - nhan_dien(cau): CHI bat khi chac chan la hoi mot line dung dau theo mot chi so ro
-    (dat ke hoach / giam / san luong) va mot chieu ro (cao / thap). Mo ho -> None.
-  - tra_loi(spec, rows, locale, ky): tinh HOAN TOAN tu rows (so luon tu du lieu, khong tu
-    LLM), 1-2 cau chi neu line dung dau + so cua no. Khong tinh duoc -> None de app.py
-    roi ve duong LLM nhu cu.
+Previously the whole line table was handed to the LLM to write a comment; the LLM
+listed every line, so the user could not tell which line was the answer (and the
+eval flagged it as "returning the whole table"). Here:
+  - tra_loi(spec, rows, locale, ky): computed ENTIRELY from rows (numbers always
+    from data, never from the LLM), 1-2 sentences naming only the top line and its
+    number. Cannot compute -> None so app.py falls back to the LLM path as before.
+    The spec comes from nhan_dien_tu_phieu (read from the turn ticket).
 """
 from __future__ import annotations
 
@@ -21,21 +21,10 @@ from app.ai import khung_tra_loi as ktl
 from app.planner import chi_so as _chi_so
 
 # Cau hoi dai gan nhu chac co them y khac ("... va tai sao"), khong con la cau top-1 don
-_CAU_TOI_DA = 300
 _KHONG_RONG = re.compile("[​‌‍⁠﻿]")
 
-_VI_HOI_LINE = re.compile(r"\bline\s+nao\b")
-_EN_HOI_LINE = re.compile(r"\b(?:which|what)\s+(?:production\s+)?line\b")
 
 # Cau co cac y nay khong con la "chi ra mot line theo mot chi so": de LLM lo
-_LOAI = re.compile(
-    r"\b(?:tai\s+sao|vi\s+sao|nguyen\s+nhan|why|top\s*\d+|nhung\s+line|cac\s+line|lines|"
-    r"may\s+nao|machine|thiet\s+bi|equipment|loi|defect|dung\s+may|downtime|loss|oee|"
-    r"tang|increase|rise|grow|ty\s+le\s+loi|model|san\s+pham|"
-    # Tra loi tat dinh chi co 1-2 cau so: cau doi them ly do / loc theo ca ma tra loi nhu vay la
-    # lang le bo mat phan do (bang khong co cot ca) -> de LLM lo.
-    r"ly\s+do|giai\s+thich|reason\w*|explain\w*|because|"
-    r"ca\s+(?:dem|ngay|sang|chieu|toi|kip|[123abc])|kip|shift\w*|night)\b")
 
 # Phu dinh dao chieu cau hoi ("khong/chua dat ke hoach nhieu nhat" = dat THAP nhat, "missed the plan
 # the most"). Doc chieu dung can hieu ca cau; doan sai thi tra nguoc y -> khong bat, de LLM lo.
@@ -45,17 +34,7 @@ _PHU_DINH = re.compile(
 
 # "ke hoach" / "plan" dung mot minh = hoi so luong ke hoach ("line nao co ke hoach cao nhat"), khong phai
 # ty le dat. Chi tinh ty le dat khi cau co chu chi muc dat.
-_CO_DAT = re.compile(r"\b(?:dat|achiev\w*|attain\w*|so\s+voi|vs|versus|against|compared)\b")
 
-_GIAM = re.compile(r"\b(?:giam|sut|drop(?:ped)?|decrease[ds]?|decline[ds]?|fell|fall)\b")
-_DAT_KH = re.compile(r"\b(?:ke\s+hoach|dat|achiev\w*|attain\w*|plan|target)\b")
-_SAN_LUONG = re.compile(r"\b(?:san\s+luong|san\s+xuat|output|production|produced?)\b")
-
-_THAP = re.compile(r"\b(?:(?:thap|it|kem|te|nho|yeu|cham)\s+nhat|lowest|least|worst|smallest|fewest|minimum)\b")
-_CAO = re.compile(r"\b(?:(?:cao|nhieu|lon|tot|manh|vuot)\s+nhat|highest|most|best|largest|biggest|greatest|maximum)\b")
-
-_MA_TRONG_CAU = re.compile(r"\b[a-z]{1,6}\d{1,4}[a-z]?\b")
-_KY_VIET_TAT = re.compile(r"^(?:t(?:1[0-2]|0?[1-9])|q[1-4])$")
 
 _THANG = re.compile(r"^(\d{4})-(\d{2})")
 _NGAY = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -76,34 +55,6 @@ def _chuan(cau: Any) -> str:
     s = s.lower().replace("đ", "d")
     s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
     return re.sub(r"\s+", " ", s).strip()
-
-
-def nhan_dien(cau: Any) -> Optional[Dict[str, str]]:
-    """{kind: line, order: asc|desc, metric: dat_ke_hoach|giam|san_luong} hoac None khi khong chac."""
-    s = _chuan(cau)
-    if not s or len(s) > _CAU_TOI_DA:
-        return None
-    if not (_VI_HOI_LINE.search(s) or _EN_HOI_LINE.search(s)):
-        return None
-    if _LOAI.search(s) or _PHU_DINH.search(s):
-        return None
-    # "line nao giam nhieu nhat trong CA01 va MO01": cau gioi han tap line -> tinh tren ca bang se tra sai line.
-    # Ma dang chu+so (tru "T8", "Q3" la ky) -> khong bat, de LLM / planner lo.
-    if any(not _KY_VIET_TAT.match(m) for m in _MA_TRONG_CAU.findall(s)):
-        return None
-    giam, dat, sl = bool(_GIAM.search(s)), bool(_DAT_KH.search(s)), bool(_SAN_LUONG.search(s))
-    # "giam so voi ke hoach" = chenh voi ke hoach hay giam theo thang? Khong chac -> khong bat
-    if giam and dat:
-        return None
-    if dat and not _CO_DAT.search(s):
-        return None
-    metric = "giam" if giam else "dat_ke_hoach" if dat else "san_luong" if sl else None
-    if not metric:
-        return None
-    thap, cao = bool(_THAP.search(s)), bool(_CAO.search(s))
-    if thap == cao:
-        return None
-    return {"kind": "line", "order": "asc" if thap else "desc", "metric": metric}
 
 
 def _so(v: Any) -> Optional[float]:
@@ -414,28 +365,10 @@ def _tra_loi_giam(real: List[dict], order: str, loc: Any, ky: Any, ten: Dict[str
 # ca bang. Cau hoi o day thuong KHONG neu chi so (H10.2 "may nao nhieu nhat?") -> chi so suy tu entity cua ke hoach
 # da chay, khong tu cau. Moi do mo ho (chieu, chi so, gioi han them) -> None, app.py giu duong LLM nhu cu.
 
-_VI_HOI_MAY = re.compile(r"\b(?:may|thiet\s+bi)\s+nao\b")
-_EN_HOI_MAY = re.compile(r"\b(?:which|what)\s+(?:machine|equipment)\b")
 
 # Danh sach tu DUOC PHEP: cau co tu nao ngoai danh sach (trieu chung "tray day", nguyen nhan "hong khuon", ca, model,
 # "va", "bao nhieu", "moi nhat"...) co the gioi han / doi y cau hoi ma bang dang co khong tach duoc -> khong bat.
 # Hep hon la an toan: roi ve LLM chi la hanh vi cu.
-_TU_CHUNG = frozenset((
-    "line", "nao", "which", "what", "la", "cua", "co", "has", "have", "had", "is", "was", "are", "were", "the",
-    "a", "an", "of", "in", "on", "at", "for", "during", "by", "trong", "o", "tai", "thi", "vay", "the", "nhi", "nhe",
-    "day", "nhat", "thang", "nam", "quy", "tuan", "ngay", "ky", "nay", "do", "truoc", "qua", "vua", "roi", "gan",
-    "month", "year", "week", "quarter", "period", "this", "that", "last", "previous", "nhamay", "factory", "plant",
-    "tms", "djvn", "djvn1", "fac01", "dongjin", "con", "cai", "bi", "duoc", "tu", "den", "from", "to", "cho",
-    "toi", "minh", "em", "anh", "chi", "biet", "xem", "hoi", "please", "tell", "me", "show", "so", "tong",
-    "total", "number", "muc", "it", "its", "did", "does", "do", "ra", "khi",
-    # "may" (thang 5) co y khong dua vao: trung "may" (thiet bi), chi cho phep o bang dung may
-    "january", "february", "march", "april", "june", "july", "august", "september", "october",
-    "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-    # tu chi chieu: chieu doc rieng bang _CS_GIAM / _CS_TANG / _CS_MO_HO
-    "cao", "thap", "nhieu", "lon", "nho", "lau", "dai", "ngan", "kem", "te", "xau", "yeu", "tot",
-    "highest", "lowest", "most", "least", "largest", "smallest", "biggest", "greatest", "maximum", "minimum",
-    "longest", "shortest", "fewest", "worst", "poorest", "best",
-))
 _TU_LOSS = frozenset((
     "may", "thiet", "equipment", "machine", "dung", "ngung", "downtime", "stop", "stops", "stopped", "stopping",
     "stoppage", "stoppages", "loss", "losses", "thoi", "gian", "phut", "gio", "minute", "minutes", "hour", "hours",
@@ -445,23 +378,11 @@ _TU_LOI = frozenset(("loi", "defect", "defects", "defective", "ng"))
 _TU_OEE = frozenset(("oee", "chi"))
 _TU_THEO_ENTITY = {"loss_time": _TU_LOSS, "defect": _TU_LOI, "oee": _TU_OEE}
 
-_TU_KY = re.compile(r"^(?:\d+(?:[/.-]\d+)*|t(?:1[0-2]|0?[1-9])|q[1-4])$")
-_TACH_TU = re.compile(r"[a-z0-9]+(?:[/.-][a-z0-9]+)*")
 
 # Tieng Viet hay chen danh tu giua: "nhieu loi nhat", "it lan nhat" -> cho toi da 2 tu o giua (nhu tool_selector).
-_CS_GIAM = re.compile(
-    r"\b(?:(?<!bao\s)cao(?:\s+\w+){0,2}\s+nhat|(?:nhieu|lon|lau|dai)(?:\s+\w+){0,2}\s+nhat|"
-    r"highest|most|largest|biggest|greatest|maximum|longest)\b")
-_CS_TANG = re.compile(
-    r"\b(?:(?:thap|nho|ngan|it)(?:\s+\w+){0,2}\s+nhat|lowest|least|smallest|fewest|minimum|shortest)\b")
 # kem/tot: chieu phu thuoc chi so cao la tot hay xau -> chi OEE (cao la tot) moi doc duoc
-_CS_MO_HO_THAP = re.compile(r"\b(?:(?:kem|xau|yeu)(?:\s+\w+){0,2}\s+nhat|te\s+nhat|worst|poorest)\b")
-_CS_MO_HO_CAO = re.compile(r"\b(?:tot(?:\s+\w+){0,2}\s+nhat|best)\b")
 # "it nhat 3 ngay" / "at least" / "toi da 5" la dieu kien, khong phai chieu xep hang
-_CS_DIEU_KIEN = re.compile(r"\b(?:(?:it|nhieu)\s+nhat\s*\d|toi\s+(?:thieu|da)|at\s+(?:least|most))\b")
 
-_CS_LAN = re.compile(r"\b(?:lan|times|count|often|frequently)\b")
-_CS_PHUT = re.compile(r"\b(?:lau|dai|thoi\s+gian|phut|gio|minutes?|hours?|duration|longest|shortest|time)\b")
 
 _COT_THIET_BI = ("equipment",)
 _COT_TEN_THIET_BI = ("equipment_name", "equipmentName")
@@ -489,16 +410,16 @@ _METRIC_SL = ("dat_ke_hoach", "giam", "san_luong")
 
 
 def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]]:
-    """Spec chi-ra-top doc tu PHIEU cua luot (cung luat voi _top_order_by cua
-    tool_selector), KHONG doc cau tho: khung = plan["khung"], thieu thi khung
-    luot; chieu = khung.sap_xep.chieu da duoc hieu_cau kiem (tang -> asc,
-    giam -> desc; mo ho / thieu -> None), metric = chi_so DUY NHAT cua khung
-    anh xa duoc sang metric cua module nay, kind = line, hoac equipment khi
-    args.group_by cua phieu chia theo equipment. Khong khung / khong sap_xep /
-    khong dung mot chi_so anh xa duoc -> None (de LLM lo nhu cu).
-    entity == "production" (hoac None voi bang san luong) -> metric san luong;
-    entity con lai (loss_time / defect / oee) -> metric chi so, va nhu
-    nhan_dien_chi_so: bang dung may / loi chi lam chieu giam."""
+    """Spec for top-1 answers read from the turn TICKET (same rules as _top_order_by
+    of tool_selector), NEVER from the raw question: khung = plan["khung"], missing
+    then the turn frame; chieu = khung.sap_xep.chieu already resolved by hieu_cau
+    (tang -> asc, giam -> desc; ambiguous / missing -> None), metric = the SINGLE
+    chi_so of the frame that maps to a metric of this module, kind = line, or
+    equipment when the ticket args.group_by splits by equipment. No khung /
+    no sap_xep / no single mappable chi_so -> None (let the LLM handle it as before).
+    entity == "production" (or None with a production table) -> production metric;
+    other entities (loss_time / defect / oee) -> metric metric, and as with the
+    metric answers: downtime / defect tables only rank in the decreasing direction."""
     khung = plan.get("khung") if isinstance(plan, dict) else None
     if not isinstance(khung, dict):
         from app.planner import tool_selector as _ts
@@ -526,63 +447,10 @@ def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]
     if entity != "oee" and order == "asc":
         return None
     dims = [str(d) for d in group_by if isinstance(d, str)] if isinstance(group_by, (list, tuple)) else []
-    # Bang loi / OEE chi co theo line (nhu nhan_dien_chi_so) -> khong co group_by thi mac dinh line
+    # Defect / OEE tables only exist per line (as with the metric answers) -> no group_by means default line
     kind = "equipment" if "equipment" in dims else "line" if "line" in dims or entity in ("defect", "oee") else None
     if kind is None or (kind == "equipment" and entity != "loss_time"):
         return None
-    return {"kind": kind, "order": order, "metric": metric, "entity": entity}
-
-
-def nhan_dien_chi_so(cau: Any, entity: Any) -> Optional[Dict[str, str]]:
-    """B53e1: {kind: equipment|line, order, metric, entity} cho cau "X nao ... nhat" tren bang loss_time / defect /
-    oee; None khi khong chac. entity = entity cua ke hoach da chay (chi so suy tu day khi cau khong neu)."""
-    if entity not in _TU_THEO_ENTITY:
-        return None
-    s = _chuan(cau)
-    if not s or len(s) > _CAU_TOI_DA:
-        return None
-    # "nha may nao ..." hoi nha may, khong phai thiet bi -> gop thanh mot tu truoc khi tim "may nao"
-    s = re.sub(r"\bnha\s+may\b", "nhamay", s)
-    hoi_may = bool(_VI_HOI_MAY.search(s) or _EN_HOI_MAY.search(s))
-    hoi_line = bool(_VI_HOI_LINE.search(s) or _EN_HOI_LINE.search(s))
-    if hoi_may == hoi_line:
-        return None
-    kind = "equipment" if hoi_may else "line"
-    # Bang loi / OEE chi co theo line
-    if kind == "equipment" and entity != "loss_time":
-        return None
-    if _PHU_DINH.search(s) or _CS_DIEU_KIEN.search(s):
-        return None
-    # Sau _chuan chu Viet da la ASCII; con chu ngoai Latin (Han, Trung...) thi tach tu ben duoi bo qua am tham
-    if any(c.isalpha() and ord(c) > 0x24F for c in s):
-        return None
-    cho_phep = _TU_CHUNG | _TU_THEO_ENTITY[entity]
-    for t in _TACH_TU.findall(s):
-        if t not in cho_phep and not _TU_KY.match(t):
-            return None
-    giam, tang = bool(_CS_GIAM.search(s)), bool(_CS_TANG.search(s))
-    mo_thap, mo_cao = bool(_CS_MO_HO_THAP.search(s)), bool(_CS_MO_HO_CAO.search(s))
-    if mo_thap or mo_cao:
-        if entity != "oee":
-            return None
-        tang, giam = tang or mo_thap, giam or mo_cao
-    if tang == giam:
-        return None
-    order = "asc" if tang else "desc"
-    if entity == "oee":
-        metric = "oee_pct"
-    else:
-        # Bang dung may / loi chi co dong cho doi tuong CO dung / CO loi: may khong dung lan nao vang mat ->
-        # "dung it nhat" tinh tren bang se chi sai may. Chi lam chieu nhieu nhat.
-        if order == "asc":
-            return None
-        if entity == "defect":
-            metric = "defect_count"
-        else:
-            lan, phut = bool(_CS_LAN.search(s)), bool(_CS_PHUT.search(s))
-            if lan and phut:
-                return None
-            metric = "loss_count" if lan else "loss_minutes"
     return {"kind": kind, "order": order, "metric": metric, "entity": entity}
 
 
@@ -603,7 +471,7 @@ def _cau_chi_so(spec: Dict[str, str], loc: Any, nhieu: bool = False) -> Tuple[st
 
 
 def tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list] = None) -> Optional[str]:
-    """B53e1: 1-2 cau tu rows cho spec cua nhan_dien_chi_so; None khi bang khong hop (de LLM lo nhu cu)."""
+    """B53e1: 1-2 sentences from rows for a spec from nhan_dien_tu_phieu; None when the table does not fit (let the LLM handle it as before)."""
     return _ghi_nguon(_tra_loi_chi_so(spec, rows, locale, _ra))
 
 
