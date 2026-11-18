@@ -118,12 +118,14 @@ check("desc fallback returns after the hook is removed",
 # R3.9 between R3.4 and R3.5.
 # KHOAN-E312-SAP-XEP-M4-V1 (GS E567): R3.10 added (negated direction rule),
 # so the core carries 29 rule ids with R3.10 after R3.8. Candidate only.
-CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
+# KHOAN-PROMPT-DOT11-SPEC-SUA-V1 (GS E590/E591): R1.4 dropped (CAT11 item 6),
+# so the core carries 28 rule ids with R1.1-R1.3 only. Candidate only.
+CORE_IDS = (["R1.%d" % i for i in range(1, 4)] + ["R2.%d" % i for i in range(1, 12)]
             + ["R3.1", "R3.2", "R3.3", "R3.4", "R3.9", "R3.5", "R3.6", "R3.7", "R3.8", "R3.10"]
             + ["R4.1", "R4.2", "R4.4", "R4.3"])
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 29 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 28 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
 _r39 = [str(r.get("text") or "") for sec in pb.spec_sections() if sec["name"] == "parameters"
         for r in (sec.get("rules") or []) if str(r.get("id")) == "R3.9"]
 check("R3.9 bare object-type rule is in the spec prompt exactly once, with no type example word",

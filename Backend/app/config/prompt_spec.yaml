@@ -15,19 +15,15 @@ sections:
     rules:
       - id: R1.1
         source: "CLAUDE.md, mô tả sản phẩm"
-        text: "You read one message from a user of Sun, the data assistant built into the Dongjin MES. Users are production, quality, warehouse and maintenance staff of two factories, TMS and DJVN. They write in Vietnamese, Korean or English."
+        text: "You read one message from a user of Sun, the data assistant built into the Dongjin MES. Users are staff of two factories, TMS and DJVN. They write in Vietnamese, Korean or English."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.2
         source: "CLAUDE.md luật 5"
-        text: "Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`cong_cu`), and the user's own words for period, factory, objects and scope (the `nguyen_van` fields of `thoi_gian`, `doi_tuong` and `pham_vi`). Never put a number or date of your own into the output."
+        text: "Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`cong_cu`), and the user's own words for period, factory, objects and scope. Never put a number or date of your own into the output."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.3
         source: "thiết kế 1B \"một bộ não\""
-        text: "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup."
-        tests: [test_pr_prompt_build, test_pr_prompt_lint]
-      - id: R1.4
-        source: "GS-QUYET B; CLAUDE.md luật 6"
-        text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
+        text: "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
     budget_chars: 3245
@@ -38,7 +34,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -70,7 +66,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no object at all asks about the whole factory, and is not missing an object."
+        text: "`hoi_lai` applies only when one of these holds:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no object at all asks about the whole factory, and is not missing an object."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
@@ -85,15 +81,15 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
         source: "lỗi DJVN bị hiểu là mã model, 04/11; H64; chu SP H62=a"
-        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory. When the message scopes both or all factories, whether it names them or only counts them, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62)."
+        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` as the message names it. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty. When the message scopes both or all factories, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"
-        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank."
+        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. Fill `y_dinh` with what the user wants to do with the figures and fill `sap_xep` only when the user asks to sort or rank. In a follow-up asking for more detail, keep the previous `chia_theo` and append the new child dimension: detail by `symptom` for each `line` keeps `line` and adds `symptom`. When the user asks to measure something new, fill `y_dinh` with do_moi."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
-        text: "When a follow-up changes one thing, keep the tool, factory and filters of the table on screen. Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)."
+        text: "When a follow-up changes one thing, keep the tool, factory and filters of the table on screen. Set `tham_chieu` to the earlier turn this message continues, and list in `thieu` only what the message leaves unidentified."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.9
         source: "GS E484; GS E496"
@@ -109,15 +105,15 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
-        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`, with its exact words."
+        text: "Put anything you cannot map (an unknown phrase or object) in `chua_hieu`, with its exact words."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
+        text: "Take time only from the current message: copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
-        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to. For example, a request for the lines that are 'not the highest' asks for the lowest first, so `sap_xep.chieu` is `tang`."
+        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to. For example, 'not the highest' asks for the lowest first, so `sap_xep.chieu` is `tang`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 1027
