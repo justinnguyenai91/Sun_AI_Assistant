@@ -1189,6 +1189,7 @@ UNIT = [
     # ~5 s, POST /analyze qua TestClient (MES / Groq / kho gia; khong DB / Groq / MES that)
     ("Hỏi sâu vào chat — luật định tuyến, cổng token/DW, H7 cắt kỳ, 2 bảng nghi phạm (B11b2)",
      ["tests/test_hoi_sau_chat.py"], ""),
+    ("Hỏi sâu thiếu chi_so — hỏi lại hs_tham_so, bất biến theo raw_query (E312)", ["tests/test_e312_hoisau_missing_chiso.py"], ""),
     # ~5 s, POST /analyze qua TestClient (kho / Groq gia; khong DB / Groq / MES / kho that)
     ("Độ mới dữ liệu từ kho + chặn chat tự nêu ngày/số — vi/en/ko, kho tắt/lỗi, đột biến (B58)",
      ["tests/test_b58_do_moi.py"], ""),
