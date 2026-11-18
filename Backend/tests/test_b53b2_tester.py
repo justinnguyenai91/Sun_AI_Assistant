@@ -77,7 +77,7 @@ def phan_t():
     r = ky("sản lượng T7 T8")
     check("T2 'T7 T8' khong duoc thanh rieng thang 7 (%s)" % (r,),
           r is None or r[1:] == ("2026-07-01", "2026-08-31"))
-    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
+    # K7 retire: T3 removed - _chi_co_moc_thoi_gian removed 1B.5 part 3. Replacement: ky() month T4/T5/T7 kept.
     # Duong: van la thang
     check("T4 'T8' -> 08/2026", ky("sản lượng T8") == ("month", "2026-08-01", "2026-08-31"))
     check("T5 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
@@ -186,7 +186,8 @@ def phan_k():
     check("K3 user dai 201 -> khoa cu", k("s", "u" * 201) == "cho_ky:s")
     check("K4 user co Cc -> khoa cu", k("s", "a\x00b") == "cho_ky:s")
     check("K5 session dai 201 -> None", k("s" * 201, "u") is None)
-    # HAM-CHET V3A (GS E516): _cho_ky_luu / _cho_ky_ghep removed, no production caller; direct checks K6/K7 removed with them.
+    # K7 retire: K6/K7 removed - _cho_ky_luu/_cho_ky_ghep removed 1B.5 part 3.
+    # K1-K5 stay: they pin _cho_ky_key, which is still live. Replacement: _cho_ky_key K1-K5.
 
 
 # ============================================================================ G. bang cu bi cat (top N)
