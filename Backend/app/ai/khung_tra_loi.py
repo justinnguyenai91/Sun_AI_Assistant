@@ -688,6 +688,12 @@ _CAU: Dict[str, tuple] = {
     "wh_unreceived_docs": ("Có %(n)s kế hoạch chưa nhập kho lần nào.",
                            "There are %(n)s planned documents not yet received even once.",
                            "아직 한 번도 입고되지 않은 계획 문서가 %(n)s건 있습니다."),
+    # E312-A1: gr/gi without a scope type asks back (one code for both views).
+    "wh_hoi_loai": ("Chưa rõ loại nhập / xuất kho cần xem: nhập kho thì cho mình biết mua hàng hay sản xuất, "
+                    "xuất kho thì cho mình biết đối tác là nhà cung cấp, khách hàng hay nội bộ nhé.",
+                    "It is not clear which receipt / issue type to show: for goods receipt, tell me purchase "
+                    "or production; for goods issue, tell me whether the partner is a vendor, a customer or internal.",
+                    "\uc5b4\ub5a4 \uc785\uace0 / \ucd9c\uace0 \uc720\ud615\uc744 \ubcf4\uc5ec\ub4dc\ub9b4\uc9c0 \uc54c \uc218 \uc5c6\uc2b5\ub2c8\ub2e4. \uc785\uace0\ub294 \uad6c\ub9e4 \uc785\uace0\uc778\uc9c0 \uc0dd\uc0b0 \uc785\uace0\uc778\uc9c0, \ucd9c\uace0\ub294 \uac70\ub798\ucc98\uac00 \ud611\ub825\uc0ac, \uace0\uac1d\uc0ac, \ub0b4\ubd80 \uc911 \uc5b4\ub514\uc778\uc9c0 \uc54c\ub824 \uc8fc\uc138\uc694."),
     "multi_clarify_no_period": (
         "Bạn cho mình mốc thời gian của câu này nhé (ví dụ hôm nay, tuần này, ngày 20/10).",
         "Please tell me the period for this question (for example today, this week, 20/10).",
