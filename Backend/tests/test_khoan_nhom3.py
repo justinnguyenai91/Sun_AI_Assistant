@@ -91,9 +91,9 @@ check("san_luong do-not-use names dem_serial and the missing station dimension",
 # V14 (GS E88): the missing dimension is san_luong's own; dem_serial counts serials
 # for one machine or station in a time window; scan_count reports how far apart its
 # two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
-check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
+check("V14 san_luong do-not-use blames san_luong, use dem_serial instead",
       "because san_luong has no station dimension" in _third
-      and "dem_serial counts serials and scans by station instead" in _third, _third[:90])
+      and "use dem_serial instead" in _third, _third[:90])
 _second = _sl[1].lower() if len(_sl) >= 2 else ""
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _second, _second[:90])

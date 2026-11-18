@@ -298,9 +298,9 @@ check("V13 dem_serial covers one machine or station in a time window",
 _sl_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["san_luong"].get("contract") or "").strip()) if s.strip()] or [""])[1]
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _sl_second)
-check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
+check("V14 san_luong do-not-use blames san_luong, use dem_serial instead",
       "because san_luong has no station dimension" in _third_sentence("san_luong")
-      and "dem_serial counts serials and scans by station instead" in _third_sentence("san_luong"))
+      and "use dem_serial instead" in _third_sentence("san_luong"))
 _sc_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["scan_count"].get("contract") or "").strip()) if s.strip()] or [""])[0]
 check("V14 scan_count reports how far apart its two sources are",
       "and reports how far apart they are" in _sc_first)

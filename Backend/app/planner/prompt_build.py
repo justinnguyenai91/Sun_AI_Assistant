@@ -130,7 +130,7 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
 
 _PRIORITY_TERMS_HEADER = (
     "Priority terms: A question containing one asks for that tool, even when the phrase "
-    "joins several operations in one report name and even when it names a period; "
+    "joins several operations in one report name or names a period; "
     "a priority term is never an unknown span."
 )
 

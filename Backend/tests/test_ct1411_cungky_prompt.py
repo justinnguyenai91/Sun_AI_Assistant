@@ -56,9 +56,8 @@ prompt = pb.build_system_prompt()
 check("A1 new rule: back-reference phrase states no new period",
       "points back to the period of the previous turn" in prompt
       and "states no new period" in prompt)
-check("A2 new rule: khong_co + cau_truoc, previous period kept",
-      "set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`" in prompt
-      and "the previous turn's period is kept" in prompt)
+check("A2 new rule: khong_co + cau_truoc (E624 trims 'previous period kept'; cau_truoc still carries it)",
+      "set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`" in prompt)
 check("A3 new rule carries the vi/en/ko back-reference phrases",
       "'same period'" in prompt and "'cung ky'" in prompt and "'같은 기간'" in prompt)
 check("A4 anchored contrast: year-before phrases name their own period",
