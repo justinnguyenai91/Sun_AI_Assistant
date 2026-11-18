@@ -3583,15 +3583,15 @@ def _phrase_tokens(phrase):
     return tuple(out)
 
 
-def _line_bare_code(token):
-    """Bare Latin part of a token glued to a line type name, else None.
+def _line_bare_code(word):
+    """Bare Latin part of a word glued to a line type name, else None.
 
-    The token must split (the shared _split_latin_hangul) into exactly two
+    The word must split (the shared _split_latin_hangul) into exactly two
     parts, one Latin and one Hangul, and the Hangul part must be a single-
-    token line type name from the same source RESOLVE-SUA-V2 uses for type
+    word line type name from the same source RESOLVE-SUA-V2 uses for type
     names (hieu_cau._object_type_phrases: ontology doi_tuong_loai maps the
     kind to the domain type, whose names live in mo_hinh_mien ten_loai)."""
-    parts = _split_latin_hangul(token)
+    parts = _split_latin_hangul(word)
     if len(parts) != 2:
         return None
     if _is_hangul_char(parts[0][0]) and not _is_hangul_char(parts[1][0]):
