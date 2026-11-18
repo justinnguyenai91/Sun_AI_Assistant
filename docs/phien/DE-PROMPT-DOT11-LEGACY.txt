@@ -1,0 +1,14 @@
+KHOAN-PROMPT-DOT11-LEGACY (M3) — GS E590/E591, bang docs/phien/P-DOT11-NAP.md. UNG VIEN PROMPT (chua DUYET PROMPT). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= cay DOT 10 da gop + CAT10-SPEC + SAP-XEP-FIX, van tay 8c2e2d9aee03, GS E592; co docs/phien/P-DOT11-NAP.md + E312-CAT11.md).
+VI DU (GS E592): moi vi du moi phai grep = 0 trong Backend/tests VA 3 kho GS (~/giam_sat/cau_noi/fixture_duyet, /srv/muse/cau_noi/bien_the, ~/giam_sat/kho_cht) — Muse khong doc duoc 2 kho GS: ghi vi du vao XONG, S2 grep; KHONG gan trung (doi tu khoa/ma/so, khong chi doi thu tu tu).
+
+VIEC (chi LEGACY trong tool_selector + ontology; spec do M4):
+(A) CAT theo XONG CAT11 muc 10-12: L:570/583/580/249 trung lap; L:247/241 (CHU Y g2_kind_by_context dung 'xem lai cau truoc' lam input — giu input, chi bo dong prompt thua); L:277/576.
+(B) THEM: P02 loai_kiem_tra cho bien ban kiem tra + cong_cu bien_ban_kiem_tra (hop dong chon tool); P13 tach span line+tram thanh 2 doi_tuong (canh luat doi_tuong L:580); P03 takt_time synonyms += 'tact' (ontology.yaml). Moi luat 1 cau EN, vi du khac khuon (grep = 0).
+(C) Truong ontology M4 can (CAN-S2 tu vong M4 SPEC) -> S2 chuyen sau, khong doan.
+TEST: pr_prompt_build, tool_contracts, g2_kind_by_context, select_schema, b09d2g, bai56_v5 giong goc (tru van tay E300 rieng); test moi test_e312_p_dot11_legacy.py.
+FILE SO HUU: tool_selector.py (phan prompt legacy), ontology.yaml, test moi, file van tay E300. KHONG prompt_spec.yaml (M4).
+XONG.txt <= 2000: bang muc | truoc | sau | ky tu; tong legacy truoc/sau.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
