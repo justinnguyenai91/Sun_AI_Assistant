@@ -1,0 +1,15 @@
+KHOAN-E312-CHART-SPEC-XOA (M1) — theo XONG E312-QUET-CUOI dong chart_spec.py:68,84 (X). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT (E312): kieu bieu do + truc ngang tu PHIEU (hien_thi.bieu_do -> ctype, chia_theo/group_by -> truc), KHONG doc cau sau bo chon. Phieu khong noi -> chon tu chinh bang du lieu (nhu nhanh ctype=='default' hien co), khong doan tu chu.
+GS E595: DAT. app.py CHI 2 dong goi; vong APP-S3 (M3) cung sua app.py -> S2 xep AP noi tiep va rebase, ban KHONG tu rebase. S2 cham them bang kho_ab chat that co 'bieu do/chart/chart (ko)'.
+VIEC:
+(1) planner/chart_spec.py _build_chart_spec: bo 3 lan doc text — (a) vong _CHART_TYPES re.search tren text (:~63-66) khi ctype None; (b) hieu_thoi_gian(text) + regex 'theo line/day chuyen/model/ca/may' chon truc (:~71-84); (c) chon cot % theo chu 'ty le/%/OEE' (doan sau :~103) neu co. Thay bang tham so moi group_by: list|None (tu phieu) -> truc = cot khop group_by dau tien (month/day -> month/date, line -> lineCode/line/lineName, model, shift, equipment); khong co -> _CHART_X_CANDIDATES nhu cu; cot %: tu phieu (khung.chi_so co percent/rate/oee) qua tham so metrics, khong co -> quy tac don vi hien co (khong tron don vi). Giu chu ky cu (text bo qua, giu tham so cho tuong thich) hoac doi ten — chon 1, ghi ly do.
+(2) app.py 2 dong goi (:4552 va :6997): truyen group_by = args.group_by, metrics = khung.chi_so cua phieu dang chay. CHI 2 dong goi nay trong app.py (ngoai le so huu, GS soat) — khong sua gi khac trong app.py.
+(3) Test moi test_e312_chart_spec_xoa.py (E574: khung that qua kiem_khung cho ca co phieu): bang theo thang + group_by [month] -> truc month; group_by [line] -> lineCode; ctype 'line' tu phieu giu; khong phieu/khong group_by -> truc tu bang; test nguon: chart_spec.py khong con re.search/hieu_thoi_gian tren text.
+(4) E300 commit RIENG: git grep _build_chart_spec Backend/tests -> ca ghim truc/kieu theo chu cau: chuyen sang truyen group_by/ctype tu phieu, ky vong GIU (E583); ca chat that (*_tester*, bct-, CT, luot) khong doi ky vong -> neu khong chuyen duoc thi CAN-S2 tung ca.
+CHAP NHAN (goc vs patch): moi file git grep -l 'chart_spec\|_build_chart_spec\|bieu_do' Backend/tests + pr_prompt_build: giong goc hoac tot hon (tru E300 liet ke).
+DOT BIEN: tra lai regex 'theo line' -> test moi do.
+FILE SO HUU: planner/chart_spec.py, app.py (CHI 2 dong goi), test_e312_chart_spec_xoa.py, file E300 liet ke. XONG.txt <= 1800 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
