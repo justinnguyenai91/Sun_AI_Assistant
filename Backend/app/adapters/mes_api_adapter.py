@@ -144,6 +144,22 @@ def _dw_months_missing(d_from: Any, d_to: Any, dates: Any) -> List[str]:
     return [m for m in dw_reader.months_between(d_from, d_to) if m not in have]
 
 
+async def _dw_day_covered(code: Any, d_to: Any, table: str) -> bool:
+    """True when the warehouse day marker for `table` reaches the last asked day d_to.
+
+    The month check already passed, so this is only the day check inside a closed month:
+    a warehouse whose rows stop mid-month must not answer the whole month. An unreadable
+    marker (error or None) is unknown coverage -> False, so the caller falls back to the
+    full-range MES API; the warehouse and the API are never mixed in one answer.
+    """
+    from . import dw_reader
+    try:
+        marker = await dw_reader.warehouse_day_marker(code, table)
+    except Exception:  # noqa: BLE001 -- any marker failure is "unknown coverage" -> API, never a crash
+        return False
+    return marker is not None and marker >= d_to
+
+
 def _raise_if_auth(resp, url: str) -> None:
     """B10f: 401/403/601 -> MesAuthError de app tra no_permission (token nguoi hoi) / mes_unauthorized.
 
@@ -1039,6 +1055,10 @@ class ApiDataAdapter:
             logger.warning("[DW] loi %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
                            missing)
             return None
+        if not await _dw_day_covered(code, d_to, "defect_station" if use_station else "defect"):
+            logger.warning("[DW] defect %s %s %s..%s: warehouse day coverage stops before %s -> API path",
+                           tid, code, d_from, d_to, d_to)
+            return None
         # Co danh dau nguon: _enrich_defect_with_line_info khong duoc chay tren so kho
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
@@ -1142,6 +1162,10 @@ class ApiDataAdapter:
         if missing:
             logger.warning("[DW] lenh SX %s %s %s..%s: kho khong co thang %s -> duong API", tid, code, d_from, d_to,
                            missing)
+            return None
+        if not await _dw_day_covered(code, d_to, "po"):
+            logger.warning("[DW] production order %s %s %s..%s: warehouse day coverage stops before %s -> API path",
+                           tid, code, d_from, d_to, d_to)
             return None
         execution_plan["dw_source"] = "sun_core"
         snap = got.get("snapshot") or rng.get("snapshot") or ""
