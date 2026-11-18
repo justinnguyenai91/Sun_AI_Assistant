@@ -1,0 +1,15 @@
+KHOAN-E312-DECISION-ENGINE-XOA (M3) — GS E589(b) 'khoanh roi xoa', theo XONG DECISION-ENGINE-KHOANH muc D1. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT: code khong ghi de phieu. Phieu loi theo line/model/process KHONG mang chi_so -> chay dem loi (defect_count) theo chieu do, KHONG tu nang defect_percent / join san luong. Ty le chi khi phieu xin (khung.chi_so co defect_percent/rate).
+VIEC:
+(1) tool_selector.py (~:4676): khung co mat ma chi_so rong -> van gui _frame_metrics=[] (frame co mat) de decision_engine biet phieu da noi 'khong chi so'. Khong frame (duong khong phieu) -> giu cu.
+(2) decision_engine.py D1 (:175-182): bo nhanh tu dat metrics=['defect_percent'] khi frame co mat. Kiem truoc: template quality.defect_rate.line/model/process (dem loi) co tra dung bang khong (chu thich DE:126-134 noi tung bi bang rong 1 dong do bo gop lenh san xuat — kiem lai tren goc bang test offline voi ban ghi process-defect gia; neu con rong -> CAN-S2 kem dau vet, KHONG sua bo gop vong nay).
+(3) Test moi test_e312_de_xoa.py (khung that qua kiem_khung, E574): 'thong ke loi theo line hom nay' khong chi_so -> metrics None/defect_count, khong defect_percent; 'ty le loi theo line' -> defect_percent; theo symptom giu cu; khong frame -> giu cu. Test nguon: DE khong con gan 'defect_percent' khi frame co mat.
+(4) E300 commit RIENG: e138c0_loi_line:150-156, dw_month_b09d1:364-366 (ghim D1) -> liet ke tung ca truoc/sau; ca chat that (*_tester*, bct-, CT, luot) KHONG tu doi -> CAN-S2 (GS duyet tung ca, E583).
+KHONG lam: D3 chia ky, 'chi tiet' (P dot 11), is_rerun (G), D2/D4-D12.
+CHAP NHAN (goc vs patch): 1b_frame_metrics_scope, e158_mes_chua_co_api, b108_rerun, b108_rerun_unit, e312_fields, ts_s1, ts_s2, hoi_sau_chat, ton_khong_ky, pr_prompt_build: giong goc hoac tot hon (tru E300 liet ke).
+DOT BIEN: tra lai nhanh D1 -> test moi do.
+FILE SO HUU: decision_engine.py, tool_selector.py, test_e312_de_xoa.py, 2 file E300 tren (file lan khac -> CAN-S2). XONG.txt <= 2000 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
