@@ -4118,8 +4118,11 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
     Line and model: the frame's doi_tuong items (kinds read from ontology
     khung.doi_tuong_loai), resolved through the name catalogue. The raw
     question is never read, so one ticket yields one plan for any question
-    text. hoi_sau analyses one line, so a plan with no resolved line asks
-    back with missing ['line'].
+    text. hoi_sau analyses one line, but a plan with no resolved line does
+    not ask back here (GS-QUYET H64, as in _reason_about_table: no line is
+    no ask-back at this step; app.py settles the line before the service,
+    asking back there when it stays unresolved). More than one resolved
+    line still asks back with missing ['line'] and line_options.
     """
     ctx = ctx if isinstance(ctx, dict) else {}
     args = dict(plan.get("args") or {})
@@ -4165,10 +4168,9 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
     lines = _hoi_sau_lines_from_ticket(frame, args, ctx)
     if len(lines) == 1:
         args["line"] = lines[0]
-    else:
+    elif lines:
         out["missing"] = ["line"]
-        if lines:
-            out["line_options"] = lines[:20]
+        out["line_options"] = lines[:20]
     if not str(args.get("model") or "").strip():
         models = _hoi_sau_model_from_ticket(frame, args.get("factory"))
         if len(models) == 1:
