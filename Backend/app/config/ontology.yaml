@@ -1533,6 +1533,10 @@ khung:
   # B110-V3: tu loai tieng Han cho scope_filters._cap_scope / nhieu_line (chuyen tu code B110-V2
   # sang cau hinh theo luat BAI59; ratchet mien file nay). Them tu loai moi o day, khong them literal o code.
   tu_loai_han: {lineCode: [라인], processCode: [공정], nha_may: [공장]}
+  # KHOAN-HANGUL-RATCHET-SUA-V1 (GS E521(4)): Korean labels for the three
+  # dem_serial detail columns. Column labels are data: columns.py reads
+  # them from here and holds no Korean literal for them.
+  korean_column_labels: {serial: 시리얼, scan_time: 스캔 시간, station: 스테이션}
   # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
   # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
   # are matched against diacritic-stripped lowercase text; raw lists against the original text.

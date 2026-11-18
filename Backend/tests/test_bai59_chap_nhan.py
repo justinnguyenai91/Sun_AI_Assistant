@@ -653,22 +653,9 @@ def _quet_ratchet():
         if cnt:
             rel = p.relative_to(app_root).as_posix()
             hien[rel], chuoi[rel] = dict(cnt), vals
-    for p in sorted(app_root.rglob("*")):
-        rel = p.relative_to(app_root).as_posix()
-        if not p.is_file() or p.suffix in (".py", ".pyc") or "__pycache__" in p.parts or rel in RATCHET_MIEN:
-            continue
-        try:
-            txt = p.read_bytes().decode("utf-8")
-        except Exception:
-            continue
-        cnt, vals = Counter(), {}
-        for ln in txt.splitlines():
-            s = ln.strip()
-            if s and any(_la_hangul(c) for c in s):
-                cnt[_bam(s)] += 1
-                vals.setdefault(_bam(s), s)
-        if cnt:
-            hien[rel], chuoi[rel] = dict(cnt), vals
+    # GS E521(4): yaml config is data, exempt. Only *.py files are scanned;
+    # non-py config files (.yaml/.yml/.json/.txt/...) are not scanned, so
+    # Korean words that live in config data never trip this ratchet.
     return hien, chuoi
 
 

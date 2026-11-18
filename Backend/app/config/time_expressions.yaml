@@ -34,6 +34,13 @@ gioi_tu_moc:
   en: [in, on, at, from, since, during, for, of, by, until, till, before, after, through, between, within, over, last, this, next, past]
   vi: [trong, vào, vao, từ, tu, đến, den, tới, toi, hồi, hoi, suốt, suot, cho, của, cua, khoảng, khoang]
 
+# KHOAN-HANGUL-RATCHET-SUA-V1 (GS E521(4)): day-part phrases that read as
+# today. The Korean phrases are data here; time_expressions.py reads them
+# via _load() and holds no Korean literal for them.
+day_part_today:
+  en: ['this morning', 'this afternoon', 'this evening']
+  ko: ['오늘 오전', '오늘 오후', '오늘 아침', '오늘 저녁']
+
 macros:
   # B64-5c vong 5 — doan dung chung cho moi muc KHOANG QUY. Dat TRUOC KT/KT1: macro duoc thay theo thu tu
   # khai bao, nen @KT@ ben trong cac doan nay con duoc thay o luot sau.
