@@ -4,8 +4,9 @@ fields, never the raw question text, on the fallback path (no _tool_plan).
 
 Field sources (hand-written plans, shaped like SemanticResolver.resolve and
 tool_selector.to_semantic_plan output):
-  entity  <- semantic_plan["entity"] (canonicalized on the field alone,
-             then the known-entity list, then the metric inference)
+  entity  <- semantic_plan["entity"], verbatim (GS E564: the schema path
+             locks the field; the canonicalize / known-entity / metric
+             inference fallback is removed, see section G)
   action  <- semantic_plan["intent"] through the existing action mapping;
              an empty/unknown intent keeps decide's own default (statistic)
   group_by <- semantic_plan["params"]["group_by"] only; absent -> None
@@ -116,12 +117,16 @@ plan_f = {"entity": "loss_time", "intent": "statistic",
 out = invariant("F loss_time field", plan_f)
 check("F entity loss_time kept", out.get("entity") == "loss_time", out.get("entity"))
 
-# --- G: wrong entity field falls back to the metric inference -----------
+# --- G: RETIRED (E300, GS E564) metric inference --------------------------
+# The old case pinned the fallback branch: a wrong entity field ("date")
+# was rescued by inferring the entity from the metrics. That branch is
+# removed (decide keeps only the schema path, KHOAN-GO-FB-DE-ENGINE-V1),
+# so the field now stands verbatim; the raw-invariance still applies.
 plan_g = {"entity": "date", "intent": "statistic",
           "params": {"factoryCode": "TMS", "time_range": dict(RANGE),
                      "metrics": ["defect_count"]}}
 out = invariant("G entity from metrics", plan_g)
-check("G entity inferred from metric", out.get("entity") == "defect", out.get("entity"))
+check("G entity verbatim, metric inference retired", out.get("entity") == "date", out.get("entity"))
 
 # --- H: locked entity is verbatim, raw cannot override -------------------
 plan_h = {"entity": "inventory", "entity_locked": True, "intent": "statistic",
