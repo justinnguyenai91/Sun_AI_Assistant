@@ -1,0 +1,13 @@
+KHOAN-E312-D-SCANCOUNT-SUA (M2) — E312 bang M2 muc D / thu tu 4 (khoanh M2-CON-LAI cua ban). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/adapters/scan_count_service.py chay() ~:255,257,269: node code + ky lay tu text (raw_query/user_input) roi resolve qua KG index.
+LUAT (E312 + mau HOISAU/STATION da DAT): node lay tu args.node_code, roi khung.doi_tuong loai tram/may (cung cach station_scope V2 — doc loai tu ontology, khong viet cung); ky lay tu args/khung.thoi_gian (_period_from_args). Vang node -> ScanClarify co san (missing=_clarify_missing). KHONG doc raw_query/user_input, KHONG regex.
+TEST MOI Backend/tests/test_e312_scan_from_ticket.py (plan viet tay, stub KG/kho): node_code -> dung node; chi khung.doi_tuong tram -> dung node; vang -> ScanClarify; BAT BIEN (tieu chi chinh): cung plan, raw_query khac nhau / rong -> ket qua khong doi. Ca that tham chieu: 6951c2672550476f (ghi id cho S2 kho_ab).
+E300/E558: test ghim nhanh raw_query cua lan khac -> DUNG, CAN-S2 (liet ke ten + so ca). File test cua ban -> E300 commit rieng kem ly do.
+CHAP NHAN (goc vs patch, chay le): test moi; moi test_*scan* hien co + test_pr_prompt_build (van tay khong doi) giong het hoac tot hon; liet ke so.
+DOT BIEN: tra doc text -> bat bien do.
+FILE SO HUU (ca file, E475): Backend/app/adapters/scan_count_service.py, test moi (+1 dong run_all.py). KHONG app.py/tool_selector.py.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu, 1 patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
