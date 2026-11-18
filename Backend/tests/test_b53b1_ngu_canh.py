@@ -356,79 +356,14 @@ def _cau_cho(raw):
         return ""
 
 
-# 1B.5: the pending question now lives in the selector HISTORY window, not in
-# a Redis key. A seeded ask_back turn (question + answer query_type ask_back)
-# is the full fake ticket for the merge cases below.
-ASK_BACK_TURN = {"question": "sản lượng theo line",
-                 "answer": {"query_type": "ask_back", "entity": None,
-                            "execution_plan": None, "result_rows": None}}
-
-
-def phan_c():
-    # C1. H13.1 hoi lai ky -> hoi lai, khong luu khoa Redis nua (1B.5)
-    FC.store.clear()
-    cm_mod.CONTEXT_STALE_HOURS = 8.0
-    code, body = ask("sản lượng theo line", P_SL_LINE)
-    check("C1 needs_period (%s %s)" % (code, body.get("needs_period")), code == 200 and body.get("needs_period") is True)
-    # retired: 1B.5 removed _cho_ky_luu (C1 luu cau cho + TTL 8 gio: the pending
-    # question is no longer written to Redis; the ask_back turn lives in HISTORY).
-    # C2. H13.2 "thang 8/2026" -> selector HISTORY answers the ask_back turn (1B.5)
-    Ctx.turns = [ASK_BACK_TURN]
-    try:
-        code, body = ask("tháng 8/2026", P_SL_LINE)
-    finally:
-        Ctx.turns = []
-    check("C2 HISTORY carries the ask_back turn (%s)" % Groq.asked,
-          len(Groq.asked) == 1 and "sản lượng theo line" in Groq.asked[0]
-          and "type=ask_back" in Groq.asked[0])
-    check("C2 lich su luu cau goc 'tháng 8/2026' (%s)" % Ctx.users, Ctx.users[:1] == ["tháng 8/2026"])
-    check("C2 khong hoi lai ky nua", code == 200 and not body.get("needs_period"))
-    # C3. luot sau chi co ky nhung KHONG con cau cho -> nhu cu
-    code, body = ask("tháng 9/2026", P_SL_LINE)
-    check("C3 khong cau cho -> cau nguyen ban (%s)" % Groq.asked,
-          len(Groq.asked) == 1 and Groq.asked[0].endswith("CAU HOI: tháng 9/2026"))
-    # C4. doi chu de -> khong ghep (luot sau 'thang 9' khong ghep cau cu)
-    code, body = ask("lỗi theo line tháng 8/2026", {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}})
-    check("C4 cau co noi dung khac -> khong ghep (%s)" % Groq.asked,
-          Groq.asked and Groq.asked[0].endswith("CAU HOI: lỗi theo line tháng 8/2026"))
-    # retired: 1B.5 removed _cho_ky_ghep (C4 khoa bi xoa khi doi chu de: no Redis
-    # key is written or deleted any more; the topic change is visible in HISTORY).
-    # C5. ky co dau cau, NBSP, tieng Anh, tieng Han -> van hieu ky, khong hoi lai
-    Ctx.turns = [ASK_BACK_TURN]
-    try:
-        for ans in ("tháng 8/2026.", "  tháng\xa08/2026 ?", "August 2026", "2026\ub144 8\uc6d4",
-                    "\u200btháng 8/2026\ufeff"):
-            code, body = ask(ans, P_SL_LINE)
-            check("C5 %r -> HISTORY ask_back + no ask_back (%s)" % (ans, Groq.asked),
-                  Groq.asked and "type=ask_back" in Groq.asked[0]
-                  and code == 200 and not body.get("needs_period"))
-    finally:
-        Ctx.turns = []
-    # C6. Redis tat (cache that, REDIS_ENABLED=false) -> chay nhu cu, khong loi
-    cache_gia(False)
-    try:
-        code, body = ask("sản lượng theo line", P_SL_LINE)
-        check("C6 Redis tat: van hoi lai ky (%s)" % code, code == 200 and body.get("needs_period") is True)
-        code, body = ask("tháng 8/2026", P_SL_LINE)
-        check("C6 Redis tat: luot sau nhu cu (%s)" % Groq.asked,
-              code == 200 and Groq.asked and Groq.asked[0].endswith("CAU HOI: tháng 8/2026"))
-    finally:
-        cache_gia(True)
-    # C7. session_id la (xuong dong / qua dai) -> khong dung lam khoa
-    FC.store.clear()
-    for sid in ("ab\ncd", "x" * 300):
-        ask("sản lượng theo line", P_SL_LINE, sid=sid)
-    check("C7 session la -> khong luu khoa (%s)" % list(FC.store), not any(k.startswith("cho_ky:") for k in FC.store))
+# K7 retire: phan_c (C1-C7, 18 cases) removed - _cho_ky_ghep/_cho_ky_luu removed 1B.5 part 3 (app.py:1468-1471,4055; retired.txt 04/11). Replacement coverage: selector HISTORY window (1b3) + one_brain a/f.
 
 
 def phan_c_don_vi():
-    # retired: 1B.5 removed _chi_co_moc_thoi_gian (C8, C9: direct unit checks of
-    # the removed regex reader; the selector answers the ask_back turn from HISTORY).
-    # retired: 1B.5 removed _cho_ky_ghep (C11, C12: direct unit checks of the
-    # removed regex merge; merging is now done by the selector HISTORY window).
-    # retired: 1B.5 removed _cho_ky_luu (C13, C14: direct unit checks of the
-    # removed pending-question write; the question now lives in HISTORY).
-    # C10. TTL (living helper _cho_ky_ttl)
+    # K7 retire: C8/C9/C11-C14 removed - _chi_co_moc_thoi_gian, _cho_ky_ghep
+    # and _cho_ky_luu were removed in 1B.5 part 3. Only C10 stays: it pins
+    # _cho_ky_ttl, which is still live. Replacement coverage: C10 _cho_ky_ttl
+    # (7 cases, kept here); selector HISTORY window (1b3) + one_brain a/f.
     for h, want in ((8.0, 28800), (0.5, 1800), (0.0, 28800), (-3, 28800), (float("nan"), 28800),
                     (float("inf"), 28800), (0.001, 60)):
         cm_mod.CONTEXT_STALE_HOURS = h
@@ -553,8 +488,7 @@ def phan_e():
     finally:
         ts._so_thang = real_st
     check("E2 dot bien (khong dem thang) bi phat hien", bat)
-    # E3. retired: 1B.5 removed _cho_ky_ghep (mutation "no merge" is meaningless
-    # after 1B.5: merging is now done by the selector HISTORY window).
+    # K7 retire: E3 removed - _cho_ky_ghep removed 1B.5 part 3. Replacement coverage: one_brain g/i.
     # E4. bo filters -> D8 hong
     real_b = appmod._bo_loc_quyet_dinh
     appmod._bo_loc_quyet_dinh = lambda *a: {}
@@ -579,7 +513,6 @@ try:
     install()
     phan_a()
     phan_b()
-    phan_c()
     phan_c_don_vi()
     phan_d()
     phan_e()
