@@ -3915,46 +3915,200 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
             reconcile_with_text(dict(plan, args=dict(plan.get("args") or {})), user_input, ctx),
             plan, user_input, ctx)
     if tool == "hoi_sau":
-        # KHOAN-BO-DOC-GIO-HOI-SAU (E458): pass the turn frame (plan khung if
-        # carried, else the turn frame variable set by select before this call).
-        _kh_hs = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
-        return hoi_sau_plan(user_input, ctx, _kh_hs) or _llm_hoi_sau_plan(plan, user_input, ctx)
+        # E312/E554 ticket-first: the LLM ticket decides this tool; the raw
+        # question is never re-read here (hoi_sau_plan remains only as the
+        # hoi_sau_service chi_so fallback, on that service's own path).
+        return _llm_hoi_sau_plan(plan, user_input, ctx)
     return None
 
+def _ticket_kinds_for_dimension(dimension: str) -> Tuple[str, ...]:
+    """Ticket doi_tuong kinds whose ontology dimension is `dimension`.
+
+    Kind names come from ontology khung.doi_tuong_loai (kind -> domain
+    dimension), so a kind the config adds or renames is picked up here
+    with no second list typed in code.
+    """
+    try:
+        mapping = _ontology_khung().get("doi_tuong_loai")
+    except Exception:  # noqa: BLE001 - no config -> no kinds
+        mapping = None
+    if not isinstance(mapping, dict):
+        return ()
+    return tuple(str(k).strip().lower() for k, v in mapping.items()
+                 if isinstance(v, str) and v.strip().lower() == dimension)
+
+
+def _ticket_items(frame: Any, kinds: Tuple[str, ...]) -> List[str]:
+    """Verbatim phrases of the frame's doi_tuong items of the given kinds."""
+    out = []
+    for item in frame.get("doi_tuong") or [] if isinstance(frame, dict) else []:
+        if isinstance(item, dict) and str(item.get("loai") or "").strip().lower() in kinds:
+            phrase = item.get("nguyen_van")
+            if isinstance(phrase, str) and phrase.strip():
+                out.append(phrase.strip())
+    return out
+
+
+def _catalogue_code(phrase: str, factory: Any, filter_key: str) -> Optional[str]:
+    """The name catalogue's code for a phrase under one filter key, else None."""
+    try:
+        from .ten_goi_map import tim_ten_goi
+        code = (tim_ten_goi(phrase, factory or "").get("filters") or {}).get(filter_key)
+    except Exception:  # noqa: BLE001 - no catalogue -> unresolved
+        return None
+    return str(code) if code else None
+
+
+def _stated_code(phrase: str) -> Optional[str]:
+    """The phrase itself as a code, when it is one bare code-shaped token
+    (a single token carrying at least one digit); a name phrase is not a code."""
+    if not _ma_ok(phrase) or len(phrase.split()) != 1:
+        return None
+    if not any(c.isdigit() for c in phrase):
+        return None
+    return phrase
+
+
+def _hoi_sau_chi_so_from_frame(frame: Any) -> Optional[str]:
+    """loi / dung from the frame's metric keys, via the tools.yaml metric
+    lists of the loi and dung_may tools (the single metric source).
+    Keys pointing at both or neither -> None."""
+    if not isinstance(frame, dict):
+        return None
+    keys = [str(x).strip() for x in (frame.get("chi_so") or []) if isinstance(x, str) and x.strip()]
+    if not keys:
+        return None
+    hits = set()
+    for tool_name, value in (("loi", "loi"), ("dung_may", "dung")):
+        tool = tool_by_name(tool_name) or {}
+        metrics = {str(m).strip() for m in (tool.get("metrics") or []) if isinstance(m, str)}
+        if any(k in metrics for k in keys):
+            hits.add(value)
+    return hits.pop() if len(hits) == 1 else None
+
+
+
+def _hoi_sau_line_of_top_machine(frame: Any, top: Any, factory: Any) -> List[str]:
+    """Line of the screen's top machine, when the frame names that machine.
+
+    Ticket form of _line_cua_top: the machine code must be one of the
+    frame's equipment phrases verbatim (no question-text search), the top
+    must know its line, and the factories must not disagree.
+    """
+    if not isinstance(top, dict) or top.get("loai") != "equipment":
+        return []
+    ma, ln = str(top.get("ma") or "").strip(), str(top.get("line") or "").strip()
+    if not (ma and _ma_ok(ma) and ln and _ma_ok(ln)):
+        return []
+    nm = str(top.get("nha_may") or "").strip().upper()
+    if nm and factory and nm != str(factory).strip().upper():
+        return []
+    named = _ticket_items(frame, _ticket_kinds_for_dimension("equipment_id"))
+    if not any(p.upper() == ma.upper() for p in named):
+        return []
+    return [ln.upper() if ln.isascii() else ln]
+
+
+def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
+    """Lines for a hoi_sau plan, from the ticket and the context only.
+
+    Order: the plan's line argument and the frame's line items (resolved
+    by _named_lines through the catalogue, plus a bare stated code the
+    catalogue cannot take), then the line of the top machine the frame
+    names, then the context's filtered lines.
+    """
+    lines = set(_named_lines(frame, args))
+    factory = args.get("factory")
+    for phrase in _ticket_items(frame, _ticket_kinds_for_dimension("line")):
+        code = _catalogue_code(phrase, factory, "lineCode") or _stated_code(phrase)
+        if code:
+            lines.add(code.upper() if code.isascii() else code)
+    if lines:
+        return sorted(lines)
+    top_lines = _hoi_sau_line_of_top_machine(frame, ctx.get("doi_tuong_top"), factory)
+    if top_lines:
+        return top_lines
+    return sorted({str(x).strip().upper() for x in (ctx.get("line_codes") or []) if _ma_ok(str(x or ""))})
+
+
+def _hoi_sau_model_from_ticket(frame: Any, factory: Any) -> List[str]:
+    """Model codes named by the frame's model items, resolved through the
+    name catalogue or taken as a bare stated code; name phrases the
+    catalogue cannot resolve name no model here."""
+    models = set()
+    for phrase in _ticket_items(frame, _ticket_kinds_for_dimension("model")):
+        code = _catalogue_code(phrase, factory, "modelCode") or _stated_code(phrase)
+        if code:
+            models.add(code.rstrip("."))
+    return sorted(models)
+
+
+
 def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
-    """hoi_sau picked by the LLM where the rule parser finds nothing. GS-QUYET 04/11 C (H64): a missing
-    line is no ask-back at selection. chi_so from the question, else from the table on screen."""
+    """hoi_sau plan built from the LLM ticket only (E312/E554 ticket-first).
+
+    chi_so: the plan args, else the frame's metric keys, else the table on
+    screen. Period (PR-S2 E39 / E458): the turn frame's thoi_gian via
+    doi_moc, else the table on screen; the model's own from/to was already
+    dropped in _validate. Factory: the plan args, else the context factory.
+    Line and model: the frame's doi_tuong items (kinds read from ontology
+    khung.doi_tuong_loai), resolved through the name catalogue. The raw
+    question is never read, so one ticket yields one plan for any question
+    text. hoi_sau analyses one line, so a plan with no resolved line asks
+    back with missing ['line'].
+    """
+    ctx = ctx if isinstance(ctx, dict) else {}
     args = dict(plan.get("args") or {})
-    q = str(user_input or "")
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    if frame is None:
+        try:
+            current = khung_luot()
+        except Exception:  # noqa: BLE001 - no turn frame -> empty frame
+            current = None
+        frame = current if isinstance(current, dict) else {}
     if args.get("chi_so") not in ("loi", "dung"):
-        chi_so = "dung" if _HOI_SAU_DUNG_RE.search(q) else ("loi" if _HOI_SAU_LOI_RE.search(q) else None)
+        args.pop("chi_so", None)
+        chi_so = _hoi_sau_chi_so_from_frame(frame)
         if not chi_so:
             from . import turn_record as _tr
-            for turn in reversed((ctx or {}).get("history") or []):
+            for turn in reversed(ctx.get("history") or []):
                 rec = _tr.record_of(turn)
                 if isinstance(rec, dict) and rec.get("question_type") == "data":
                     chi_so = _REASON_TABLE_CHI_SO.get(str(rec.get("tool") or ""))
                     break
         if chi_so:
             args["chi_so"] = chi_so
-    # PR-S2 (E39) / KHOAN-BO-DOC-GIO-HOI-SAU (E458): period from code, same sources as hoi_sau_plan
-    # (the turn frame's thoi_gian via doi_moc, else the table on screen); the model's from/to was
-    # already dropped in _validate. The plan carries its frame as plan["khung"]; when it does not
-    # (the rule path runs before select attaches it) the turn frame variable holds the same frame.
+    from .scope_filters import is_factory_code
+    fac = str(args.get("factory") or "").strip().upper()
+    if fac and is_factory_code(fac):
+        args["factory"] = fac
+    else:
+        args.pop("factory", None)
+        fac = str(ctx.get("factory_code") or "").strip().upper()
+        if fac and is_factory_code(fac):
+            args["factory"] = fac
+        else:
+            fac = ""
     args.pop("from", None)
     args.pop("to", None)
-    _kh_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
-    _tg_llm = _kh_llm.get("thoi_gian") if isinstance(_kh_llm, dict) else None
-    if _tg_llm is None:
-        _kl_llm = khung_luot()
-        _tg_llm = _kl_llm.get("thoi_gian") if isinstance(_kl_llm, dict) else None
-    _ky_llm = _khung_period(_tg_llm)
+    _ky_llm = _khung_period(frame.get("thoi_gian"))
     if _ky_llm:
         args["from"], args["to"] = _ky_llm
-    elif (ctx or {}).get("last_time_from") and (ctx or {}).get("last_time_to"):
+    elif ctx.get("last_time_from") and ctx.get("last_time_to"):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     out = {k: v for k, v in plan.items() if k != "missing"}
     out["args"] = args
+    lines = _hoi_sau_lines_from_ticket(frame, args, ctx)
+    if len(lines) == 1:
+        args["line"] = lines[0]
+    else:
+        out["missing"] = ["line"]
+        if lines:
+            out["line_options"] = lines[:20]
+    if not str(args.get("model") or "").strip():
+        models = _hoi_sau_model_from_ticket(frame, args.get("factory"))
+        if len(models) == 1:
+            args["model"] = models[0]
     return out
 
 # 1B-P1: an about_result plan whose own turn frame says feedback
