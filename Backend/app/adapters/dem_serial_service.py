@@ -1076,10 +1076,17 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
     E138-R3 (C-2/C6): when doi_tuong phrases (the LLM frame's object phrases)
     are given, name matching reads ONLY those phrases — the KG resolver and
     the catalogue matcher never see the whole question, so another word of
-    the question cannot change the machine. No phrases -> the question text
-    is matched, as before (rule-built plans carry no frame phrases)."""
+    the question cannot change the machine. E312: with no phrases the
+    question text is never scanned for a machine (no whole-question
+    KG/catalogue match); the turn asks back for the machine instead
+    (HoiLai hoi_may, the requires_one 'may' ask-back). A whole-factory /
+    group_by-line ticket is decided upstream (_validate, H64) and is
+    unchanged here: it reaches this point with no phrases and no machine
+    word, so it asks back exactly as before."""
     _phrases = [str(x or "").strip() for x in doi_tuong if str(x or "").strip()] if isinstance(doi_tuong, (list, tuple)) else ([str(doi_tuong).strip()] if str(doi_tuong or "").strip() else [])
-    _match_texts = _phrases or [text]
+    if not _phrases:
+        raise HoiLai("hoi_may")
+    _match_texts = _phrases
     _match_text = " ".join(str(x or "") for x in _match_texts)
     from app.planner import thuc_the
 
