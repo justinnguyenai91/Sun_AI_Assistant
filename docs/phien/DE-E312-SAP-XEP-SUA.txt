@@ -1,4 +1,4 @@
-KHOAN-E312-SAP-XEP-SUA (M4) — theo GS E567 (phep_tinh). 0$. Khong DO/LLM/MES that.
+KHOAN-E312-SAP-XEP-M4 (M4) — theo GS E567 (phep_tinh). 0$. Khong DO/LLM/MES that.
 MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
 GOC: <S2 dien luc giao>.
 LUAT GS E567: (1) 'khong thap' = giam dan theo GIA TRI cho moi chi so (KHONG dung chieu tot H47 — H47 la cham diem). (2) LLM ghi khung.sap_xep.chieu -> hieu_cau._sap_xep GIU NGUYEN chieu LLM; KHONG bo cum phu dinh, KHONG tu lat chieu bang code (lat = code suy nghia, E312).
