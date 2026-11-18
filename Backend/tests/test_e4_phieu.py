@@ -67,6 +67,10 @@ NOTE_DEMOTE = {"vi": "Bang cu khong co noi dung nay nen phai truy van lai.",
 NOTE_STALE = {"vi": "Bang cua ky dang mo da cu qua 10 phut nen khong dung nua.",
               "en": "The open-period table is older than 10 minutes, so it is stale.",
               "ko": "\uc5f4\ub9b0 \ud45c\ub294 \uc624\ub798\ub418\uc5b4\uc11c \uc0ac\uc6a9\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."}
+NOTE_NGAY_VN = {"vi": "Phieu ky hom nay VN, bang 11 phut, khong lat khi gio may con ngay hom truoc.",
+                 "en": "The ticket covers the Vietnam today and the table is 11 minutes old, so it does not flip while the machine clock is still on the previous day.",
+                 "ko": "\ubca0\ud2b8\ub0a8 \uc624\ub298\uc740 \uc2dc\uc2a4\ud15c \ub0a0\uc9dc\uc640 \ub2e4\ub985\ub2c8\ub2e4."}
+
 
 
 def _data_ticket(metrics=(METRIC,), factory="TMS", period=AUG, group_by=("line",),
@@ -110,7 +114,7 @@ def _top_attainment(rows):
 
 def phan_thuan():
     route = ts.route_plan_by_prior_table
-    for note in (NOTE_FLIP, NOTE_DEMOTE, NOTE_STALE):
+    for note in (NOTE_FLIP, NOTE_DEMOTE, NOTE_STALE, NOTE_NGAY_VN):
         check("note has a vi/en/ko sentence", all(isinstance(v, str) and v for v in note.values()))
     # (1) every ticket field matches the table -> about_result, no planner involved.
     plan, ly = route(_data_ticket(), NC_E4, COT_E4, rows=BANG_E4, table_age_seconds=3600, today=TODAY)
@@ -199,6 +203,41 @@ def phan_thuan():
     plan, ly = route(_data_ticket(), NC_E4, COT_E4, rows=BANG_E4, table_age_seconds=660, today=TODAY)
     check("(10d) closed period + 11-minute-old table -> about_result",
           plan.get("kind") == "about_result" and ly is None)
+    # (11) B61: the fallback day is the Vietnam day, not the machine day.
+    # Fake clocks: 18:30 UTC 2026-11-17 = 01:30 VN 2026-11-18, so the VN day
+    # is already the 18th while the machine (UTC) day is still the 17th.
+    # The machine date is faked too, so reverting the fix to date.today()
+    # reads the 17th and flips (11a) red on any run date, not only 00:00-07:00 VN.
+    import datetime as _dt
+    _orig_bay_gio = ts.gio_vn.bay_gio
+    _real_date = _dt.date
+
+    class _FakeMachineDate(_real_date):
+        @classmethod
+        def today(cls):
+            return _real_date(2026, 11, 17)
+
+    def _dat_gio_vn(utc):
+        ts.gio_vn.bay_gio = lambda now=None: _orig_bay_gio(now if now is not None else utc)
+
+    try:
+        _dat_gio_vn(_dt.datetime(2026, 11, 17, 18, 30, tzinfo=_dt.timezone.utc))
+        _dt.date = _FakeMachineDate
+        day_vn = ("2026-11-18", "2026-11-18")
+        nc_vn = dict(NC_E4, last_time_from=day_vn[0], last_time_to=day_vn[1])
+        plan, ly = route(_data_ticket(period=day_vn), nc_vn, COT_E4, rows=BANG_E4,
+                         table_age_seconds=660, today=None)
+        check("(11a) today=None, VN day 18th, machine day 17th, 11-min table -> keep data",
+              plan.get("kind") == "data" and ly == "table_stale_open_period")
+        # Same day on both clocks: the old behaviour is kept (flip).
+        _dat_gio_vn(_dt.datetime(2026, 11, 17, 10, 0, tzinfo=_dt.timezone.utc))
+        plan, ly = route(_data_ticket(period=day_vn), nc_vn, COT_E4, rows=BANG_E4,
+                         table_age_seconds=660, today=None)
+        check("(11b) today=None, VN day = machine day 17th -> about_result",
+              plan.get("kind") == "about_result" and ly is None)
+    finally:
+        ts.gio_vn.bay_gio = _orig_bay_gio
+        _dt.date = _real_date
 
 
 def _intent(b):

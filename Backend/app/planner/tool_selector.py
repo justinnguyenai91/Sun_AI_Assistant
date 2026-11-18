@@ -2229,7 +2229,7 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
     table's rows (needed only for a between-periods delta question).
     table_age_seconds: the table's age from the cache (None when the
     cache carries no marker). today: ISO date the period is judged
-    against (defaults to the local calendar day).
+    against (defaults to the Vietnam calendar day, B61).
 
     Returns (plan, reason): reason None means the route stands (a data
     ticket flipped to about_result, or an about_result ticket the table
@@ -2301,8 +2301,8 @@ def route_plan_by_prior_table(plan, ctx, columns, rows=None, table_age_seconds=N
                 return plan, "period_delta_not_in_table"
         day = _e4_iso_date(today) if isinstance(today, str) else None
         if day is None:
-            from datetime import date as _date
-            day = _date.today().isoformat()
+            # B61: 'hom nay' is the Vietnam day, not the machine day (113 runs UTC).
+            day = gio_vn.hom_nay().isoformat()
         if ticket_period[0] <= day <= ticket_period[1]:
             if table_age_seconds is None or table_age_seconds > _E4_OPEN_PERIOD_MAX_TABLE_AGE_SECONDS:
                 return plan, "table_stale_open_period"
