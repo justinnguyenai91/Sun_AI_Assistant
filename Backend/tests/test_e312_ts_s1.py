@@ -5,7 +5,8 @@ T5 breakdown: only khung.chieu (the checked chia_theo) counts; a
 breakdown phrase in the raw question with an empty chieu is NOT a
 breakdown, and the same frame with different wording gives the same
 plan. T6 micro-gates: fragment / reference / direct-question / bare
-topic are read from tham_chieu_cau_truoc and loai_cau of the frame, not
+topic are read from tham_chieu_cau_truoc and the checked frame's
+kind / chu_the (sentence_kind's mapping; hoi_lai has no frame), not
 from punctuation, interrogative, demonstrative or how-to words in the
 raw question. T2: about_result -> hoi_sau only when the frame states
 y_dinh == "tim_nguyen_nhan"; reason words in the raw question alone do
@@ -48,7 +49,7 @@ check("T5_turn_frame_chieu", ts._turn_breakdown({"chieu": ["line"]}, "plain word
 check("T5_turn_no_chieu_worded", ts._turn_breakdown({"chieu": []}, "serials for each line") is False)
 check("T5_turn_no_frame", ts._turn_breakdown(None, "serials by line") is False)
 
-_FR_T5 = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": ["line"],
+_FR_T5 = {"kind": "data", "chu_the": "san_xuat", "chi_so": ["so_serial", "so_luot_quet"], "chieu": ["line"],
           "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
 _QS_T5 = ("so serial hom nay cua tung line la bao nhieu ?", "dem so serial hom nay", "serial count today please")
 _plans = [ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
@@ -74,8 +75,14 @@ check("T6_fragment_not_followup", ts._bare_fragment_followup(
 check("T6_refers_flag", ts._refers_to_conversation({"tham_chieu_cau_truoc": True}, "plain words only") is True)
 check("T6_refers_no_flag_demonstrative", ts._refers_to_conversation(
     {"tham_chieu_cau_truoc": False}, "cai do ay thi sao") is False)
-check("T6_direct_kind", ts._direct_question({"loai_cau": "huong_dan"}) is True)
-check("T6_direct_askback_kind", ts._direct_question({"loai_cau": "hoi_lai"}) is False)
+# Checked frames (hieu_cau.kiem_khung output, probe-verified): a huong_dan
+# ticket arrives as kind=chat / chu_the=cach_dung with no loai_cau key; a
+# hoi_lai ticket arrives as no frame at all (None).
+_HD_FRAME = {"kind": "chat", "chu_the": "cach_dung", "args": {},
+             "tham_chieu_cau_truoc": False, "chi_so": []}
+check("T6_direct_kind", ts._direct_question(dict(_HD_FRAME)) is True)
+check("T6_direct_data_kind", ts._direct_question({"kind": "data", "chu_the": "san_xuat"}) is True)
+check("T6_direct_askback_no_frame", ts._direct_question(None) is False)
 check("T6_direct_no_kind", ts._direct_question({}) is False)
 
 
@@ -85,20 +92,26 @@ def _turn(qtype):
 
 _ASK_CTX = {"history": [_turn("ask_back")]}
 _CHAT_CTX = {"history": [_turn("chat")]}
-_HD_BARE = {"loai_cau": "hoi_lai", "chu_the": "cach_dung", "chi_so": [], "doi_tuong": []}
-_p = ts._validate({"kind": "chat"}, dict(_ASK_CTX), dict(_HD_BARE), "purchase order cua TMS") or {}
+# A bare subject after an ask-back is filed hoi_lai: no checked frame
+# (None) and a clarify plan naming the topic; the ask-back stands.
+_p = ts._validate({"kind": "clarify", "missing": ["topic"]}, dict(_ASK_CTX), None, "purchase order cua TMS") or {}
 check("T6_bare_topic_after_askback", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
-_p = ts._validate({"kind": "chat"}, dict(_ASK_CTX), dict(_HD_BARE, loai_cau="huong_dan"), "quy trinh spare part") or {}
+# A guidance question right after an ask-back (the four real tickets:
+# huong_dan, no reference, no metric/object) is chat, not a bare topic.
+_p = ts._validate({"kind": "chat"}, dict(_ASK_CTX), dict(_HD_FRAME), "quy trinh spare part") or {}
 check("T6_question_kind_topic_stays_chat", _p == {"kind": "chat"}, str(_p))
-_p = ts._validate({"kind": "chat"}, dict(_CHAT_CTX), dict(_HD_BARE), "purchase order cua TMS") or {}
-check("T6_bare_topic_after_chat_stays_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, dict(_ASK_CTX), dict(_HD_FRAME), "cach dung chuc nang do") or {}
+check("T6_question_kind_invariance", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, dict(_CHAT_CTX), dict(_HD_FRAME), "quy trinh spare part") or {}
+check("T6_question_after_chat_stays_chat", _p == {"kind": "chat"}, str(_p))
 
 _CL_T6 = {"kind": "clarify", "tool": "", "missing": ["doi_tuong"]}
-_FR_T6 = {"loai_cau": "chat", "tham_chieu_cau_truoc": True, "chi_so": [], "doi_tuong": []}
+_FR_T6 = dict(_HD_FRAME, tham_chieu_cau_truoc=True)
 _p = ts._validate(dict(_CL_T6), dict(_CHAT_CTX), dict(_FR_T6), "whatever wording ?") or {}
 check("T6_followup_question_in_chat_is_chat", _p == {"kind": "chat"}, str(_p))
-_p = ts._validate(dict(_CL_T6), dict(_CHAT_CTX), dict(_FR_T6, loai_cau="hoi_lai", tham_chieu_cau_truoc=False),
-                  "ma man hinh do la gi ?") or {}
+_p = ts._validate(dict(_CL_T6), dict(_CHAT_CTX), dict(_HD_FRAME), "whatever wording ?") or {}
+check("T6_direct_question_in_chat_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_T6), dict(_CHAT_CTX), None, "ma man hinh do la gi ?") or {}
 check("T6_no_flag_no_kind_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 
 # ---------------------------------------------------------------- T2

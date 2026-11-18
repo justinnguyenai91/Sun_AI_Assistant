@@ -1353,15 +1353,29 @@ def _window_has_record_type(ctx: Any, kind: str) -> bool:
 
 def _direct_question(khung: Any) -> bool:
     """The turn actually asks something, as opposed to a bare fragment
-    naming a subject: the ticket files it under a question sentence kind
-    (loai_cau). Every known kind except the ask-back kind (hoi_lai)
-    states a question or a request; a turn the ticket itself files as
-    hoi_lai, or with no kind at all, is not a direct question. E312: the
-    raw question's punctuation and interrogative words no longer decide."""
+    naming a subject: the ticket files it under a question sentence kind.
+    Every known kind except the ask-back kind (hoi_lai) states a question
+    or a request; a turn the ticket itself files as hoi_lai, or with no
+    kind at all, is not a direct question. E312: the raw question's
+    punctuation and interrogative words no longer decide.
+
+    The frame that reaches validation (hieu_cau._kiem_khung) carries no
+    loai_cau: it carries the kind / chu_the pair sentence_kind mapped the
+    sentence kind to, and hoi_lai maps to no frame at all. So a checked
+    frame is a direct question when its kind is one of the frame kinds
+    sentence_kind's table produces. A raw ticket frame that still carries
+    loai_cau keeps the old reading."""
     if not isinstance(khung, dict):
         return False
     loai = str(khung.get("loai_cau") or "").strip().lower()
-    return bool(loai) and loai != "hoi_lai"
+    if loai:
+        return loai != "hoi_lai"
+    kind = str(khung.get("kind") or "").strip().lower()
+    if not kind:
+        return False
+    from .sentence_kind import SENTENCE_KIND_MAP
+
+    return kind in {fk for _pk, fk, _ct in SENTENCE_KIND_MAP.values() if fk}
 
 def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
     """The turn names a factory and nothing else: the ticket's factory is
