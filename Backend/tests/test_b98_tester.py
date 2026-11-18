@@ -379,7 +379,7 @@ def phan_t1(client, nhan=""):
 CAU_LOSS = {"vi": "thời gian dừng máy hôm nay TMS theo line", "en": "downtime today TMS by line",
             "ko": "오늘 TMS 라인별 정지 시간"}
 KHUNG_LOSS = {"vi": "**Loss time (thời gian dừng máy)** · ", "en": "**Downtime (loss time)** · ",
-              "ko": "**Downtime (loss time)** · "}
+              "ko": "**\uC124\uBE44 \uC815\uC9C0 \uC2DC\uAC04** · "}
 KY_HN = {"vi": "hôm nay %s, tính đến 14:37 — kỳ đang mở" % d(HN),
          "en": "today %s, as of 14:37 — period still open" % d(HN),
          "ko": "오늘 %s, 14:37 기준 — 진행 중인 기간" % d(HN)}

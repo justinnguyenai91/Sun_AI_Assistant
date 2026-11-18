@@ -389,18 +389,20 @@ def sc_variant_yesterday():
     ask("sang gio san luong tms sao roi", reply_for, sid)
     ask("vay bao nhieu so serial di qua may plasma 1?", reply_for, sid)
     c3, b3 = ask("hom qua", reply_for, sid)
-    # A day period alone gives dem_serial no hour window: the service law
-    # asks the hour window first (khung_gio) - what must survive is the
-    # ky_lich period and the asked question object phrase, so a later
-    # hour answer still re-runs the same machine question for yesterday.
-    check("YDAY L3 clarify dem_serial asks khung_gio (%s %s)" % (c3, b3.get("missing")),
-          c3 == 200 and (b3.get("intent") or {}).get("source") == "dem_serial" and b3.get("missing") == ["khung_gio"])
-    check("YDAY L3 record asked_back_missing == [khung_gio] (%s)" % (_rec(sid, 2).get("asked_back_missing"),),
-          _rec(sid, 2).get("asked_back_missing") == ["khung_gio"])
+    # A whole-day period ('hom qua') is a closed full day for dem_serial:
+    # the service asks which machine (nhieu_may), not an hour window, so
+    # the ky_lich period and the asked question object phrase must survive
+    # so a later machine answer still re-runs the same question for yesterday.
+    check("YDAY L3 clarify dem_serial asks may (%s %s)" % (c3, b3.get("missing")),
+          c3 == 200 and (b3.get("intent") or {}).get("source") == "dem_serial" and b3.get("missing") == ["may"])
+    check("YDAY L3 record asked_back_missing == [may] (%s)" % (_rec(sid, 2).get("asked_back_missing"),),
+          _rec(sid, 2).get("asked_back_missing") == ["may"])
     check("YDAY L3 record keeps doi_tuong of L2 (%s)" % (_rec(sid, 2).get("doi_tuong"),),
           any("plasma 1" in str(d.get("nguyen_van") or "").lower() for d in (_rec(sid, 2).get("doi_tuong") or []) if isinstance(d, dict)))
     _per3 = _rec(sid, 2).get("period") or {}
     check("YDAY L3 record period is ky_lich (%s)" % (_per3,), _per3.get("kind") == "ky_lich")
+    check("YDAY L3 record period covers the whole yesterday (%s)" % (_per3,),
+          _per3.get("from") == YESTERDAY and _per3.get("to") == YESTERDAY)
 
 
 def sc_period_missing():
