@@ -1,0 +1,14 @@
+KHOAN-E312-APP-S3-E300 (M3) — vong tiep noi APP-S3-SUA-V1 (S2 cham 18/11: code DAT, kho_ab ct/loi/cht KHAC 0, 0 Traceback; con do 4 bo ghim duong tu khoa). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= c2130efd + patch APP-S3-SUA-V1 88324aaf).
+S2 DO (goc truoc APP-S3 -> patch): test_b65_3e 5->13 SAI (C1 C2 C5 C6 C9 D1 D1b D2), test_phep_tinh_noi 5->17 (C2 C12-C20 C25 F3), test_kiem_so_chung 0->1 (E99 'doanh thu nha may XYZ9'), test_b65_2_vong_sua 0->1 (A7). Ten ca theo XONG vong truoc.
+VIEC (E300, CHI file test; KHONG sua code app):
+1. Moi ca do: doi dau vao tu 'cau co tu khoa' sang KHUNG THAT qua kiem_khung (E574) mang dung truong phieu ma code moi doc (phep_tinh.loai / muc_tieu_nguyen_van, khung.nha_may_nguyen_van, khung.sap_xep.chieu, khung.chi_so). Ky vong HANH VI GIU NGUYEN (so, ly do tu choi, 'không có lịch', ngoai ca, 240 phut, ky 10/09 ...): chi doi duong vao, khong doi dap an.
+2. Ca chi kiem 'tu khoa -> spec' khi khung khong mang truong (vd C1 tu khoa -> chenh_ky khong phieu) -> doi ky vong thanh 'khong phieu -> khong doan' kem ly do E312 trong comment; liet ke tung ca.
+3. Ca khong dat duoc hanh vi qua phieu (truong khong ton tai: cot/dong, phu_dinh, lenh_nguong chi_so) -> KHONG xoa, KHONG xfail im lang: ghi CAN-S2 (ca, truong thieu). Ca chat that (bct-, CT, luot, *_tester*) ghim tu khoa -> KHONG tu doi, liet ke CAN-S2 (GS duyet tung ca, E583).
+4. kiem_so_chung E99: phieu harness them nha_may_nguyen_van 'XYZ9' qua kiem_khung -> abstain nhu cu.
+CHAP NHAN: 4 bo tren = so SAI goc truoc APP-S3 (5/5/0/0) hoac it hon, tru ca CAN-S2 liet ke; test_e312_app_s3 26/26; b65_4b, 45_g3, 1b56, b65_2_luot2, b65_3d, b65_7, 43_g3, khoan_nhom2 giong goc.
+DOT BIEN: tra lai mot ca ve dau vao tu khoa (khong khung) -> ca do do.
+FILE SO HUU: test_b65_3e.py, test_phep_tinh_noi.py, test_kiem_so_chung.py, test_b65_2_vong_sua.py. Commit E300 RIENG. XONG.txt <= 1800 ky tu: bang ca | truoc | sau | duong vao moi.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
