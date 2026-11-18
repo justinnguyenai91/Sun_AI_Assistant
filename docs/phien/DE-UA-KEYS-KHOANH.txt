@@ -1,0 +1,16 @@
+KHOAN-UA-KEYS-KHOANH (lan ranh dau tien M4/M2, GS E530(2)) — KHOANH 0$, CHI DOC. Mot nhom (E84). KHONG sua file san pham, khong DO/LLM/MES that, khong noi DB (S2 do tren ban sao raw thay ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/<L>-TICHHOP + de nay + docs/phien/UA-KEYS-EXPLAIN-1711-TMS.txt).
+BOI CANH (GS E528/E530): job dem 17/11 va 18/11 HONG o build_core --check: TMS cau Backend/app/dw/build_core.py _ua_keys_sql (:4974, kiem fact_user_action tinh lai doc lap, hai chieu) bi huy statement_timeout 120s (CHECK_STATEMENT_TIMEOUT / READER_TIMEOUT). Thoi gian cum kiem theo log dem 07-16/11: 55-106 s, 14/11 120 s, 17-18/11 vuot. Docstring ghi 38 s luc 11,6 trieu dong; nay ~13,8 trieu dong moi ben. Ke hoach EXPLAIN (VERBOSE) tren raw_tms_20261117 (khong co gia tri du lieu) trong docs/phien/UA-KEYS-EXPLAIN-1711-TMS.txt: Hash Full Join 13,8M x 13,8M tren cot ROW day du, CTE j MATERIALIZED quet 2 lan (a, b) + 2 count + 2 sort.
+LUAT (GS E530): KHONG tang han, KHONG them index tren MES/raw. Giu y nghia kiem: doi chieu TUNG dong, MOI cot cua core (tru factory), hai chieu, in 5 dong dau moi chieu, cung so n_core/n_raw tren cung du lieu.
+CAU HOI:
+1) Doc ke hoach: buoc nao chiem chi phi (full join tren ROW rong, materialize j voi cr/wr la ca dong, sort chuoi concat cho LIMIT 5 du khi a/b rong ...). Uoc luong theo cost + so dong.
+2) De xuat 1-2 cach viet lai cung ket qua, re hon ro rang — vd: join tren khoa + so sanh hash/ROW nhe chi o dong khop; chi materialize khoa lech (id) roi lay chi tiet 5 dong; bo sort khi count = 0; chia theo khoang id/thang (moi lat nho hon han). Moi cach: SQL day du (chuoi trong ham Python), vi sao CUNG ket qua (ca NULL, khoa trung, dong chi o mot ben, since go-live).
+3) Bang chung offline: test_build_core co ca nao ghim _ua_keys_sql / dinh dang 'n|a|b' (file:dong)? Probe offline chung minh SQL moi cho cung output tren du lieu gia (neu khong chay duoc Postgres thi ghi ro, S2 do that).
+4) Ghi cac cau EXPLAIN S2 can chay tren raw_tms_20261117 / raw_djvn_20261117 (READ ONLY) de so cu vs moi — S2 se do (khong ANALYZE khi may nang).
+5) FILE vong sua se cham (du kien: Backend/app/dw/build_core.py + Backend/tests/test_build_core.py) — S2 xep FILE SO HUU khong chong.
+FILE SO HUU: khong (chi doc).
+KHONG chay tang1/run_all.
+XONG.txt <= 5000 ky tu: bang chi phi, de xuat SQL (ngan gon, SQL day du de trong file rieng trong outbox), ly do cung ket qua, cau EXPLAIN cho S2, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code probe + comment 100% tieng Anh.
