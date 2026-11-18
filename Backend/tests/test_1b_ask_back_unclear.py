@@ -366,7 +366,12 @@ _ctx_ds = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"quest
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds,
                  {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "số serial mà") or {}
 check("J_same_tool_no_group_by_list_no_missing", "may" not in (p.get("missing") or []), str(p))
-_ctx_ds_ask = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "ask_back", "tool": "dem_serial"}}}])
+# E624: the unanswered ask-back turn is written by turn_record.build (the
+# real writer), so it carries asked_back_missing like every real record.
+tr.begin()
+tr.note_plan({"kind": "data", "tool": "dem_serial", "missing": ["may"]})
+_rec_ds_ask = tr.build({"decision": {"mode": "clarify"}}) or {}
+_ctx_ds_ask = dict(CTX, history=[{"question": "q", "answer": {"turn_record": _rec_ds_ask}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds_ask,
                  {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "số serial mà") or {}
 check("J_after_ask_back_still_asks", p.get("missing") == ["may"], str(p))
