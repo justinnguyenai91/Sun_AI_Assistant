@@ -2697,65 +2697,72 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         elif isinstance(tg, dict):
             loai_so = _loai_so_tang2(plan, tool, reg)
             if loai_so is None:
+                # E312-TS-S2-FIX: an entity the loai_so table does not classify
+                # (material_coverage, material_demand) still has its frame resolved
+                # by doi_moc, on the calendar axis (warehouse figures: calendar-day
+                # axis, actual figures, most recent past year — the same calendar
+                # semantics the removed text period had). The counter and the log
+                # keep the missing table entry visible; the frame is never read
+                # from the question text.
                 DEM_THOI_GIAN_BAT["thieu_loai_so"] += 1
-                logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> duong cu", plan.get("entity"))
-            else:
+                logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> truc lich kho", plan.get("entity"))
+                loai_so = "kho"
+            try:
+                from .kieu_thoi_gian import doi_moc
+            except Exception:
+                doi_moc = None
+            if doi_moc is not None:
                 try:
-                    from .kieu_thoi_gian import doi_moc
+                    bay_gio = gio_vn.bay_gio()
+                    raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
                 except Exception:
-                    doi_moc = None
-                if doi_moc is not None:
-                    try:
-                        bay_gio = gio_vn.bay_gio()
-                        raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
-                    except Exception:
-                        raw = None
-                    if isinstance(raw, dict) and raw.get("from") and raw.get("to"):
-                        moc_bat = raw
-                        time_result = dict(raw)
-                        DEM_THOI_GIAN_BAT["dung_moc"] += 1
-                    elif raw is not None and hasattr(raw, "ly_do"):
-                        phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
-                        reason = str(raw.ly_do)
-                        # 3.2-R v3: a schedule-dependent reason is NOT a
-                        # question when the frame alone builds a complete
-                        # symbolic window (dau_ca -> het_ca, with or
-                        # without a calendar, same-day or overnight:
-                        # tier 4 resolves het_ca from the MES calendar).
-                        # The mark-like time_result carries only the day
-                        # (from/to), so the gate sees a valid mark and
-                        # does not ask; HH:MM stays symbolic in the
-                        # window. If no symbolic window can be built
-                        # (e.g. gio -> het_ca, whose start needs a mark),
-                        # the reason stays a question, as in v2.
-                        _win0 = None
-                        if reason in _schedule_dependent_reasons():
-                            try:
-                                _win0 = _time_window_for_frame(tg, None, bay_gio.date())
-                            except Exception:
-                                _win0 = None
-                        if _win0 is not None:
-                            symbolic_time = _win0
-                            time_result = {"from": _win0["day"], "to": _win0["day"],
-                                           "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
-                                           "nguyen_van": phrase, "phrase": phrase}
-                            logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
-                        else:
-                            time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
-                            # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
-                            # carry the period span in tham_so (C7a: a whole
-                            # future calendar period); forward from/to so
-                            # the caller can name the period. Only the keys
-                            # the exception itself carries are copied; the
-                            # calendar is never recomputed here.
-                            _tham_so = getattr(raw, "tham_so", None)
-                            if isinstance(_tham_so, dict):
-                                for _key in ("from", "to"):
-                                    if _tham_so.get(_key):
-                                        time_result[_key] = _tham_so[_key]
-                            DEM_THOI_GIAN_BAT["khong_moc"] += 1
+                    raw = None
+                if isinstance(raw, dict) and raw.get("from") and raw.get("to"):
+                    moc_bat = raw
+                    time_result = dict(raw)
+                    DEM_THOI_GIAN_BAT["dung_moc"] += 1
+                elif raw is not None and hasattr(raw, "ly_do"):
+                    phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
+                    reason = str(raw.ly_do)
+                    # 3.2-R v3: a schedule-dependent reason is NOT a
+                    # question when the frame alone builds a complete
+                    # symbolic window (dau_ca -> het_ca, with or
+                    # without a calendar, same-day or overnight:
+                    # tier 4 resolves het_ca from the MES calendar).
+                    # The mark-like time_result carries only the day
+                    # (from/to), so the gate sees a valid mark and
+                    # does not ask; HH:MM stays symbolic in the
+                    # window. If no symbolic window can be built
+                    # (e.g. gio -> het_ca, whose start needs a mark),
+                    # the reason stays a question, as in v2.
+                    _win0 = None
+                    if reason in _schedule_dependent_reasons():
+                        try:
+                            _win0 = _time_window_for_frame(tg, None, bay_gio.date())
+                        except Exception:
+                            _win0 = None
+                    if _win0 is not None:
+                        symbolic_time = _win0
+                        time_result = {"from": _win0["day"], "to": _win0["day"],
+                                       "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
+                                       "nguyen_van": phrase, "phrase": phrase}
+                        logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
                     else:
+                        time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
+                        # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
+                        # carry the period span in tham_so (C7a: a whole
+                        # future calendar period); forward from/to so
+                        # the caller can name the period. Only the keys
+                        # the exception itself carries are copied; the
+                        # calendar is never recomputed here.
+                        _tham_so = getattr(raw, "tham_so", None)
+                        if isinstance(_tham_so, dict):
+                            for _key in ("from", "to"):
+                                if _tham_so.get(_key):
+                                    time_result[_key] = _tham_so[_key]
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
+                else:
+                    DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # KHOAN-DANHMUC-GUARD-V1 (GS E243 1B.5): the LLM's tool stands — the old
     # guard that rewrote danh_muc -> san_luong on a period in the text, a
     # metric in the frame, or a production follow-up is removed. A catalogue
@@ -2763,15 +2770,29 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     # previous turn is ever written into its args below.
     _dm_no_period = str(plan.get("tool") or "") == "danh_muc"
     # E312-TS-S2: the period comes only from the ticket frame (khung.thoi_gian,
-    # resolved above into moc_bat by doi_moc). The raw question text is never
-    # read here for a period or a "latest" fallback: with no frame period the
-    # plan keeps the existing behaviour below (inherit the saved period when
-    # the frame states none, otherwise leave the period empty so the period
-    # gate asks back). A "latest" frame's inner period likewise comes only
-    # from doi_moc (moc_bat["latest_within"]); without it the plain latest
+    # resolved above by doi_moc). The raw question text is never read here
+    # for a period or a "latest" fallback: with no frame period the plan
+    # keeps the existing behaviour below (inherit the saved period when the
+    # frame states none, otherwise leave the period empty so the period gate
+    # asks back). A "latest" frame's inner period likewise comes only from
+    # doi_moc (time_result["latest_within"]); without it the plain latest
     # window from doi_moc stands.
-    if moc_bat and not _dm_no_period:
-        args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
+    # E312-TS-S2-FIX: the assigned period is the frame's resolved result
+    # (time_result carrying from/to, never a hoi_lai or a frame error): it
+    # goes through the same _cut_open_period and the same "[Schema] moc thoi
+    # gian" log the removed text period went through. A latest result keeps
+    # the marking doi_moc set on it (do_chi_tiet latest_day_with_data), so
+    # the period gate and the planner treat it exactly as on the old path.
+    _tr_period = time_result if (isinstance(time_result, dict) and time_result.get("from")
+                                 and time_result.get("to") and not time_result.get("hoi_lai")
+                                 and not time_result.get("loi")) else None
+    if _tr_period is not None and not _dm_no_period:
+        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10]}, plan, tool, reg)
+        if (args.get("from"), args.get("to")) != (_cut["from"], _cut["to"]):
+            logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
+                        time_expressions.safe_log_text(str(_tr_period.get("nguyen_van") or _tr_period.get("phrase") or "")),
+                        _cut["from"], _cut["to"])
+        args["from"], args["to"] = _cut["from"], _cut["to"]
         if _tg_inherited and not _stated_period:
             # K4-E4: this period was computed from the prior turn's frame
             # kind (1B.4), not from a period this ticket stated.
