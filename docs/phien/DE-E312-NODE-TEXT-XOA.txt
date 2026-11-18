@@ -1,0 +1,17 @@
+KHOAN-E312-NODE-TEXT-XOA (M2) — theo XONG E312-QUET-CUOI dong scan_count_service:223, danh_muc_service:84, station_scope:136 (X). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT (E312): ky + doi tuong (tram/may/node) tu PHIEU (args.from/to/day, khung.doi_tuong nguyen_van / args.node_code / equipmentCode). Adapter KHONG quet cau (text/raw_query) tim ngay hay ma/ten node. Phieu thieu -> ScanClarify / hoi lai nhu hien co, KHONG doan tu chu. Span check (kiem chuoi phieu co trong cau) giu nguyen — do la G.
+GS E595: DAT. S2 cham them bang kho_ab chat that scan_count/danh_muc/station co ngay go tay (2026-11-17, 17/11) + ma node: phieu thieu ky/node ma cau co -> ghi CAN-S2 (ung vien prompt dot 12), KHONG giu regex.
+VIEC:
+(1) scan_count_service._period_from_args: bo 2 regex ngay ISO va d/m/Y tren text; thieu args ky -> ScanClarify('missing_period'). Kiem truoc: tool_selector/args co luon dat day/from cho scan_count khi phieu co ky khong (offline, khung that) — neu co duong thieu -> CAN-S2 kem dau vet, khong sua file M3.
+(2) scan_count_service.chay: 'exact node code token in the text' -> chi args.node_code / khung.doi_tuong nguyen_van (resolve vao KG nhu cu); khong co -> clarify nhu cu.
+(3) danh_muc_service: token scan text (~:69-74) va _named_node_asked(text) -> doc doi_tuong nguyen_van cua phieu (plan args/khung); _named_node_asked: phieu co doi_tuong ma KG khong co -> True; khong doi_tuong -> False.
+(4) station_scope (~:131-147): nhanh found is None doc raw_query/text + has_type_marker/extract_typed_name -> doc doi_tuong nguyen_van cua phieu (truyen qua plan, giong vong DS dem_serial da AP: 'resolve dem_serial machine only from ticket frame doi_tuong') ; khong co -> None.
+(5) Test moi test_e312_node_text_xoa.py (khung that qua kiem_khung): scan 'CAS01-030 hom qua' phieu co doi_tuong + ky -> dung node + ngay; cau co ngay '2026-11-17' nhung args khong ky -> clarify; danh_muc ten tram la trong phieu -> hoi lai; station_scope khong doi_tuong -> None; test nguon: 3 file khong con re.findall/re.search tren text/raw_query (tru span check neu co).
+(6) E300 commit RIENG: ca ghim doc ngay/ma tu text -> chuyen sang truyen phieu, ky vong GIU (E583); ca chat that khong chuyen duoc -> CAN-S2 tung ca.
+CHAP NHAN (goc vs patch): git grep -l 'scan_count\|danh_muc\|station_scope' Backend/tests + dem_serial*, b09d3*, bai54*, pr_prompt_build: giong goc hoac tot hon (tru E300 liet ke).
+DOT BIEN: tra lai regex ngay ISO -> test moi do.
+FILE SO HUU: adapters/scan_count_service.py, adapters/danh_muc_service.py, adapters/station_scope.py, test_e312_node_text_xoa.py, file E300 liet ke. KHONG tool_selector/app.py (file M3 -> CAN-S2). XONG.txt <= 1800 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
