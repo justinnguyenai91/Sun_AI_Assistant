@@ -1,0 +1,10 @@
+KHOAN-K6-C3-HOM-NAY-NGAY-TEN-SUA (M4) — VONG SUA V2: CHI DOI TEN (quy tac cung 10). Logic V1 S2 do. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= goc C3 + patch V1 cua ban (53b9308) + de nay).
+DOI TEN: hieu_cau.py _chuan_hoa_ngay_ten_hom_nay -> ten tieng Anh (vd _normalize_bare_named_day_today); cap nhat moi cho goi + test. XONG V1 ghi 'Ten moi 100% tieng Anh' — SAI; lan sau grep dong '+' truoc khi ghi.
+KHONG doi ten cu, khoa phieu/du lieu, logic.
+CHAP NHAN: test_k6_c3_today_named_day 0/17 + guard V1 GIONG HET V1 (chay le, ghi so).
+FILE SO HUU: Backend/app/planner/hieu_cau.py, Backend/tests/test_k6_c3_today_named_day.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all. XONG.txt <= 1200 ky tu, 1 patch tren goc.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
