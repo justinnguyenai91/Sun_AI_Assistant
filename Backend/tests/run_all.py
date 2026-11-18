@@ -1733,6 +1733,7 @@ UNIT = [
     ("MUSE P5-CHO người chấm: khung gio chu/EN, bien 10 phut, 11 ca", ["tests/test_rv_MHM_P5_CHO.py"], ""),
     ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
     ("MUSE P5-CHO one-brain: ask-back reply decided by the ticket after the selector (no pre-selector rewrite), 28 cases", ["tests/test_one_brain_ask_back_reply.py"], ""),
+    ("KHOAN-C4: ask-back e2e via /analyze, EOLE 1 window 08:00-09:30 today, tham_chieu True/absent, vi/en/ko, 19 cases", ["tests/test_c4_ask_back_e2e.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun + English-name ratchet, 28 cases", ["tests/test_b108_rerun_unit.py"], ""),
     ("KHOAN-31B: rerun note only when this turn runs the same tool as the asked question (ask-back keeps dem_serial; vi/en/ko), 25 cases", ["tests/test_31b_ask_back_keeps_tool.py"], ""),
