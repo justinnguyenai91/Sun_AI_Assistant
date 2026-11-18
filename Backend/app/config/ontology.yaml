@@ -1172,6 +1172,7 @@ metrics:
       - takt time
       - tact time
       - average takt time
+      - tact
     unit: seconds
     rollup: ratio
     entity: production
@@ -1584,7 +1585,7 @@ khung:
                     phrases: {mua: [mua hàng, hàng mua, nhập mua, purchase, purchasing, "구매", "구입"],
                               san_xuat: [nhập sản xuất, nhập thành phẩm, production receipt, "생산입고"]}}
     loai_doi_tac:  {cong_cu: [xuat_kho], gia_tri: {nha_cung_cap: VENDOR, khach_hang: CUSTOMER, noi_bo: INTERNAL}}
-    loai_kiem_tra: {cong_cu: [kiem_tra], gia_tri: {iqc: IQC, pqc: PQC, oqc: OQC}}
+    loai_kiem_tra: {cong_cu: [kiem_tra, bien_ban_kiem_tra], gia_tri: {iqc: IQC, pqc: PQC, oqc: OQC}}
     ca:            {cong_cu: [san_luong, loi, oee, dung_may],
                     gia_tri: {ca_1: D001001, ca_2: D001002, ca_3: D001003, ca_1_12h: D001004, ca_2_12h: D001005,
                               tang_ca: D001008, ca_ngay: null, ca_dem: null}}
