@@ -104,6 +104,8 @@ UNIT = [
      ["tests/test_ko_khoang_gio_kiem_phieu.py"], ""),
     ("KHOAN-KO-BUOI-PHIEU-SUA-V1-L2: buoi cua khoang gio toi MES - buoi viet 1 lan o cuoi khoang ap cho ca 2 dau (L1), 12 gio trua = 12:00 (L2), jeonyeok/evening = chieu-toi (L3), qua dem hoi lai (L4) (GS E447)",
      ["tests/test_ko_buoi_phieu_sua.py"], ""),
+    ("KHOAN-K6-C1-GIU-KHONGRO-SUA-V1: _khong_ro_giu_lai keeps khong_ro only for an hour range (trong_ngay, both ends gio); other rejected frames drop per section 4; a foreign verbatim phrase rejects the whole frame (GS E541 Q1)",
+     ["tests/test_k6_c1_keep_unclear.py"], ""),
     ("KHOAN-NGAY-TUAN-SUA-V1-L2: ngay trong tuan (ngay_tuan) tren ky_lich tuan - thu 7 tuan truoc la 1 ngay, khong phai 7 tuan; N ngay qua tinh ca hom nay; thu chua toi / ky sau hoi lai tuong_lai (GS E472/E476)",
      ["tests/test_ngay_tuan.py"], ""),
     ("KHOAN-NAM-TUONG-DOI-SUA-V1: nam tuong doi trong doi_moc (vi/en/ko ngoai/nay/sau/kia, dem so N nam truoc) - so thang/so dem khong bi lay lam nam; dem bang chu / nam khong doc duoc hoi lai nam_tuong_doi_la (GS E488)",
