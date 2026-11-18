@@ -1,0 +1,17 @@
+KHOAN-E622-ONTO-MO-TA-DOT12 (M1) — GS E622 (giao ngay): mo_ta ontology cho 3 truong dot 12-13 (loss_count, dims_mode, detail). UNG VIEN PROMPT DOT 14 (mo_ta di vao schema gui LLM -> doi van tay; vao goi DUYET chung, KHONG prod). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = ung vien prompt gop 11-13 c25fe981 + ban sua import dot 10 (bc29e6f4, cherry-pick ef02d393). ticket_schema da co dims_mode (enum '', add, replace) va detail (boolean); ontology metrics da co loss_count? -> kiem, ghi XONG.
+NGUON (CAN-S2 cac vong truoc, ban du thao — dung nguyen van neu hop, sua toi thieu neu trai cau truc):
+- khung.phieu.mo_ta "dims_mode": "How the follow-up dimension relates to the previous split: 'add' when it details the previous split, 'replace' when it takes its place, '' when unchanged."
+- khung.phieu.mo_ta "detail": mo ta 1 cau tieng Anh: true only when the user asks to list the individual rows behind a count (dem_serial).
+- loss_count: metric "Count of loss events." — neu metrics da co loss_count thi chi them mo ta theo dung kieu cac metric khac dang co mo ta (comment/khoa san co); neu metrics khong co loss_count -> them theo mau loss_time (canonical, synonyms vi/en, unit count, rollup count, entity loss_time, missing_as_zero) va ghi XONG.
+VIEC:
+1. Them dung 3 muc tren vao ontology.yaml (khung.phieu.mo_ta + metrics). KHONG doi mo_ta khac, KHONG them truong schema, KHONG sua code (ticket_schema doc mo_ta tu ontology — xac nhan schema sinh ra co mo ta moi, ghi chuoi).
+2. Do va ghi: do dai schema (json) va system prompt truoc | sau (dung ham build co san, nhu test_pr_prompt_build); van tay sha256(build_system_prompt())[:12] truoc | sau. Tran: spec <= 24100, parameters <= 4041 (E616). Vuot -> DUNG, ghi so.
+3. Ghim thay doi do dai/so khoa (vd test_ticket_schema, test_b16_prompt, test_pr_prompt_build) -> E300 commit RIENG, liet ke ten ca. b16 KHONG them SAI hanh vi (GS E622).
+DOI CHUNG giong goc: test_b16_prompt, test_ticket_schema, test_pr_prompt_build, test_pr_prompt_lint, test_e312_p_dot11_spec, test_e312_p_dot12, test_e312_p_dot13_gon, test_b12_vet_v6, test_e312_noi_day_dot12 (neu co). Bo nao lech -> ghi ca | goc | patch | ly do.
+DOT BIEN: xoa muc dims_mode -> test moi do (viet 1 test nho tests/test_e622_onto_mo_ta.py: schema sinh ra co mo ta cua dims_mode, detail; metric loss_count ton tai).
+FILE SO HUU: Backend/app/config/ontology.yaml (chi 3 muc), tests/test_e622_onto_mo_ta.py (moi), test ghim (chi E300). KHONG cham prompt_spec.yaml (M2 dang sua cung ung vien), ticket_adapter.py/tool_selector.py (M4), app.py (M3).
+XONG.txt <= 1500: bang do dai/van tay truoc | sau; bang bo goc | patch; E300; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
