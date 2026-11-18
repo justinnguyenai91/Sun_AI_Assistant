@@ -34,7 +34,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen. A request for a suggestion, remark or proposal about the table on screen is `ve_ket_qua`, not `du_lieu`. For example, asking which line in the table shown looks best is `ve_ket_qua`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -109,7 +109,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message: copy the period phrase into `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period, not covered by that rule."
+        text: "Take time only from the current message: copy the period phrase into `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period, not covered by that rule. A specific date (day and month, with or without a year) is `ngay_ten`, with its day, month and year as typed, never `ky_lich`. For example, 'ngay 27/8' is `ngay_ten`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
