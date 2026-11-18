@@ -1,0 +1,16 @@
+KHOAN-E624-GIO-TRON-DO (M4) — DO (chi do + bang + test ghim hien trang, KHONG sua code). M3 phat hien (PENDING V1, probe): phieu en 'from 8 to 10' (gio_bat_dau/ket_thuc_nguyen_van = '8' / '10', gio tron khong ':00' / 'h') bi kiem_khung ha khong_ro -> Sun hoi lai du nguoi dung da noi gio. Do tren CAY DOT 10 (ung vien deploy). 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — chi file test moi; vong M4 truoc (NGAY-GIO-A V2) xong, ung vien dung.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = cay ung vien dot 10 (e72f4e1f).
+VIEC:
+1. Bang ca (tu viet, khong chat that — E54), moi ca 1 phieu trong_ngay hop le + cau: vi '8h den 10h', 'tu 8 den 10 gio', '8-10h', 'tu 8 gio den 10 gio'; en 'from 8 to 10', '8 to 10', '8am to 10am', '8:00 to 10:00', 'between 8 and 10'; ko '8시부터 10시까지', '8시~10시', '오전 8시부터 10시'. Moi ca: gio_*_nguyen_van dung chuoi con dung cua cau (nhu LLM se chep).
+2. Chay duong that: to_legacy_obj(question=cau) -> kiem_khung -> reconcile_with_text (harness _chain nhu test_e619). Ghi: adapter | kiem_khung (giu / khong_ro) | plan (moc hay hoi lai).
+3. Ca ha khong_ro: tim DUNG dong gay (file:dong, ham, dieu kien) — vi sao '8'/'10' khong qua (regex gio? _la_chuoi_con? kieu so?). Kiem 'from 8 to 10' co mo ho that (8 sang/toi?) hay khong: neu co luat nghiep vu buoi trong kho-du-lieu-MES.md / ontology thi trich.
+4. tests/test_e624_gio_tron_do.py: ghim HIEN TRANG tung ca (ca ha khong_ro ghi '# DO (CAN-S2)').
+5. De xuat sua (KHONG lam): 1-3 dong, file:dong, va ca nao doi. Chu y: KHONG regex moi tren cau (E312) — chi doc phieu.
+DOI CHUNG giong goc: test_e619_adapter_value_fields, test_ko_buoi*, test_thoi_gian_chung*, test_kiem_khung_thoi_gian_chap_nhan, test_hieu_cau_thoi_gian.
+FILE SO HUU: chi tests/test_e624_gio_tron_do.py (moi). KHONG cham Backend/app/*.
+Commit file test de patch outbox co du.
+XONG.txt <= 1500: bang ca (rut gon, ca do truoc); dong gay; de xuat; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
