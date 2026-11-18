@@ -1,0 +1,13 @@
+KHOAN-E312-OEE-LOSS-SUA (M4) — GS E554(4a) lan M4, SUA 1 theo khoanh OEE-VIEWS cua ban. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/services/oee_service.py ~:1401-1403 (regex 'may'/'line' tren raw_query chon loss may/line).
+LUAT (E554 + S2 chot CAN-S2 (2) cua ban theo kem/kho-du-lieu-MES.md:22-25 'phai noi ro dang hoi loai nao; tong gop hai loai la sai nghia'): truong phieu co (args/filters.equipment, args.node_code, group_by equipment, khung.doi_tuong loai may/tram) -> loss may; truong line/group_by line -> loss line; KHONG co truong nao -> HOI LAI loai loss (CauLoi.tu_ma voi ma catalog co san neu co; khong co -> CAN-S2 de xuat ma + cau vi/en/ko, khong tu them catalog). KHONG regex, KHONG doc raw_query, KHONG mac dinh loss_line.
+TEST MOI Backend/tests/test_e312_oee_loss_scope.py (plan viet tay, stub kho/MES): equipment -> may; group_by line -> line; vang -> hoi lai; BAT BIEN (tieu chi chinh): cung plan, raw_query 'dung may' / 'dung line' / '' -> ket qua khong doi. Ca that 3e1901897bae45b2: ghi id cho S2 kho_ab.
+E300/E558: test ghim regex (theo khoanh: khong co) — neu gap test lan khac do -> DUNG, CAN-S2.
+CHAP NHAN (goc vs patch, chay le): test moi; test_oee_b08e, test_dw_month_b09d3, test_b08e1_pha*, test_loss*, test_pr_prompt_build (van tay khong doi) giong het hoac tot hon.
+DOT BIEN: tra regex -> bat bien do.
+FILE SO HUU (ca file, E475): Backend/app/services/oee_service.py, test moi (+1 dong run_all.py). Views (SUA 2: ontology bien_ban_kiem_tra) = doi schema -> DUYET PROMPT, KHONG lam vong nay.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
