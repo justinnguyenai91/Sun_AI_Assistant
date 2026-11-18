@@ -1,0 +1,14 @@
+KHOAN-E624-DONG-HO-TEST (M1) — M3 tim ra (GAN-TAY-SUA-B): test_e201_ask_back_context do 7/23 chi vi chay truoc 06:00 VN (dau ca lich, moc_tu_sang -> chua_vao_ca). Tang 1 dem cua S2 + job dem chay khoang 01:30-05:00 VN -> bo phu thuoc gio do gia, lam nhieu cong deploy. Vong nay: QUET toan bo Backend/tests tim test KET QUA DOI THEO GIO MAY (khong ghim dong ho). CHI do + bang + ghim dong ho trong test, KHONG sua Backend/app/*. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M3 vong nay chi sua test_e201_ask_back_context.py + run_all.py; ban KHONG cham 2 file do.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien).
+VIEC:
+1. Script (khong them thu vien; chi stdlib + mock): chay moi test file Python thuan (bo file can DB/docker/mang — ghi BO) 2 lan voi dong ho gia o diem goc gio_vn (tim ham lay gio chung trong app: grep gio_vn / now_vn / datetime.now) — lan A 04:30 VN, lan B 10:00 VN cung ngay. Cach ghim: bien moi truong / monkeypatch qua sitecustomize trong thu muc TAM cua ban, KHONG sua app. Neu khong ghim duoc tu ngoai -> ghi ro va chi lam buoc 2 bang doc ma.
+2. Bang: file | ket qua A | ket qua B | LECH/GIONG. Toi da thoi gian: bo file chay > 120 s.
+3. Moi file LECH (toi da 10, uu tien bo co trong run_all): ghim dong ho TRONG test (theo cach file da dung o cho khac, vd ham _now/gio_vn patch san) o gio ban ngay co dinh; ket qua sau ghim phai = lan B o ca 2 gio may. Commit moi file 1 commit.
+4. Ca do o CA 2 gio = do that, KHONG ghim, ghi '# DO THAT (CAN-S2)'.
+DOI CHUNG: test_e624_gan_tay_luot 0/22, test_e624_gan_tay_phieu 0/24.
+FILE SO HUU: cac test file LECH ban ghim (tru test_e201_ask_back_context.py, run_all.py) + script trong tests/tools_e624_dong_ho.py (moi).
+XONG.txt <= 1800: so file quet/BO; bang LECH; file da ghim (truoc A/B -> sau); do that; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
