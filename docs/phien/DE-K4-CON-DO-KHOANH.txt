@@ -1,0 +1,10 @@
+KHOAN-K4-CON-DO-KHOANH (M2) — GS E534 K4, phan con do sau K4-FAKE-PHIEU-SUA (cua ban, S2 dang cham). KHOANH: chi doc + chay test, KHONG sua code/test. Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= muse/M2-TICHHOP + de nay).
+VIEC: 5 bo cum K4 van do giong het goc sau sua fake (theo XONG cua ban): test_b66_noi (SAI 4 hom nay khong gio -> dem theo H-2), test_b102 (SAI loi_ke_thua.1 mes_http_error; redis loi), test_b102b (SAI tao duoc ban ... git archive), test_e201_ask_back_context (SAI YDAY L3 x2 clarify dem_serial asks khung_gio ['may']), test_b108_rerun (SAI F1 rerun fetches fresh numbers, no replay). Them test_b98_tester T1b (khung mo dau ko/llm).
+Moi bo: (1) dong loi dau + nguyen nhan goc (file:dong san pham hoac fixture); (2) phan loai: LOI SAN PHAM / FIXTURE-HET-HAN (ghim ham/hanh vi da go, can E300) / MOI TRUONG (redis/DB/git archive/timeout — ghi ro thieu gi) ; (3) co dong ca hoc 1 vong khac khong (K5 app.py, K6 C1 hieu_cau.py, C2/C5 kieu_thoi_gian.py, 4203 cho_bo_sung.py) — ghi ma vong; (4) huong sua 1 dong + file so huu de xuat (khong chong: M1 kieu_thoi_gian.py, M3 app.py/tool_selector.py/cho_bo_sung.py, M4 hieu_cau.py).
+Doc lich su: git log -S / git log -L tren dong lien quan de tim vong nao lam vo (ghi commit).
+KHONG sua bat cu file nao. KHONG chay tang1/run_all (S2 chay). Moi bo chay le, ghi so.
+XONG.txt <= 3500 ky tu: bang 6 bo (bo | loi dau | goc file:dong | loai | trung vong | huong + file); CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
