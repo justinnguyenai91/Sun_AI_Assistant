@@ -1,0 +1,16 @@
+KHOAN-E312-AGG-FOLLOW-XOA (M3) — theo XONG E312-QUET-CUOI dong tool_selector.py:1154 (X). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+LUAT (E312): tiep noi = phieu tham_chieu_cau_truoc; chia theo = phieu chieu/chia_theo/args.group_by. Code KHONG doc cau sau bo chon de quyet tiep noi hay chia nhom. Phieu khong noi -> hanh vi 'khong tiep noi / khong chia' (an toan), KHONG doan tu chu.
+GS E595: DAT. TIEU CHI CHINH: cau mau chu SP 6314caaa phai giong goc. Phieu fixture thieu tham_chieu -> DUNG o CAN-S2: khong giu regex, khong doi ky vong.
+VIEC (tool_selector._aggregate_plan, ~:1141-1181):
+(1) Bo is_follow_up(question) khi doi cong cu: frame co mat -> follow = frame.tham_chieu_cau_truoc is True; doi cong cu + follow -> True; khong follow -> False. Khong frame (duong khong phieu) -> giu cu.
+(2) Nhanh _BREAKDOWN_WORD_RE.search(question) + parse_group_by(question): frame co mat -> bo (phieu da co chieu/chia_theo; thieu -> ung vien prompt, ghi CAN-S2 cau mau); khong frame -> giu cu.
+(3) Kiem truoc tren goc: cau mau chu SP 6314caaa ('bao nhieu serial?' sau bang san luong theo line -> hoi may; 'con serial thi sao?' -> tiep noi) — phieu that co tham_chieu dung khong: dung kho ban ghi/fixture san co (git grep 6314caaa Backend/tests), KHONG goi LLM; neu phieu ghi trong fixture thieu tham_chieu -> CAN-S2 (ung vien prompt), khong giu regex.
+(4) Test moi test_e312_agg_follow_xoa.py (khung that qua kiem_khung): frame tham_chieu true + doi cong cu -> giu chia; tham_chieu false + cau co 'con ... thi sao' -> khong giu; frame chieu [line] -> True; frame khong chieu + cau 'theo line' -> False; khong frame -> giu cu. Test nguon: _aggregate_plan khong goi is_follow_up/_BREAKDOWN_WORD_RE khi frame co mat.
+(5) E300 commit RIENG: ca ghim tiep noi theo chu (git grep 'is_follow_up\|_aggregate_plan\|6314caaa' Backend/tests) -> liet ke truoc/sau; ca chat that KHONG tu doi -> CAN-S2 tung ca (E583).
+CHAP NHAN (goc vs patch): dem_serial*, ts_s1, ts_s2, hoi_sau_chat, g2_kind_by_context, e312_fields, 1b_frame_metrics_scope, b108_rerun, pr_prompt_build: giong goc hoac tot hon (tru E300 liet ke).
+DOT BIEN: tra lai is_follow_up -> test moi do.
+FILE SO HUU: tool_selector.py, test_e312_agg_follow_xoa.py, file E300 liet ke. KHONG app.py, domain_registry.py (file khac -> CAN-S2). XONG.txt <= 1800 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
