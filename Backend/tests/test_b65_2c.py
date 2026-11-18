@@ -418,8 +418,6 @@ class Planner:
         return {"data": rows, "count": len(rows), "_execution_plan": dec, "_semantic_plan": sem}
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b65-2c"}
 
 
 async def fake_request(method, url, **kw):
@@ -439,8 +437,7 @@ class BatLog(logging.Handler):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
-        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
-        "route": llm_router.route_llm, "request": mes_gateway.request, "planner": appmod.planner,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,         "route": llm_router.route_llm, "request": mes_gateway.request, "planner": appmod.planner,
         "db": database.get_db_session, "cm_db": cm_mod.get_db_session, "record": history.record_exchange}
 
 
@@ -448,7 +445,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     llm_router.route_llm = fake_route
     mes_gateway.request = fake_request
     appmod.planner = Planner
@@ -462,7 +458,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     llm_router.route_llm = REAL["route"]
     mes_gateway.request = REAL["request"]
     appmod.planner = REAL["planner"]

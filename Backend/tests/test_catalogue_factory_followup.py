@@ -177,8 +177,6 @@ async def fake_request(method, url, **kw):
     if "production" in str(url):
         return mes_gateway.CachedResponse(200, json.dumps({"data": _prod_rows(), "totalElements": 1}))
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "ct1511"}
 async def fake_analysis(**kw):
     return "fake comment"
 def fake_route(messages, *a, **kw):
@@ -190,7 +188,6 @@ def install():
     groq_keys.has_keys = lambda: True
     fs.install(reply_for)
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     appmod.context_manager = CTX
     cm_mod.context_manager = CTX
     history.record_exchange = fake_record_exchange

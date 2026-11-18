@@ -173,8 +173,6 @@ async def chat_hong(payload, timeout):
     raise RuntimeError("bai59: LLM khong co, he thong phai di duong du phong tu khoa")
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "bai59"}
 
 
 async def fake_none(*a, **kw):
@@ -206,7 +204,6 @@ RC = redis_cache.cache
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = chat_hong
 ts.ENABLED = True
-appmod.intent_parser.parse = fake_intent
 appmod.context_manager = Ctx()
 history.record_exchange = fake_none
 llm_router.route_llm = fake_route

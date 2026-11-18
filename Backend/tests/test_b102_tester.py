@@ -242,8 +242,6 @@ def _probe(backend, chon):
     CHAIN_PLANS = {}
     CUR = [""]
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b102t"}
 
     async def _rong(**kw):
         return None
@@ -258,7 +256,6 @@ def _probe(backend, chon):
     groq_keys.chat_async = _cam
     if ONE_BRAIN:
         fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm

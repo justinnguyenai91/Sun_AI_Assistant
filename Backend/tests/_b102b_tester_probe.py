@@ -304,8 +304,6 @@ def main(chon):
             print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b102: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b102"}
 
     async def _rong(**kw):
         return None
@@ -329,7 +327,6 @@ def main(chon):
         return await _chat_goc(payload, timeout, *a, **k)
 
     groq_keys.chat_async = _ghi_nhan
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
     appmod.context_manager = ctxm

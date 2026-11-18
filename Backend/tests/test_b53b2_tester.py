@@ -301,8 +301,6 @@ class Groq:
 LLM = []
 
 
-async def fake_intent(q):
-    return {"intent": "statistic", "source": "b53b2t"}
 
 
 async def fake_none(*a, **kw):
@@ -321,8 +319,7 @@ async def fake_about(*a, **kw):
 
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
-        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
-        "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,         "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
         "analysis": synthesis.generate_analysis, "about": synthesis.answer_about_result,
         "request": mes_gateway.request}
 
@@ -331,7 +328,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     appmod.context_manager = Ctx()
     history.record_exchange = fake_none
     llm_router.route_llm = lambda *a, **kw: "TRA LOI GIA"
@@ -346,7 +342,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
     llm_router.route_llm = REAL["route"]

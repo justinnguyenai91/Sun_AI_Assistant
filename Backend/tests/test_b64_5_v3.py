@@ -281,8 +281,6 @@ async def fake_rewrite(user_input, saved_ctx, locale, **kw):
     return RW["out"]
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "entity": "defect", "source": "b64-5-v3"}
 
 
 async def fake_none(*a, **kw):
@@ -300,8 +298,7 @@ def fake_route(messages, *a, **kw):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
-        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
-        "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,         "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
         "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
         "rewrite": query_rewriter.rewrite_query}
 
@@ -310,7 +307,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = fake_chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     appmod.context_manager = Ctx()
     history.record_exchange = fake_none
     llm_router.route_llm = fake_route
@@ -325,7 +321,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
     llm_router.route_llm = REAL["route"]

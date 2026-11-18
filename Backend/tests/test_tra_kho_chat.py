@@ -584,8 +584,6 @@ class Ctx:
         return None
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b10s2b1"}
 
 
 async def fake_record(**kw):
@@ -603,7 +601,7 @@ def fake_route(messages, *a, **kw):
 MES = Mes()
 REAL_C = {
     "request": mes_gateway.request, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-    "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "ENABLED": ts.ENABLED, "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
     "sinh": tra_kho_llm.sinh_va_chay, "snap": dw_reader.snapshot_date, "bay_gio": tks._bay_gio,
 }
@@ -614,7 +612,6 @@ def install_c():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -631,7 +628,6 @@ def restore_c():
     groq_keys.has_keys = REAL_C["has_keys"]
     groq_keys.chat_async = REAL_C["chat_async"]
     ts.ENABLED = REAL_C["ENABLED"]
-    appmod.intent_parser.parse = REAL_C["parse"]
     synthesis.generate_analysis = REAL_C["analysis"]
     appmod.context_manager = REAL_C["ctx"]
     history.record_exchange = REAL_C["record"]

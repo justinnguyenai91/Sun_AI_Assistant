@@ -285,13 +285,12 @@ check("K3_busy_not_stored", js.get("intent", {}).get("source") == "llm_busy" and
       "%s calls=%d" % (str(js)[:200], len(_sel_calls())))
 MODE.update(fail=None, wait=0.0)
 
-# P intent parser: no LLM while the selector is on (switch read at call time), LLM allowed on the legacy path
-from app.intent import intent_pipeline as _ip  # noqa: E402
-_was = ts.ENABLED
-check("P1_parser_llm_off_with_selector", _ip.intent_parser.enable_llm() is False)
-ts.ENABLED = False
-check("P2_parser_llm_on_legacy", _ip.intent_parser.enable_llm() is True)
-ts.ENABLED = _was
+# P (E300, E554): the legacy intent parser module is removed, so the
+# P1/P2 switch checks that pinned it are replaced by removal checks.
+check("P1_parser_module_removed",
+      not os.path.exists(os.path.join(BACKEND, "app", "intent", "llm_intent_parser.py")))
+check("P2_pipeline_module_removed",
+      not os.path.exists(os.path.join(BACKEND, "app", "intent", "intent_pipeline.py")))
 
 # S1 / S2 source checks
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()

@@ -301,7 +301,7 @@ class Harness:
         self.appmod, self.history, self.mg = appmod, history, mes_gateway
         self.groq_keys, self.llm_router, self.synthesis = groq_keys, llm_router, synthesis
         self.real = {"req": mes_gateway.request, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-                     "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+                     "analysis": synthesis.generate_analysis,
                      "ctx": appmod.context_manager, "record": history.record_exchange,
                      "route": llm_router.route_llm, "data_phase": appmod.planner._data_phase}
 
@@ -320,8 +320,6 @@ class Harness:
             GROQ["n"] += 1
             return "TRA LOI GIA"
 
-        async def intent(q):
-            return {"intent": "statistic", "source": "b55a"}
 
         async def analysis(**kw):
             return "nhan xet gia"
@@ -333,7 +331,6 @@ class Harness:
         self.groq_keys.has_keys = lambda: True
         self.groq_keys.chat_async = chat_async
         fs.install(_ticket_for)  # E158: the selector answers with a ticket, never with a legacy plan
-        self.appmod.intent_parser.parse = intent
         self.synthesis.generate_analysis = analysis
         self.appmod.context_manager = Ctx()
         self.history.record_exchange = record
@@ -344,7 +341,6 @@ class Harness:
         self.mg.request = self.real["req"]
         self.groq_keys.has_keys = self.real["has_keys"]
         self.groq_keys.chat_async = self.real["chat_async"]
-        self.appmod.intent_parser.parse = self.real["parse"]
         self.synthesis.generate_analysis = self.real["analysis"]
         self.appmod.context_manager = self.real["ctx"]
         self.history.record_exchange = self.real["record"]

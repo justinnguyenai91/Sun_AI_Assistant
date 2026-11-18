@@ -948,8 +948,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("b54v5: khong Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "b54v5"}
 
 
 async def _none(**kw):
@@ -966,7 +964,6 @@ groq_keys.chat_async = _cam
 import _fake_selector as _fs54v5  # noqa: E402
 import _ticket as _tk54v5  # noqa: E402
 _fs54v5.install(_tk54v5.selector_reply)
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

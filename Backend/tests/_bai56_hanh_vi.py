@@ -153,8 +153,6 @@ def main(chon):
     async def _cam(*a, **k):
         raise RuntimeError("bai56: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "bai56"}
 
     async def _rong(**kw):
         return None
@@ -169,7 +167,6 @@ def main(chon):
     import _fake_selector as fs
     fs.install(_ticket_for)  # E158: only the selector call is answered; every other Groq call still raises
     synthesis._groq_chat = _cam
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm

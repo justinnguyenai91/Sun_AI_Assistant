@@ -184,8 +184,6 @@ async def fake_about(*a, **kw):
     return ""
 
 
-async def fake_intent(q):
-    return {"intent": "statistic", "source": "hoat"}
 
 
 async def fake_rewrite(user_input, saved_ctx, locale="vi", **kw):
@@ -273,7 +271,6 @@ def cai_gia():
     groq_keys.chat_async = groq_chat_async
     groq_keys.chat_sync = groq_chat_sync
     TS.ENABLED = True
-    A.intent_parser.parse = fake_intent
     A.context_manager = Ctx()
     llm_router.route_llm = fake_route
     synthesis.generate_analysis = fake_analysis

@@ -234,13 +234,10 @@ def khoi_tao():
     groq_keys.chat_async = LLM.chat
     ts.ENABLED = True
 
-    async def intent(query):
-        return {"intent": "statistic", "source": "mhm-p4p5"}
 
     async def pt(**kw):
         return "nhan xet gia"
 
-    appmod.intent_parser.parse = intent
     appmod.context_manager = Ctx()
     history.record_exchange = _ng
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"

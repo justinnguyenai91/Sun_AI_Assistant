@@ -296,8 +296,6 @@ def _e2e():
     async def f_rw(user_input, saved_ctx, locale, **kw):
         return {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
 
-    async def f_intent(q):
-        return {"intent": "statistic", "entity": "defect", "source": "t3"}
 
     async def f_sel(user_input, ctx, locale):
         # LLM gia: dien from/to tu moc ro trong cau (giong bo chon cong cu that)
@@ -311,7 +309,7 @@ def _e2e():
         return "gia"
 
     fc, rc = FC(), redis_cache.cache
-    keep = (rc.get, rc.set, rc.delete, groq_keys.has_keys, groq_keys.chat_async, ts.ENABLED, appmod.intent_parser.parse,
+    keep = (rc.get, rc.set, rc.delete, groq_keys.has_keys, groq_keys.chat_async, ts.ENABLED,
             appmod.context_manager, history.record_exchange, llm_router.route_llm, synthesis.generate_analysis,
             mes_gateway.request, query_rewriter.rewrite_query, ts.select)
     out = {}
@@ -321,7 +319,6 @@ def _e2e():
         groq_keys.chat_async = f_chat
         ts.ENABLED = True
         ts.select = f_sel
-        appmod.intent_parser.parse = f_intent
         appmod.context_manager = Ctx()
         history.record_exchange = _none
         llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
@@ -359,7 +356,7 @@ def _e2e():
             c, b = ask("lỗi TMS tuần 3", "t3-" + kind)
             out[kind] = (c, b.get("needs_period"), (b.get("intent") or {}).get("intent"), [(u, p) for u, p in mes])
     finally:
-        (rc.get, rc.set, rc.delete, groq_keys.has_keys, groq_keys.chat_async, ts.ENABLED, appmod.intent_parser.parse,
+        (rc.get, rc.set, rc.delete, groq_keys.has_keys, groq_keys.chat_async, ts.ENABLED,
          appmod.context_manager, history.record_exchange, llm_router.route_llm, synthesis.generate_analysis,
          mes_gateway.request, query_rewriter.rewrite_query, ts.select) = keep[:3] + keep[3:]
         rc.get, rc.set, rc.delete = keep[0], keep[1], keep[2]

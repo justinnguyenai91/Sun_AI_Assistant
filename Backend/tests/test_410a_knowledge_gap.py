@@ -165,8 +165,6 @@ def fake_route(messages, *a, **kw):
     return "FAKE CHAT ANSWER"
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "410a"}
 
 
 async def fake_none(*a, **kw):
@@ -187,13 +185,11 @@ RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete,
         "ctx": appmod.context_manager, "record": history.record_exchange,
         "route": llm_router.route_llm, "analysis": synthesis.generate_analysis,
-        "request": mes_gateway.request, "parse": appmod.intent_parser.parse,
-        "finish": meter.finish_request}
+        "request": mes_gateway.request,         "finish": meter.finish_request}
 
 
 def install():
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx

@@ -200,8 +200,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("bai55t: khong Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "bai55t"}
 
 
 async def _none(**kw):
@@ -214,7 +212,6 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

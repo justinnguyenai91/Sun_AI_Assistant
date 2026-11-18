@@ -318,8 +318,6 @@ def _chay_chinh():
                 print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
             raise RuntimeError("b62d: khong duoc goi Groq")
 
-        async def _intent(query):
-            return {"intent": "statistic", "source": "b62d"}
 
         async def _rong(**kw):
             return None
@@ -338,7 +336,6 @@ def _chay_chinh():
             "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống":
                 tk.ticket("dem_serial", metrics=["so_serial"], objects=[{"loai": "may", "nguyen_van": "airleak test 1"}]),
         }.get(q))
-        appmod.intent_parser.parse = _intent
         synthesis.generate_analysis = _pt
         appmod.context_manager = _Ctx()
         history.record_exchange = _rong
