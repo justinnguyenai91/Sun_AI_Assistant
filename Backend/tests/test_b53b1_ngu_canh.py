@@ -44,6 +44,7 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import turn_record as tr_mod  # noqa: E402
 
 fails = 0
 total = 0
@@ -201,6 +202,9 @@ class Ctx:
 
     async def get_context(self, session_id):
         return dict(Ctx.saved)
+
+    async def recent_turns(self, *a, **kw):
+        return []
 
     async def update_context(self, *a, **kw):
         return None
@@ -456,6 +460,27 @@ def phan_d():
     dec = body.get("decision") or {}
     check("D12 ngu canh thieu to + thieu nha may -> filters rong, khong bia (%s)" % dec.get("filters"),
           dec.get("filters") == {})
+    # D15. E530(3) huong (b): phien moi (history [], khong saved_ctx) hoi ve
+    # bang cu -> about_result ha xuong chat, khong filters, ca 3 ngon ngu.
+    for _q15 in ("giảm bao nhiêu?", "by how much did it drop?",
+                 "\uc5bc\ub9c8\ub098 \uc904\uc5c8\uc5b4\uc694?"):
+        code, body = ask(_q15, {"kind": "about_result"})
+        dec = body.get("decision") or {}
+        check("D15 phien moi %r -> chat, khong filters (%s %s)" % (_q15, dec.get("mode"), dec.get("filters")),
+              code == 200 and dec.get("mode") == "chat" and not dec.get("filters"))
+    # U1. Don vi table_on_screen, history rong + saved_ctx.
+    check("U1a [] -> {found False}", tr_mod.table_on_screen([]) == {"found": False})
+    check("U1b [] + saved_ctx -> None", tr_mod.table_on_screen([], dict(sv)) is None)
+    check("U1c [] + {} -> {found False}", tr_mod.table_on_screen([], {}) == {"found": False})
+    check("U1d [] + None -> {found False}", tr_mod.table_on_screen([], None) == {"found": False})
+    # U5/U6. History khong rong: hanh vi cu, saved_ctx khong doi.
+    _today = tr_mod.today_vn()
+    _data = {"question": "x", "answer": {"turn_record": {"question_type": "data", "rows": 5, "day": _today}}}
+    _chat = {"question": "y", "answer": {"turn_record": {"question_type": "chat", "day": _today}}}
+    check("U5 [data] + saved_ctx -> found",
+          (tr_mod.table_on_screen([_data], dict(sv)) or {}).get("found") is True)
+    check("U6 [data, chat] + saved_ctx -> {found False, last_kind chat}",
+          tr_mod.table_on_screen([_data, _chat], dict(sv)) == {"found": False, "last_kind": "chat"})
 
 
 # ============================================================================ E. dot bien

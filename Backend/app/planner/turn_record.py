@@ -195,10 +195,27 @@ def record_of(turn: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
+_APP_ADDED_CTX_KEYS = ("history", "has_last_result_table", "factory_code")
+
+
+def _has_saved_ctx(saved_ctx: Any) -> bool:
+    """E530(3): True when saved_ctx carries state beyond the keys the app
+    adds itself when it builds the selector context (history window,
+    has_last_result_table fact, session factory). A fresh session has
+    only those keys; a session with a stored period, entity, group-by or
+    similar has more. State only, no question text is read, no regex."""
+    if not isinstance(saved_ctx, dict):
+        return False
+    return any(k not in _APP_ADDED_CTX_KEYS for k in saved_ctx)
+
+
+def table_on_screen(history: Any, saved_ctx: Any = None) -> Optional[Dict[str, Any]]:
     """1B-G1 (E5.6): the table on screen, from the history window.
 
-    A non-list history is uncertain, never a block: None. Walking back
+    A non-list history is uncertain, never a block: None. An empty
+    history is uncertain too when a saved context exists (the window may
+    have been lost to a DB error), never a block: None; with no saved
+    context it is a fresh session: {"found": False}. Walking back
     from the last turn, only about_result turns are skipped (in
     production they carry rows=0 over the table they comment on); the
     walk stops at the nearest data turn, or at the nearest other turn
@@ -211,6 +228,8 @@ def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
     question text is read."""
     if not isinstance(history, list):
         return None
+    if not history:
+        return None if _has_saved_ctx(saved_ctx) else {"found": False}
     for idx in range(len(history) - 1, -1, -1):
         rec = record_of(history[idx])
         if not isinstance(rec, dict):

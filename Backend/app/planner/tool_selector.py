@@ -4312,7 +4312,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _spec0 = _spec_phep_tinh(obj.get("phep_tinh")) if isinstance(obj, dict) else None
         if _spec0 is not None:
             from .turn_record import has_table as _ht0, table_on_screen as _tos0
-            _info0 = _tos0(ctx.get("history"))
+            _info0 = _tos0(ctx.get("history"), saved_ctx=ctx)
             if _info0 is not None and not _ht0(_info0):
                 return {"kind": "clarify", "missing": ["table"]}
     plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx,
@@ -4326,7 +4326,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     # never blocks: the old behaviour is kept.
     if plan.get("kind") == "about_result":
         from .turn_record import has_table as _ht_g2, table_on_screen as _tos_g2
-        _info_g2 = _tos_g2(ctx.get("history"))
+        _info_g2 = _tos_g2(ctx.get("history"), saved_ctx=ctx)
         _frame_g2 = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
         # A turn that itself asks for a display form (frame hien_thi.bieu_do)
         # is not a comment on a stale table: the app chart gate reads that
@@ -4364,7 +4364,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         from .domain_registry import is_reply_in_language
         from .turn_record import has_table as _ht_rl, table_on_screen as _tos_rl
         if is_reply_in_language(user_input):
-            _info_rl = _tos_rl(ctx.get("history"))
+            _info_rl = _tos_rl(ctx.get("history"), saved_ctx=ctx)
             if _info_rl is not None and _ht_rl(_info_rl):
                 logger.info("[Schema] reply in another language with a table on screen -> about_result")
                 plan = {"kind": "about_result"}
