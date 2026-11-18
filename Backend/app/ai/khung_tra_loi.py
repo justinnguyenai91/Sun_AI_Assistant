@@ -673,6 +673,10 @@ _CAU: Dict[str, tuple] = {
     "dm_no_lines": _cau_chung("dm_no_lines"),
     "dm_warehouse_unavailable": _cau_chung("dm_warehouse_unavailable"),
     "dm_missing_factory": _cau_chung("dm_missing_factory"),
+    # E312: frameless danh_muc plan naming no ticket object asks back (one code).
+    "dm_missing_object": ("B\u1ea1n cho m\u00ecnh bi\u1ebft t\u00ean tr\u1ea1m, line hay m\u00e1y c\u1ea7n h\u1ecfi nh\u00e9.",
+                          "Please tell me the name of the station, line or machine you want to ask about.",
+                          "\uc54c\uc544\ubcf4\uace0 \uc2f6\uc740 \uc2a4\ud14c\uc774\uc158, \ub77c\uc778 \ub610\ub294 \uc124\ube44\uc758 \uc774\ub984\uc744 \uc54c\ub824 \uc8fc\uc138\uc694."),
     "dm_station_noline": _cau_chung("dm_station_noline"),
     "dm_machine_nostation": _cau_chung("dm_machine_nostation"),
     "dm_process_empty": _cau_chung("dm_process_empty"),
