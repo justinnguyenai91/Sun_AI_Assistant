@@ -1,0 +1,19 @@
+KHOAN-E624-NGAY-GIO-A (M4) — sau vong do NGAY-GIO-DO cua ban (DAT): lam phuong an A thanh UNG VIEN (khong prod, khong AP; GS quyet NG — S2 da gui CAN GS kem so cua ban). KHONG sua prompt_spec (vi du = DUYET E41, de sau). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien) = goc vong do cua ban (V2 + M4-TICHHOP). Vong do KHONG xuat patch (outbox chi XONG.txt) -> test_e624_ngay_gio_do.py KHONG co tren goc: viet lai file nay (3 ca vi/en/ko) trong vong nay.
+LUAT (E312): chi doc PHIEU/khung, KHONG doc cau, KHONG regex moi. Truong vang -> hanh vi Y HET hien nay.
+VIEC (theo do cua ban, ~15 dong):
+1. ontology.yaml khung.thoi_gian_kieu.trong_ngay (~1694-1698): cho phep them ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van (tuy chon). KHONG them vi du (vi du vao prompt = E41).
+2. ticket_adapter._legacy_thoi_gian (~463-535): kieu trong_ngay co ngay_nguyen_van (+thang/nam) -> ngay = {kieu: ngay_ten, ...} dung dang hieu_cau da nhan (:1447-1457); vang -> nhu cu (vi_tri). Cac truong nay voi trong_ngay KHONG con la stray (_STRUCTURE_CONSUMED_VALUE_FIELDS hoac owned) — stray cua cac kieu khac giu nguyen V2.
+3. KHONG sua hieu_cau.py, kieu_thoi_gian.py (do cua ban: 0 dong). Neu thuc te can -> DUNG, CAN-S2.
+4. Do sau sua: json schema gui LLM truoc | sau (ky tu) va van tay sha256(build_system_prompt())[:12] truoc | sau — doi = ghi ro (goi DUYET).
+TEST:
+- test_e624_ngay_gio_do.py (viet lai): 3 ca vi/en/ko, ky vong moi = moc 2026-11-12 09:00-10:00 (ghi trong XONG: tren goc cung 3 ca ra khong_ro/HoiLai(kieu_la)).
+- Them: trong_ngay khong ngay -> y het goc (hom nay); trong_ngay + ngay khong thang -> ghi hanh vi; ngay tuong lai -> guard nhu hien nay; kieu khac (ky_lich, khoang) co ngay_nguyen_van -> V2 y het (khong_ro neu co trong cau).
+- 208 phieu that (S2 se chay lai) — ban chi test tay.
+DOT BIEN: bo nhanh ngay o adapter -> 3 ca do; xoa 3 truong khoi ontology trong_ngay -> ca do.
+DOI CHUNG giong goc: test_e619_adapter_value_fields 0/69, test_ticket_adapter, test_khoan_nhom5*, test_chap_nhan*, test_k6_c1*, test_ko_buoi*, test_thoi_gian_chung*, test_hieu_cau_thoi_gian (do san giu so), test_ticket_schema, test_pr_prompt_build, test_e138c0.
+FILE SO HUU: Backend/app/config/ontology.yaml (chi trong_ngay), Backend/app/planner/ticket_adapter.py (chi _legacy_thoi_gian + tap stray), tests/test_e624_ngay_gio_do.py, test ghim (chi E300). KHONG cham hieu_cau.py (M1 dang sua), tool_selector.py, app.py, prompt_spec.yaml.
+XONG.txt <= 1500: diff tom tat; bang ca truoc|sau; schema/van tay; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
