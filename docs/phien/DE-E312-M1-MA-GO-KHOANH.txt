@@ -1,0 +1,11 @@
+KHOAN-E312-M1-MA-GO-KHOANH (M1) — KHOANH, CHI DOC, KHONG sua, KHONG patch. 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M1-TICHHOP + GO-FB-PLANNER + TEN-GOI-SUA).
+CAN TRA LOI (file:dong):
+(1) planner.py _gop_ma_go_thang (B07f): doc cau qua extract_multi_codes de gop ma go thang. Ma nao nguoi dung go — phieu LLM da mang chua (khung.doi_tuong[*].nguyen_van / pham_vi / args ma — git grep prompt_spec.yaml, ontology.yaml)? Duong nay song tren chat khong (app.py dua _ma_go tu dau — chi doc)? Test ghim (ten + so ca).
+(2) planner.py :1471/:1486 _co_trong_cau(cau): giu/thay _ten_goi ca nhan theo cau. Truong phieu nao thay duoc? Neu chua co -> mo ta truong can them (cho DUYET PROMPT).
+(3) app.py:5881 tim_ten_goi(user_input) quet tu dien tren ca cau (S2 tra): neu thay bang khung.doi_tuong/pham_vi nguyen_van thi ca nao that bi mat (tim trong Backend/tests/fixtures/hoi_quy_chat_that.yaml 3 vi du co ten goi, ghi phieu LLM co/khong mang ten do)? CHI DOC, app.py la M3.
+(4) Xep loai X/P/G + de xuat vong SUA (FILE SO HUU; app.py/tool_selector.py = M3).
+XONG.txt <= 2000 ky tu, chi bang + file:dong.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
