@@ -4702,7 +4702,12 @@ def to_semantic_plan(plan: dict, user_input: str, ctx: dict = None) -> Dict[str,
             # frame shadows the setting and the executed plan loses it.
             _kh = dict(_kh, hien_thi=_ht2)
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
-    if _cs:
+    # E312-XOA (GS E589(b)): a present frame that asked for no metric is a
+    # verdict too, so the empty list still rides on the plan; DecisionEngine
+    # must not invent a metric (the removed defect_percent default) for a
+    # ticket that never asked for one. No frame at all (the non-ticket
+    # path) keeps the old shape: no _frame_metrics key.
+    if _cs or _kh:
         params["_frame_metrics"] = _cs
     # 1B-G6b: the frame scope and name/code display ride next to _frame_metrics.
     params.update(frame_scope_params(_kh, plan.get("tool") or plan.get("entity")))
