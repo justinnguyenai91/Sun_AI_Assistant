@@ -107,8 +107,9 @@ try:
     t = ts.tool_by_name("san_luong")
     plan = {"kind": "data", "tool": "san_luong", "entity": t["entity"], "args": {}}
     ra = ts.reconcile_with_text(plan, CAU, {})["args"]
-    cu = time_expressions.find(CAU)
-    check("bat khong tang 2: duong cu (time_expressions)", (ra.get("from"), ra.get("to")) == (cu["from"], cu["to"]), (ra, cu))
+    # RETIRED E300 (GS E618b): "bat khong tang 2: duong cu (time_expressions)"
+    # pinned the text-reading fallback that E312 removed; the period now
+    # comes from the ticket frame only, so there is no text path to match.
 finally:
     if _mod_goc is None:
         sys.modules.pop("app.planner.kieu_thoi_gian", None)
