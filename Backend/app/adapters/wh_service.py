@@ -30,7 +30,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 from typing import Any, Dict, List, Optional
 
 from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
@@ -500,7 +499,6 @@ class WhService:
         mes_code = api_code(factory)
         fpk = fdef.get("factoryPks") or f"{mes_code}-6"
         common = {"factoryCode": mes_code, "factoryPks": fpk, "from": date_from, "to": date_to}
-        raw = str(plan.get("raw_query") or "").lower()
         # 1B-G6b: frame scope carried in filters by the planner (DecisionEngine
         # keeps semantic params as filters); a direct plan may carry it at top
         # level or under params. When present it replaces the wording regex.
@@ -539,14 +537,11 @@ class WhService:
         elif view == "inspection":
             raw_ins = await self._fetch(factory, "/inspection/search", common)
             rows = self._norm_inspection(raw_ins)
-            # Frame scope wins; the wording regex below is only the fallback
-            # when the frame carries no loai_kiem_tra key (frame mode off).
+            # E312: the inspection type comes from _scope.loai_kiem_tra only;
+            # a missing scope means the full behaviour (no filter), never a
+            # guess from the question wording.
             if _scope.get("loai_kiem_tra") is not None:
                 rows = [r for r in rows if r["qc_type"] == _scope["loai_kiem_tra"]]
-            else:
-                m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
-                if m:
-                    rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
             rows, _local_fields = _apply_local_filters(rows, filters, view)
             dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_inspection(rows, dims)

@@ -7,8 +7,9 @@ raises ktl.CauLoi (wh_hoi_loai, caught by app.py) before any MES fetch --
 the question wording is never used to guess the type. A present scope type
 filters on that field even when raw_query says the opposite, and the same
 plan with raw_query None or with wording gives the same result (E312
-raw_query invariance). The inspection view is out of scope and keeps its
-previous behaviour.
+raw_query invariance). The inspection view follows the same rule since
+KHOAN-E312-SUPPLY-INOUT-SUA-V1: _scope.loai_kiem_tra filters, a missing
+scope means the full behaviour (no filter), never a wording guess.
 
 Zero Groq / MES / DB: the service runs against a fake _fetch, the expected
 API codes are read from ontology.yaml, never hardcoded here. Sample rows
@@ -170,11 +171,18 @@ check("gi raw None vs wording: same ask-back",
       and err_none.cau("vi") == err_word.cau("vi") and err_none.ly_do == err_word.ly_do,
       (err_none, err_word))
 
-# Out of scope: the inspection view keeps its previous behaviour.
+# Inspection follows the same scope-only rule: scope filters even when the
+# wording says the opposite; a missing scope returns every type (the fake
+# inspection feed holds one IQC, one PQC and one OQC row); None vs wording
+# gives the same full result.
 rows = wh_run("inspection", ["qc_type"], "kiem tra", {"loai_kiem_tra": OQC})
 check("inspection scope OQC unchanged", {r["qc_type"] for r in rows} == {OQC}, rows)
+rows = wh_run("inspection", ["qc_type"], "ket qua IQC", {"loai_kiem_tra": "PQC"})
+check("inspection scope PQC beats contradicting wording", {r["qc_type"] for r in rows} == {"PQC"}, rows)
 rows = wh_run("inspection", ["qc_type"], "ket qua IQC")
-check("inspection no scope still reads wording", {r["qc_type"] for r in rows} == {"IQC"}, rows)
+check("inspection no scope returns all types", {r["qc_type"] for r in rows} == {"IQC", "PQC", "OQC"}, rows)
+rows_none = wh_run("inspection", ["qc_type"], None)
+check("inspection raw None vs wording: same full result", {r["qc_type"] for r in rows_none} == {"IQC", "PQC", "OQC"} and rows_none == rows, (rows_none, rows))
 
 print("DAT — 0 loi / %d ca" % total if not fails else "CO LOI — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
