@@ -100,9 +100,10 @@ def _resolver_gb(text, saved):
                                       "intent": {}, "_saved_context": saved})
     return (res.get("params") or {}).get("group_by")
 
-check("k_legacy_follow_model", _resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["model"]}) == ["model"],
-      str(_resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["model"]})))
-check("k_legacy_follow_symptom_filtered", _resolver_gb("thang truoc thi sao", {"last_entity": "production", "last_group_by": ["symptom"]}) == ["line"])
+# K7 retire: k_legacy_follow_model + k_legacy_follow_symptom_filtered removed -
+# legacy SemanticResolver path: "thang truoc" parses to ["month"] (explicit), so it
+# never inherits last_group_by (G3 188f9570). Replacement coverage in this file:
+# tool_follow_up_inherits, b_follow_model, f_follow_month. k_legacy_no_context kept.
 _res = SemanticResolver().resolve({"user_input": "san luong", "original_input": "san luong", "context": {},
                                    "intent": {"raw_query": "san luong", "entity": "production"}})
 check("k_legacy_no_context", (_res.get("params") or {}).get("group_by") == ["line"], str(_res.get("params")))
