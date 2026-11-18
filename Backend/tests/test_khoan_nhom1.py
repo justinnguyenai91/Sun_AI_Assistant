@@ -191,33 +191,37 @@ async def _loader(factory):
     return _INDEX
 
 
-def _dm(text, factory="TMS", args=None):
-    return run(dms.chay({"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi"},
+# E312/E300: the plan carries khung.doi_tuong in the real ticket form
+# ([{"loai": ..., "nguyen_van": ...}]); the question text stays in the
+# plan but the service never reads it. objs=None means an empty frame.
+def _dm(text, factory="TMS", args=None, objs=None):
+    return run(dms.chay({"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi",
+                         "khung": {"doi_tuong": objs or []}},
                         index_loader=_loader))
 
 
-def _dm_raises(text, factory="TMS"):
+def _dm_raises(text, factory="TMS", objs=None):
     try:
-        _dm(text, factory)
+        _dm(text, factory, objs=objs)
     except dms.DmClarify as e:
         return e
     return None
 
 
-_r = _dm("tram Dong Goi thuoc line nao")
+_r = _dm("tram Dong Goi thuoc line nao", objs=[{"loai": "tram", "nguyen_van": "Dong Goi"}])
 check("DM same-name stations grouped by their lines",
       all(x in _r["chat_text"] for x in ("SA1", "LA01", "SB1", "LB01")) and len(_r["rows"]) == 2, _r["chat_text"])
-_r = _dm("tram Kiem Tra thuoc line nao")
+_r = _dm("tram Kiem Tra thuoc line nao", objs=[{"loai": "tram", "nguyen_van": "Kiem Tra"}])
 check("DM single station -> its line", "SA2" in _r["chat_text"] and "LA01" in _r["chat_text"] and len(_r["rows"]) == 1, _r["chat_text"])
-_r = _dm("line LA01 co nhung tram nao")
+_r = _dm("line LA01 co nhung tram nao", objs=[{"loai": "line", "nguyen_van": "LA01"}])
 check("DM line -> its stations", {x["code"] for x in _r["rows"]} == {"SA1", "SA2"}, _r["rows"])
-_r = _dm("may May Han Mot dat o tram nao")
+_r = _dm("may May Han Mot dat o tram nao", objs=[{"loai": "may", "nguyen_van": "May Han Mot"}])
 check("DM machine -> its station and line", "SA1" in _r["chat_text"] and "LA01" in _r["chat_text"], _r["chat_text"])
 _r = _dm("nhà máy có mấy line")
-check("DM no node -> factory lines", {x["code"] for x in _r["rows"]} == {"LA01", "LB01"}, _r["rows"])
-_e = _dm_raises("tram Tram Khong Co thuoc line nao")
+check("DM no node -> factory lines", {x["code"] for x in _r["rows"] if x.get("kind") == "line"} == {"LA01", "LB01"}, _r["rows"])
+_e = _dm_raises("tram Tram Khong Co thuoc line nao", objs=[{"loai": "tram", "nguyen_van": "Tram Khong Co"}])
 check("DM unknown named station -> clarify not_found", _e is not None and _e.reason == "node_not_found", _e)
-_e = _dm_raises("tram Dong Goi thuoc line nao", factory="")
+_e = _dm_raises("tram Dong Goi thuoc line nao", factory="", objs=[{"loai": "tram", "nguyen_van": "Dong Goi"}])
 check("DM no factory -> clarify missing_factory", _e is not None and _e.reason == "missing_factory", _e)
 
 # ---------------------------------------------------------------- 1d: guard in reconcile_with_text
