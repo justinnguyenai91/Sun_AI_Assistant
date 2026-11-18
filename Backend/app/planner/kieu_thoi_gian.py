@@ -1132,10 +1132,11 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
     guessing AM/PM. A dropped morning word that leaves the value unchanged
     ('7h sang' is still 07:00, a Korean morning prefix before 9 is still
     09:00) keeps the bare reading, as does a word already in the span.
-    Unaccented 'toi' is also a range separator (config dau_khoang_gio), so
-    it counts only when it cannot be the separator: when the text after it
-    is a now-word, a second hour, or nothing with no separator before the
-    hour, it is read as the separator and skipped."""
+    A day-part word that is also a range-separator head (config
+    dau_khoang_gio, matched the same way _cac_khop matches) counts only
+    when it cannot be the separator: when the text after it is a now-word,
+    a second hour, or nothing with no separator before the hour, it is
+    read as the separator and skipped."""
     cfg = _cau_hinh_gio()
     words: List[str] = []
     for grp in (cfg.get("truoc") or {}, cfg.get("hau") or {}, cfg.get("hau_buoi") or {}):
@@ -1155,16 +1156,16 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
         after = s >= end and not t[end:s].strip()
         if not before and not after:
             continue
-        if w == "toi":
+        seps = cfg.get("dau_khoang_gio") or []
+        if any(hw == w and hs == 0 and he == len(w) for hw, hs, he in _cac_khop(w, seps)):
             rest = t[e:].strip()
             now_words = [str(x).strip().lower() for x in ((cfg.get("tu_bay_gio") or []) + (cfg.get("tu_hom_nay") or [])) if str(x).strip()]
             if not rest:
-                seps = cfg.get("dau_khoang_gio") or []
                 if not _cac_khop(t[:pos], seps):
                     continue
             elif rest[0].isdigit():
                 continue
-            elif any(rest == nw or rest.startswith(nw + " ") or ("toi " + rest) == nw or ("toi " + rest).startswith(nw + " ") for nw in now_words):
+            elif any(rest == nw or rest.startswith(nw + " ") or (w + " " + rest) == nw or (w + " " + rest).startswith(nw + " ") for nw in now_words):
                 continue
         cand = (w + " " + core) if before else (core + " " + w)
         val = _parse_gio(cand)
@@ -1241,8 +1242,8 @@ def _gio_khung(span: Any, cum: Any) -> Optional[str]:
     reading the hour without its word. The word is never re-read to infer
     AM/PM here: a readable word in the span itself keeps the span's
     reading, a dropped morning word that leaves the value unchanged keeps
-    the bare-hour reading, and unaccented 'toi' in separator position
-    ('tu 8h toi bay gio') keeps the bare-hour reading."""
+    the bare-hour reading, and a day-part word that is also a
+    range-separator head in separator position keeps the bare-hour reading."""
     gio = _parse_gio(span)
     s, t = _van_ban(span), _van_ban(cum)
     if gio is None or not s or not t:
