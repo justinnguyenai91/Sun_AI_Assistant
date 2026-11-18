@@ -299,7 +299,7 @@ def phan_e():
     check("E10 'T7 tuần này' khong thanh thang 7 (%s)" % r, not r or r["key"] != "month")
     r = te.find("T2 rồi", hn)
     check("E11 'T2 rồi' khong thanh thang 2 (%s)" % r, not r or r["key"] != "month")
-    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
+    # K7 retire: E12 removed - _chi_co_moc_thoi_gian removed 1B.5 part 3. Replacement: _cho_ky_key F1-F5 kept; ky()/chi_ra_top kept.
     import time as _time
     t0 = _time.process_time()
     for s in ("T" * 2000, "T7 " * 700, "t1/" * 700, "T7 và " * 400 + "x", "line nào " * 300):
@@ -324,6 +324,8 @@ class FakeCache:
 
 
 def phan_f():
+    # K7 retire: F6/F7 removed - _cho_ky_luu/_cho_ky_ghep removed 1B.5 part 3.
+    # F1-F5 stay: they pin _cho_ky_key, which is still live.
     k = appmod._cho_ky_key
     check("F1 co user_id", k("s1", "a@x.vn") == "cho_ky:a%40x.vn:s1")
     check("F2 thieu user_id -> khoa cu", k("s1") == "cho_ky:s1" and k("s1", None) == "cho_ky:s1"
@@ -332,7 +334,6 @@ def phan_f():
           and k("s1", "u" * 300) == "cho_ky:s1")
     check("F4 session la -> None ke ca co user", k("a\nb", "u") is None and k("", "u") is None)
     check("F5 user_id so", k("s1", 42) == "cho_ky:42:s1")
-    # HAM-CHET V3A (GS E516): _cho_ky_luu / _cho_ky_ghep removed, no production caller; direct checks F6/F7 removed with them.
 
 
 # ============================================================================ G. qua /analyze
@@ -533,7 +534,7 @@ def phan_h():
     for s in ("sản lượng T2", "T7", "T6 hôm qua", "T7 qua", "san luong t5", "T4."):
         r = ky(s)
         check("H1 %r khong thanh thang (%s)" % (s, r), not r or r[0] != "month")
-    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
+    # K7 retire: H2 removed - _chi_co_moc_thoi_gian removed 1B.5 part 3 (khoanh listed only E12/F6/F7; H2 calls the same removed function).
     # Van la thang: T1, T8..T12, co so 0, kem nam, trong cap thang
     check("H3 'T1' -> 01/2026", ky("sản lượng T1") == ("month", "2026-01-01", "2026-01-31"))
     check("H3 'T9' -> 09/2026", ky("T9") == ("month", "2026-09-01", "2026-09-30"))
@@ -544,7 +545,7 @@ def phan_h():
     for s in ("T7-T8", "T7 và T8", "T7 T8", "sản lượng T7  T8 theo line"):
         r = ky(s)
         check("H5 cap thang %r lay ca hai (%s)" % (s, r), r is not None and r[1:] == ("2026-07-01", "2026-08-31"))
-    # HAM-CHET V3A (GS E516): _chi_co_moc_thoi_gian removed, no production caller; direct check removed with it.
+    # K7 retire: H5 ghep removed - same removed function as H2.
     # Vong 2: cap ma ca hai dau T2..T7, khong nam = co the la thu -> hoi lai (None)
     for s in ("T3 đến T5", "T2-T6", "từ T2 đến T6", "T2 và T3", "T6 T7", "T2,T3", "T9-T7", "sản lượng T8 T3"):
         r = ky(s)
