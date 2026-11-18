@@ -1449,24 +1449,15 @@ class OeeService:
         dims = ["process" if d == "processType" else d for d in dims]
         # Machine vs line view: only ticket fields decide (E554, see
         # _loss_scope_from_plan). The question text is never read here.
-        # No field names either kind -> ask back instead of defaulting
-        # to line loss: the two kinds must never be summed. Ask-back
-        # uses the existing generic ambiguity sentence plus an empty
-        # result, the same shape as the station clarify above: no
-        # catalogue code exists for the loss-kind question, and app.py
-        # has no handler for an OEE CauLoi subclass, so raising one
-        # would surface as an error. The dedicated code is proposed
-        # in CAN-S2 (oee_hoi_loai_loss) for S2 to approve.
+        # No field names either kind -> ask back with the dedicated
+        # catalogue code (GS E561): app.py answers a ktl.CauLoi with
+        # the fixed sentence instead of going through the LLM. The
+        # two kinds must never be summed, so there is no silent
+        # empty result on this path.
         if view in ("loss_line", "loss_machine"):
             resolved = _loss_scope_from_plan(plan, dims, _scope)
             if resolved is None:
-                data_notes.ghi_cau(
-                    "ask_back_nhap_nhang",
-                    cum=lambda lg: ktl.cau("ask_back_thieu_loai_so_lieu", lg),
-                    lua_chon=lambda lg: ktl.cau("ask_back_hoac", lg).join(
-                        [ktl.cau("oee_dung_may", lg), ktl.cau("oee_dung_line", lg)]),
-                    dau=True)
-                return []
+                raise ktl.CauLoi.tu_ma("oee_hoi_loai_loss", "missing_loss_kind")
             view = "loss_machine" if resolved == "machine" else "loss_line"
             if view == "loss_line" and "line" not in dims and "process" not in dims:
                 dims = ["line"] + dims

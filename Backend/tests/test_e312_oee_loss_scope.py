@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """E312 — OEE loss kind is decided by ticket fields only, never by the
 question text (E554, GS E554). Production loss and machine loss are
-mutually exclusive, so a ticket that names neither kind is asked back
-instead of defaulting to line loss.
+mutually exclusive, so a ticket that names neither kind raises
+CauLoi.tu_ma("oee_hoi_loai_loss") (GS E561) instead of defaulting
+to line loss or returning an empty result silently.
 
 Real case 3e1901897bae45b2 ("the con dung may tuan nay?", group_by
 line/symptom/equipment) is recorded for S2 to measure in kho_ab, not
@@ -24,6 +25,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.adapters import data_notes, station_scope  # noqa: E402
 from app.adapters.oee_service import OeeService  # noqa: E402
+from app.ai import khung_tra_loi as ktl  # noqa: E402
 
 fails = 0
 total = 0
@@ -168,14 +170,19 @@ try:
     check("both kinds: machine wins", isinstance(rows, list) and len(rows) == 1
           and rows[0].get("equipment") == "EQ1", rows)
 
-    # (9) Neither kind -> ask back: no rows, no data load, and the
-    # ask-back note names both kinds.
+    # (9) Neither kind -> ask back: a CauLoi carrying the dedicated
+    # catalogue code, no rows, no data load.
     for raw in ("dừng máy", "dừng line", ""):
-        rows, notes, calls = _run(_plan(group_by=["month"], raw=raw))
-        check("absent %r: no rows" % raw, rows == [], rows)
+        rows, _notes, calls = _run(_plan(group_by=["month"], raw=raw))
+        check("absent %r: CauLoi" % raw, isinstance(rows, ktl.CauLoi), rows)
+        check("absent %r: catalogue code sentences" % raw,
+              isinstance(rows, ktl.CauLoi)
+              and rows.vi == ktl.cau("oee_hoi_loai_loss", "vi")
+              and rows.en == ktl.cau("oee_hoi_loai_loss", "en")
+              and rows.ko == ktl.cau("oee_hoi_loai_loss", "ko"), rows)
+        check("absent %r: sentences non-empty" % raw,
+              isinstance(rows, ktl.CauLoi) and bool(rows.vi and rows.en and rows.ko), rows)
         check("absent %r: no load" % raw, calls == {"dw": [], "load": 0}, calls)
-        check("absent %r: ask-back note" % raw,
-              any("dừng máy" in vi and "dừng line" in vi for vi, _en in notes), notes)
 
     # (10) INVARIANT: the same ticket gives the same result whatever the
     # question text says. Restoring the regex breaks this.
@@ -190,7 +197,11 @@ try:
     absent_rows = [_run(_plan(group_by=["month"], raw=raw))[0]
                    for raw in ("dừng máy", "dừng line", "")]
     check("invariant absent: raw_query changes nothing",
-          absent_rows == [[], [], []], absent_rows)
+          all(isinstance(r, ktl.CauLoi) for r in absent_rows)
+          and absent_rows[0].vi == absent_rows[1].vi == absent_rows[2].vi
+          and absent_rows[0].en == absent_rows[1].en == absent_rows[2].en
+          and absent_rows[0].ko == absent_rows[1].ko == absent_rows[2].ko,
+          absent_rows)
 finally:
     station_scope.resolve_for_plan = _real_resolve
 
