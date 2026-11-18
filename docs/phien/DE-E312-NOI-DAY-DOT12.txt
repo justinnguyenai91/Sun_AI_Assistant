@@ -1,0 +1,12 @@
+KHOAN-E312-NOI-DAY-DOT12 (M3) — GS E603: noi day phan code dot 12 vao duong song. 0$. Khong DO/LLM/MES that. Truong VANG = hanh vi Y HET nay (test bat bien).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= APP-S3 + APP-S3-E300 (dang cham) + module planner/follow_up_dims.py vong KE-THUA-CHIEU: merge_follow_up_dims, read_dims_mode).
+VIEC:
+1. tool_selector.py (cho ket hop chieu ~ :2961-2980, ngay truoc 'gb = _req_gb or default_dimensions(...)'): khi follow_up va read_dims_mode(_khung) == 'add' -> gb = merge_follow_up_dims(_req_gb, last_gb, allowed, 'add'); moi truong hop khac giu nguyen dong hien co. Khong doc cau.
+2. ontology.yaml: them chi so loss_count (mo ta 1 cau tieng Anh, nguon cot loss_count cua dung_may / entity loss_time) vao bang metrics de kiem_khung khong phai giu rieng (CAN-S2 cua CHI-RA-TOP-SONG). Kiem test_b16_prompt B4 (truong co mo_ta) va do dai prompt: neu mo ta di vao prompt -> ghi so ky tu truoc/sau, KHONG vuot 24100 tren goc; prompt doi = ung vien, ghi ro.
+3. app.py:~5283 (cho goi scan_count): CHUA lam vong nay (can patch NODE-TEXT cua M2 AP truoc) — chi ghi dong hien tai + 1-2 dong can them trong XONG.
+TEST test_e312_noi_day_dot12.py (khung that qua kiem_khung, khac khuon vi/en/ko): add -> [line, symptom]; replace / vang -> nhu goc; khong follow_up + add -> nhu goc. BAT BIEN: chay lai test_1b_ask_back_unclear, test_b65_2_luot2, test_e312_app_s3, test_b53e1_chi_so_nhat, test_b16_prompt, test_pr_prompt_build, test_pr_tool_contracts, test_e138c0_loi_line: giong het goc (tru van tay neu muc 2 doi prompt -> E300 commit rieng).
+DOT BIEN: bo nhanh add -> ca add do; goi merge ca khi khong follow_up -> ca doi chung do.
+FILE SO HUU: tool_selector.py (chi doan tren), ontology.yaml (chi loss_count), tests/test_e312_noi_day_dot12.py, test_pr_prompt_build.py (chi van tay). XONG.txt <= 1800.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
