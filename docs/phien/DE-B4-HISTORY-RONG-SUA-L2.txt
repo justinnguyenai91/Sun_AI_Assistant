@@ -1,0 +1,17 @@
+KHOAN-B4-HISTORY-RONG-SUA (M4) — luot 2 (GS E530(3) / E371 chon huong (b)). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls' roi read_files de-bai.md.
+GOC: <S2 dien luc giao> (= muse/M4-TICHHOP + luot 1 cua ban (f3ce4df) da ap san + de nay). Chi nop phan luot 2.
+S2 CHAM LUOT 1: b53b1 sach, dot bien dung; NHUNG luat moi '[] -> None' lam doi 7 ky vong da duyet ngoai so huu: test_g2_kind_by_context.py :107 T_empty_history, :157 S_about_empty_history_chat, :388 C_no_display_still_chat, :391 C_no_frame_display_still_chat (+1 ca g2 khac cung lop); test_1b_ask_back_unclear.py :142 B_chat_calc_empty_history, :163 C_empty_history. (g2 goc 0/171 -> 5/171; 1b goc 0/113 -> 2/113.)
+GS QUYET (E530(3)): huong (b):
+ - history [] VA KHONG co saved_ctx -> {found False} nhu truoc (GIU 7 ky vong da duyet; KHONG E300, KHONG sua 2 file test tren).
+ - history [] VA CO saved_ctx (luot truoc co trang thai nhung lich su doc ve rong = DB loi) -> None (khong tu bao 'khong co gi').
+ - saved_ctx la TRANG THAI da luu, khong doc cau tho -> hop E312. Khong regex, khong doc cau.
+SUA: doi nhanh [] trong patch luot 1 theo hai ca tren. Phan khac cua luot 1 giu.
+TEST: them ca cho nhanh DB loi (vi/en/ko, ko viet \u): [] + saved_ctx co -> None; [] + khong saved_ctx -> {found False}; history khong rong -> hanh vi cu.
+GUARD (goc vs patch, chay le): test_g2_kind_by_context (0/171 nhu goc), test_1b_ask_back_unclear (0/113 nhu goc), test_b53b1_ngu_canh, cac bo ban da dung o luot 1, test_pr_prompt_build (van tay khong doi).
+DOT BIEN: (a) bo kiem saved_ctx (luon None) -> g2/1b HONG lai; (b) luon {found False} -> ca DB loi moi HONG.
+FILE SO HUU (ca file, E475): Backend/app/planner/turn_record.py, Backend/tests/test_b53b1_ngu_canh.py (nhu luot 1). KHONG cham test_g2_kind_by_context.py, test_1b_ask_back_unclear.py, app.py/tool_selector.py/dinh_tuyen.py (E524). Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 4000 ky tu: file:dong truoc/sau; test moi; guard (so goc/patch); dot bien; CAN-S2. Nop 1 patch tren goc (chi luot 2).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
