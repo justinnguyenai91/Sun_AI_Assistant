@@ -1418,10 +1418,12 @@ class Planner:
             self._merge_ten_goi(plan, request)
             logger.info("[Schema] dung ke hoach tu schema: %s %s", plan["entity"], sorted(plan["params"]))
             return plan
-        result = self.semantic_resolver.resolve(request)
-        self._merge_ten_goi(result, request)
-        logger.debug("Planner.semantic.done", extra={"semantic_plan": self._redact_for_log(result)})
-        return result
+        # GO-FB-PLANNER (E564/E565): no schema ticket, no regex fallback.
+        # The request is not understood: ask back with the existing
+        # catalog entry instead of answering from a guessed plan.
+        from app.ai.khung_tra_loi import CauLoi
+
+        raise CauLoi.tu_ma("llm_unclear", "no_tool_plan")
 
     @staticmethod
     def _merge_ten_goi(plan: Dict[str, Any], request: Dict[str, Any]) -> None:

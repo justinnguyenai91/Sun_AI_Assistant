@@ -152,6 +152,8 @@ UNIT = [
      ["tests/test_b10g_nha_may.py"], ""),
     ("B07f: gõ thẳng ≥2 mã cùng loại (line/máy/công đoạn) → bỏ lọc khoá đó + ghi chú đủ mã, không giấu mã sau",
      ["tests/test_b07f_nhieu_ma.py"], ""),
+    ("GO-FB-PLANNER (E564/E565): request without _tool_plan asks back (llm_unclear) instead of the regex fallback; _tool_plan tickets keep the identical plan",
+     ["tests/test_go_fb_planner.py"], ""),
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
