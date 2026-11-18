@@ -295,10 +295,26 @@ SQL_OEE_RANGE = (
 )
 OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty")
 
+# Day coverage (GS E537): build-time cutoff comment on the per-factory fact_scan_all_process
+# table (same CASE pattern as SQL_SCAN_ALL_SERIALS; no FROM is needed to read a comment).
+SQL_DAY_CUTOFF = ("SELECT " + _SCAN_ALL_CUTOFF_CASE + " AS cutoff")
+# MAX(day) fallback, one fixed query per fact table (same row filter as the reader of that table).
+SQL_MAX_DEFECT_DAY = (
+    "SELECT max(date) AS max_day FROM core.facts_daily_defect "
+    "WHERE factory = $1 AND level = 'product' AND input_type = 'MANUAL'"
+)
+SQL_MAX_DEFECT_STATION_DAY = (
+    "SELECT max(date) AS max_day FROM core.fact_defect WHERE factory = $1 AND level = 'product'"
+)
+SQL_MAX_PO_DAY = "SELECT max(plan_date) AS max_day FROM core.facts_daily_po WHERE factory = $1"
+_DAY_MAX_SQL = {"defect": SQL_MAX_DEFECT_DAY, "defect_station": SQL_MAX_DEFECT_STATION_DAY,
+               "po": SQL_MAX_PO_DAY}
+
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
            SQL_DEFECT_BY_STATION,
            SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_SHIFT_CALENDAR, SQL_OEE_RANGE,
-           SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS, SQL_SCAN_ALL_SERIALS)
+           SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS, SQL_SCAN_ALL_SERIALS, SQL_DAY_CUTOFF,
+           SQL_MAX_DEFECT_DAY, SQL_MAX_DEFECT_STATION_DAY, SQL_MAX_PO_DAY)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 # B64-2: mot nguon o gio_vn; giu ten VN_TZ vi nhieu module/test dung dw_reader.VN_TZ
@@ -308,6 +324,8 @@ _period_cache: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Any]]]] = {
 # Ban sao kho chi doi mot lan moi dem -> 1 gio la du; khoa chi la ma nha may (it khoa, khong can tran)
 SPAN_CACHE_S = 3600
 _span_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+# Day marker cache, same 1-hour TTL as the span cache: (factory, table) -> (read time, marker).
+_day_marker_cache: Dict[Tuple[str, str], Tuple[float, Optional[date]]] = {}
 
 
 class DwUnavailable(Exception):
@@ -585,6 +603,66 @@ async def calendar_range_closed(factory: str, frm: date, to: date,
         return None
     return {"start_vn": frm, "end_vn": to, "months": months,
             "snapshot": "%02d/%02d" % (snap.day, snap.month) if snap else ""}
+
+
+async def warehouse_day_marker(factory: str, table: str = "defect") -> Optional[date]:
+    """Last calendar day (Vietnam date) the warehouse is known to cover for one fact table.
+
+    Priority (GS E537), first available marker wins; MAX(day) is only a fallback:
+      1. Snapshot date (schema comment 'raw_*_YYYYMMDD'): the dump taken on that date holds
+         data through the end of the previous day, so the marker is snapshot minus one day
+         (the same rule gio_vn.thang_dong uses: a month is closed only when the snapshot
+         reaches the 1st of the next month).
+      2. Build cutoff comment on the per-factory fact_scan_all_process table (same pattern
+         as raw_serials/scan_all_serials): max(thoi_gian_vn) at load time; the marker is its
+         Vietnam calendar date.
+      3. MAX(day) of the fact table for `table` ('defect' -> facts_daily_defect, product +
+         MANUAL, the same rows defect_range reads; 'defect_station' -> fact_defect, product;
+         'po' -> facts_daily_po plan_date). Used only when no build marker exists: a month
+         ending on a Sunday/holiday with no rows then reads as missing, which is safe (the
+         caller falls back to the API) but slow.
+    An unreadable marker (DwUnavailable) is unknown coverage, not proof of coverage: None,
+    never cached. A computed result is cached for one hour per (factory, table); the
+    warehouse is rebuilt at most nightly. Unknown table is a caller error (ValueError).
+    """
+    key = (str(factory), str(table))
+    hit = _day_marker_cache.get(key)
+    if hit and time.monotonic() - hit[0] < SPAN_CACHE_S:
+        return hit[1]
+    sql = _DAY_MAX_SQL.get(str(table))
+    if sql is None:
+        raise ValueError("warehouse_day_marker_unknown_table")
+    try:
+        snap = await snapshot_date(factory)
+    except DwUnavailable:
+        return None
+    if snap is not None:
+        marker: Optional[date] = snap - timedelta(days=1)
+    else:
+        try:
+            rows = (await _run((SQL_DAY_CUTOFF, (str(factory),))))[0]
+        except DwUnavailable:
+            return None
+        cutoff = _parse_cutoff(rows[0]["cutoff"]) if rows else None
+        if cutoff is not None:
+            marker = cutoff.astimezone(VN_TZ).date()
+        else:
+            try:
+                rows = (await _run((sql, (str(factory),))))[0]
+            except DwUnavailable:
+                return None
+            value = rows[0]["max_day"] if rows else None
+            if isinstance(value, datetime):
+                marker = value.date()
+            elif isinstance(value, date):
+                marker = value
+            else:
+                marker = None
+    _day_marker_cache.pop(key, None)
+    while len(_day_marker_cache) >= PERIOD_CACHE_MAX:
+        _day_marker_cache.pop(next(iter(_day_marker_cache)))
+    _day_marker_cache[key] = (time.monotonic(), marker)
+    return marker
 
 
 # ------------------------------------------------------------------ 4.5 G2: shift calendar + shift-frame filter

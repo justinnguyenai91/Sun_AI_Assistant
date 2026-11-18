@@ -826,6 +826,9 @@ UNIT = [
      ["tests/test_defect_note_b57_tester.py"], ""),
     ("Lệnh SX tháng lịch đã đóng đọc facts_daily_po + một lời gọi _read_dw (B09d2, B09d1a)",
      ["tests/test_dw_month_b09d2.py"], ""),
+    # vai giay, Python thuan (kho gia): moc phu NGAY trong thang da dong (GS E536/E537)
+    ("Mốc phủ ngày trong tháng đã đóng: kho thiếu ngày cuối tháng → API, đủ ngày → kho (GS E536/E537)",
+     ["tests/test_dw_day_coverage.py"], ""),
     ("Lệnh SX tháng lịch — ca phá độc lập B09d2 (ranh năm, giờ +07:00, phạm vi kiểu lạ, kho NaN/Infinity, nhóm lạ)",
      ["tests/test_dw_month_b09d2_tester.py"], ""),
     ("Lệnh SX tháng lịch — vòng sửa 1 B09d2: phạm vi falsy vẫn gửi MES → API, câu cần tact → API, kho thiếu tháng → API",
