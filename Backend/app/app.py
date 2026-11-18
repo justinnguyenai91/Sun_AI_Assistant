@@ -1632,6 +1632,73 @@ def _clarify_missing(source=None, field=None):
     return [slot] if slot else None
 
 
+def _scan_count_follow_up_group_by(tool_plan, saved_ctx):
+    """E622 (GS E609): merged group_by for a follow-up scan_count plan.
+
+    The scan_count branch of _analyze_chinh calls the service directly
+    and never passes tool_selector.reconcile_with_text, where the DOT12
+    merge lives; measured on the root, a scan_count plan through
+    reconcile loses its group_by instead (the tool entry in tools.yaml
+    carries an empty group_by list). So the merge is applied here, from
+    the plan frame only: the frame must refer to the previous turn
+    (tham_chieu_cau_truoc) and state dims_mode 'add' (follow_up_dims
+    contract). Any other turn returns None and the caller leaves the
+    plan exactly as today. Allowed dimensions are the dimension
+    vocabulary read at runtime from tools.yaml (the union of every
+    tool's group_by list, the same vocabulary ticket_schema unions
+    into chia_theo); nothing is listed in code. Only the plan frame,
+    the plan args and the saved screen dimensions (last_group_by) are
+    read; the question text is never read.
+    """
+    if not isinstance(tool_plan, dict):
+        return None
+    frame = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return None
+    from app.planner.follow_up_dims import merge_follow_up_dims, read_dims_mode
+
+    if read_dims_mode(frame) != "add":
+        return None
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    ticket_dims = args.get("group_by")
+    if ticket_dims is None and isinstance(frame.get("args"), dict):
+        ticket_dims = frame["args"].get("group_by")
+    if ticket_dims is None:
+        ticket_dims = tool_plan.get("group_by")
+    screen_dims = saved_ctx.get("last_group_by") if isinstance(saved_ctx, dict) else []
+    from app.planner import tool_selector as _ts_sc
+
+    allowed = []
+    for _tool_sc in _ts_sc.tools():
+        if isinstance(_tool_sc, dict):
+            for _dim_sc in _tool_sc.get("group_by") or []:
+                if str(_dim_sc) not in allowed:
+                    allowed.append(str(_dim_sc))
+    return merge_follow_up_dims(ticket_dims, screen_dims, allowed, "add")
+
+
+def _restore_pending_serial_objects(record, tool_plan, frame):
+    """E622 (GS E608): restore the asked turn's objects into this frame.
+
+    The dem_serial branch of _analyze_chinh calls this with the previous
+    turn's record, this turn's plan and this turn's frame (which carries
+    no doi_tuong of its own; the caller checks that). The decision is
+    the adapters.serial_pending_objects.pending_objects contract: the
+    previous turn asked back for a slot, this turn answers one of those
+    slots (may, khung_gio via the frame thoi_gian, or factory via the
+    frame nha_may_nguyen_van), same tool. Returns True when the frame
+    received the objects. Only the record and the frame are read; the
+    question text is never read.
+    """
+    from app.adapters.serial_pending_objects import pending_objects
+
+    objs = pending_objects(record, tool_plan.get("tool") if isinstance(tool_plan, dict) else None, frame)
+    if isinstance(objs, list) and objs:
+        frame["doi_tuong"] = objs
+        return True
+    return False
+
+
 async def _nha_may_co_quyen(fac_api: str, tool_plan) -> list:
     """Ma API cac nha may KHAC fac_api ma token nguoi hoi co quyen — mot cho duy nhat: thuc_the.nha_may_co_quyen
     (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app. BAI 54 v5: nguoi hoi = khai bao, khong tham so."""
@@ -5211,8 +5278,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
+            # E622 (GS E609): a follow-up plan whose frame states
+            # dims_mode 'add' merges the screen dimensions into the
+            # plan group_by before the service runs (see
+            # _scan_count_follow_up_group_by); every other turn passes
+            # its args unchanged, exactly as today.
+            _args_sc = dict(tool_plan.get("args") or {})
+            _gb_sc = _scan_count_follow_up_group_by(tool_plan, saved_ctx)
+            if _gb_sc is not None:
+                if _gb_sc:
+                    _args_sc["group_by"] = _gb_sc
+                else:
+                    _args_sc.pop("group_by", None)
             try:
-                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
+                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": _args_sc,
                                           "text": user_input, "locale": locale})
                 _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
@@ -5566,6 +5645,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # E201-1: a follow-up that only supplies a new period for a
             # pending machine ask-back (the previous turn asked 'may' for
             # this same tool) carries no object phrase of its own, so the
+            # (E622 / GS E608: the same restore now covers every asked
+            # slot, decided by serial_pending_objects below.)
             # asked question's phrase is restored from that turn's record
             # into the plan frame (in place: the turn record of THIS turn
             # is built from the same frame). The service then raises its
@@ -5584,11 +5665,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _hist_ds:
                     from app.planner import turn_record as _tr_ds
                     _rec_ds = _tr_ds.record_of(_hist_ds[-1])
-                    if isinstance(_rec_ds, dict) and _rec_ds.get("question_type") == "ask_back" \
-                            and "may" in [str(_m) for _m in (_rec_ds.get("asked_back_missing") or [])] \
-                            and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
-                            and _rec_ds.get("doi_tuong"):
-                        _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
+                    # E622 (GS E608): the restore decision is the
+                    # serial_pending_objects contract (any asked slot
+                    # answered: may, khung_gio or factory), replacing
+                    # the hand-written 'may'-only condition here.
+                    _restore_pending_serial_objects(_rec_ds, tool_plan, _kh_ds0)
             _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
