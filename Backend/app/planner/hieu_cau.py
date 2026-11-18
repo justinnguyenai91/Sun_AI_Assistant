@@ -2422,7 +2422,7 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
 # (ky_lich don_vi ngay vi_tri nay, the 'hom nay' registration), keeping
 # the verbatim phrase. Only the frame's own fields decide: a date part,
 # another position, or any other non-empty field keeps the old flow.
-def _chuan_hoa_ngay_ten_hom_nay(tg: Any) -> Any:
+def _normalize_bare_named_day_today(tg: Any) -> Any:
     if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
         return tg
     if _fold_enum(tg.get("vi_tri")) != "nay":
@@ -2545,7 +2545,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     if k.get("thoi_gian") is not None:
         # KHOAN-K6-C3 (GS E551(1)): normalize a bare named-day frame
         # pointing at today before the check rejects it.
-        thoi_gian = _chuan_hoa_ngay_ten_hom_nay(k.get("thoi_gian"))
+        thoi_gian = _normalize_bare_named_day_today(k.get("thoi_gian"))
         _ly_do: list = []
         tg = _check_time_frame(thoi_gian, cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
                                trang_thai=not cs and not k.get("tham_chieu_cau_truoc"), ly_do=_ly_do)
