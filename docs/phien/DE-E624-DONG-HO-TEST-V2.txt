@@ -1,0 +1,17 @@
+KHOAN-E624-DONG-HO-TEST (M1) vong tiep — S2 cham V1: huong DUNG (ghim 10:00 VN, sweep A/B, bang LECH ro), 4203 3->0/28, c4 3->0/19, 31b 5=5, e201_5b 3=3, gan_tay_luot/phieu 0. SUA 2 loi that, chay truc tiep 'cd Backend && python tests/<file>.py' (cach tang1 chay) moi thay:
+ 1. test_bai54_quet_dong.py:27 'from app.dw import gio_vn' dat TRUOC khi Backend vao sys.path -> ModuleNotFoundError: No module named 'app' (goc DAT 0/1670 -> patch crash). Sweep cua ban chay voi duong dan khac nen khong lo.
+ 2. bai54, c4, e201_5b ghim 'gio_vn.hom_nay = lambda: ...' BO tham so now — goc la hom_nay(now=None) va code that goi co doi so (vd app/ra_soat.py:862 gio_vn.hom_nay(den...)) -> TypeError neu duong do chay. Lam nhu 31b/4203: lambda now=None, now co gia tri -> goi ham that.
+0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M2 (test_hoi_sau_chat.py), M3 (kieu_thoi_gian.py, test_k6_c2_recent_scope, test_rv_32_G1_L2), M4 (hieu_cau.py, test kiem_khung/rv_32_G2/b66) dang chay. Ban chi sua 3 file test duoi day.
+TO TIEN (GS E628): khong ap dung (vong chi test, goc = V1 cua ban tren e53fe218).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. bai54: dua import gio_vn xuong sau cho Backend da vao sys.path (hoac them Backend vao sys.path truoc) — khong doi gi khac.
+2. 3 file: hom_nay giu chu ky (now=None) nhu 31b/4203.
+3. Kiem bang lenh dung tang1 dung: 'cd Backend && <python> tests/<file>.py </dev/null', dong cuoi DAT/HONG: bai54 0/1670, c4 0/19, e201_5b 3/19, 31b 5/25, 4203 0/28. Ghi nguyen dong cuoi tung file vao XONG.
+4. Quet nhanh: grep moi file test co 'gio_vn.hom_nay = lambda' / 'bay_gio = lambda' trong ca 6 commit cua ban — tat ca phai giu tham so now.
+FILE SO HUU: Backend/tests/test_bai54_quet_dong.py, test_c4_ask_back_e2e.py, test_e201_5b_ask_back_period.py.
+XONG.txt <= 800.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
