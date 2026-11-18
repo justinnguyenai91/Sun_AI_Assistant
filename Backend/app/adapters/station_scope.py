@@ -5,7 +5,8 @@ that maps a typed station / machine name to KG nodes. This module is the
 thin adapter-side bridge for the two tools whose station is optional:
 
 - find the signal in the plan (an equipment value the planner already
-extracted into the ticket fields); E312: the raw question text is
+extracted into the ticket fields, or a station / machine frame object
+in khung.doi_tuong the LLM filled); E312: the raw question text is
 never read here, so the same ticket always resolves the same way.
 - resolve it against the factory KG index;
 - return a scope (station / equipment / process codes to filter rows by),
@@ -19,6 +20,7 @@ No per-station rule lives here; the KG data decides.
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any, Dict, Optional, Tuple
 
 from app.adapters import data_notes, dw_reader
@@ -31,6 +33,74 @@ from app.planner import kg_station_resolver as kg
 # KG itself. This module only ever reads the plan; E312 forbids reading
 # the raw question text for a station / machine name.
 
+_ONTOLOGY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ontology.yaml")
+
+# Frame kinds that name a station or a machine, read from the ontology
+# (khung.doi_tuong_loai) and cached after the first load. A kind counts
+# when the ontology maps it to a station node (work_station) or a
+# machine node (equipment_id / equipment); every other kind (line,
+# model, process, ...) is not a station signal here. When the ontology
+# cannot be read, the two kinds it maps that way today are the fallback,
+# so a missing config file never turns a station question into None.
+_STATION_FRAME_KINDS: Optional[frozenset] = None
+_FALLBACK_STATION_FRAME_KINDS = frozenset({"tram", "may"})
+_LITERAL_STATION_KINDS = frozenset({"work_station", "equipment_id"})
+
+
+def _station_frame_kinds() -> frozenset:
+    global _STATION_FRAME_KINDS
+    if _STATION_FRAME_KINDS is not None:
+        return _STATION_FRAME_KINDS
+    kinds = set(_FALLBACK_STATION_FRAME_KINDS) | set(_LITERAL_STATION_KINDS)
+    try:
+        from app.yaml_chat import nap_chat
+        with open(_ONTOLOGY_PATH, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+        khung = doc.get("khung") if isinstance(doc, dict) else None
+        mapping = khung.get("doi_tuong_loai") if isinstance(khung, dict) else None
+        if isinstance(mapping, dict):
+            kinds = set(_LITERAL_STATION_KINDS)
+            for kind, value in mapping.items():
+                target = value[0] if isinstance(value, (list, tuple)) and value else value
+                if isinstance(kind, str) and kind and isinstance(target, str):
+                    canon = "equipment_id" if target.strip() == "equipment" else target.strip()
+                    if canon in ("work_station", "equipment_id"):
+                        kinds.add(kind.strip())
+    except Exception:
+        kinds = set(_FALLBACK_STATION_FRAME_KINDS) | set(_LITERAL_STATION_KINDS)
+    _STATION_FRAME_KINDS = frozenset(kinds)
+    return _STATION_FRAME_KINDS
+
+
+def _frame_station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
+    """(typed value, explicit) from khung.doi_tuong, or None.
+
+    The frame is the ticket the LLM filled (ticket_adapter._build_frame
+    copies ticket doi_tuong into plan khung verbatim): each item carries
+    ``loai`` (the frame kind) and ``nguyen_van`` (the name the LLM
+    wrote). Only an item whose kind names a station or a machine under
+    the ontology counts; other kinds are skipped in order, so a line or
+    a model named beside a station never scopes the question to that
+    station. A non-dict frame, a non-list doi_tuong and a non-dict item
+    are treated as no signal instead of raising.
+    """
+    khung = plan.get("khung")
+    if not isinstance(khung, dict):
+        return None
+    items = khung.get("doi_tuong")
+    if not isinstance(items, (list, tuple)):
+        return None
+    kinds = _station_frame_kinds()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("loai") or "").strip() not in kinds:
+            continue
+        value = item.get("nguyen_van")
+        if isinstance(value, str) and value.strip():
+            return (value.strip(), True)
+    return None
+
 
 def _lang(locale: Any) -> str:
     # BAI 56 H1: the language is decided in ONE place (ktl.ngon_ngu).
@@ -40,13 +110,15 @@ def _lang(locale: Any) -> str:
 def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
     """(typed value, explicit) from the plan, or None.
 
-    Only the plan speaks here: the equipment / equipmentCode filter
-    and the equipment / node_code arguments, which the planner / LLM
-    set. The typed value is resolved against the KG by the shared
-    resolver (kg_station_resolver.resolve); no station name is ever
-    read out of the question text (E312). A non-dict ``filters`` /
-    ``args`` (the B57 case, where ``filters`` may be a list or a
-    string) is treated as no station signal instead of raising.
+    Only the plan speaks here: first the equipment / equipmentCode
+    filter and the equipment / node_code arguments, which the planner /
+    LLM set, then the frame object (khung.doi_tuong) the LLM filled
+    with a station / machine kind (tram / may under the ontology).
+    The typed value is resolved against the KG by the shared resolver
+    (kg_station_resolver.resolve); no station name is ever read out of
+    the question text (E312). A non-dict ``filters`` / ``args`` (the
+    B57 case, where ``filters`` may be a list or a string) is treated
+    as no station signal instead of raising.
     """
     filters = plan.get("filters")
     if not isinstance(filters, dict):
@@ -62,7 +134,7 @@ def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return (value.strip(), True)
-    return None
+    return _frame_station_query(plan)
 
 async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any = None,
                         index_loader: Any = None, locale: Any = "vi", index: Any = None) -> Optional[Dict[str, Any]]:
@@ -107,7 +179,9 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
 
     E312: only the ticket fields speak here (station_query: filters
     equipment / equipmentCode, args equipment / node_code, from
-    tools.yaml common_args and the ontology station mapping). When the
+    tools.yaml common_args and the ontology station mapping, then the
+    frame object khung.doi_tuong whose kind the ontology maps to a
+    station / machine). When the
     ticket names no station, the result is None: the raw question text
     is never read and the KG index is never loaded, so the same ticket
     always resolves the same way whatever the raw text says. A

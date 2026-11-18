@@ -5,6 +5,10 @@ E312 / E554: resolve_for_plan reads the station / machine name only from
 the ticket fields station_query already reads (filters equipment /
 equipmentCode, args equipment / node_code, from tools.yaml common_args
 and the ontology station mapping). It never reads raw_query / text.
+V2: also khung.doi_tuong, after the equipment fields: only an item
+whose loai the ontology maps to a station / machine (tram / may)
+counts, its nguyen_van resolves like an equipment value; other kinds
+(line / model / ...) never scope. Still never raw_query.
 
 Sample KG is the hand-written one from test_kg_station_resolver.py (air
 leak test stations WS-AIRLEAK-1 / WS-AIRLEAK-2 with TMS-029-0001 /
@@ -47,13 +51,19 @@ def _loader(calls):
     return load
 
 
-def _plan(filters=None, args=None, raw=""):
+def _plan(filters=None, args=None, raw="", khung=None):
     plan = {"filters": {"factoryCode": "FAC01"}}
     plan["filters"].update(filters or {})
     if args is not None:
         plan["args"] = args
+    if khung is not None:
+        plan["khung"] = khung
     plan["raw_query"] = raw
     return plan
+
+
+def _frame(items):
+    return {"doi_tuong": items}
 
 
 def _key(scope):
@@ -132,10 +142,65 @@ def invariance_cases():
           and got.get("typed") == "XYZ99", str(got))
 
 
+def frame_cases():
+    calls = []
+    loader = _loader(calls)
+    # Frame-only station (the real-ticket shape S2 found): no equipment
+    # field, only khung.doi_tuong [{loai: 'tram', nguyen_van: 'EOLE'}].
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "tram", "nguyen_van": "EOLE"}])), index_loader=loader))
+    check("frame tram EOLE -> clarify suggest",
+          isinstance(got, dict) and got.get("kind") == "clarify" and got.get("reason") == "suggest", str(got))
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "tram", "nguyen_van": "Air leak test 1"}])), index_loader=loader))
+    check("frame tram Air leak test 1 -> single station",
+          _key(got) == ("scope", "single", ("WS-AIRLEAK-1",), ("TMS-029-0001",)), str(got))
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "may", "nguyen_van": "airleak"}])), index_loader=loader))
+    check("frame may airleak -> grouped scope",
+          _key(got) == ("scope", "grouped", ("WS-AIRLEAK-1", "WS-AIRLEAK-2"),
+                        ("TMS-029-0001", "TMS-030-0001")), str(got))
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "tram", "nguyen_van": "XYZ99"}])), index_loader=loader))
+    check("frame tram XYZ99 -> clarify not_found",
+          isinstance(got, dict) and got.get("kind") == "clarify" and got.get("reason") == "not_found"
+          and got.get("typed") == "XYZ99", str(got))
+    # A non-station kind never scopes: the same name that scopes as a
+    # station / machine leaves the question whole-factory as a line.
+    for loai in ("line", "model", "cong_doan"):
+        calls.clear()
+        got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": loai, "nguyen_van": "airleak"}]),
+                                       raw="loi cua tram airleak hom qua"), index_loader=loader))
+        check("frame %s airleak -> None, loader 0" % loai, got is None and len(calls) == 0, str(got))
+    # A non-station kind listed first is skipped for the station after it.
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "line", "nguyen_van": "airleak"},
+                                                      {"loai": "tram", "nguyen_van": "EOLE"}])), index_loader=loader))
+    check("frame line then tram EOLE -> clarify suggest",
+          isinstance(got, dict) and got.get("kind") == "clarify" and got.get("reason") == "suggest", str(got))
+    # The equipment field still wins over the frame object.
+    got = run(ss.resolve_for_plan(_plan({"equipment": "airleak"},
+                                       khung=_frame([{"loai": "tram", "nguyen_van": "EOLE"}])), index_loader=loader))
+    check("field airleak + frame tram EOLE -> airleak scope",
+          _key(got) == ("scope", "grouped", ("WS-AIRLEAK-1", "WS-AIRLEAK-2"),
+                        ("TMS-029-0001", "TMS-030-0001")), str(got))
+    # Malformed frame shapes are no signal, never a raise, no index load.
+    for khung in ({"doi_tuong": "EOLE"}, {"doi_tuong": ["EOLE"]},
+                  {"doi_tuong": [{"loai": "tram", "nguyen_van": "   "}]},
+                  {"doi_tuong": [{"loai": "tram"}]}, "EOLE"):
+        calls.clear()
+        got = run(ss.resolve_for_plan(_plan(khung=khung, raw="loi cua tram EOLE hom qua"), index_loader=loader))
+        check("frame malformed %r -> None, loader 0" % (khung,), got is None and len(calls) == 0, str(got))
+    # Raw-text invariance holds for the frame path too: the same frame,
+    # raw text changed, resolves the same way.
+    first = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "tram", "nguyen_van": "EOLE"}]),
+                                    raw="loi cua tram EOLE hom qua"), index_loader=loader))
+    got = run(ss.resolve_for_plan(_plan(khung=_frame([{"loai": "tram", "nguyen_van": "EOLE"}]), raw=""), index_loader=loader))
+    check("invariance: frame tram EOLE + raw empty -> same clarify",
+          isinstance(got, dict) and got.get("kind") == "clarify" and got.get("reason") == "suggest"
+          and got.get("typed") == first.get("typed"), str(got))
+
+
 if __name__ == "__main__":
     ticket_cases()
     absent_cases()
     invariance_cases()
+    frame_cases()
     print("DAT %d / %d" % (n - fails, n))
     sys.exit(1 if fails else 0)
 
