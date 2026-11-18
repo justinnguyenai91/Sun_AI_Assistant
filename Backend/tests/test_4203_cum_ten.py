@@ -30,6 +30,16 @@ SRC = open(os.path.join(HERE, "test_e201_ask_back_context.py"), encoding="utf-8"
 CUT = SRC.index("\ntry:\n    logging")
 NS = {"__name__": "e201ctx4203", "__file__": os.path.join(HERE, "test_e201_ask_back_context.py")}
 exec(compile(SRC[:CUT], "test_e201_ask_back_context(head)", "exec"), NS)  # noqa: S102
+# E624: pin the VN clock to 10:00 on the current VN day so this file does
+# not depend on the machine time: before 06:00 the morning shift frame is
+# not open yet and the "from this morning to now" turn takes another branch.
+_GIO_VN_4203 = NS["gio_vn"]
+_REAL_BAY_GIO_4203 = _GIO_VN_4203.bay_gio
+_REAL_HOM_NAY_4203 = _GIO_VN_4203.hom_nay
+_FIXED_NOW_4203 = _REAL_BAY_GIO_4203().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_4203 = _FIXED_NOW_4203.date()
+_GIO_VN_4203.bay_gio = lambda now=None: _FIXED_NOW_4203 if now is None else _REAL_BAY_GIO_4203(now)
+_GIO_VN_4203.hom_nay = lambda now=None: _FIXED_DAY_4203 if now is None else _REAL_HOM_NAY_4203(now)
 
 check = NS["check"]
 ask = NS["ask"]
