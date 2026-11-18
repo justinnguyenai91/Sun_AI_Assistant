@@ -547,7 +547,7 @@ class SupplyService:
         return rows
 
     def _view_stock(self, wh_rows: List[dict], line_rows: List[dict], sup_rows: List[dict],
-                    factory: str, raw: str = "", scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+                    factory: str, scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Ton theo vat tu: trong kho / tren line / o nha cung cap.
 
         The source comes from the frame scope only (ontology nguon_ton).
@@ -558,8 +558,6 @@ class SupplyService:
         source stated, keeps the current behaviour byte for byte (a single
         tren_line still keeps stock_qty beside line_stock_qty). Rows sort by
         the asked columns in ontology order: line, supplier, warehouse.
-        raw is kept for callers that pass the question along, it never
-        decides the source.
         """
         wh = self._stock_by_material(wh_rows)
         line = self._stock_by_material(line_rows)
@@ -622,13 +620,13 @@ class SupplyService:
             keys.append("stock_qty")
         return tuple(keys) if keys else ("supplier_stock_qty",)
 
-    def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str = "",
+    def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str,
                        scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Ton chot ky tu kho: mot dong = vat tu x don vi, moi scope mot cot.
 
         KHONG co cot "factory_stock_qty" (Ton tai nha may): do la cong kho + line (khac scope), luat kho cam (kho-du-lieu-MES.md).
         Vat tu ghi hai don vi -> hai dong, khong cong kg voi cai. The source comes
-        from the frame scope only (ontology nguon_ton); raw never decides it.
+        from the frame scope only (ontology nguon_ton).
         """
         col = {"warehouse": "stock_qty", "line": "line_stock_qty", "supplier": "supplier_stock_qty"}
         sources = _scope_keys("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else set()
@@ -746,8 +744,7 @@ class SupplyService:
         period, got = res
         return code, period, got
 
-    async def _stock_from_dw(self, plan: Dict[str, Any], factory: str, month: str,
-                             raw: str) -> Optional[List[Dict[str, Any]]]:
+    async def _stock_from_dw(self, plan: Dict[str, Any], factory: str, month: str) -> Optional[List[Dict[str, Any]]]:
         """B10a: ton cua ky INVENTORY DA DONG doc tu kho (closing_qty). None = khong du dieu kien / loi -> goi API.
         Dieu kien doc kho: _dw_checked."""
         from app.adapters import dw_reader
@@ -758,7 +755,7 @@ class SupplyService:
         code, period, got = res
         # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
         scope = _scope_from_plan(plan)
-        rows = self._view_stock_dw(got["rows"], factory, raw, scope)
+        rows = self._view_stock_dw(got["rows"], factory, scope)
         if not rows and not _scope_keys("nguon_ton", scope.get("nguon_ton")):
             logger.warning("[DW] fallback kho khong co dong ton %s %s", code, month)
             return None
@@ -771,41 +768,6 @@ class SupplyService:
         return rows
 
     # ------------------------------------------------- nhap / xuat / ton theo ky (B09c2b1)
-    @staticmethod
-    def _stock_inout(raw: str) -> bool:
-        """Cau hoi bien dong ton ("nhap xuat ton", "xuat nhap ton", "bien dong ton") thay vi ton tai mot thoi diem.
-        Phai co ca nhap lan xuat (hoac "bien dong"): "nhap kho thang 8" / "xuat kho" la cau khac, giu bang ton cu.
-        B09c2b3: "NXT" (viet tat quen tay) va "nhap xuat kho" (khong chu "ton") cung la bao cao nay — nhap va xuat
-        phai lien nhau: "nhap kho, xuat kho" la hai cau hoi rieng, khong nhan."""
-        import re as _re
-
-        if _re.search(r"(nh[ậa]p\W{0,3}xu[ấa]t|xu[ấa]t\W{0,3}nh[ậa]p)\W{0,3}(t[ồo]n|kho)"
-                      r"|bi[ếe]n\s*[đd][ộo]ng\s*(c[ủu]a\s*)?t[ồo]n", raw, _re.IGNORECASE):
-            return True
-        # B09c2b5 (a): "nxt" chi la viet tat khi dung rieng. Ma = dinh chu/so/`_` o hai
-        # phia, hoac theo sau la gach + so ("NXT-01", ke ca cach quanh gach — cung luat
-        # B09c2b5a cua thuc_the._la_ma_gach_so). Gach + chu cai KHONG phai ma: "NXT-T8"
-        # la bao cao NXT ky T8 (test_b09c2b3_pha bat phai nhan) nen van nhan; khoang trang
-        # tach roi ("NXT 01") cung khong phai ma dinh.
-        # Chi dich toan-chieu-rong sang ASCII cho nhanh nxt ("ＮＸＴ" -> "nxt",
-        # "１" -> "1", khoang rong U+3000 -> khoang trang): KHONG dung NFKC toan cuc,
-        # vi NFKC ghep ca chu tach dau (NFD) thanh dang ghep va pha test_b09c2b1_pha (U)
-        # — test do khang dinh chuoi NFD phai truot regex hien tai.
-        _fw = str.maketrans({chr(0xFF01 + i): chr(0x21 + i) for i in range(94)})
-        _fw[0x3000] = " "
-        t = raw.translate(_fw)
-        for m in _re.finditer(r"nxt", t, _re.IGNORECASE):
-            truoc = t[m.start() - 1] if m.start() > 0 else ""
-            sau = t[m.end():]
-            if truoc and (truoc.isalnum() or truoc == "_"):
-                continue
-            if sau and (sau[0].isalnum() or sau[0] == "_"):
-                continue
-            if _re.match(r" ?- ?\d", sau):
-                continue
-            return True
-        return False
-
     @staticmethod
     def _inout_cols() -> List[Tuple[str, str, str]]:
         """(cot API, cot kho, khoa cot cua bang) theo thu tu bang. Cot API/kho lay tu check_api.STOCK_PERIOD_COLS —
@@ -969,27 +931,33 @@ class SupplyService:
         from app.planner.factory_registry import routing_key_bat_buoc
         factory = routing_key_bat_buoc(filters.get("factoryCode"))
         date_from = str(filters.get("from") or "")
-        if not date_from:
+        from_missing = not date_from
+        if from_missing:
             date_from = gio_vn.ky_mac_dinh()[0].isoformat()
             logger.info("[SUPPLY] thieu moc thoi gian -> lay thang hien tai %s", date_from)
         month = date_from[:7]
 
         common = self._common(factory)
 
-        raw = str(plan.get("raw_query") or "").lower()
-
         # "Ton kho thang 9": CHI can 3 bao cao ton, khong keo nhu cau / BOM / hang ve.
         # Truoc day cau nay khong khop loai du lieu nao va bi mac dinh thanh SAN
         # LUONG -> nguoi hoi ton kho nhan ve bang san xuat.
-        if str((plan.get("fixed_params") or {}).get("view") or "") == "stock":
-            if self._stock_inout(raw):
-                # B09c2b1: bien dong ton cua ky — kho neu ky da dong + token hop le, con lai mot bao cao API
-                dw_rows = await self._inout_from_dw(plan, factory, month)
-                if dw_rows is not None:
-                    return dw_rows
-                api_rows = await self._fetch(factory, "/stock-closing-report/search", {**common, "month": month})
-                return self._view_inout_api(api_rows, factory, month)
-            dw_rows = await self._stock_from_dw(plan, factory, month, raw)
+        # E312: the report is picked from the ticket field fixed_params.view
+        # only, never from the question wording (no raw_query read here).
+        # view=stock (supply.stock.default) is the only value any template
+        # produces today, so a stock question always takes the full
+        # three-report path; view=inout is accepted for a future template
+        # that names the stock-movement report (see CAN-S2.txt).
+        stock_view = str((plan.get("fixed_params") or {}).get("view") or "")
+        if stock_view == "inout":
+            # B09c2b1: bien dong ton cua ky — kho neu ky da dong + token hop le, con lai mot bao cao API
+            dw_rows = await self._inout_from_dw(plan, factory, month)
+            if dw_rows is not None:
+                return dw_rows
+            api_rows = await self._fetch(factory, "/stock-closing-report/search", {**common, "month": month})
+            return self._view_inout_api(api_rows, factory, month)
+        if stock_view == "stock":
+            dw_rows = await self._stock_from_dw(plan, factory, month)
             if dw_rows is not None:
                 return dw_rows
             wh_rows, line_rows, sup_rows = await asyncio.gather(
@@ -997,7 +965,12 @@ class SupplyService:
                 self._fetch(factory, "/line-stock-report/search", {**common, "month": month, "searchType": "line"}),
                 self._fetch(factory, "/supplier-stock-report/search", {**common, "month": month, "searchType": ""}),
             )
-            return self._view_stock(wh_rows, line_rows, sup_rows, factory, raw, _scope_from_plan(plan))
+            rows = self._view_stock(wh_rows, line_rows, sup_rows, factory, _scope_from_plan(plan))
+            if from_missing:
+                # GS E566(4): the default current month is used, so the
+                # answer must state which month the figures are for.
+                data_notes.ghi_cau("sup_ton_thang_mac_dinh", m=month)
+            return rows
 
         # PR-SCOPE: the demand source comes from the frame scope (ontology
         # nguon_nhu_cau -> giao_hang / shipping), never from wording regex.
