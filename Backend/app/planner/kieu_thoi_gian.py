@@ -1898,8 +1898,14 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                         return HoiLai("tuong_lai")
                     return _ket_qua(_ngay, _ngay, "ky_lich", "khung")
             if _la_khoang_dem(thoi_gian):
+                # KHOAN-E628-D10M-GAN-DAY (GS E541 Q2): carry vi_tri through:
+                # _doi_gan_day applies the E483 +1 day only when vi_tri ==
+                # "truoc" proves the counted past scope, and a ky_lich
+                # counted span proves it exactly with that field. Dropping
+                # it here made every counted week/month span lose the +1.
                 return _doi_gan_day({"kieu": "gan_day", "nguyen_van": thoi_gian.get("nguyen_van"),
-                                     "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van")},
+                                     "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van"),
+                                     "vi_tri": thoi_gian.get("vi_tri")},
                                     hom_nay, bg)
             if _phan_tuyet_doi(thoi_gian):
                 rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)
@@ -1928,6 +1934,16 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             return _ket_qua(frm, to, "ky_lich", "khung", gio_tu)
         if kieu == "ngay_ten":
             rg = _ngay_ten_range(thoi_gian, hom_nay, cat, nam_thieu)
+            if rg is None and str(thoi_gian.get("vi_tri") or "").strip() == "nay" and all(
+                    thoi_gian.get(k) in (None, "", {}, [])
+                    for k in thoi_gian if k not in ("kieu", "nguyen_van", "vi_tri")):
+                # KHOAN-K6-C2 companion (GS E541 Q2): a bare named-day frame
+                # that only points at today (vi_tri "nay", no date part and
+                # no other field) resolves to today itself, mirroring the
+                # kiem_khung rewrite in _normalize_bare_named_day_today for
+                # callers that reach doi_moc directly. A frame naming any
+                # date part or carrying another field keeps the ask-back.
+                rg = (hom_nay, hom_nay)
             if rg is None:
                 return HoiLai("ngay_ten_la")
             # TON-CUOI-THANG (GS E452 c): a named month marked cuoi asks
