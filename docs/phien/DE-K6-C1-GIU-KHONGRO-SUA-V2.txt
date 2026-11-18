@@ -1,0 +1,13 @@
+KHOAN-K6-C1-GIU-KHONGRO-SUA (M4) — VONG SUA V2: CHI DOI TEN (quy tac cung so 10, chu SP 28/10: code moi 100% tieng Anh). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao> (= M4-TICHHOP 6be33b962694 + patch V1 cua ban DA AP SAN trong cay + de nay). KHONG lam lai logic.
+S2 CHAM V1: logic DAT (S2 do .venv goc->patch: rv_32_G2 3->0, G2v2 9->0, nhom5 1->0, named_period 5->1, time_frame_place 2->0, kiem_khung 722->2, test moi 0; 9 bo khac giong het; dot bien S2 tat rieng fix 2a/2b _kiem_thoi_gian -> G2 2, G2v2 8, test moi 2 SAI => fix 2a/2b can thiet, giu).
+SUA DUY NHAT: ten moi dat tieng Viet -> doi sang tieng Anh, cap nhat moi cho goi:
+ hieu_cau.py: _span_tu_that -> _span_is_own_words; _la_khoang_gio -> _is_hour_range.
+ test_k6_c1_keep_unclear.py: phai_bo -> expect_drop; phai_giu -> expect_keep; phai_giu_khong_ro -> expect_keep_unclear; kk -> frame (hoac ten Anh ro nghia); ky -> ten Anh ro nghia; bien cuc bo moi khac neu tieng Viet -> tieng Anh.
+ KHONG doi ten ham/bien CU da co truoc V1 (doi ten code cu theo viec E.1, khong tran lan). Chu thich/docstring da tieng Anh — giu.
+GUARD (chay le, ghi so; phai GIONG HET V1): test_k6_c1_keep_unclear 0, rv_32_G2 0, rv_32_G2v2 0, khoan_nhom5 0, 1b_named_period 1, 1b_time_frame_place 0, kiem_khung_thoi_gian_chap_nhan 2, ko_buoi_phieu_sua 0. Them: grep diff V2 khong con ten tieng Viet moi (ghi lenh grep vao XONG).
+FILE SO HUU (ca file, E475): Backend/app/planner/hieu_cau.py, Backend/tests/test_k6_c1_keep_unclear.py. Ngoai -> DUNG, CAN-S2.
+KHONG chay tang1/run_all. XONG.txt <= 1500 ky tu. Nop 1 patch tren goc. KHONG tu AP (GS E547).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
