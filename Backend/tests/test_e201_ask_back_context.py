@@ -42,6 +42,17 @@ from app.planner import tool_selector as ts  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
 import _fake_selector as fs  # noqa: E402
+from datetime import datetime as _datetime_e624  # noqa: E402
+# E624-GHIM-GIO: pin the product clock to 10:00 VN on 2026-10-21 (a weekday
+# day shift, after the 06:00 shift start) so the shift-start frames do not
+# depend on the real hour the suite runs at. Same pattern as
+# test_1b_time_frame_place: only a None argument is pinned, an explicit
+# argument still goes through the real conversion.
+_PINNED_NOW = _datetime_e624(2026, 10, 21, 10, 0, tzinfo=gio_vn.VN)
+_REAL_BAY_GIO = gio_vn.bay_gio
+_REAL_HOM_NAY = gio_vn.hom_nay
+gio_vn.bay_gio = lambda now=None: _PINNED_NOW if now is None else _REAL_BAY_GIO(now)
+gio_vn.hom_nay = lambda now=None: _PINNED_NOW.date() if now is None else _REAL_HOM_NAY(now)
 fails = 0
 total = 0
 def check(name, cond):
@@ -405,6 +416,29 @@ def sc_variant_yesterday():
           _per3.get("from") == YESTERDAY and _per3.get("to") == YESTERDAY)
 
 
+def sc_before_shift():
+    # Deliberate 04:30 case: before the 06:00 shift start, the same
+    # san_luong 'since shift start' turn cannot run yet -- the product asks
+    # back for the period (needs_period, 'shift not started yet' wording).
+    # This pins that current behaviour instead of hiding it behind the
+    # 10:00 pin above.
+    sid = "e201-early"
+    _reset(sid)
+    SCAN_ROWS[0] = _scan_rows(3)
+    MES_ROWS[0] = _prod_rows()
+    early = _PINNED_NOW.replace(hour=4, minute=30)
+    gio_vn.bay_gio = lambda now=None: early if now is None else _REAL_BAY_GIO(now)
+    gio_vn.hom_nay = lambda now=None: early.date() if now is None else _REAL_HOM_NAY(now)
+    try:
+        code, b = ask("sang gio san luong tms sao roi", reply_for, sid)
+    finally:
+        gio_vn.bay_gio = lambda now=None: _PINNED_NOW if now is None else _REAL_BAY_GIO(now)
+        gio_vn.hom_nay = lambda now=None: _PINNED_NOW.date() if now is None else _REAL_HOM_NAY(now)
+    check("EARLY 04:30 san_luong asks back period, shift not started (%s %s %s)" % (code, b.get("missing"), b.get("needs_period")),
+          code == 200 and (b.get("intent") or {}).get("source") == "period" and b.get("missing") == ["period"]
+          and b.get("needs_period") is True and "ch\u01b0a v\u00e0o ca" in str(b.get("chat_text") or ""))
+
+
 def sc_period_missing():
     sid = "e201-noperiod"
     _reset(sid)
@@ -422,6 +456,7 @@ try:
     sc_variant_hour()
     sc_variant_yesterday()
     sc_period_missing()
+    sc_before_shift()
 finally:
     restore()
 print("%s — %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
