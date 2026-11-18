@@ -88,7 +88,7 @@ _orig = (dw_reader.kg_index, tt.nap_danh_muc_may, tt.tim_may, tt.nha_may_co_quye
 dw_reader.kg_index, tt.nap_danh_muc_may, tt.tim_may, tt.nha_may_co_quyen = _no_kg, _nap, _tim_ambiguous, _quyen
 try:
     try:
-        asyncio.run(dss.giai_may("foam wash 1", "FAC01"))
+        asyncio.run(dss.giai_may("foam wash 1", "FAC01", ["foam wash 1"]))
         check("giai_may ambiguous -> HoiLai nhieu_may", False, "no exception")
     except dss.HoiLai as e:
         check("giai_may ambiguous -> HoiLai nhieu_may", e.ly_do == "nhieu_may", e.ly_do)
