@@ -1,0 +1,14 @@
+KHOAN-E312-B-HOISAU-SUA (M2) — GS E554(4a) lan M2, cho B (theo bang khoanh cua ban: thu tu 1). Mot nhom (E84). 0$. Khong DO/LLM/MES that.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: <S2 dien luc giao>.
+CHO: Backend/app/services/hoi_sau_service.py ~:193-197: args.chi_so vang -> doc lai chi so tu raw_query (E312 cam).
+LUAT (E554, S2 chot CAN-S2 (2) cua ban): truong args.chi_so co -> dung (tools.yaml:153, ontology chi_so:1375); vang -> HOI LAI qua HoiSauTraLoi.tu_ma('hs_tham_so') (ma catalog CO SAN :1660) — KHONG them slot/ma moi, KHONG regex du phong. app.py da bat HoiSauTraLoi (khong can ASKBACK).
+VIEC: xoa nhanh doc raw_query cho chi_so; vang -> nem hoi lai nhu tren. Giu nguyen moi nhanh khac.
+TEST MOI Backend/tests/test_e312_hoisau_missing_chiso.py (phieu viet tay, stub MES/kho, vi/en/ko): chi_so co ('loi' / 'dung') -> chay nhu cu; chi_so vang -> hoi lai hs_tham_so dung ngon ngu; BAT BIEN: cung phieu, raw_query doi ('loi' / 'dung may' / '') -> ket qua KHONG doi (tieu chi chinh nhu wh E555).
+E300: test dang ghim nhanh raw_query (liet ke ten + ca) -> sua ky vong o COMMIT RIENG trong cung patch-set, ghi ly do E312/E554; khong xoa ky vong so/pham vi.
+CHAP NHAN (goc vs patch, chay le, ghi so): test moi; test_hoi_sau_dw, test_hoi_sau_pha, test_hoi_sau_chat (do san: ghi so), test_one_brain_ask_back_reply, test_dinh_tuyen_chung, test_pr_prompt_build (van tay khong doi) GIONG HET hoac tot hon (liet ke). Ca chat that 15006b8dd8eb44ca: ghi id cho S2 kho_ab, khong tu do.
+DOT BIEN: tra lai doc raw_query -> ca bat bien do.
+FILE SO HUU (ca file, E475): Backend/app/services/hoi_sau_service.py, test moi (+1 dong run_all.py), test E300 lien quan (neu co, liet ke). Ngoai -> DUNG, CAN-S2.
+Ten moi 100% tieng Anh. KHONG chay tang1/run_all. XONG.txt <= 2500 ky tu.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
