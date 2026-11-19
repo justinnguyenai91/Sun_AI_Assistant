@@ -1,0 +1,14 @@
+KHOAN-E677-M1-CUM-MES-TOKEN (M1 vong 2; tiep vong 1 GS E677 DAT, VONG TEST nho). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+S2 cham vong 1 (.venv day du): bai54 6->0/234 (M1-M5 xanh), bai53 8->2/271; doi chung giu; chi sua phieu gia, khong noi kiem token/cache/POST (GS E677 [i][ii] dung). AP M1-TICHHOP 2b5bb4b90c74.
+CAN-S2 muc 1 (total loss) KHONG phai LOI APP — S2 kiem: cau hoi TIENG ANH 'total loss quantity by line TMS yesterday' nhung phieu gia dung _HQ = fs.calendar("hom qua"(co dau), "ngay", "truoc") -> nguyen_van tieng Viet khong la chuoi con cua cau en -> kiem_khung_thoi_gian (hieu_cau.py ~:1941) loai khung -> app hoi ky (dung luat). Ca doi chung hang phe xanh vi cau tieng Viet. Cung loi M3 da sua o test_e312_askback_generic (G-en). S2 probe: doi phieu ca nay sang fs.calendar("yesterday", "ngay", "truoc") -> bai53 DAT 0/271.
+VIEC: (a) sua dung 1 cho: phieu ca 'total loss quantity by line TMS yesterday' (~:282) dung khung nguyen van TIENG ANH 'yesterday' (truong LLM that se chep tu cau, GS E675). GIU NGUYEN ky vong (GS E677 [iii]). Ra soat cac ca en/ko khac cung bang phieu: ca nao dung _HQ/khung tieng Viet cho cau en/ko -> doi theo ngon ngu cau, ghi tung ca. 1 commit, dan GS E675/E677.
+Dot bien: tra lai _HQ cho ca do -> DO lai 2 kiem total loss; khoi phuc DAT.
+GOC: (S2 dien)  (= goc vong 1 + 2 patch vong 1 + brief)
+FILE SO HUU: Backend/tests/test_bai53_tester.py.
+CHONG FILE: M2 (test_b58_tester.py, test_tra_kho_chat.py), M3 (test_go_fb_decision_engine.py, test_b65_5_schema_tester3.py), M4 (test_1b_named_period.py, test_khoan_nhom5.py, test_khoan_nhom2.py). Ban KHONG sua Backend/app/*, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, retired.txt, TIEN-DO.md, tests/_ticket.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1200: dong da doi (file:dong), so bai53 + doi chung (e312_ts_s2, 1b, 4203, e138c0), dot bien.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
