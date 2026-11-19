@@ -420,15 +420,23 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
     return out
 
 
-def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> Dict[str, Any]:
+def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]], rows: Any = None) -> Dict[str, Any]:
     """K1 frame (owner law 02/11): a line/factory with no usable calendar is
     one single SHIFT 1 for the whole production day, starting at the
     production-day start hour. At 22:00 -> [06:00, 22:00); at 02:00 ->
-    [06:00 of the previous day, 02:00)."""
+    [06:00 of the previous day, 02:00). The start itself is resolved by
+    planner.shift_frame.k1_frame_start -- the one K1 law (GS E703): when
+    `rows` (the already-read warehouse-style calendar rows) show the
+    last shift of the previous day in this line's scope ending after
+    the configured hour, the frame starts at that end instead, so the
+    night shift's tail is not counted twice. rows=None (no calendar in
+    hand) keeps the configured hour."""
     hhmm, source = day_start if day_start else (default_day_start(), SOURCE_DEFAULT)
-    start = datetime(bg.year, bg.month, bg.day, int(hhmm[:2]), int(hhmm[3:5]), tzinfo=VN)
-    if bg < start:
-        start -= timedelta(days=1)
+    from app.planner import shift_frame as _sf
+
+    start = _sf.k1_frame_start(day_start if day_start else (hhmm, source), bg.date(),
+                               bg.replace(tzinfo=None), rows=rows,
+                               line_id=line or None).replace(tzinfo=VN)
     return {"line": line, "gio_tu": start.strftime("%H:%M"), "gio_den": bg.strftime("%H:%M"),
             "nguon": SOURCE_FACTORY_CONFIG if source == SOURCE_FACTORY_CONFIG else SOURCE_DEFAULT,
             "ten_ca": SHIFT_1_NAME, "chua_vao_ca": False, "ngay": start.date(),
@@ -467,7 +475,7 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             for line in sorted(by_line):
                 f = frame["factory"] if line == "" else frame["per_line"].get(line)
                 if f is None:
-                    per_line.append(_k1_frame(line, bg, day_start))
+                    per_line.append(_k1_frame(line, bg, day_start, rows=rows))
                     continue
                 start = f["start"].replace(tzinfo=VN)
                 end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None
