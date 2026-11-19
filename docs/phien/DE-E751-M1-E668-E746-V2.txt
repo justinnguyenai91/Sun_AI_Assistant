@@ -1,0 +1,23 @@
+KHOAN-E746-M1-E622-E671 (M1, vong V2, ap tay noi dung rot; GS E751(1) DUYET; tiep V1 cua ban)
+
+BOI CANH: V1 cua ban (patch docs/phien/patch_E751/M1-E746-V1.patch) S2 GIU, chua AP: (1) test_e671 do vi thieu E668 (dcf2129e, AP 19/11 nhung roi khoi moi nhanh — kiem_rot LOST); (2) test_e622_onto_mo_ta 3 SAI vi schema chua co dims_mode/detail (prompt dot 13, GS E751(2): de rieng E751-PROMPT-DOT11B, KHONG thuoc vong nay).
+GOC nay = tich-dot11 (van tay prompt = a7ef47bacd0c da duyet GS E732; khoi loss_count ontology dot 12 da bo theo GS E751(A)).
+
+VIEC:
+1. Ap tay dcf2129e (docs/phien/patch_E751/dcf2129e.patch): planner/shift_frame.py (current_shift_frame: ca hom truoc da het + ngay hoi khong co ca bat dau <= gio hoi -> source khong_co_ca, khong keo ca dem qua cua so 24.5h), test_e668_shift_ended.py (moi), test_e659 +1 ca engine. Giu nguyen y nghia commit; dong da bi sua sau thi giu ban sau, chi them phan thieu.
+2. Ap lai patch V1 cua ban TRU ontology.yaml: KHONG them dims_mode / detail / loss_count vao Backend/app/config/ontology.yaml (doi van tay prompt -> thuoc DOT11B). Cac phan con lai (dem_serial giai_khung, production_intraday _run_impl, khung_tra_loi _CAU, kieu_thoi_gian giai_khung + HoiLai, run_all +1, test_e622_scan_count_no_grouping, test_e671) ap nhu V1.
+3. test_e622_onto_mo_ta.py: giu file + moi ca; 3 ca can dims_mode/detail -> danh dau xfail 'P' (chua co prompt DOT11B) theo cach run_all doc duoc (ghi ro trong ten ca 'XFAIL-P E751-PROMPT-DOT11B', khong tinh loi), KHONG xoa ca. Ca loss_count: cung xfail P neu phu thuoc ontology. Ghi XONG: ten 3 ca + dong.
+4. Kiem: test_e668_shift_ended DAT, test_e659_khung_gio_mo_khoanh DAT, test_e671_no_shift_caller DAT; doi chung truoc|sau: test_e744_het_ca_gio_that, test_32s_current_shift, test_45_shift_frame, test_e201_shift_frame, test_kieu_thoi_gian, test_e622_scan_count_no_grouping, test_pr_prompt_build (do san 1/101 tren 1f7c421d — so truoc=sau).
+5. Dot bien: bo nhanh khong_co_ca trong shift_frame -> test_e668 DO; bo phan giai_khung no-shift -> test_e671 DO; khoi phuc.
+
+XONG BAT BUOC (GS E748): bang (commit goc | hunk | ap / da co tuong duong file:dong / bo vi <commit>) cho moi hunk dcf2129e + V1; S2 chay Tools/kiem_rot.sh sau AP: dcf2129e + 44916423/287c207d phai 0 DROPPED / 0 LOST.
+CAM: KHONG ontology.yaml, prompt_spec.yaml, tools.yaml, ticket_schema.py, sentence_kind.py (van tay phai giu a7ef47bacd0c); kieu_thoi_gian NGOAI giai_khung/HoiLai (M3 E744 V4 giu _cut_open_period o tool_selector, cung kieu_thoi_gian _doi_trong_ngay/_ket_qua); tool_selector (M2/M3); hieu_cau, _khung_chung, test_b93_tester (M4).
+FILE SO HUU: Backend/app/planner/shift_frame.py, test_e668_shift_ended.py (moi), test_e659_khung_gio_mo_khoanh.py, dem_serial_service.py (CHI giai_khung), production_intraday.py (CHI _run_impl), ai/khung_tra_loi.py (CHI _CAU cua V1), planner/kieu_thoi_gian.py (CHI giai_khung + HoiLai), tests/run_all.py (+1 dong V1), test_e622_scan_count_no_grouping.py, test_e622_onto_mo_ta.py, test_e671_no_shift_caller.py.
+CHONG FILE: M2 (tool_selector reconcile_with_text + test_serial_explicit_window + test_e681), M3 (tool_selector _cut_open_period + test_e744), M4 (hieu_cau, _khung_chung, test_b93_tester, test_khoan_nhom2).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
