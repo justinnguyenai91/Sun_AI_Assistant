@@ -2388,7 +2388,7 @@ _SCORE_RES = [
     re.compile(r"DIEM: (\d+)/(\d+)"),
     re.compile(r"Passed: (\d+)/(\d+)"),
     # B05o: 12 bo UNIT in "HONG — n loi" o nhanh hong -> truoc day TONG HOP ghi "?" dung luc can so loi nhat
-    re.compile(r"(DAT|CO LOI|HONG) — (\d+) loi"),
+    re.compile(r"(DAT|CO LOI|HONG) [\u2014-] (\d+) loi"),
 ]
 
 
