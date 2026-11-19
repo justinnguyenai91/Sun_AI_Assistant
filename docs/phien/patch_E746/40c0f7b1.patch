@@ -1,0 +1,635 @@
+From 40c0f7b16e44bbdc86b3a199a10e6c0832295e88 Mon Sep 17 00:00:00 2001
+From: M2 <m2@local>
+Date: Wed, 18 Nov 2026 15:16:00 +0000
+Subject: [PATCH] KHOAN-E312-NODE-TEXT-XOA-V1: period and node come from the
+ ticket only
+
+---
+ Backend/app/adapters/danh_muc_service.py   |  91 ++++++----
+ Backend/app/adapters/scan_count_service.py |  89 +++++++---
+ Backend/app/adapters/station_scope.py      |  70 ++++----
+ Backend/tests/test_e312_node_text_xoa.py   | 193 +++++++++++++++++++++
+ 4 files changed, 353 insertions(+), 90 deletions(-)
+ create mode 100644 Backend/tests/test_e312_node_text_xoa.py
+
+diff --git a/Backend/app/adapters/danh_muc_service.py b/Backend/app/adapters/danh_muc_service.py
+index 30fe09c8..8de133ef 100644
+--- a/Backend/app/adapters/danh_muc_service.py
++++ b/Backend/app/adapters/danh_muc_service.py
+@@ -21,8 +21,10 @@ phrases (``khung.doi_tuong``) and the ``parent`` / ``list`` args of
+ the danh_muc contract. The question text is never tokenised or
+ resolved in that mode, so an ordinary word of the question cannot
+ pose as a node name, and a listing question with no object phrase
+-lists by ``list`` level instead of asking back. A plan with no frame
+-at all (direct legacy callers) keeps the older text resolution.
++lists by ``list`` level instead of asking back. E312: the same rule
++now holds for a plan with no frame at all — only its ticket object
++phrases (``plan['doi_tuong']``) name a node; with no phrase the
++answer lists the factory lines.
+ """
+ 
+ import re
+@@ -58,38 +60,52 @@ def _ntype(node):
+     return "equipment_id" if text == "equipment" else text
+ 
+ 
+-def _code_tokens(index, text):
+-    """Nodes whose code appears as a token of the text (codes come from the KG)."""
++def _code_tokens(index, phrases):
++    """Nodes whose code is named by a ticket object phrase (codes come from the KG)."""
+     wanted = {}
+     for node in (index or {}).get("nodes") or []:
+         code = str(node.get("code") or "").strip()
+         if code:
+             wanted.setdefault(code.upper(), node)
+     out = []
+-    for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(text or "")):
+-        node = wanted.get(token.upper())
+-        if node is not None and node not in out:
+-            out.append(node)
++    for phrase in phrases or []:
++        for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(phrase or "")):
++            node = wanted.get(token.upper())
++            if node is not None and node not in out:
++                out.append(node)
+     return out
+ 
+ 
+-def _named_node_asked(text, index):
+-    """True when the text types a station/machine name the KG does not have.
++def _named_node_asked(phrases, index):
++    """True when a ticket object phrase types a station/machine name the KG lacks.
+ 
+-    A typed name from extract_typed_name counts; so does any type marker
+-    — except the factory phrase "nhà máy", whose "máy" is not a machine
+-    marker at all. Strip that phrase from the ORIGINAL text (accents
+-    intact, so the question word "mấy" still cannot pose as "máy")
+-    and see whether a real marker remains."""
+-    if _kg.extract_typed_name(text, index) is not None:
+-        return True
+-    if not _kg.has_type_marker(text):
+-        return False
+-    stripped = re.sub(r"\bnh[aàáảãạ]\s+m[aáàảãạ]y\b", " ", str(text or ""), count=1,
++    The ticket object phrases (khung.doi_tuong nguyen_van) are the only
++    source. A phrase that resolves in the KG is not asked about; a typed
++    name from extract_typed_name counts; so does any type marker — except
++    the factory phrase, whose "may" is not a machine marker at all. Strip
++    that phrase from the phrase (the pattern covers its accented forms)
++    and see whether a real marker remains. A list noun ("danh muc",
++    "danh sach") has no marker and is not a named node; no phrase at all
++    means nothing was named.
++    """
++    phrases = [str(p or "").strip() for p in (phrases or []) if str(p or "").strip()]
++    for phrase in phrases:
++        if _code_tokens(index, [phrase]):
++            continue
++        if _kg.resolve(index, phrase)["status"] in ("single", "grouped", "ambiguous"):
++            continue
++        if _kg.extract_typed_name(phrase, index) is not None:
++            return True
++        if not _kg.has_type_marker(phrase):
++            continue
++        stripped = re.sub(r"\bnh[\u00e0\u00e1\u1ea3\u00e3\u1ea1]\s+m[\u00e1\u00e0\u1ea3\u00e3\u1ea1]y\b", " ", phrase, count=1,
+                       flags=re.IGNORECASE)
+-    if stripped != text:
+-        return _kg.has_type_marker(stripped)
+-    return True
++        if stripped != phrase:
++            if _kg.has_type_marker(stripped):
++                return True
++            continue
++        return True
++    return False
+ 
+ 
+ def _row(kind, node, parent=None, line=None, machines=""):
+@@ -287,7 +303,7 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
+         raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
+                                                        suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
+     if res["status"] == "not_found":
+-        if _named_node_asked(phrase, index) or _CODE_LIKE.search(phrase or ""):
++        if _named_node_asked([phrase], index) or _CODE_LIKE.search(phrase or ""):
+             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
+         return []
+     nodes = list(res["nodes"])
+@@ -301,22 +317,32 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
+     return nodes
+ 
+ 
+-def _answer_text(index, factory, args, text, lang):
+-    """Legacy no-frame path: resolve the question text itself. Only
+-    callers that supply no LLM frame reach this (see the module doc)."""
++def _answer_text(index, factory, args, phrases, lang):
++    """Legacy no-frame path: resolve only the ticket object phrases.
++
++    Only callers that supply no LLM frame reach this (see the module doc);
++    the question text itself is never read here — a node is named only by
++    an args code or by a doi_tuong phrase of the ticket, and no phrase at
++    all lists the factory lines.
++    """
+     code = str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip()
+     if code:
+-        res = _kg.resolve(index, text, node_code=code)
++        res = _kg.resolve(index, phrases[0] if phrases else "", node_code=code)
+     else:
+-        coded = _code_tokens(index, text)
++        coded = _code_tokens(index, phrases)
+         if coded:
+             return _answer_nodes(index, coded, factory, lang)
+-        res = _kg.resolve(index, text)
++        nodes = []
++        for phrase in phrases:
++            nodes.extend(_nodes_tu_cum(index, phrase, lang))
++        if nodes:
++            return _answer_nodes(index, nodes, factory, lang)
++        return _factory_lines(index, factory, lang)
+     if res["status"] == "suggest":
+         raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
+                                                        suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
+     if res["status"] == "not_found":
+-        if code or _named_node_asked(text, index) or _CODE_LIKE.search(text or ""):
++        if code or _named_node_asked(phrases, index) or any(_CODE_LIKE.search(p or "") for p in phrases):
+             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
+         return _factory_lines(index, factory, lang)
+     if res["status"] == "ambiguous":
+@@ -419,7 +445,6 @@ async def chay(plan, index_loader=None):
+     filters = plan.get("filters") or {}
+     factory = str(filters.get("factoryCode") or "").strip().upper()
+     args = plan.get("args") or {}
+-    text = str(plan.get("text") or "")
+     locale = plan.get("locale") or "vi"
+     if not factory:
+         raise DmClarify("missing_factory")
+@@ -432,4 +457,4 @@ async def chay(plan, index_loader=None):
+     lang = _lang(locale)
+     if isinstance(plan.get("khung"), dict) or "doi_tuong" in plan:
+         return _chay_theo_khung(plan, index, factory, args, lang)
+-    return _answer_text(index, factory, args, text, lang)
++    return _answer_text(index, factory, args, _cum_doi_tuong(plan), lang)
+diff --git a/Backend/app/adapters/scan_count_service.py b/Backend/app/adapters/scan_count_service.py
+index e9441c38..84cbd46b 100644
+--- a/Backend/app/adapters/scan_count_service.py
++++ b/Backend/app/adapters/scan_count_service.py
+@@ -22,7 +22,7 @@ resolver's job (app.planner.kg_station_resolver, E46/E47/E50); ``chay``
+ calls it and ``count_scans`` receives the resolved stations / machines.
+ """
+ 
+-from datetime import datetime, time, timedelta
++from datetime import date as _date, datetime, time, timedelta
+ 
+ from app.adapters import dw_reader, eq_raw_api
+ from app.ai import khung_tra_loi as ktl
+@@ -202,10 +202,15 @@ _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_st
+                   "workstation": "work_station", "equipment": "equipment_id", "equipment_id": "equipment_id"}
+ 
+ 
+-def _period_from_args(args, text):
+-    import re as _re
+-    from datetime import date as _date
++def _period_from_args(args):
++    """Production-day window from the ticket args only, never the question text.
+ 
++    Sources, in order: explicit t0/t1 datetimes, a single day/date, or the
++    reconciled from/to dates (tool_selector.reconcile_with_text sets those
++    from the ticket period frame). A from/to range spans whole production
++    days, from the start of the first day to the start of the day after
++    the last. No period in the args -> ScanClarify("missing_period").
++    """
+     t0_raw, t1_raw = args.get("t0"), args.get("t1")
+     if t0_raw and t1_raw:
+         try:
+@@ -219,56 +224,90 @@ def _period_from_args(args, text):
+             day = _date.fromisoformat(str(raw_day)[:10])
+         except ValueError:
+             day = None
+-    if day is None and text:
+-        m = _re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
+-        if m:
++    if day is None:
++        raw_from, raw_to = args.get("from"), args.get("to")
++        if raw_from and raw_to:
+             try:
+-                day = _date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
++                first = _date.fromisoformat(str(raw_from)[:10])
++                last = _date.fromisoformat(str(raw_to)[:10])
+             except ValueError:
+-                day = None
+-        if day is None:
+-            m = _re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", text)
+-            if m:
+-                try:
+-                    day = _date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+-                except ValueError:
+-                    day = None
++                first = last = None
++            if first is not None and last is not None and first <= last:
++                hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
++                hour = hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR
++                start, _ = production_day_window(first, hour)
++                _, end = production_day_window(last, hour)
++                return start, end
+     if day is None:
+         raise ScanClarify("missing_period")
+     hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
+     return production_day_window(day, hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR)
+ 
+ 
++def _cum_doi_tuong(plan):
++    """Object phrases the LLM extracted: khung.doi_tuong nguyen_van items
++    (or a plain plan['doi_tuong'] list). Order kept, duplicates dropped."""
++    out = []
++    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
++    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
++        for item in src or []:
++            value = item.get("nguyen_van") if isinstance(item, dict) else item
++            value = str(value or "").strip()
++            if value and value not in out:
++                out.append(value)
++    return out
++
++
+ 
+ async def chay(plan, index_loader=None):
+     """Entry point mirroring dem_serial_service.chay: plan -> {chat_text, rows, result}.
+ 
+     plan = {"filters": {"factoryCode"}, "args": {...}, "text": ..., "locale": ...}.
+-    Node identification: args["node_code"] when given, otherwise an exact node
+-    code token in the text, resolved against the warehouse KG index of the
+-    factory (FAC01 / DJVN1 stay separate even when a code exists in both).
++    Node identification: args["node_code"] (or equipmentCode / equipment)
++    when given, otherwise the ticket frame object phrases
++    (khung.doi_tuong nguyen_van), resolved against the warehouse KG index
++    of the factory (FAC01 / DJVN1 stay separate even when a code exists in
++    both). The question text is never scanned for a date or a node code.
+     Raises ScanClarify when the period or the node cannot be pinned down.
+     """
+     filters = plan.get("filters") or {}
+     factory = str(filters.get("factoryCode") or "").strip().upper()
+     args = plan.get("args") or {}
+-    text = str(plan.get("text") or "")
+     locale = plan.get("locale") or "vi"
+-    t0, t1 = _period_from_args(args, text)
++    t0, t1 = _period_from_args(args)
+     if index_loader is None:
+         index_loader = dw_reader.kg_index
+     try:
+         index = await _call(index_loader, factory)
+     except dw_reader.DwUnavailable:
+         raise ScanClarify("warehouse_unavailable")
+-    code = str(args.get("node_code") or "").strip()
++    code = str(args.get("node_code") or args.get("equipmentCode") or args.get("equipment") or "").strip()
+     # E46/E47/E50: node resolution goes through the shared KG resolver only.
+     from app.planner import kg_station_resolver as _kg
+     _lang_sc = _lang(locale)
+     _wanted = _NODE_TYPE_MAP.get(str(args.get("node_type") or "").strip())
+-    _res = _kg.resolve(index, text, node_code=code or None,
+-                       line_code=str(args.get("line") or "").strip() or None,
+-                       only_machine=(_wanted == "equipment_id"))
++    _line = str(args.get("line") or "").strip() or None
++    _only_machine = (_wanted == "equipment_id")
++    _res = None
++    if code:
++        _res = _kg.resolve(index, "", node_code=code, line_code=_line,
++                           only_machine=_only_machine)
++    else:
++        _suggest = None
++        for _phrase in _cum_doi_tuong(plan):
++            _cand = _kg.resolve(index, _phrase, line_code=_line,
++                                only_machine=_only_machine)
++            if _cand["status"] in ("single", "grouped", "stations_only"):
++                _res = _cand
++                break
++            if _cand["status"] == "ambiguous":
++                raise ScanClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", _lang_sc, typed=_cand["query"],
++                                                                     options=", ".join(_kg.describe(n) for n in _cand["nodes"][:5])))
++            if _cand["status"] == "suggest" and _suggest is None:
++                _suggest = _cand
++        if _res is None:
++            _res = _suggest or {"status": "not_found", "nodes": [], "stations": [],
++                                 "equipment": [], "suggestions": [], "parent": None, "query": ""}
+     if _res["status"] == "suggest":
+         raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
+                                                          suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))
+diff --git a/Backend/app/adapters/station_scope.py b/Backend/app/adapters/station_scope.py
+index c2039575..389eaa10 100644
+--- a/Backend/app/adapters/station_scope.py
++++ b/Backend/app/adapters/station_scope.py
+@@ -6,7 +6,7 @@ thin adapter-side bridge for the two tools whose station is optional:
+ 
+ - find the signal in the plan (an equipment value the planner already
+ extracted, or a may / tram / machine / station phrase followed by a name
+-or code in the question text);
++or a ticket frame object phrase);
+ - resolve it against the factory KG index;
+ - return a scope (station / equipment / process codes to filter rows by),
+ a clarify outcome (near name / several matches / not in the catalogue),
+@@ -26,10 +26,9 @@ from app.ai import khung_tra_loi as ktl
+ from app.planner import kg_station_resolver as kg
+ 
+ # No marker word list, no stop-word list and no name regex live here.
+-# Reading a station / machine name out of question text belongs to the
+-# shared resolver (kg_station_resolver.extract_typed_name), whose marker
+-# words come from the ontology and whose name boundary is decided by the
+-# KG itself. This module only ever reads the plan.
++# A station / machine name is resolved by the shared resolver
++# (kg_station_resolver.resolve) from a ticket frame object phrase;
++# the question text is never scanned. This module only ever reads the plan.
+ 
+ 
+ def _lang(locale: Any) -> str:
+@@ -37,14 +36,28 @@ def _lang(locale: Any) -> str:
+     return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
+ 
+ 
++def _cum_doi_tuong(plan: Dict[str, Any]):
++    """Object phrases the LLM extracted: khung.doi_tuong nguyen_van items
++    (or a plain plan['doi_tuong'] list). Order kept, duplicates dropped."""
++    out = []
++    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
++    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
++        for item in src or []:
++            value = item.get("nguyen_van") if isinstance(item, dict) else item
++            value = str(value or "").strip()
++            if value and value not in out:
++                out.append(value)
++    return out
++
++
+ def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
+     """(typed value, explicit) from the plan, or None.
+ 
+     Only the plan speaks here: the equipment / equipmentCode filter
+     and the equipment / node_code arguments, which the planner / LLM
+-    set. Reading a station name out of the question text belongs to
+-    the shared resolver (kg_station_resolver.extract_typed_name); this
+-    module never does it. A non-dict ``filters`` / ``args`` (the B57
++    set, plus the ticket frame object phrases (see resolve_for_plan).
++    This module never reads a station name out of the question text.
++    A non-dict ``filters`` / ``args`` (the B57
+     case, where ``filters`` may be a list or a string) is treated as
+     no station signal instead of raising.
+     """
+@@ -105,17 +118,15 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
+ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Optional[Dict[str, Any]]:
+     """Resolve the station signal of one adapter plan, or None.
+ 
+-    The plan signal first; else the typed name in the question text,
+-    read by the shared resolver against the factory KG index (loaded
+-    once here and handed to resolve_scope already loaded). A non-dict
+-    ``filters`` (B57) is treated as empty, never read with ``.get``.
+-    A warehouse failure fails open to None; other errors propagate.
+-    T6: the index is loaded only when the text types a station /
+-    machine name after a type marker (kg.has_type_marker, the
+-    no-index half of extract_typed_name, markers from the ontology).
+-    No marker -> None without touching the warehouse, so a
+-    station-less warehouse question (B09d3, BAI 54) never pays for a
+-    KG index it cannot use.
++    The plan signal first; else the ticket frame object phrases
++    (khung.doi_tuong nguyen_van), read by the shared resolver against
++    the factory KG index (loaded once here and handed to resolve_scope
++    already loaded). A non-dict ``filters`` (B57) is treated as empty,
++    never read with ``.get``. A warehouse failure fails open to None;
++    other errors propagate. T6: the index is loaded only when the
++    ticket names an object phrase, so a station-less question (B09d3,
++    BAI 54) never pays for a KG index it cannot use. The question text
++    is never scanned for a station / machine name.
+     """
+     filters = plan.get("filters")
+     if not isinstance(filters, dict):
+@@ -127,13 +138,8 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
+     line_code = str(filters.get("lineCode") or "").strip() or None
+     found = station_query(plan)
+     if found is None:
+-        text = str(plan.get("raw_query") or plan.get("text") or "")
+-        if not text.strip():
+-            return None
+-        # T6: no type marker, no index load. The marker scan needs no
+-        # index, and without a marker (or with the marker last, so no
+-        # name can follow) extract_typed_name cannot return a name.
+-        if not kg.has_type_marker(text):
++        phrases = _cum_doi_tuong(plan)
++        if not phrases:
+             return None
+         loader = index_loader or dw_reader.kg_index
+         try:
+@@ -141,12 +147,12 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
+             index = await loaded if asyncio.iscoroutine(loaded) else loaded
+         except dw_reader.DwUnavailable:
+             return None
+-        found = kg.extract_typed_name(text, index)
+-        if found is None:
+-            return None
+-        query, explicit = found
+-        return await resolve_scope(factory, query, explicit, line_code=line_code,
+-                                   locale=locale, index=index)
++        for phrase in phrases:
++            scope = await resolve_scope(factory, phrase, True, line_code=line_code,
++                                        locale=locale, index=index)
++            if scope is not None:
++                return scope
++        return None
+     query, explicit = found
+     return await resolve_scope(factory, query, explicit, line_code=line_code,
+                                index_loader=index_loader, locale=locale)
+diff --git a/Backend/tests/test_e312_node_text_xoa.py b/Backend/tests/test_e312_node_text_xoa.py
+new file mode 100644
+index 00000000..ecd7811c
+--- /dev/null
++++ b/Backend/tests/test_e312_node_text_xoa.py
+@@ -0,0 +1,193 @@
++# -*- coding: utf-8 -*-
++"""KHOAN-E312-NODE-TEXT-XOA-V1: date / node code come from the ticket only.
++
++scan_count, danh_muc and station_scope never scan the question text for a
++date or a node code: the period comes from args (t0/t1, day/date, from/to)
++and the node from args.node_code / equipmentCode or the ticket frame
++object phrases (khung.doi_tuong nguyen_van). A date or a code that only
++the question text carries asks back instead of answering. The frame used
++here is a real ticket frame shape (khung.doi_tuong items with nguyen_van,
++args from/to as reconcile_with_text sets them); the KG index is
++hand-written, one line with one station, no real warehouse data.
++Run (from Backend): python tests/test_e312_node_text_xoa.py
++"""
++import asyncio
++import io
++import os
++import re
++import sys
++from datetime import datetime, timedelta, timezone
++
++BACKEND = os.getcwd()
++sys.path.insert(0, BACKEND)
++sys.path.insert(0, os.path.join(BACKEND, "tests"))
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++
++from app.adapters import danh_muc_service as dms  # noqa: E402
++from app.adapters import dw_reader, scan_count_service as scs  # noqa: E402
++from app.adapters import station_scope as ss  # noqa: E402
++
++fails = 0
++n = 0
++
++
++def check(name, cond, extra=""):
++    global fails, n
++    n += 1
++    if not cond:
++        fails += 1
++        print("SAI ", name, extra)
++
++
++def run(coro):
++    return asyncio.run(coro)
++
++
++def node(node_type, node_id, code, name):
++    return {"node_type": node_type, "node_id": node_id, "code": code,
++            "name": name, "state": "RUNNING", "aliases": []}
++
++
++def edge(src_type, src_id, dst_type, dst_id):
++    return {"src_type": src_type, "src_id": src_id, "rel": "chua",
++            "dst_type": dst_type, "dst_id": dst_id}
++
++
++INDEX = {"factory": "FAC01", "version": "sample", "nodes": [
++    node("line", 1, "CAS01", "CAS01"),
++    node("work_station", 30, "CAS01-030", "Station 030"),
++], "edges": [edge("line", 1, "work_station", 30)]}
++
++VN7 = timezone(timedelta(hours=7))
++DAY = datetime(2026, 11, 17, 6, 0, tzinfo=VN7)
++NEXT = datetime(2026, 11, 18, 6, 0, tzinfo=VN7)
++
++
++async def fake_index(factory):
++    return INDEX
++
++
++def counted(serials, cutoff):
++    return {"serials": serials, "unlabeled": 0, "manual_rows": 0, "manual_qty": 0,
++            "dropped_rows": 0, "cutoff": cutoff, "snapshot": "x"}
++
++
++def scan_cases():
++    seen = {}
++
++    async def fake_scan_all(factory, codes, a, b):
++        seen["codes"] = list(codes)
++        return counted(100, NEXT)
++
++    orig_scan_all = dw_reader.scan_all_serials
++    dw_reader.scan_all_serials = fake_scan_all
++    try:
++        # Ticket carries both the object and the period: right node and day.
++        out = run(scs.chay({"filters": {"factoryCode": "FAC01"},
++                            "args": {"from": "2026-11-17", "to": "2026-11-17"},
++                            "khung": {"doi_tuong": [{"nguyen_van": "CAS01-030", "loai": "doi_tuong"}]},
++                            "text": "CAS01-030 hom qua co bao nhieu luot quet", "locale": "vi"},
++                           index_loader=fake_index))
++        # The service reports the parent line as the node (pre-existing);
++        # the framed station is what gets counted (workstation codes).
++        check("scan frame object + period -> counts the framed station",
++              seen.get("codes") == ["CAS01-030"], str(seen))
++        check("scan frame object + period -> parent line reported",
++              out["result"]["node"]["code"] == "CAS01", str(out["result"]["node"]))
++        check("scan frame period -> 2026-11-17 production day",
++              out["result"]["period"] == {"t0": DAY, "t1": NEXT}, str(out["result"]["period"]))
++        check("scan frame count comes from source (i)", out["result"]["source1"]["serials"] == 100)
++        check("scan frame answer prints the count", "100 serial" in out["chat_text"], out["chat_text"][:200])
++        # Same through args day + node_code (no frame).
++        out = run(scs.chay({"filters": {"factoryCode": "FAC01"},
++                            "args": {"day": "2026-11-17", "node_code": "CAS01-030"},
++                            "text": "hom qua co bao nhieu luot quet", "locale": "vi"},
++                           index_loader=fake_index))
++        check("scan args day + node_code -> right station and day",
++              seen.get("codes") == ["CAS01-030"]
++              and out["result"]["period"] == {"t0": DAY, "t1": NEXT}, str(seen))
++        # The question text carries a date but the ticket has no period: ask back.
++        try:
++            run(scs.chay({"filters": {"factoryCode": "FAC01"}, "args": {},
++                          "text": "CAS01-030 ngay 2026-11-17 co bao nhieu luot quet", "locale": "vi"},
++                         index_loader=fake_index))
++            check("scan text-only date -> missing_period clarify", False)
++        except scs.ScanClarify as e:
++            check("scan text-only date -> missing_period clarify", e.reason == "missing_period", e.reason)
++        # The question text carries the node but the ticket names none: ask back.
++        try:
++            run(scs.chay({"filters": {"factoryCode": "FAC01"}, "args": {"day": "2026-11-17"},
++                          "text": "CAS01-030 hom qua co bao nhieu luot quet", "locale": "vi"},
++                         index_loader=fake_index))
++            check("scan text-only node -> node_not_found clarify", False)
++        except scs.ScanClarify as e:
++            check("scan text-only node -> node_not_found clarify", e.reason == "node_not_found", e.reason)
++    finally:
++        dw_reader.scan_all_serials = orig_scan_all
++
++def danh_muc_cases():
++    # Station name is in the ticket frame but the KG has no such station: ask back.
++    try:
++        run(dms.chay({"filters": {"factoryCode": "FAC01"}, "args": {},
++                      "khung": {"doi_tuong": [{"nguyen_van": "Tram Khong Co", "loai": "doi_tuong"}]},
++                      "text": "tram Khong Co thuoc line nao", "locale": "vi"},
++                     index_loader=fake_index))
++        check("danh_muc frame station missing from KG -> ask back", False)
++    except dms.DmClarify as e:
++        check("danh_muc frame station missing from KG -> ask back", e.reason == "node_not_found", e.reason)
++    # Same station name only in the question text, ticket names nothing: list lines.
++    out = run(dms.chay({"filters": {"factoryCode": "FAC01"}, "args": {},
++                        "text": "tram Khong Co thuoc line nao", "locale": "vi"},
++                       index_loader=fake_index))
++    check("danh_muc text-only station name -> factory lines, no ask-back",
++          out["result"]["kind"] == "factory_lines", str(out["result"]))
++    # Frame station that IS in the KG answers from the frame.
++    out = run(dms.chay({"filters": {"factoryCode": "FAC01"}, "args": {},
++                        "khung": {"doi_tuong": [{"nguyen_van": "CAS01-030", "loai": "doi_tuong"}]},
++                        "text": "tram CAS01-030 thuoc line nao", "locale": "vi"},
++                       index_loader=fake_index))
++    check("danh_muc frame station in KG -> station answer",
++          out["result"]["kind"] == "catalogue"
++          and out["rows"] and out["rows"][0].get("code") == "CAS01-030", str(out["result"]))
++
++
++def station_scope_cases():
++    async def never_loader(factory):
++        raise AssertionError("index must not load without a ticket object")
++
++    out = run(ss.resolve_for_plan({"filters": {"factoryCode": "FAC01"},
++                                   "raw_query": "loi o tram CAS01-030 hom qua",
++                                   "text": "loi o tram CAS01-030 hom qua"},
++                                  index_loader=never_loader))
++    check("station_scope no ticket object -> None, index untouched", out is None, str(out))
++    out = run(ss.resolve_for_plan({"filters": {"factoryCode": "FAC01"},
++                                   "khung": {"doi_tuong": [{"nguyen_van": "CAS01-030", "loai": "doi_tuong"}]},
++                                   "text": "loi hom qua"},
++                                  index_loader=fake_index))
++    check("station_scope frame object -> scope on that station",
++          isinstance(out, dict) and out.get("kind") == "scope"
++          and out.get("station_codes") == ["CAS01-030"], str(out))
++
++
++def source_cases():
++    files = ["app/adapters/scan_count_service.py", "app/adapters/danh_muc_service.py",
++             "app/adapters/station_scope.py"]
++    for rel in files:
++        src = open(os.path.join(BACKEND, rel), encoding="utf-8").read()
++        check("%s never reads raw_query" % rel, "raw_query" not in src, rel)
++        for m in re.finditer(r"re\.(findall|search)\(([^)]*)\)", src):
++            check("%s regex call reads no question text: %s" % (rel, m.group(0)),
++                  "text" not in m.group(2) and "raw_query" not in m.group(2), m.group(0))
++    src = open(os.path.join(BACKEND, "app/adapters/scan_count_service.py"), encoding="utf-8").read()
++    check("scan_count has no date regex on text", "re.search" not in src and "import re" not in src)
++    src = open(os.path.join(BACKEND, "app/adapters/station_scope.py"), encoding="utf-8").read()
++    check("station_scope never extracts a typed name from text",
++          "extract_typed_name" not in src and "has_type_marker" not in src)
++
++
++scan_cases()
++danh_muc_cases()
++station_scope_cases()
++source_cases()
++print("DAT — 0 loi / %d/%d ca dung" % (n, n) if fails == 0 else "CO LOI — %d loi / %d/%d ca dung" % (fails, n - fails, n))
++sys.exit(1 if fails else 0)
+-- 
+2.43.0
+

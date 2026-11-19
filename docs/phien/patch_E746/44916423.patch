@@ -1,0 +1,362 @@
+From 44916423545d06d603ef921bcc0ef7287678bb21 Mon Sep 17 00:00:00 2001
+From: M1 <m1@local>
+Date: Thu, 19 Nov 2026 07:52:01 +0000
+Subject: [PATCH] KHOAN-E671-M1-CALLER-KHONG-CO-CA-V2: no-shift ask-back
+ renders the question on both paths (GS E668 (2) + E673)
+
+---
+ Backend/app/adapters/dem_serial_service.py    |  19 ++-
+ Backend/app/adapters/production_intraday.py   |  13 +-
+ Backend/app/ai/khung_tra_loi.py               |   4 +
+ Backend/app/planner/kieu_thoi_gian.py         |  19 ++-
+ .../tests/test_e659_khung_gio_mo_khoanh.py    |  31 ++--
+ Backend/tests/test_e671_no_shift_caller.py    | 140 ++++++++++++++++--
+ 6 files changed, 188 insertions(+), 38 deletions(-)
+
+diff --git a/Backend/app/adapters/dem_serial_service.py b/Backend/app/adapters/dem_serial_service.py
+index fd0ac337..e666dc9a 100644
+--- a/Backend/app/adapters/dem_serial_service.py
++++ b/Backend/app/adapters/dem_serial_service.py
+@@ -75,8 +75,12 @@ class HoiLai(_CauCoDinh):
+     record must report (time window / machine / factory), so the
+     ask-back is recorded as what was actually asked."""
+ 
++    # GS E668 (2) + E673: 'no_shift_running' is a time-window ask-back like
++    # the other reasons here, so its missing slot is 'khung_gio' (see the
++    # engine path, which records missing ['period'] for the same question).
+     _KHUNG_LY_DO = ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+-                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong")
++                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong",
++                    "no_shift_running")
+ 
+     def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
+         super().__init__(ly_do, hau=hau, **tham_so)
+@@ -594,7 +598,18 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
+         if _current:
+             entries = [lich_truoc, lich] if isinstance(lich, dict) else []
+             day_start = await factory_day_start(svc, routing, token)
+-            khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
++            try:
++                khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
++            except HoiLai as _e_khong_co_ca:
++                # GS E668 (2) + E673: current_shift_start signals no running
++                # shift with HoiLai('chua_vao_ca') for the engine caller,
++                # but this caller renders through e.text(), whose ds_
++                # template for that reason needs den/tu/nguon and would leak
++                # placeholders. Convert to the new key, which renders the
++                # ask-back question instead. Other reasons pass through.
++                if _e_khong_co_ca.ly_do == "chua_vao_ca":
++                    raise HoiLai("no_shift_running") from _e_khong_co_ca
++                raise
+             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+         else:
+             khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+diff --git a/Backend/app/adapters/production_intraday.py b/Backend/app/adapters/production_intraday.py
+index 8df6a238..f7707a8a 100644
+--- a/Backend/app/adapters/production_intraday.py
++++ b/Backend/app/adapters/production_intraday.py
+@@ -314,11 +314,14 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
+                 _frame = current_shift_frame(_rows, factory=routing, day=day, now=_moment,
+                                              day_start=_day_start, mode=_mode)
+             if _frame["source"] == "khong_co_ca":
+-                # GS E668 (2) + 4.5 + H69: a calendar exists but no shift is
+-                # running now (the previous day's shift has ended and today
+-                # has none), so there is no running shift to count from.
+-                # Ask back instead of counting the K1 default window.
+-                raise dss.HoiLai("chua_vao_ca")
++                # GS E668 (2) + 4.5 + H69 + E673: a calendar exists but no
++                # shift is running now (the previous day's shift has ended
++                # and today has none), so there is no running shift to count
++                # from. Ask back instead of counting the K1 default window.
++                # The reason is the new key, not 'chua_vao_ca': its ds_
++                # template needs den/tu/nguon, so rendering it through
++                # e.text() would leak placeholders to the user.
++                raise dss.HoiLai("no_shift_running")
+             # An open-ended frame has no end; a running window is capped at
+             # now by the sum itself, so now stands in for it here. The
+             # frame datetimes are naive; the windows here are Vietnam-time
+diff --git a/Backend/app/ai/khung_tra_loi.py b/Backend/app/ai/khung_tra_loi.py
+index 15dcf3fb..9c7819f0 100644
+--- a/Backend/app/ai/khung_tra_loi.py
++++ b/Backend/app/ai/khung_tra_loi.py
+@@ -2734,6 +2734,10 @@ _CAU["scope_value_dropped"] = (
+ # which looks up "ds_" + reason, so reuse the existing tier-2
+ # question text here. No new Korean literal is added (bai59 ratchet).
+ _CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
++# GS E668 (2) + E673: the no-shift-running ask-back renders through
++# dem_serial_service HoiLai, which looks up "ds_" + reason, so reuse the
++# existing tier-2 question text here. No new sentence is added.
++_CAU["ds_no_shift_running"] = _CAU["hoi_ky_chua_vao_ca"]
+ # GS E441: label of the total row in a per-group table.
+ _CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
+ 
+diff --git a/Backend/app/planner/kieu_thoi_gian.py b/Backend/app/planner/kieu_thoi_gian.py
+index 013fbf9d..8c6a415c 100644
+--- a/Backend/app/planner/kieu_thoi_gian.py
++++ b/Backend/app/planner/kieu_thoi_gian.py
+@@ -1609,7 +1609,24 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
+         except Exception:
+             _moc_current = None
+         if _moc_current is not None:
+-            khung_sang = _moc_current(lich, ngay_out, bg, day_start)
++            try:
++                khung_sang = _moc_current(lich, ngay_out, bg, day_start)
++            except Exception as _e_khong_co_ca:
++                # GS E668 (2) + E673: the calendar says no shift is running
++                # (the previous day's shift has ended and today has none).
++                # Only that signal converts to the time ask-back, with the
++                # same reason the dau_ca branch raises above; any other
++                # error keeps the old behaviour (it reaches doi_moc, which
++                # answers khong_ro). There is no running shift, so the
++                # frame carries no start hour (gio_tu).
++                if getattr(_e_khong_co_ca, "ly_do", None) == "chua_vao_ca":
++                    raise HoiLai("chua_vao_ca", khung_sang={
++                        "ngay": ngay_out,
++                        "gio_den": bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59",
++                        "nguon": "lich", "ten_ca": "", "chua_vao_ca": True,
++                        "rang_sang": bg.date() == ngay_out and bg.hour < 6,
++                        "bat_dau_dt": None, "ket_thuc_dt": None}) from _e_khong_co_ca
++                raise
+         else:
+             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
+             khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+diff --git a/Backend/tests/test_e659_khung_gio_mo_khoanh.py b/Backend/tests/test_e659_khung_gio_mo_khoanh.py
+index 3f8fb43e..105f0a60 100644
+--- a/Backend/tests/test_e659_khung_gio_mo_khoanh.py
++++ b/Backend/tests/test_e659_khung_gio_mo_khoanh.py
+@@ -31,11 +31,12 @@ of the shift running now, dau_ca the start of today's first shift; examples
+ "shift start" chain cases below therefore carry bat_dau current_shift and
+ keep a window at 00:30 / 02:00 (20:00 the previous day); the "morning"
+ cases keep dau_ca and ask back chua_vao_ca at night.
+-E668 (GS E668 (2)): when the asked day is missing from the calendar and the
++E668 (GS E668 (2) + E673): when the asked day is missing from the calendar and the
+ previous day's night shift has already ended, current_shift no longer
+-borrows it: shift_frame reports khong_co_ca and the engine falls back per
+-line to the 06:00 default (nguon mac_dinh), exactly like lich=None — the
+-24.5-hour window is gone. A true ask-back needs a caller change (CAN-S2).
++borrows it: shift_frame reports khong_co_ca and the engine asks back
++chua_vao_ca (giai_khung converts the dem_serial_service signal instead of
++falling back to the 06:00 default). At 02:00/04:59 the night shift is still
++running, so PREV 20:00 stays.
+ 
+ 
+ Roots shared with older suites (no new case opened for the shared root
+@@ -352,23 +353,21 @@ _engine_case("engine dau_ca no calendar day", _frame("t\u1eeb \u0111\u1ea7u ca t
+ _engine_case("engine current_shift no calendar day at night", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
+              {"00:30": ("win", PREV, DAY, "20:00", "00:30", "lich"),
+               "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich")}, lich=LICH_NO_DAY)
+-# E668 (GS E668 (2)): the asked day is missing from the calendar and the
++# E668 (GS E668 (2) + E673): the asked day is missing from the calendar and the
+ # previous night shift (20:00-05:00) has already ended at 09:00/15:00/20:30
+ # and at 05:01, so there is no running shift: shift_frame reports
+-# khong_co_ca and the engine falls back per line to the 06:00 default
+-# (nguon mac_dinh), exactly like lich=None — the 24.5-hour PREV window is
+-# gone. At 02:00/04:59 the night shift is still running, so PREV 20:00
+-# stays. A true ask-back (chua_vao_ca / ca_chua_co_lich) needs a caller
+-# change (dem_serial_service.current_shift_start, outside FILE SO HUU):
+-# see CAN-S2 in XONG.txt. The with-today-calendar behaviour is unchanged
+-# and stays pinned by "engine current_shift" (ENG_SHIFT) above.
++# khong_co_ca and the engine asks back chua_vao_ca (giai_khung converts
++# the dem_serial_service signal instead of falling back to the 06:00
++# default). At 02:00/04:59 the night shift is still running, so PREV 20:00
++# stays. The with-today-calendar behaviour is unchanged and stays pinned
++# by "engine current_shift" (ENG_SHIFT) above.
+ _engine_case("engine current_shift no calendar day ended", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
+-             {"09:00": ("win", DAY, DAY, "06:00", "09:00", "mac_dinh"),
+-              "15:00": ("win", DAY, DAY, "06:00", "15:00", "mac_dinh"),
+-              "20:30": ("win", DAY, DAY, "06:00", "20:30", "mac_dinh"),
++             {"09:00": ("ask", "chua_vao_ca"),
++              "15:00": ("ask", "chua_vao_ca"),
++              "20:30": ("ask", "chua_vao_ca"),
+               "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich"),
+               "04:59": ("win", PREV, DAY, "20:00", "04:59", "lich"),
+-              "05:01": ("win", PREV, DAY, "06:00", "05:01", "mac_dinh")}, lich=LICH_NO_DAY)
++              "05:01": ("ask", "chua_vao_ca")}, lich=LICH_NO_DAY)
+ 
+ print(("DAT" if fails == 0 else "HONG") + " - %d loi / %d ca" % (fails, total))
+ sys.exit(1 if fails else 0)
+diff --git a/Backend/tests/test_e671_no_shift_caller.py b/Backend/tests/test_e671_no_shift_caller.py
+index e3bfbf30..fa46fc57 100644
+--- a/Backend/tests/test_e671_no_shift_caller.py
++++ b/Backend/tests/test_e671_no_shift_caller.py
+@@ -1,21 +1,23 @@
+ # -*- coding: utf-8 -*-
+-"""E671 (GS E668 (2)): the two current_shift callers must ask back when no
++"""E671 (GS E668 (2) + E673): the two current_shift callers must ask back when no
+ shift is running, instead of counting the K1 06:00 default.
+ 
+ Source: shift_frame reports 'khong_co_ca' when a calendar exists for the
+ asked day or the previous day but no shift is running now (the previous
+-day's night shift has ended and today has none). Both callers must surface
+-that as HoiLai('chua_vao_ca') with no counting: dem_serial_service
+-.current_shift_start and the production_intraday current_shift window.
++day's night shift has ended and today has none). dem_serial_service
++.current_shift_start still signals that internally as HoiLai('chua_vao_ca')
++(the engine converts it to the time ask-back); the callers that render
++through e.text() raise HoiLai('no_shift_running') instead, so the user
++sees the ask-back question, not placeholders: production_intraday and
++dem_serial_service.giai_khung.
+ 
+ Expectations are hand-written from the brief (de-bai.md) and the owner laws
+-(GS E668 (2) + 4.5 + H69), never copied from product code. The ask-back
++(GS E668 (2) + 4.5 + H69 + E673), never copied from product code. The ask-back
+ sentence is pinned in vi/en/ko from khung_tra_loi 'hoi_ky_chua_vao_ca'
+-(the brief quotes the vi text; en/ko are the same entry). NOTE: a bare
+-dss HoiLai('chua_vao_ca') does NOT render that sentence today — its
+-ds_chua_vao_ca template needs den/tu/nguon, so e.text() leaks placeholders
+-(see CAN-S2.txt); this suite pins the reason + no-counting and the sentence
+-in three languages, not the rendering. No LLM, no MES, no DB, no docker.
++(the brief quotes the vi text; en/ko are the same entry), and sections (e)
++and (f) pin the rendered chat_text itself in three languages on both paths
++(dss through e.text, engine through doi_moc -> ontology -> khung_tra_loi),
++with no unfilled '%(' placeholder. No LLM, no MES, no DB, no docker.
+ Run from Backend: python3 tests/test_e671_no_shift_caller.py
+ """
+ import asyncio
+@@ -34,6 +36,8 @@ from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa:
+ from app.ai import khung_tra_loi as ktl  # noqa: E402
+ from app.ai import lich_ca  # noqa: E402
+ from app.dw import gio_vn  # noqa: E402
++from app.planner import kieu_thoi_gian as KT  # noqa: E402
++from app.yaml_chat import nap_chat  # noqa: E402
+ 
+ VN = gio_vn.VN
+ UTC = timezone.utc
+@@ -223,15 +227,15 @@ WIN = {"start": "current_shift", "end": "bay_gio", "day": DAY.isoformat()}
+ for _hhmm in ("09:00", "15:00", "20:30", "05:01"):
+     _mes = Mes(CAL_PREV_ONLY, SCANS)
+     _kind, _res, _why = asyncio.run(run_pi(_mes, WIN, at(DAY, _hhmm)))
+-    check("b intraday ended night shift, asked %s: HoiLai chua_vao_ca, no scan" % _hhmm,
+-          _kind == "raise" and _why == "chua_vao_ca" and _mes.scan_params is None,
++    check("b intraday ended night shift, asked %s: HoiLai no_shift_running, no scan" % _hhmm,
++          _kind == "raise" and _why == "no_shift_running" and _mes.scan_params is None,
+           (_kind, _res, _why, _mes.scan_params))
+ 
+ _mes = Mes(CAL_PREV_ONLY, SCANS)
+ _kind, _res, _why = asyncio.run(run_pi(_mes, {"start": "current_shift", "end": "het_ca",
+                                               "day": DAY.isoformat()}, at(DAY, "09:00")))
+-check("b intraday ended night shift, het_ca end: HoiLai chua_vao_ca, no scan",
+-      _kind == "raise" and _why == "chua_vao_ca" and _mes.scan_params is None,
++check("b intraday ended night shift, het_ca end: HoiLai no_shift_running, no scan",
++      _kind == "raise" and _why == "no_shift_running" and _mes.scan_params is None,
+       (_kind, _res, _why, _mes.scan_params))
+ 
+ for _hhmm, _total in (("02:00", 5), ("04:59", 5)):
+@@ -241,6 +245,114 @@ for _hhmm, _total in (("02:00", 5), ("04:59", 5)):
+           and _res["rows"][0]["start"] == "20:00" and _res["rows"][0]["day"] == PREV.isoformat(),
+           (_kind, _why, str(_res)[:200]))
+ 
++# --- (e) dss path: the raised exception renders as the ask-back question ---
++# production_intraday raises HoiLai('no_shift_running'); app.py renders it
++# with e.text(locale). The text must be exactly the hoi_ky_chua_vao_ca
++# sentence in vi/en/ko, with no unfilled '%(' placeholder.
++async def _run_pi_exc(mes, window, now):
++    svc = get_oee_service()
++    saved = svc._fetch_all
++    svc._fetch_all = mes.fetch
++    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
++    try:
++        with auth_plan.nguoi_hoi({"mes_token": "tok-gia"}):
++            try:
++                await pi.run({"filters": {"factoryCode": "TMS"},
++                              "args": {"time_window": window},
++                              "text": "x", "locale": "vi"})
++            except Exception as e:  # noqa: BLE001
++                return e
++    finally:
++        svc._fetch_all = saved
++        gio_vn.bay_gio = REAL_BAY
++    return None
++
++
++_e = asyncio.run(_run_pi_exc(Mes(CAL_PREV_ONLY, SCANS), WIN, at(DAY, "09:00")))
++check("e dss intraday 09:00: HoiLai no_shift_running, missing khung_gio",
++      isinstance(_e, dss.HoiLai) and _e.ly_do == "no_shift_running" and _e.missing == "khung_gio",
++      (getattr(_e, "ly_do", None), getattr(_e, "missing", None)))
++if isinstance(_e, dss.HoiLai):
++    for _lg, _want in _WANT.items():
++        try:
++            _txt = _e.text(_lg)
++        except Exception as _exc:  # noqa: BLE001 - a missing ds_ template must fail the case, not crash the suite
++            check("e dss chat_text in %s is the ask-back question" % _lg, False, repr(_exc))
++            continue
++        check("e dss chat_text in %s is the ask-back question" % _lg,
++              _txt == _want and "%(" not in _txt, _txt)
++
++
++# --- (f) engine path: doi_moc asks back with ly_do chua_vao_ca ---
++# The ontology table thoi_gian_hoi_lai maps that reason to
++# hoi_ky_chua_vao_ca (the same question app._hoi_ky renders), so the user
++# sees the question, not a placeholder or khong_ro.
++LICH_ENG = {PREV: lich_ca.doan_tu_api(night_segs(PREV), PREV)}
++
++
++def _eng_frame():
++    return {"kieu": "trong_ngay", "nguyen_van": "current shift",
++            "ngay": {"vi_tri": "nay"}, "bat_dau": "current_shift", "ket_thuc": "bay_gio"}
++
++
++for _hhmm in ("09:00", "15:00", "20:30", "05:01"):
++    _r = KT.doi_moc(_eng_frame(), DAY, at(DAY, _hhmm), "san_xuat", lich=LICH_ENG)
++    _ok = (isinstance(_r, KT.HoiLai) and _r.ly_do == "chua_vao_ca"
++           and isinstance(_r.khung_sang, dict) and _r.khung_sang.get("chua_vao_ca") is True)
++    check("f engine current_shift no calendar day, asked %s: ask chua_vao_ca" % _hhmm,
++          _ok, repr(_r)[:200])
++
++_ont_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app", "config", "ontology.yaml"))
++with open(_ont_path, "r", encoding="utf-8") as _f_ont:
++    _doc_ont = nap_chat(_f_ont)
++_ma = ((_doc_ont.get("khung") or {}).get("thoi_gian_hoi_lai") or {}).get("chua_vao_ca")
++check("f engine ontology maps chua_vao_ca to hoi_ky_chua_vao_ca", _ma == "hoi_ky_chua_vao_ca", _ma)
++if _ma == "hoi_ky_chua_vao_ca":
++    for _lg, _want in _WANT.items():
++        _txt = ktl.cau(_ma, _lg)
++        check("f engine chat_text in %s is the ask-back question" % _lg,
++              _txt == _want and "%(" not in _txt, _txt)
++
++
++# --- (g) dem_serial path: dss.giai_khung converts the same signal ---
++class _SvcLich:
++    def __init__(self, lich_by_day):
++        self._lich = lich_by_day
++
++    async def lich_hom_nay(self, routing, ngay, token=None, bao_loi=False):
++        return self._lich.get(ngay) or lich_ca.doan_tu_api([], ngay)
++
++    async def factory_start_hour(self, routing, token=None):
++        return "06:00"
++
++
++async def _run_giai_khung(now):
++    _svc = _SvcLich({PREV: lich_ca.doan_tu_api(night_segs(PREV), PREV),
++                     DAY: lich_ca.doan_tu_api([], DAY)})
++    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
++    try:
++        return await dss.giai_khung("current_shift", "bay_gio", _svc, "TMS", None)
++    finally:
++        gio_vn.bay_gio = REAL_BAY
++
++
++try:
++    _gk = asyncio.run(_run_giai_khung(at(DAY, "09:00")))
++    check("g dss giai_khung 09:00: HoiLai no_shift_running", False, _gk)
++except dss.HoiLai as _e2:
++    check("g dss giai_khung 09:00: HoiLai no_shift_running, missing khung_gio",
++          _e2.ly_do == "no_shift_running" and _e2.missing == "khung_gio",
++          (_e2.ly_do, _e2.missing))
++    try:
++        _txt2 = _e2.text("vi")
++    except Exception as _exc2:  # noqa: BLE001 - a missing ds_ template must fail the case, not crash the suite
++        check("g dss giai_khung chat_text vi is the ask-back question", False, repr(_exc2))
++    else:
++        check("g dss giai_khung chat_text vi is the ask-back question",
++              _txt2 == _WANT["vi"] and "%(" not in _txt2, _txt2)
++except Exception as _e2:  # noqa: BLE001
++    check("g dss giai_khung 09:00: HoiLai no_shift_running", False, repr(_e2))
++
+ print(("DAT" if not FAILS else "HONG") + " - %d loi / %d ca" % (len(FAILS), COUNT[0]))
+ if FAILS:
+     print("failed:", FAILS)
+-- 
+2.43.0
+

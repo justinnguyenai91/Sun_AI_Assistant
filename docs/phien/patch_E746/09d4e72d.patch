@@ -1,0 +1,64 @@
+From 09d4e72d6a742a9a53ae29aaa6401d8125879fdb Mon Sep 17 00:00:00 2001
+From: M4 <m4@sun.local>
+Date: Thu, 19 Nov 2026 09:43:16 +0000
+Subject: [PATCH] KHOAN-E679-M4-CODE-CHUNG-KHUNG-V1 (GS E679/E677/E551(1)):
+ check and keep the normalized bare named-day frame
+
+---
+ Backend/app/planner/hieu_cau.py | 20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/Backend/app/planner/hieu_cau.py b/Backend/app/planner/hieu_cau.py
+index 5f56a536..0d9442b1 100644
+--- a/Backend/app/planner/hieu_cau.py
++++ b/Backend/app/planner/hieu_cau.py
+@@ -2510,11 +2510,21 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
+ # (ky_lich don_vi ngay vi_tri nay, the 'hom nay' registration), keeping
+ # the verbatim phrase. Only the frame's own fields decide: a date part,
+ # another position, or any other non-empty field keeps the old flow.
++# KHOAN-E679 (GS E679/E677): the ticket path delivers the same bare
++# frame with no vi_tri at all — the adapter only emits fields the kind
++# owns, and ngay_ten owns no vi_tri — so the verbatim itself is the
++# only today pointer left: a missing/empty vi_tri normalizes only when
++# the frame's own nguyen_van, accents stripped, is exactly 'hom nay'.
+ def _normalize_bare_named_day_today(tg: Any) -> Any:
+     if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
+         return tg
+-    if _fold_enum(tg.get("vi_tri")) != "nay":
++    _vi_tri = _fold_enum(tg.get("vi_tri"))
++    if _vi_tri not in ("nay", None, ""):
+         return tg
++    if _vi_tri in (None, ""):
++        _nv = tg.get("nguyen_van")
++        if not isinstance(_nv, str) or _bo_dau(_nv.strip().lower()) != "hom nay":
++            return tg
+     for key, value in tg.items():
+         if key in ("kieu", "nguyen_van", "vi_tri"):
+             continue
+@@ -2632,10 +2642,12 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
+                           if out["kind"] == "lenh_nguong" else {})
+     if k.get("thoi_gian") is not None:
+         # KHOAN-K6-C3 (GS E551(1)): normalize a bare named-day frame
+-        # pointing at today before the check rejects it.
++        # pointing at today before the check rejects it. KHOAN-E679
++        # (GS E679/E677): the normalized frame is the one checked and
++        # kept; the raw frame must not be re-read below.
+         thoi_gian = _normalize_bare_named_day_today(k.get("thoi_gian"))
+         _ly_do: list = []
+-        tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
++        tg = _check_time_frame(thoi_gian, cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
+                                trang_thai=not cs and not k.get("tham_chieu_cau_truoc"), ly_do=_ly_do)
+         if tg is not None:
+             out["thoi_gian"] = tg
+@@ -2651,7 +2663,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
+                 isinstance(khung_truoc, dict)
+                 and isinstance(khung_truoc.get("thoi_gian"), dict)
+                 and bool(khung_truoc["thoi_gian"].get("kieu")))
+-            _giu = _khong_ro_giu_lai(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"), _ly_do,
++            _giu = _khong_ro_giu_lai(thoi_gian, cau_chuan, cau_bo_dau, dm.get("thoi_gian_kieu"), _ly_do,
+                                      cum=out.get("cum_ky_nguyen_van"), co_ky_ke_thua=_co_ky_ke_thua)
+             if _giu is not None:
+                 out["thoi_gian"] = _giu
+-- 
+2.43.0
+

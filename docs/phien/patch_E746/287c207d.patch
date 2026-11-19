@@ -1,0 +1,557 @@
+From 287c207d4976e7cdb657c520d9534474c91a82e5 Mon Sep 17 00:00:00 2001
+From: cau noi <cn@local>
+Date: Wed, 18 Nov 2026 19:55:17 +0000
+Subject: [PATCH] KHOAN-E622 V2: remove scan_count follow-up dims merge (part
+ A), keep serial pending wiring (part B), pin scan_count no-grouping no-op
+
+---
+ Backend/app/app.py                            |  59 +---
+ Backend/tests/run_all.py                      |   2 +-
+ Backend/tests/test_e622_scan_count_dims.py    | 143 ---------
+ .../tests/test_e622_scan_count_no_grouping.py | 293 ++++++++++++++++++
+ 4 files changed, 295 insertions(+), 202 deletions(-)
+ delete mode 100644 Backend/tests/test_e622_scan_count_dims.py
+ create mode 100644 Backend/tests/test_e622_scan_count_no_grouping.py
+
+diff --git a/Backend/app/app.py b/Backend/app/app.py
+index 0cd21803..38afc3c5 100644
+--- a/Backend/app/app.py
++++ b/Backend/app/app.py
+@@ -1632,51 +1632,6 @@ def _clarify_missing(source=None, field=None):
+     return [slot] if slot else None
+ 
+ 
+-def _scan_count_follow_up_group_by(tool_plan, saved_ctx):
+-    """E622 (GS E609): merged group_by for a follow-up scan_count plan.
+-
+-    The scan_count branch of _analyze_chinh calls the service directly
+-    and never passes tool_selector.reconcile_with_text, where the DOT12
+-    merge lives; measured on the root, a scan_count plan through
+-    reconcile loses its group_by instead (the tool entry in tools.yaml
+-    carries an empty group_by list). So the merge is applied here, from
+-    the plan frame only: the frame must refer to the previous turn
+-    (tham_chieu_cau_truoc) and state dims_mode 'add' (follow_up_dims
+-    contract). Any other turn returns None and the caller leaves the
+-    plan exactly as today. Allowed dimensions are the dimension
+-    vocabulary read at runtime from tools.yaml (the union of every
+-    tool's group_by list, the same vocabulary ticket_schema unions
+-    into chia_theo); nothing is listed in code. Only the plan frame,
+-    the plan args and the saved screen dimensions (last_group_by) are
+-    read; the question text is never read.
+-    """
+-    if not isinstance(tool_plan, dict):
+-        return None
+-    frame = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
+-    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+-        return None
+-    from app.planner.follow_up_dims import merge_follow_up_dims, read_dims_mode
+-
+-    if read_dims_mode(frame) != "add":
+-        return None
+-    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+-    ticket_dims = args.get("group_by")
+-    if ticket_dims is None and isinstance(frame.get("args"), dict):
+-        ticket_dims = frame["args"].get("group_by")
+-    if ticket_dims is None:
+-        ticket_dims = tool_plan.get("group_by")
+-    screen_dims = saved_ctx.get("last_group_by") if isinstance(saved_ctx, dict) else []
+-    from app.planner import tool_selector as _ts_sc
+-
+-    allowed = []
+-    for _tool_sc in _ts_sc.tools():
+-        if isinstance(_tool_sc, dict):
+-            for _dim_sc in _tool_sc.get("group_by") or []:
+-                if str(_dim_sc) not in allowed:
+-                    allowed.append(str(_dim_sc))
+-    return merge_follow_up_dims(ticket_dims, screen_dims, allowed, "add")
+-
+-
+ def _restore_pending_serial_objects(record, tool_plan, frame):
+     """E622 (GS E608): restore the asked turn's objects into this frame.
+ 
+@@ -5278,20 +5233,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
+                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                         "needs_factory": True}
+-            # E622 (GS E609): a follow-up plan whose frame states
+-            # dims_mode 'add' merges the screen dimensions into the
+-            # plan group_by before the service runs (see
+-            # _scan_count_follow_up_group_by); every other turn passes
+-            # its args unchanged, exactly as today.
+-            _args_sc = dict(tool_plan.get("args") or {})
+-            _gb_sc = _scan_count_follow_up_group_by(tool_plan, saved_ctx)
+-            if _gb_sc is not None:
+-                if _gb_sc:
+-                    _args_sc["group_by"] = _gb_sc
+-                else:
+-                    _args_sc.pop("group_by", None)
+             try:
+-                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": _args_sc,
++                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
+                                           "text": user_input, "locale": locale})
+                 _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
+             except _scs.ScanClarify as e:
+diff --git a/Backend/tests/run_all.py b/Backend/tests/run_all.py
+index 9a603207..0d1fe459 100644
+--- a/Backend/tests/run_all.py
++++ b/Backend/tests/run_all.py
+@@ -1743,7 +1743,7 @@ UNIT = [
+     ("KHOAN-E312-TS-S2: reconcile_with_text takes the period / latest only from the ticket frame khung.thoi_gian (doi_moc); no frame period -> no period from the raw text, inherit or ask back as before; same ticket with reworded question gives the same plan, 28 cases", ["tests/test_e312_ts_s2.py"], ""),
+     ("KHOAN-E312-SEMRES-APP: app.py has no semantic_resolver import or call (AST); the debug payload is built from the turn tool plan without calling resolve; Planner(None, ...) still executes a schema plan, 14 cases", ["tests/test_e312_semres_app.py"], ""),
+     ("KHOAN-E312-APP-S3: unknown-factory guard after the selector reads the ticket frame span / factoryCode (vi/en/ko); _phep_tinh_cho_bang takes the spec only from plan phep_tinh; offline ranking reads khung.sap_xep / khung.chi_so, 26 cases", ["tests/test_e312_app_s3.py"], ""),
+-    ("KHOAN-E622-A: scan_count branch applies the follow-up dims merge (follow_up + dims_mode 'add') before the service runs; replace / missing mode / first turn leave the plan as today; invalid dims dropped, 22 cases", ["tests/test_e622_scan_count_dims.py"], ""),
++    ("KHOAN-E622-V2: scan_count has no grouping (tools.yaml group_by == []); a follow-up + dims_mode add plan through /analyze gains no new group_by key, ticket group_by passes verbatim", ["tests/test_e622_scan_count_no_grouping.py"], ""),
+     ("KHOAN-E622-B: dem_serial branch restores pending objects via serial_pending_objects (may as E201-1; khung_gio / factory answered slots are new); own object / other tool / no answered slot restore nothing, 44 cases", ["tests/test_e622_serial_pending_wiring.py"], ""),
+     ("KHOAN-GO-FB-DE-ENGINE: decide keeps only the schema path (GS E564); 15 schema plans byte-identical to the pre-change root, non-schema plans get schema behaviour with no entity rescue, fallback identifiers gone from the source", ["tests/test_go_fb_decision_engine.py"], ""),
+     ("KHOAN-4203-CUM-TEN: window-only reply fills the waiting khung_gio slot and keeps the waiting station name (GS E544), vi/en/ko", ["tests/test_4203_cum_ten.py"], ""),
+diff --git a/Backend/tests/test_e622_scan_count_dims.py b/Backend/tests/test_e622_scan_count_dims.py
+deleted file mode 100644
+index fe03ce28..00000000
+--- a/Backend/tests/test_e622_scan_count_dims.py
++++ /dev/null
+@@ -1,143 +0,0 @@
+-# -*- coding: utf-8 -*-
+-"""E622 part A (GS E609): the scan_count branch of app.py applies the
+-follow-up dims merge before the service runs.
+-
+-Every case calls the real app helper used by the branch
+-(app._scan_count_follow_up_group_by) with a hand-written plan frame
+-and a hand-written saved context; no real chat sentence is used.
+-The helper returns the merged group_by for a follow-up frame stating
+-dims_mode 'add', and None for every other turn (None = the branch
+-leaves the plan args exactly as today, so replace / missing mode /
+-first turn keep the ticket dimensions verbatim).
+-
+-Dimension names come from the brief's shape: the screen table is
+-grouped by [line]; the follow-up ticket asks for one more dimension.
+-'hour' is not a dimension of the tools.yaml / ontology vocabulary on
+-this root, so it is the invalid-dimension case (dropped in 'add').
+-
+-Run: python tests/test_e622_scan_count_dims.py (from Backend).
+-Last line "DAT - 0 loi / N ca".
+-"""
+-import io
+-import os
+-import sys
+-
+-HERE = os.path.dirname(os.path.abspath(__file__))
+-BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+-sys.path.insert(0, BACKEND)
+-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+-import json  # noqa: E402
+-
+-ENV = {"BACKEND": "groq", "API_KEYS": "khoa-thu-e622", "RATE_LIMIT": "100000",
+-       "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
+-       "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+-       "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+-       "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+-       "EXTERNAL_API_TOKEN": "tok-e622", "DATABASE_ENABLED": "false",
+-       "DATABASE_URL": "postgresql://e622:x@127.0.0.1:1/khong_co"}
+-os.environ.update(ENV)
+-
+-# groq_keys.py holds live keys and is absent from this tree; only when
+-# the real module cannot be imported, register a minimal stub in
+-# sys.modules so the app module can load. The stub never calls an LLM.
+-import importlib as _il  # noqa: E402
+-import types as _types  # noqa: E402
+-
+-try:
+-    _il.import_module("app.ai.groq_keys")
+-except ImportError:
+-    _stub = _types.ModuleType("app.ai.groq_keys")
+-    _stub.GROQ_URL = "http://khong-duoc-dung:1"
+-    _stub.has_keys = lambda: False
+-
+-    async def _stub_chat_async(payload, timeout=None):
+-        raise RuntimeError("e622: real Groq must not be called")
+-
+-    def _stub_chat_sync(payload, timeout=None):
+-        raise RuntimeError("e622: real Groq must not be called")
+-
+-    _stub.chat_async = _stub_chat_async
+-    _stub.chat_sync = _stub_chat_sync
+-    _stub.soonest_wait = lambda: 0.0
+-    _stub.status = lambda: {}
+-    _stub.keys_overview = lambda: []
+-    sys.modules["app.ai.groq_keys"] = _stub
+-
+-from app import app as appmod  # noqa: E402
+-
+-FAILS = []
+-TOTAL = [0]
+-
+-
+-def check(name, got, want):
+-    TOTAL[0] += 1
+-    if got != want:
+-        FAILS.append("%s: got %r want %r" % (name, got, want))
+-
+-
+-def plan(locale, follow_up, mode, ticket_dims):
+-    frame = {"loai_cau": "du_lieu", "locale": locale}
+-    if follow_up:
+-        frame["tham_chieu_cau_truoc"] = True
+-    if mode is not None:
+-        frame["dims_mode"] = mode
+-    return {"kind": "data", "tool": "scan_count", "entity": "scan_count",
+-            "args": {"group_by": list(ticket_dims)}, "khung": frame}
+-
+-
+-CASES = [
+-    # name, locale, follow_up, mode, ticket_dims, screen_dims, want
+-    ("add-vi", "vi", True, "add", ["shift"], ["line"], ["line", "shift"]),
+-    ("add-en", "en", True, "add", ["model"], ["line"], ["line", "model"]),
+-    ("add-ko", "ko", True, "add", ["symptom"], ["shift"], ["shift", "symptom"]),
+-    ("add-screen-full", "vi", True, "add", ["shift"], ["line", "model"], ["line", "model"]),
+-    ("add-invalid-screen-dim", "en", True, "add", ["shift"], ["line", "no_such_dim"], ["line", "shift"]),
+-    ("add-invalid-ticket-dim", "ko", True, "add", ["hour"], ["line"], ["line"]),
+-    ("add-no-screen", "vi", True, "add", ["shift"], [], ["shift"]),
+-    ("replace-vi", "vi", True, "replace", ["shift"], ["line"], None),
+-    ("replace-en", "en", True, "replace", ["model"], ["line"], None),
+-    ("replace-ko", "ko", True, "replace", ["symptom"], ["shift"], None),
+-    ("missing-mode-vi", "vi", True, None, ["shift"], ["line"], None),
+-    ("empty-mode-en", "en", True, "", ["shift"], ["line"], None),
+-    ("first-turn-add-vi", "vi", False, "add", ["shift"], ["line"], None),
+-    ("first-turn-add-ko", "ko", False, "add", ["symptom"], ["shift"], None),
+-]
+-for name, locale, follow_up, mode, ticket_dims, screen_dims, want in CASES:
+-    got = appmod._scan_count_follow_up_group_by(plan(locale, follow_up, mode, ticket_dims),
+-                                                {"last_group_by": list(screen_dims)})
+-    check(name, got, want)
+-
+-# No frame at all -> None (the branch keeps today's behaviour).
+-check("no-frame", appmod._scan_count_follow_up_group_by(
+-    {"kind": "data", "tool": "scan_count", "args": {"group_by": ["shift"]}},
+-    {"last_group_by": ["line"]}), None)
+-# Ticket dims carried on the frame args are honoured the same way.
+-_frame_args_plan = plan("vi", True, "add", [])
+-_frame_args_plan["args"] = {}
+-_frame_args_plan["khung"]["args"] = {"group_by": ["shift"]}
+-check("add-frame-args", appmod._scan_count_follow_up_group_by(
+-    _frame_args_plan, {"last_group_by": ["line"]}), ["line", "shift"])
+-
+-# --- wiring + source guards -------------------------------------------
+-with open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8") as fh:
+-    _src = fh.read()
+-check("src-branch-calls-helper",
+-      "_gb_sc = _scan_count_follow_up_group_by(tool_plan, saved_ctx)" in _src, True)
+-check("src-helper-before-service",
+-      _src.index("_scan_count_follow_up_group_by(tool_plan, saved_ctx)")
+-      < _src.index("_kq_sc = await _scs.chay"), True)
+-_seg = _src[_src.index("def _scan_count_follow_up_group_by"):
+-            _src.index("def _restore_pending_serial_objects")]
+-check("src-no-regex", "import re" not in _seg and "re." not in _seg, True)
+-check("src-no-question-text", "user_input" not in _seg and '"text"' not in _seg, True)
+-check("src-allowed-from-registry", "_ts_sc.tools()" in _seg, True)
+-check("src-gate-follow-up-add",
+-      'frame.get("tham_chieu_cau_truoc") is not True' in _seg
+-      and 'read_dims_mode(frame) != "add"' in _seg, True)
+-
+-if FAILS:
+-    print("HONG — %d loi / %d ca" % (len(FAILS), TOTAL[0]))
+-    for fail in FAILS:
+-        print("  SAI: " + fail)
+-else:
+-    print("DAT — 0 loi / %d ca" % TOTAL[0])
+diff --git a/Backend/tests/test_e622_scan_count_no_grouping.py b/Backend/tests/test_e622_scan_count_no_grouping.py
+new file mode 100644
+index 00000000..1e544665
+--- /dev/null
++++ b/Backend/tests/test_e622_scan_count_no_grouping.py
+@@ -0,0 +1,293 @@
++# -*- coding: utf-8 -*-
++"""E622 round 2 (S2 review of round 1): scan_count has no grouping.
++
++Round 1 part A merged follow-up dimensions into the scan_count plan
++group_by, but the round-2 brief shows the premise was wrong: the
++scan_count entry in tools.yaml carries group_by == [] and its
++contract says 'No grouping', and the scan_count service never reads
++group_by. So the merge is removed and this suite pins the no-op:
++
++- the runtime tool registry entry for scan_count has group_by == [];
++- a scan_count plan whose frame refers to the previous turn and
++  states dims_mode 'add', posted through /analyze with a saved
++  last_group_by, reaches the (fake) scan_count service with args
++  that carry NO new group_by key;
++- a ticket group_by on the plan passes to the service verbatim
++  (the branch neither merges nor drops it);
++- app.py no longer defines or calls the round-1 merge helper.
++
++If scan_count ever gains real dimensions, the first check fails on
++purpose and the merge question must be reopened. The /analyze
++harness mirrors test_scan_count_llm_tool.py: stub selector, fake
++service, 0 LLM / 0 MES / 0 DB.
++
++Run: python tests/test_e622_scan_count_no_grouping.py (from Backend).
++Last line "DAT - 0 loi / N ca".
++"""
++import io
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++from _goi_analyze import goi_analyze  # noqa: E402
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++BACKEND = os.path.abspath(os.path.join(HERE, ".."))
++sys.path.insert(0, BACKEND)
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++import json  # noqa: E402
++
++USER_TOK = "tok-e622-v2-Nguoi-Hoi"
++API_KEY = "khoa-thu-e622-v2"
++BASES = {"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084",
++         "FAC01": "http://113.test:9082", "DJVN1": "http://113.test:9083"}
++ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000",
++       "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
++       "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "true",
++       "DW_READ_DSN": "postgresql://sun_reader@sun_dw:5432/sun_core",
++       "MES_FACTORY_BASE_URLS": json.dumps(BASES),
++       "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
++       "EXTERNAL_API_TOKEN": "tok-e622-v2", "DATABASE_ENABLED": "false",
++       "DATABASE_URL": "postgresql://e622v2:x@127.0.0.1:1/khong_co"}
++os.environ.update(ENV)
++for _k in ("DW_READ_TIMEOUT_S", "MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "OEE_API_TOKEN",
++           "TRA_KHO_CHAT", "MES_FACTORY_API_CODES"):
++    os.environ.pop(_k, None)
++
++import importlib as _il  # noqa: E402
++import types as _types  # noqa: E402
++
++try:
++    _il.import_module("app.ai.groq_keys")
++except ImportError:
++    _stub = _types.ModuleType("app.ai.groq_keys")
++    _stub.GROQ_URL = "http://khong-duoc-dung:1"
++    _stub.has_keys = lambda: True
++
++    async def _stub_chat_async(payload, timeout=None):
++        raise RuntimeError("e622-v2: real Groq must not be called")
++
++    def _stub_chat_sync(payload, timeout=None):
++        raise RuntimeError("e622-v2: real Groq must not be called")
++
++    _stub.chat_async = _stub_chat_async
++    _stub.chat_sync = _stub_chat_sync
++    _stub.soonest_wait = lambda: 0.0
++    _stub.status = lambda: {}
++    _stub.keys_overview = lambda: []
++    sys.modules["app.ai.groq_keys"] = _stub
++
++from fastapi.testclient import TestClient  # noqa: E402
++
++from app import app as appmod  # noqa: E402
++from app import history  # noqa: E402
++from app.adapters import dw_reader, mes_gateway  # noqa: E402
++from app.adapters import oee_service  # noqa: E402
++from app.adapters import scan_count_service as scs  # noqa: E402
++from app.adapters import supply_service as ss  # noqa: E402
++from app.adapters import tra_kho_llm  # noqa: E402
++from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
++from app.planner import tool_selector as ts  # noqa: E402
++
++FAILS = []
++TOTAL = [0]
++
++
++def check(name, got, want):
++    TOTAL[0] += 1
++    if got != want:
++        FAILS.append("%s: got %r want %r" % (name, got, want))
++
++
++_sc = next((t for t in ts.tools() if isinstance(t, dict) and t.get("name") == "scan_count"), None)
++check("registry-scan_count-exists", isinstance(_sc, dict), True)
++check("registry-scan_count-group_by-empty", (_sc or {}).get("group_by"), [])
++
++with open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8") as fh:
++    _src = fh.read()
++check("src-no-merge-helper", "_scan_count_follow_up_group_by" in _src, False)
++check("src-branch-passes-plan-args",
++      '_kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},' in _src, True)
++
++from datetime import datetime  # noqa: E402
++
++from app.dw import gio_vn  # noqa: E402
++
++_FIXED_NOW = datetime(2026, 10, 31, 10, 0, tzinfo=gio_vn.VN)
++_ORIG_BAY_GIO = gio_vn.bay_gio
++gio_vn.bay_gio = lambda now=None: _ORIG_BAY_GIO(now if now is not None else _FIXED_NOW)
++SNAP = gio_vn.hom_nay().replace(day=1)
++
++
++class State:
++    sel = None
++    scan_calls = []
++    mes_calls = []
++    saved = {}
++
++
++async def fake_select(user_input, ctx, locale="vi"):
++    return json.loads(json.dumps(State.sel))
++
++
++async def fake_chay(plan):
++    State.scan_calls.append(plan)
++    return {"chat_text": "FAKE SCAN 42 at WS9", "rows": [{"node": "WS9", "scans": 42}]}
++
++
++async def fake_sinh(cau, factory, **kw):
++    return {"ok": True, "sql": "SELECT ...", "cot": [], "dong": [], "so_dong": 0,
++            "bang": [], "co_the_bi_cat": False, "giai_thich": "", "so_lan_goi_llm": 0,
++            "lan_sua": 0, "tu_cache": False}
++
++
++async def fake_snap(code):
++    return SNAP
++
++
++class FakeShiftCalendar:
++    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
++        return None
++
++
++class Svc:
++    async def _token_ok(self, f, t, m):
++        return True
++
++
++async def fake_exec(plan):
++    return []
++
++
++async def fake_request(method, url, **kw):
++    State.mes_calls.append(url)
++    raise RuntimeError("e622-v2: real MES must not be called")
++
++
++async def fake_chat_async(payload, timeout=None):
++    raise RuntimeError("e622-v2: real Groq must not be called")
++
++
++class Ctx:
++    async def get_or_create_conversation(self, **kw):
++        return None
++
++    async def save_message(self, **kw):
++        return None
++
++    async def get_context(self, session_id):
++        return dict(State.saved)
++
++    async def update_context(self, *a, **kw):
++        return None
++
++    async def merge_context_with_request(self, session_id, request):
++        return request
++
++    async def extract_and_save_context(self, *a, **kw):
++        return None
++
++
++async def fake_intent(query):
++    return {"intent": "statistic", "source": "e622-v2"}
++
++
++async def fake_record(**kw):
++    return None
++
++
++async def fake_analysis(**kw):
++    return "fake analysis"
++
++
++def fake_route(messages, *a, **kw):
++    return "FAKE REPLY"
++
++
++REAL = {"request": mes_gateway.request, "has_keys": groq_keys.has_keys,
++        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "select": ts.select,
++        "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
++        "ctx": appmod.context_manager, "record": history.record_exchange,
++        "route": llm_router.route_llm, "sinh": tra_kho_llm.sinh_va_chay,
++        "snap": dw_reader.snapshot_date, "enabled": dw_reader.enabled,
++        "svc": ss.get_supply_service, "exec": appmod.planner.data_adapter.execute,
++        "oee_get": oee_service.get_oee_service, "chay": scs.chay}
++
++
++def install():
++    mes_gateway.request = fake_request
++    groq_keys.has_keys = lambda: True
++    groq_keys.chat_async = fake_chat_async
++    ts.ENABLED = True
++    ts.select = fake_select
++    appmod.intent_parser.parse = fake_intent
++    synthesis.generate_analysis = fake_analysis
++    appmod.context_manager = Ctx()
++    history.record_exchange = fake_record
++    llm_router.route_llm = fake_route
++    tra_kho_llm.sinh_va_chay = fake_sinh
++    dw_reader.snapshot_date = fake_snap
++    dw_reader.enabled = lambda: True
++    ss.get_supply_service = lambda: Svc()
++    appmod.planner.data_adapter.execute = fake_exec
++    oee_service.get_oee_service = lambda: FakeShiftCalendar()
++    scs.chay = fake_chay
++
++
++def restore():
++    mes_gateway.request = REAL["request"]
++    groq_keys.has_keys = REAL["has_keys"]
++    groq_keys.chat_async = REAL["chat_async"]
++    ts.ENABLED = REAL["ENABLED"]
++    ts.select = REAL["select"]
++    appmod.intent_parser.parse = REAL["parse"]
++    synthesis.generate_analysis = REAL["analysis"]
++    appmod.context_manager = REAL["ctx"]
++    history.record_exchange = REAL["record"]
++    llm_router.route_llm = REAL["route"]
++    tra_kho_llm.sinh_va_chay = REAL["sinh"]
++    dw_reader.snapshot_date = REAL["snap"]
++    dw_reader.enabled = REAL["enabled"]
++    ss.get_supply_service = REAL["svc"]
++    appmod.planner.data_adapter.execute = REAL["exec"]
++    oee_service.get_oee_service = REAL["oee_get"]
++    scs.chay = REAL["chay"]
++    gio_vn.bay_gio = _ORIG_BAY_GIO
++
++
++FRAME_ADD = {"loai_cau": "du_lieu", "locale": "en", "tham_chieu_cau_truoc": True, "dims_mode": "add"}
++QUESTION = "How many scans were recorded at station WS9 on 2026-09-15?"
++
++
++def run_case(name, ticket_args):
++    State.sel = {"kind": "data", "tool": "scan_count", "entity": "scan_count",
++                 "args": dict(ticket_args), "khung": dict(FRAME_ADD)}
++    State.scan_calls = []
++    State.mes_calls = []
++    State.saved = {"last_group_by": ["line"]}
++    install()
++    try:
++        client = TestClient(appmod.app, raise_server_exceptions=False)
++        ctx = {"locale": "en", "session_id": "e622-v2-" + name,
++               "mesToken": USER_TOK, "factoryCode": "TMS"}
++        r = goi_analyze(client, "/analyze", json={"input": QUESTION, "context": ctx},
++                        headers={"Authorization": "Bearer " + API_KEY})
++        check(name + "-http", r.status_code, 200)
++        check(name + "-service-called", len(State.scan_calls), 1)
++        return (State.scan_calls[0].get("args") or {}) if State.scan_calls else {}
++    finally:
++        restore()
++
++
++_args1 = run_case("add-no-ticket-dims", {"factory": "TMS"})
++check("add-no-ticket-dims-no-group_by-key", "group_by" in _args1, False)
++_args2 = run_case("add-ticket-dims", {"factory": "TMS", "group_by": ["shift"]})
++check("add-ticket-dims-verbatim", _args2.get("group_by"), ["shift"])
++check("no-real-mes", State.mes_calls, [])
++
++if FAILS:
++    print("HONG \u2014 %d loi / %d ca" % (len(FAILS), TOTAL[0]))
++    for fail in FAILS:
++        print("  SAI: " + fail)
++else:
++    print("DAT \u2014 0 loi / %d ca" % TOTAL[0])
+-- 
+2.43.0
+

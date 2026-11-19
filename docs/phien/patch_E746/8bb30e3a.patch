@@ -1,0 +1,219 @@
+From 8bb30e3ae2e685936d10b2eca8e901df1d02dcf3 Mon Sep 17 00:00:00 2001
+From: M2 <m2@local>
+Date: Wed, 18 Nov 2026 15:16:00 +0000
+Subject: [PATCH] KHOAN-E312-NODE-TEXT-XOA-V1 E300: convert pinned text reads
+ to ticket frames
+
+---
+ Backend/tests/test_kg_station_loi_dung.py | 13 +++++---
+ Backend/tests/test_kg_station_resolver.py | 37 ++++++++++++++---------
+ Backend/tests/test_khoan_nhom1.py         | 22 ++++++++------
+ 3 files changed, 44 insertions(+), 28 deletions(-)
+
+diff --git a/Backend/tests/test_kg_station_loi_dung.py b/Backend/tests/test_kg_station_loi_dung.py
+index f51512b7..d1d90e13 100644
+--- a/Backend/tests/test_kg_station_loi_dung.py
++++ b/Backend/tests/test_kg_station_loi_dung.py
+@@ -162,21 +162,24 @@ async def defect_dw_cases():
+     try:
+         adapter = ApiDataAdapter()
+         eff = {"from": "2026-01-05", "to": "2026-01-05"}
+-        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua", "endpoint": "/process-defect/search-v2"}
++        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua", "endpoint": "/process-defect/search-v2", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}}  # E312/E300: station comes from the ticket frame, not the question text
+         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
+         check("loi kho: airleak dung defects_by_station", recs is not None and ("station", ["WS-AIRLEAK-1", "WS-AIRLEAK-2"]) in calls and "range" not in calls, str(calls))
+         check("loi kho: tong 8 kem chi tiet tram", recs is not None and sum(x["defectQty"] for x in recs) == 8.0 and {x["workstationCode"] for x in recs} == {"WS-AIRLEAK-1", "WS-AIRLEAK-2"}, str(recs))
+         calls.clear()
+         plan["raw_query"] = "l\u1ed7i h\u00f4m qua"
++        plan["khung"] = {"doi_tuong": []}
+         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
+         check("loi kho: khong nhac tram dung defect_range", recs is not None and calls == ["range"] and sum(x["defectQty"] for x in recs) == 99.0, str(calls))
+         calls.clear()
+         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua"
++        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}
+         plan["group_by"] = ["symptom"]
+         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
+         check("loi kho: nhom symptom -> nhuong duong API (None)", recs is None and calls == [], str(calls))
+         plan["group_by"] = ["line"]
+         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua"
++        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}
+         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
+         check("loi kho: EOLE goi y -> None khong goi kho", recs is None and calls == [], str(recs))
+     finally:
+@@ -196,13 +199,15 @@ async def load_dw_cases():
+     dw_reader.loss_range = fake_loss
+     try:
+         svc = get_oee_service()
+-        plan = {"filters": {"factoryCode": "TMS"}, "raw_query": "m\u00e1y airleak d\u1eebng bao l\u00e2u h\u00f4m qua"}
++        plan = {"filters": {"factoryCode": "TMS"}, "raw_query": "m\u00e1y airleak d\u1eebng bao l\u00e2u h\u00f4m qua", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y airleak", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
+         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
+         check("dung kho: airleak chi 2 may", data is not None and len(data["mc_loss"]) == 2 and sum(x["minutes"] for x in data["mc_loss"]) == 42.0, str(data))
+         plan["raw_query"] = "d\u1eebng m\u00e1y h\u00f4m qua"
++        plan["khung"] = {"doi_tuong": []}
+         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
+         check("dung kho: khong nhac tram giu het", data is not None and len(data["mc_loss"]) == 3 and sum(x["minutes"] for x in data["mc_loss"]) == 141.0, str(data))
+         plan["raw_query"] = "m\u00e1y EOLE d\u1eebng bao l\u00e2u"
++        plan["khung"] = {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}
+         data = await svc._load_dw(plan, "TMS", "2026-01-05", "2026-01-05", "loss_machine", ["equipment"], index_loader=_fake_index)
+         check("dung kho: EOLE goi y -> None (nhuong API)", data is None, str(data))
+     finally:
+@@ -216,11 +221,11 @@ async def execute_clarify_cases():
+     dw_reader.kg_index = _fake_index
+     try:
+         adapter = ApiDataAdapter()
+-        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua", "endpoint": "/process-defect/search-v2", "locale": "vi"}
++        plan = {"template_id": "quality.process_defect.raw", "action": "statistic", "group_by": ["line"], "filters": {"factoryCode": "TMS"}, "raw_query": "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua", "endpoint": "/process-defect/search-v2", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
+         rows = await adapter.execute(plan)
+         check("loi execute: EOLE goi y -> [] khong goi MES", rows == [], str(rows))
+         svc = get_oee_service()
+-        plan2 = {"filters": {"factoryCode": "TMS", "from": "2026-01-05", "to": "2026-01-05"}, "fixed_params": {"view": "loss_machine"}, "group_by": ["equipment"], "raw_query": "m\u00e1y EOLE d\u1eebng bao l\u00e2u", "locale": "vi"}
++        plan2 = {"filters": {"factoryCode": "TMS", "from": "2026-01-05", "to": "2026-01-05"}, "fixed_params": {"view": "loss_machine"}, "group_by": ["equipment"], "raw_query": "m\u00e1y EOLE d\u1eebng bao l\u00e2u", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "m\u00e1y EOLE", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
+         rows = await svc.execute(plan2)
+         check("dung execute: EOLE goi y -> []", rows == [], str(rows))
+     finally:
+diff --git a/Backend/tests/test_kg_station_resolver.py b/Backend/tests/test_kg_station_resolver.py
+index baa5fff3..cb63b66f 100644
+--- a/Backend/tests/test_kg_station_resolver.py
++++ b/Backend/tests/test_kg_station_resolver.py
+@@ -190,33 +190,38 @@ def _install_fake_readers():
+ 
+ def scan_count_cases():
+     _install_fake_readers()
+-    plan = {"filters": {"factoryCode": "FAC01"}, "args": {"day": "2026-10-22"}, "text": "bao nhiêu số serial đi qua trạm Air leak test 1 hôm nay", "locale": "vi"}
++    plan = {"filters": {"factoryCode": "FAC01"}, "args": {"day": "2026-10-22"}, "text": "bao nhiêu số serial đi qua trạm Air leak test 1 hôm nay", "locale": "vi", "khung": {"doi_tuong": [{"nguyen_van": "trạm Air leak test 1", "loai": "doi_tuong"}]}}  # E312/E300: station from the ticket frame
+     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+     check("dem_serial station with machine: two sources", out["result"]["source1"]["serials"] == 10 and out["result"]["source2"]["serials"] == 9, str(out["result"]))
+     check("dem_serial station with machine: gap -1", out["result"]["gap"] == -1, str(out["result"]))
+     plan["text"] = "từ sáng tới giờ line CA01 có bao nhiêu serial đi qua trạm final ?"
+     plan["args"] = {"day": "2026-10-22", "line": "CA01"}
++    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm final", "loai": "doi_tuong"}]}
+     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+     check("dem_serial station without machine: only source (i)", out["result"]["source1"]["serials"] == 10 and out["result"]["source2"] is None and out["result"]["source2_reason"] == "no_machine", str(out["result"]))
+     plan["text"] = "bao nhiêu số serial qua trạm Laser printer hôm nay"
+     plan["args"] = {"day": "2026-10-22"}
++    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm Laser printer", "loai": "doi_tuong"}]}
+     out = run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+     check("dem_serial grouped Laser: total over 4 stations", out["result"]["source1"]["serials"] == 40, str(out["result"]))
+     check("dem_serial grouped Laser: 1 total + 4 detail rows", len(out["rows"]) == 5, str(len(out["rows"])))
+     check("dem_serial grouped Laser: detail names each station", "WS-LASER-CA" in out["chat_text"] and "WS-LASER-SA" in out["chat_text"], out["chat_text"])
+     plan["text"] = "bao nhiêu số serial đi qua trạm EOLE hôm nay"
++    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm EOLE", "loai": "doi_tuong"}]}
+     try:
+         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+         check("EOLE asks with a suggestion", False)
+     except scs.ScanClarify as e:
+         check("EOLE asks with a suggestion", "EOL test machine" in e.text("vi") and "Không có trạm" in e.text("vi"), e.text("vi"))
+     plan["text"] = "sản lượng line XYZ99 hôm nay"
++    plan["khung"] = {"doi_tuong": [{"nguyen_van": "line XYZ99", "loai": "doi_tuong"}]}
+     try:
+         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+         check("XYZ99 reports not in catalogue", False)
+     except scs.ScanClarify as e:
+         check("XYZ99 reports not in catalogue", "chưa có trong danh mục" in e.text("vi"), e.text("vi"))
+     plan["text"] = "bao nhiêu số serial qua trạm washing hôm nay"
++    plan["khung"] = {"doi_tuong": [{"nguyen_van": "trạm washing", "loai": "doi_tuong"}]}
+     try:
+         run(scs.chay(plan, index_loader=_fake_loader("FAC01")))
+         check("washing asks to choose", False)
+@@ -277,18 +282,22 @@ def extract_cases():
+ 
+ 
+ def marker_gate_cases():
+-    # T6: resolve_for_plan loads the KG index only when the question
+-    # types a station / machine name after a type marker (ontology);
+-    # otherwise the loader is never called, so a station-less question
+-    # never touches the warehouse for an index it cannot use. A marker
+-    # with no word after it ("dung may") types no name either.
++    # T6 (E312/E300): resolve_for_plan loads the KG index only when the
++    # ticket frame names a station / machine (khung.doi_tuong); otherwise
++    # the loader is never called, so a station-less question never touches
++    # the warehouse for an index it cannot use. A ticket with no object
++    # names no station either. (The old text gate - a typed name after a
++    # type marker in the question - is gone: the name comes from the ticket.)
+     from app.adapters import station_scope as ss
+     calls = []
+     def loader(factory):
+         calls.append(factory)
+         return INDEX
+-    def plan_for(text):
+-        return {"filters": {"factoryCode": "FAC01"}, "raw_query": text}
++    def plan_for(text, phrase=None):
++        plan = {"filters": {"factoryCode": "FAC01"}, "raw_query": text}
++        if phrase is not None:
++            plan["khung"] = {"doi_tuong": [{"nguyen_van": phrase, "loai": "doi_tuong"}]}
++        return plan
+     for text in ("lỗi hôm qua", "dừng line", "có mấy lỗi hôm qua", "dừng máy"):
+         calls.clear()
+         check("gate: no marker %r -> None, loader 0" % text,
+@@ -297,14 +306,14 @@ def marker_gate_cases():
+     check("gate: has_type_marker may airleak", kg.has_type_marker("lỗi của máy airleak hôm qua") is True)
+     check("gate: has_type_marker may so luong", kg.has_type_marker("có mấy lỗi hôm qua") is False)
+     calls.clear()
+-    got = run(ss.resolve_for_plan(plan_for("lỗi của máy airleak hôm qua"), index_loader=loader))
+-    check("gate: marker + name -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
++    got = run(ss.resolve_for_plan(plan_for("lỗi của máy airleak hôm qua", "máy airleak"), index_loader=loader))
++    check("gate: frame object + name -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
+     calls.clear()
+-    got = run(ss.resolve_for_plan(plan_for("máy TMS-029-0001 dừng bao lâu"), index_loader=loader))
+-    check("gate: marker + code -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
++    got = run(ss.resolve_for_plan(plan_for("máy TMS-029-0001 dừng bao lâu", "TMS-029-0001"), index_loader=loader))
++    check("gate: frame object + code -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
+     calls.clear()
+-    got = run(ss.resolve_for_plan(plan_for("lỗi của máy EOLE hôm qua"), index_loader=loader))
+-    check("gate: marker + near name -> clarify, loader 1", isinstance(got, dict) and got.get("kind") == "clarify" and len(calls) == 1, str(got))
++    got = run(ss.resolve_for_plan(plan_for("lỗi của máy EOLE hôm qua", "máy EOLE"), index_loader=loader))
++    check("gate: frame object + near name -> clarify, loader 1", isinstance(got, dict) and got.get("kind") == "clarify" and len(calls) == 1, str(got))
+     calls.clear()
+     got = run(ss.resolve_for_plan({"filters": {"factoryCode": "FAC01", "equipment": "TMS-029-0001"}}, index_loader=loader))
+     check("gate: plan signal -> scope, loader 1", isinstance(got, dict) and got.get("kind") == "scope" and len(calls) == 1, str(got))
+diff --git a/Backend/tests/test_khoan_nhom1.py b/Backend/tests/test_khoan_nhom1.py
+index 8577786f..6cfcc5ae 100644
+--- a/Backend/tests/test_khoan_nhom1.py
++++ b/Backend/tests/test_khoan_nhom1.py
+@@ -191,31 +191,33 @@ async def _loader(factory):
+     return _INDEX
+ 
+ 
+-def _dm(text, factory="TMS", args=None):
+-    return run(dms.chay({"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi"},
+-                        index_loader=_loader))
++def _dm(text, factory="TMS", args=None, phrase=None):
++    plan = {"filters": {"factoryCode": factory}, "args": args or {}, "text": text, "locale": "vi"}
++    if phrase is not None:
++        plan["khung"] = {"doi_tuong": [{"nguyen_van": phrase, "loai": "doi_tuong"}]}
++    return run(dms.chay(plan, index_loader=_loader))
+ 
+ 
+-def _dm_raises(text, factory="TMS"):
++def _dm_raises(text, factory="TMS", phrase=None):
+     try:
+-        _dm(text, factory)
++        _dm(text, factory, phrase=phrase)
+     except dms.DmClarify as e:
+         return e
+     return None
+ 
+ 
+-_r = _dm("tram Dong Goi thuoc line nao")
++_r = _dm("tram Dong Goi thuoc line nao", phrase="tram Dong Goi")
+ check("DM same-name stations grouped by their lines",
+       all(x in _r["chat_text"] for x in ("SA1", "LA01", "SB1", "LB01")) and len(_r["rows"]) == 2, _r["chat_text"])
+-_r = _dm("tram Kiem Tra thuoc line nao")
++_r = _dm("tram Kiem Tra thuoc line nao", phrase="tram Kiem Tra")
+ check("DM single station -> its line", "SA2" in _r["chat_text"] and "LA01" in _r["chat_text"] and len(_r["rows"]) == 1, _r["chat_text"])
+-_r = _dm("line LA01 co nhung tram nao")
++_r = _dm("line LA01 co nhung tram nao", args={"line": "LA01"}, phrase="line LA01")
+ check("DM line -> its stations", {x["code"] for x in _r["rows"]} == {"SA1", "SA2"}, _r["rows"])
+-_r = _dm("may May Han Mot dat o tram nao")
++_r = _dm("may May Han Mot dat o tram nao", phrase="may May Han Mot")
+ check("DM machine -> its station and line", "SA1" in _r["chat_text"] and "LA01" in _r["chat_text"], _r["chat_text"])
+ _r = _dm("nhà máy có mấy line")
+ check("DM no node -> factory lines", {x["code"] for x in _r["rows"]} == {"LA01", "LB01"}, _r["rows"])
+-_e = _dm_raises("tram Tram Khong Co thuoc line nao")
++_e = _dm_raises("tram Tram Khong Co thuoc line nao", phrase="tram Tram Khong Co")
+ check("DM unknown named station -> clarify not_found", _e is not None and _e.reason == "node_not_found", _e)
+ _e = _dm_raises("tram Dong Goi thuoc line nao", factory="")
+ check("DM no factory -> clarify missing_factory", _e is not None and _e.reason == "missing_factory", _e)
+-- 
+2.43.0
+
