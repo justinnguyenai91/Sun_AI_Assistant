@@ -1,0 +1,21 @@
+KHOAN-E671-M1-CALLER-KHONG-CO-CA (M1; tiep GS E668 (2), hang A, VONG CODE) — dua ket qua 'khong co ca dang chay' cua shift_frame ra toi nguoi dung. 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: vong E668 cua ban (AP M1-TICHHOP dcf2129e7664): current_shift_frame tra source 'khong_co_ca' (SOURCE_NO_SHIFT) khi ngay hoi khong co lich va ca hom truoc da het. CAN-S2 (2) cua ban: caller van ve K1 06:00 -> luc 09:00 ngay thieu lich van DEM tu 06:00 mac_dinh. Chua dung GS E668 (2): 'khong co ca dang chay -> bao chua toi / khong co ca, KHONG dem'.
+- production_intraday.py ~:310-330: `if _frame["source"] != "lich":` goi lai voi day_start -> line_windows/K1.
+- dem_serial_service.py current_shift_start ~:440-500: line khong co frame -> _k1_frame.
+NGHIA (GS E668 (2) DA DUYET — KHONG hoi lai): source 'khong_co_ca' -> KHONG dem, KHONG K1: tra HoiLai('chua_vao_ca') (cau san co ontology.yaml ~:1637 -> khung_tra_loi 'hoi_ky_chua_vao_ca' "Hom nay chua vao ca — ban muon xem ca hom qua khong?", vi/en/ko co san). KHONG them cau moi, KHONG sua khung_tra_loi/ontology.
+GIU NGUYEN: source 'lich' (ke ca ca dang chay / hom truoc con chay luc 02:00); K1 chi khi KHONG co lich ca hai ngay (source mac_dinh/factory_config); 'loi_lich' giu hanh vi loi hien tai; mode 'first'/'het' khong doi.
+GS E633: chi sua dung file trong FILE SO HUU; sua toi thieu tai 2 cho goi tren, comment tieng Anh dan GS E668 (2) + 4.5 + H69.
+CHONG FILE: M2 (test_e663_station_phrase_scan.py), M3 (chua co vong), M4 (test_cho_bo_sung*.py, test_rv_MHM_P5_CHO.py, retired.txt). Ban KHONG sua shift_frame.py (da AP), tool_selector.py, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, khung_tra_loi.py, ontology.yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M1-TICHHOP dcf2129e7664 + M2-TICHHOP b3498cf75d88 (dem_serial_service khop tram) + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay test_e668_shift_ended + DOI CHUNG tren goc, ghi so truoc.
+2. Sua 2 caller theo NGHIA.
+3. Test moi Backend/tests/test_e671_no_shift_caller.py: (a) current_shift_start voi lich chi hom truoc 20:00-05:00, moc 09:00/15:00/20:30/05:01 -> HoiLai chua_vao_ca, KHONG so; 02:00/04:59 -> frame lich 20:00 (giu); (b) duong production_intraday (fake svc + fake lich, khong MES that) cung moc -> chua_vao_ca; (c) khong lich ca hai ngay -> K1 06:00 (giu); (d) 1 line co lich hom nay, line khac khong -> nhu cu. vi/en/ko: kiem chat_text 3 ngon ngu cua ca chua_vao_ca. Dot bien: tra lai nhanh 'source != lich -> K1' -> (a)/(b) DO; khoi phuc DAT.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_e668_shift_ended 0/20, test_e659_khung_gio_mo_khoanh 0/20, test_m1_39_current_shift 0/40, test_32s_current_shift 0/43, test_e201_shift_frame, test_e32_intraday_decision 0/9, test_b98_hour_range_spans 0/21, test_e138h2_day_so_far, test_e637_1_span_buoi 0/16, test_e666_station_match_spec 0/50, test_e667_station_weights 0/62, test_dem1_generic_object 0/76, test_31c_station_not_found, test_b99_serial_tu_sang (9/111 do san), test_32s_v3a_probe (1/17 do san). Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/adapters/production_intraday.py, Backend/app/adapters/dem_serial_service.py (chi current_shift_start va cho goi current_shift_frame), Backend/tests/test_e671_no_shift_caller.py (moi).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: cho sua (file:dong); bang moc truoc/sau (09:00/15:00/20:30/02:00/04:59/05:01) cho 2 duong; doi chung truoc/sau; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
