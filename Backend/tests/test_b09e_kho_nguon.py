@@ -22,6 +22,7 @@ Chay:  python tests/test_b09e_kho_nguon.py   (tu thu muc Backend). Khong goi Gro
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+import _ticket as tk  # noqa: E402  # E674 (a): fake selector answers with a ticket, not a legacy plan
 import contextlib
 import asyncio
 import hashlib
@@ -190,6 +191,19 @@ class Kho:
                          for d in _days(frm, to)], "snapshot": Kho.snap}
 
 
+    @staticmethod
+    async def warehouse_day_marker(factory, table="defect"):
+        # E674 (c): _defect_from_dw / _po_from_dw gate on _dw_day_covered,
+        # which reads this marker. The fake warehouse dump is dated 06/10
+        # (2026, like closed_period), so by the real rule (snapshot minus
+        # one day, dw_reader.warehouse_day_marker priority 1) it covers
+        # through 2026-10-05 -- every month this suite asks about. The
+        # marker is a property of the dump, not of the displayed snapshot
+        # string, so snap=""/None cases (which only test 'khong ro ngay'
+        # display) keep the same coverage.
+        return date(2026, 10, 5)
+
+
 class Groq:
     """LLM chon cong cu: Groq.tool + Groq.args. Lot khac (khong chon cong cu) -> loi."""
     calls = 0
@@ -202,8 +216,25 @@ class Groq:
         text = json.dumps(payload.get("messages") or [], ensure_ascii=False)
         if "ton_kho" not in text:
             raise RuntimeError("b09e1: chi gia lap lot chon cong cu")
-        obj = {"kind": "data", "tool": Groq.tool, "args": dict(Groq.args)}
-        return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+        # E674 (a): a real selector fills khung.thoi_gian with the period
+        # the question itself carries, in the question's own language
+        # (vi 'thang 8/2026' / 'thang 11/2025', en 'August 2026',
+        # ko '2026\ub144 8\uc6d4'); the ticket runs the real path
+        # (ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung).
+        q = str((payload.get("messages") or [{}, {}])[-1].get("content") or "")
+        q = q.rsplit("\nCAU HOI: ", 1)[-1] if "\nCAU HOI: " in q else q
+
+        if Groq.tool == "oee":
+            obj = tk.ticket("oee", metrics=["oee"],
+                            tf=tk.named_day("tháng 11/2025", month="tháng 11", year="2025"),
+                            group_by=["line"])
+        elif "August 2026" in q:
+            obj = tk.ticket("ton_kho", tf=tk.named_day("August 2026", month="August", year="2026"))
+        elif "2026\ub144 8\uc6d4" in q:
+            obj = tk.ticket("ton_kho", tf=tk.named_day("2026\ub144 8\uc6d4", month="8\uc6d4", year="2026\ub144"))
+        else:
+            obj = tk.ticket("ton_kho", tf=tk.named_day("tháng 8/2026", month="tháng 8", year="2026"))
+        return {"choices": [{"message": {"content": json.dumps(obj, ensure_ascii=False)}}]}
 
 
 class Ctx:
@@ -239,7 +270,7 @@ async def fake_analysis(**kw):
 
 MES = Mes()
 KHO_FUNCS = ("closed_period", "stock_month", "stock_period", "calendar_range_closed", "defect_range", "po_range",
-             "loss_range", "oee_range")
+             "loss_range", "oee_range", "warehouse_day_marker")  # E674 (c): + marker for the day-coverage gate
 REAL = {"request": mes_gateway.request, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
         "ENABLED": tool_selector.ENABLED,         "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange}
 REAL.update({f: getattr(dw_reader, f) for f in KHO_FUNCS})
