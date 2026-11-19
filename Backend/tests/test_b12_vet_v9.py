@@ -70,8 +70,11 @@ check("history_askback budget 1027 (GS E257, XACNHAN-V4 R4.4)", stats["history_a
       stats["history_askback"])
 check("history_askback khong vuot budget", not stats["history_askback"]["over_budget"],
       stats["history_askback"])
-check("sentence_kind 3245/3245 (GS E126 R2.6 + GS E239 R2.10)", stats["sentence_kind"]["chars"] == 3245
-      and stats["sentence_kind"]["budget_chars"] == 3245, stats["sentence_kind"])
+# GS E677/E637: the 3245 ceiling stays (GS E126 R2.6 + GS E239 R2.10); the section may be shorter
+# after the E514 prompt cut, so chars is bounded by the budget instead of pinned to it.
+check("sentence_kind <= 3245 budget (GS E126 R2.6 + GS E239 R2.10, GS E677/E637)",
+      stats["sentence_kind"]["budget_chars"] == 3245
+      and stats["sentence_kind"]["chars"] <= stats["sentence_kind"]["budget_chars"], stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 # 3.1(b): R4.2 was rewritten on purpose (an ask-back follow-up carrying only a
