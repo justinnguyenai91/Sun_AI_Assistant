@@ -108,8 +108,8 @@ _walk(REAL, _shape)
 check("S1 no forbidden keyword, no null type, every object closed and fully required", shape_bad == [])
 if shape_bad:
     print("shape problems:", shape_bad[:5])
-TOP_FIELDS = ["loai_cau", "cong_cu", "chi_so", "y_dinh", "nha_may", "nha_may_nguyen_van", "thoi_gian", "doi_tuong", "pham_vi", "chia_theo", "sap_xep", "phep_tinh", "hien_thi", "tham_chieu", "thieu", "nguong", "chua_hieu"]
-check("S2 top-level fields are exactly the 17 ticket fields", list(PROPS) == TOP_FIELDS)
+TOP_FIELDS = ["loai_cau", "cong_cu", "chi_so", "y_dinh", "nha_may", "nha_may_nguyen_van", "thoi_gian", "doi_tuong", "pham_vi", "chia_theo", "dims_mode", "detail", "sap_xep", "phep_tinh", "hien_thi", "tham_chieu", "thieu", "nguong", "chua_hieu"]
+check("S2 top-level fields are exactly the 19 ticket fields (KHOAN-E751 E300: dims_mode + detail added after chia_theo)", list(PROPS) == TOP_FIELDS)
 check("S3 top level is a closed object requiring all fields", REAL.get("type") == "object" and REAL.get("additionalProperties") is False and list(REAL.get("required") or []) == TOP_FIELDS)
 
 TIME_FIELDS = ["kieu", "nguyen_van", "don_vi", "vi_tri", "ngay_tuan", "so_nguyen_van", "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van", "chot", "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van", "ca_nguyen_van", "tu_nguyen_van", "den_nguyen_van"]
