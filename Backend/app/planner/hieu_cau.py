@@ -2407,6 +2407,11 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     _ly = [x for x in (ly_do or []) if x != 'rejected']
     if _ly and all(x == 'foreign_verbatim' for x in _ly):
         return None
+    # KHOAN-E631-A (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E541 Q1):
+    # a rejection for an invented non-time field (e.g. the LLM's 'so')
+    # is not the hour range's own failure: drop.
+    if 'foreign_other' in _ly:
+        return None
     kieu = frame.get("kieu")
     if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
         return None
