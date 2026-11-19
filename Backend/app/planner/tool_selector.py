@@ -3931,8 +3931,8 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
         # text, and (iii) no other day-part word sits between that hour
         # core and that day-part. Day-part words come only from
         # the shared time config (kieu_thoi_gian._cau_hinh_gio, keys
-        # hau_to_buoi / hau_to_gio / dau_buoi_truoc_gio / buoi_sang /
-        # buoi_khac / buoi_trua_12 / buoi_khong_doc); no list is typed
+        # hau_buoi / hau / truoc / buoi_sang / buoi_khac /
+        # buoi_trua_12 / buoi_khong_doc); no list is typed
         # here. _stated is untouched, the raw question is never re-read.
         span_toks = _toks(span)
         if len(span_toks) < 2:
