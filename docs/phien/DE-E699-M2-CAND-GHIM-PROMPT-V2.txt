@@ -1,0 +1,17 @@
+KHOAN-E699-M2-CAND-GHIM-PROMPT (M2 vong 2, follow-up cung ma; GS E699 da duyet de V1). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 cham V1): noi dung (a)/(b) V1 S2 dang do lai tren cay day du; SUA CHAC CHAN: patch 0003 test_mhm_p1_tester.py:136 dong them co Hangul THO ("\uc124\ube44", "\uc7a5\ube44", "\uae30\uacc4" viet bang ky tu Han) — luat: Hangul trong .py viet \u. Dong da bi sua -> ca dong phai viet \u, ke ca 2 tu cu tren dong do.
+GOC = goc V1 + 3 patch V1 (8f9fd78, 6457b15, 3f188fd da nam san trong goc).
+VIEC:
+ 1. test_mhm_p1_tester.py dong equipment_id ko: viet lai ca 3 tu bang escape \uXXXX (gia tri chuoi KHONG doi: "\uc124\ube44", "\uc7a5\ube44", "\uae30\uacc4"). Khong doi gi khac.
+ 2. Kiem: grep -nP '[\x{AC00}-\x{D7A3}]' tren cac DONG ban THEM trong patch V2 = 0; python -c so sanh tuple equipment_id truoc/sau bang nhau.
+ 3. Khong sua test_b16_prompt.py / test_xacnhan_ngan.py (V1 da o goc); (b) V1 giu CAN-S2, khong sua.
+FILE SO HUU: Backend/tests/test_mhm_p1_tester.py (CHI dong equipment_id).
+CHONG FILE: M1, M3, M4 (moi file khac). Ban KHONG sua Backend/app/*, prompt (GS E41), run_all.py, retired.txt.
+GS E300: 1 commit test, message dan 'E699 V2 Hangul escape'.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1000: file:dong, ket qua grep Hangul, so sanh tuple, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
