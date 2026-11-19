@@ -85,7 +85,8 @@ def phan_x():
     synthesis.generate_analysis = llm_ban
     try:
         client = TestClient(appmod.app, raise_server_exceptions=False)
-        dbp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "du_bao_cuoi_ca"}}
+        dbp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "du_bao_cuoi_ca"},
+               "khung": _khung_that("san_luong", _TG_HOM_NAY, "hôm nay TMS đến cuối ca được bao nhiêu")}
         code, b = ask2(client, "hôm nay TMS đến cuối ca được bao nhiêu", dbp, "tx1")
         ct = str(b.get("chat_text") or "")
         check("T1 data + Groq ban + hoi du bao -> khoi du bao van toi nguoi dung (%s %r)" % (code, ct[:200]),
