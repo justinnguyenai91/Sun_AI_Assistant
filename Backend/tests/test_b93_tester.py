@@ -475,7 +475,7 @@ def _goc_sang_moi(g_raw, m_raw):
     return old_to_new_h64_line_sl(
         old_to_new_h64_oee(
             old_to_new_unreceived_docs(
-                old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m), m), m)
+                old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m), m), m, FIXTURE_TOTAL)
 
 
 def _dif(a, b, path=""):
