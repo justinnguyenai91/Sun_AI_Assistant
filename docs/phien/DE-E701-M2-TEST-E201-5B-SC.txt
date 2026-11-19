@@ -1,0 +1,13 @@
+KHOAN-E701-M2-TEST-E201-5B-SC (M2, chi test; GS E701(3) — S2 de xuat KHONG CHAN, CAN GS xac nhan + SOAT DE). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: test_e201_5b_ask_back_period.py sc_scan (dong 361/411-424): phieu gia data/dem_serial {factory} khong khung -> cand hoi 'khung_gio'. ade31b26 HAM-CHET V2 (GS E516) bo scan_count_plan (luat regex ep scan_count); dot 10 tool do LLM chon theo phieu (3434b736 SCAN-COUNT-CONG-CU-LLM). DO that E701 (S2, d10m-5): cau 'luot quet o line ... ngay ...' vi -> scan_count; dem_serial voi khung ngay = ca ngay (khong hoi gio).
+VIEC: sc_scan dung phieu gia scan_count (tool scan_count, args line L1, khung thoi_gian ngay 2026-10-01 dung shape phieu that: tao ticket -> ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung nhu b99 6f74f356 _khung_gio_so) — ky vong [period] / node_not_found GIU NGUYEN. Them 1 ca: phieu dem_serial co khung ngay 2026-10-01 -> KHONG hoi khung_gio (cua so ca ngay). Dot bien: bo khung -> ca moi do.
+FILE SO HUU: Backend/tests/test_e201_5b_ask_back_period.py.
+CHONG FILE: M1, M3, M4. Khong sua Backend/app/*, prompt, run_all.py.
+1 commit test dan ade31b26/E516 + E701 (E676).
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+XONG.txt <= 800: file:dong, so loi truoc/sau, dot bien.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
