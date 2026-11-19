@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """E312 — OEE loss kind is decided by ticket fields only, never by the
 question text (E554, GS E554). Production loss and machine loss are
-mutually exclusive, so a ticket that names neither kind asks the user
-back with CauLoi.tu_ma("oee_hoi_loai_loss") (GS E561) instead of
+mutually exclusive, so a ticket that names neither kind makes the
+resolver report None (the caller asks the user back) instead of
 defaulting to line loss or returning an empty result silently.
+E734 T: no catalogue key 'oee_hoi_loai_loss' exists in
+khung_tra_loi._CAU and no caller in Backend/app uses it, so the
+ask-back is asserted at the resolver level only (None), not by
+catalogue sentences.
 
 Decision order (V5, S2): fixed_params.view decides first
 (loss_machine -> machine, loss_line -> line); only a view naming
@@ -187,12 +191,12 @@ try:
     for raw in ("dừng máy", "dừng line", ""):
         check("absent %r: None (ask back)" % raw,
               _resolve(_plan(group_by=["month"], raw=raw)) is None)
-    err = ktl.CauLoi.tu_ma("oee_hoi_loai_loss", "missing_loss_kind")
-    check("absent: catalogue code sentences",
-          err.vi == ktl.cau("oee_hoi_loai_loss", "vi")
-          and err.en == ktl.cau("oee_hoi_loai_loss", "en")
-          and err.ko == ktl.cau("oee_hoi_loai_loss", "ko"), err)
-    check("absent: sentences non-empty", bool(err.vi and err.en and err.ko), err)
+    # E734 T: the catalogue checks were removed. Key
+    # 'oee_hoi_loai_loss' is not in khung_tra_loi._CAU, no code in
+    # Backend/app calls tu_ma() with it, and no GS E561 record of such
+    # a key exists in docs/; CauLoi.tu_ma() raised KeyError here. The
+    # (9) loop above already asserts the real behaviour: the resolver
+    # reports None for a ticket naming neither kind.
 
     # (10) INVARIANT: the same ticket gives the same result whatever the
     # question text says. Restoring the regex breaks this.

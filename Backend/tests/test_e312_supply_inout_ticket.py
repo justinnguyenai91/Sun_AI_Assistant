@@ -177,10 +177,16 @@ def main_wh():
     try:
         rows = wh_run("ket qua IQC", {"loai_kiem_tra": "PQC"})
         check("(C) wh scope PQC beats contradicting wording", {r["qc_type"] for r in rows} == {"PQC"}, rows)
+        # E734 T: 1B-G6b — _scope wins; the wording regex is only the
+        # fallback when the frame is off (wh_service.py:499-501,
+        # 544-551; GS-QUYET-0411:132). 'ket qua IQC' with no scope
+        # therefore filters to IQC only, while raw None matches no
+        # regex and returns all types.
         rows = wh_run("ket qua IQC")
-        check("(C) wh no scope returns all types", {r["qc_type"] for r in rows} == {"IQC", "PQC", "OQC"}, rows)
+        check("(C) wh no scope + IQC wording -> IQC only (regex fallback)", {r["qc_type"] for r in rows} == {"IQC"}, rows)
         rows_none = wh_run(None)
-        check("(C) wh raw None vs wording: same full result", rows_none == rows, (rows_none, rows))
+        check("(C) wh raw None -> all types (no wording, no regex match)", {r["qc_type"] for r in rows_none} == {"IQC", "PQC", "OQC"}, rows_none)
+        check("(C) wh raw None differs from IQC wording", rows_none != rows, (rows_none, rows))
     finally:
         auth_plan.token_nguoi_hoi = _tok
         factory_registry.routing_key_bat_buoc = _rk

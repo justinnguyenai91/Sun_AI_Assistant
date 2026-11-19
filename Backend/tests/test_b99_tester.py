@@ -151,8 +151,14 @@ class Env:
                 raise RuntimeError("lich_hom_nay vo")
             svc.lich_hom_nay = _nem
         try:
+            # E734 T: E312 — the service never reads the machine from
+            # the raw text; it comes only from khung.doi_tuong phrases
+            # (dem_serial_service.py:1103-1115, chay:1349; same default
+            # frame as test_b99_serial_tu_sang.py:154-158). Without it
+            # giai_may raises HoiLai hoi_may before any MES call.
             plan = {"filters": {"factoryCode": "TMS"}, "args": args, "text": text, "locale": locale,
-                    "auth": {"mes_token": "tok-gia"}}
+                    "auth": {"mes_token": "tok-gia"},
+                    "khung": {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}]}}
             # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze) -> khai dich vu, token
             # trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:
