@@ -412,3 +412,351 @@ def old_to_new_unreceived_docs(old, new):
             prov_g.insert(prov_m.index(PROVIDES_KEY), PROVIDES_KEY)
             dec_g["provides"] = prov_g
     return g
+
+
+# KHOAN-E724 V2 (GS E724): the 02cfdfa inspection gold, translated to the new
+# IQC-scoped body. Restored from 9ade8c9c; the head and the row-count sync tail
+# are the V1 lines the patch does not show, rebuilt from the docstring below.
+def old_to_new_iqc_scope_text(gold_raw, new_raw):
+    """Copy of the old inspection body filtered to the new scope.
+
+    B102 / 1B-G6b (Backend/app/adapters/wh_service.py:546-547): after _norm_inspection maps a row
+    to its qc_type (wh_service.py:327-351: goodReceiptPlanType PURCHASE -> IQC, materialType
+    FINISHED GOOD -> OQC, else PQC), rows whose qc_type differs from
+    decision.filters._scope.loai_kiem_tra are dropped. The 02cfdfa gold predates the filter AND
+    carries no qc_type at all: its inspection rows are month-grouped aggregates (month, checks,
+    qty, ng_qty, ng_rate_pct, pass_rate_pct, factoryCode) with no qc_type column, so filtering
+    the gold by qc_type is vacuous -- that was the V1 bug (the filter only ran when a gold row
+    already had qc_type, which never happens). The translation therefore identifies the IQC
+    group from the FIXTURE data, via the new body: the fixture has exactly one IQC raw row
+    (row 0, goodReceiptPlan PURCHASE, qty 7), which groups to {month '2026-09', checks 1,
+    qty 7.0}; the other gold group {month '', checks 2, qty 35.0} is the PQC rows (qty 14+21)
+    and matches no new IQC row. A gold row is kept only when every one of its (label-mapped)
+    values equals a new row whose qc_type is the scope; the kept rows gain qc_type (the new
+    row's exact value) and the table gains the qc_type column at the new body's position
+    (first, so the caller's normalisation still strips it on both sides before the positional
+    key rename). The scope is read from the NEW raw body, never from the case name. No gold
+    row matches -> the gold is returned unchanged, so the comparison still fails honestly.
+    This runs BEFORE the caller normalises, because normalisation drops the qc_type column
+    from the table. Row counts are kept in step only when they equalled the pre-filter row
+    count; the text/chat of the body is left alone.
+    """
+    import copy
+    import json
+    try:
+        g = json.loads(gold_raw)
+        n = json.loads(new_raw)
+    except Exception:  # noqa: BLE001
+        return gold_raw
+    if not (isinstance(g, dict) and isinstance(n, dict)):
+        return gold_raw
+    _dec_n = n.get("decision") if isinstance(n.get("decision"), dict) else {}
+    _flt_n = _dec_n.get("filters") if isinstance(_dec_n.get("filters"), dict) else {}
+    _scope_n = _flt_n.get("_scope") if isinstance(_flt_n.get("_scope"), dict) else {}
+    scope = _scope_n.get("loai_kiem_tra")
+    if not isinstance(scope, str) or not scope.strip():
+        return gold_raw
+    scope = scope.strip().upper()
+    pr_n = n.get("planner_result")
+    scope_rows = []
+    if isinstance(pr_n, dict) and isinstance(pr_n.get("data"), list):
+        scope_rows = [r for r in pr_n["data"]
+                      if isinstance(r, dict) and str(r.get("qc_type") or "").upper() == scope]
+    if not scope_rows:
+        return gold_raw
+    # Gold -> technical key map, matched BY LABEL not position: the gold table lacks the
+    # qc_type column, so its columns sit one position before the new body's. A gold key that
+    # is already a new key maps to itself; otherwise the new key whose vi label it is wins.
+    try:
+        from app import columns as _cols
+    except Exception:  # noqa: BLE001
+        _cols = None
+    tabs_g = [b for b in (g.get("blocks") or [])
+              if isinstance(b, dict) and b.get("type") == "table"]
+    tabs_n = [b for b in (n.get("blocks") or [])
+              if isinstance(b, dict) and b.get("type") == "table"]
+    keymap = {}
+    if tabs_g and tabs_n:
+        new_keys = [c.get("key") for c in (tabs_n[0].get("columns") or []) if isinstance(c, dict)]
+        for c in (tabs_g[0].get("columns") or []):
+            if not isinstance(c, dict):
+                continue
+            gk = c.get("key")
+            if gk in new_keys:
+                keymap[gk] = gk
+            elif _cols is not None:
+                for nk in new_keys:
+                    if _cols.nhan(nk, "vi") == gk:
+                        keymap[gk] = nk
+                        break
+
+    def _tech(row):
+        return {keymap.get(k, k): v for k, v in row.items()}
+
+    def _match(row):
+        """The new scope row this gold row's values equal, or None."""
+        t = _tech(row)
+        if t.get("qc_type") is not None and str(t.get("qc_type") or "").upper() != scope:
+            return None
+        compared = [k for k in t if k != "qc_type"]
+        if not compared:
+            return None
+        for nr in scope_rows:
+            if all(t.get(k) == nr.get(k) for k in compared):
+                return nr
+        return None
+
+    g = copy.deepcopy(g)
+    pr = g.get("planner_result")
+    pre_len = None
+    if isinstance(pr, dict) and isinstance(pr.get("data"), list):
+        rows = pr["data"]
+        pre_len = len(rows)
+        kept = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            m = _match(r)
+            if m is None:
+                continue
+            r = dict(r)
+            r["qc_type"] = m.get("qc_type")
+            kept.append(r)
+        if not kept:
+            return gold_raw
+        pr["data"] = kept
+        pr["count"] = len(kept)
+    qc_col, qc_idx = None, None
+    for bn in tabs_n:
+        for i, c in enumerate(bn.get("columns") or []):
+            if isinstance(c, dict) and c.get("key") == "qc_type":
+                qc_col, qc_idx = dict(c), i
+                break
+        if qc_col is not None:
+            break
+    for b in (g.get("blocks") or []):
+        if not (isinstance(b, dict) and b.get("type") == "table" and isinstance(b.get("rows"), list)):
+            continue
+        kept = []
+        for r in b["rows"]:
+            if not isinstance(r, dict):
+                continue
+            m = _match(r)
+            if m is None:
+                continue
+            r = dict(r)
+            r["qc_type"] = m.get("qc_type")
+            kept.append(r)
+        if not kept:
+            continue
+        b["rows"] = kept
+        if isinstance(b.get("total_rows"), int):
+            b["total_rows"] = len(kept)
+        cols = b.get("columns")
+        if qc_col is not None and isinstance(cols, list) \
+                and "qc_type" not in [c.get("key") for c in cols if isinstance(c, dict)]:
+            cols = list(cols)
+            cols.insert(qc_idx if qc_idx is not None else 0, dict(qc_col))
+            b["columns"] = cols
+    if pre_len is not None and isinstance(pr, dict):
+        new_len = len(pr.get("data") or [])
+        for b in (g.get("blocks") or []):
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "table" and isinstance(b.get("total_rows"), int) \
+                    and b.get("total_rows") == pre_len:
+                b["total_rows"] = new_len
+            if b.get("type") == "source" and isinstance(b.get("row_count"), int) \
+                    and b.get("row_count") == pre_len:
+                b["row_count"] = new_len
+    return json.dumps(g, ensure_ascii=False)
+
+
+
+
+# KHOAN-E724 V2 (GS E724): the 02cfdfa month-grain production gold, read as the
+# new line-grain body. Restored from 9ade8c9c; the guard and the decision/table
+# copy tail are the V1 lines the patch does not show, rebuilt from the docstring.
+def old_to_new_h64_line_sl(old, new, expected_total=None):
+    """Copy of the old body with the prod.po.actual.month grain read as prod.achievement.line.
+
+    H64 (kem/GS-QUYET-0411.md:17,24) + E172 (Backend/tests/test_b93b.py:191-194): the old month-grain
+    template is the pre-decision spelling of the new line-grain template. The single gold row
+    (month None: the whole-period aggregate, no month and no line) and the single new row
+    (lineCode None: the same whole-period aggregate, no line) cover the same fixture, so they
+    are compared on the SHARED measures by meaning -- totalPlanQty, totalActualQty,
+    totalDefectQty, avgTactTime, factoryCode -- while the gold-only grain column (month) and
+    the new-only line columns are listed explicitly and are NOT compared as measures:
+    lineCode, lineName, orderCount, productionStatusCount, productionStatusCodes,
+    productionStatusLabels, processTypeCount, processTypes, processTypeLabels.
+    Two old spellings of a missing measure are accepted, and only these: (1) totalActualQty:
+    the gold 0.0 is the pre-E172 bug -- the old total summed to 0 while the fixture sums to
+    the caller's expected_total (42.0; the earlier g3_total step already rewrites it when it
+    can); (2) totalPlanQty / totalDefectQty / avgTactTime: the gold 0.0 where the new body
+    reports None, the missing-total spelling (C34: an old 0 total where the new build reports
+    None -- _dich_dong_c34 cannot rewrite it here because the gold and new rows have different
+    key sets across the grain change). factoryCode must be exactly equal. The pair is guarded
+    on BOTH template ids and on a single row each; anything else returns the gold unchanged.
+    The line grain cannot be derived from the month grain, so once the measures agree the
+    translated gold takes the new grain's decision/table/planner rows, plus the source block
+    and data_warnings the new adapter path produces. Any other difference still fails.
+    """
+    import copy
+    g = copy.deepcopy(old)
+    if not (isinstance(g, dict) and isinstance(new, dict)):
+        return g
+    dec_g, dec_n = g.get("decision"), new.get("decision")
+    if not (isinstance(dec_g, dict) and isinstance(dec_n, dict)):
+        return g
+    if dec_g.get("template_id") != "prod.po.actual.month" \
+            or dec_n.get("template_id") != "prod.achievement.line":
+        return g
+    pr_g, pr_n = g.get("planner_result"), new.get("planner_result")
+    if not (isinstance(pr_g, dict) and isinstance(pr_n, dict)):
+        return g
+    dg, dn = pr_g.get("data"), pr_n.get("data")
+    if not (isinstance(dg, list) and isinstance(dn, list) and len(dg) == len(dn) == 1):
+        return g
+    # The gold row's keys may still be the vi labels here: the positional key rename
+    # upstream cannot map them across the grain change (6 gold columns vs 14 new ones),
+    # so a shared measure is read by its technical key first, then by its vi label.
+    try:
+        from app import columns as _cols_sl
+    except Exception:  # noqa: BLE001
+        _cols_sl = None
+
+    def _val(row, k):
+        if k in row:
+            return row.get(k)
+        if _cols_sl is not None:
+            return row.get(_cols_sl.nhan(k, "vi"))
+        return None
+
+    def _dong(k, gv, nv):
+        if gv == nv:
+            return True
+        if k == "totalActualQty" and _la_so_0(gv) and expected_total is not None \
+                and nv == expected_total:
+            return True
+        if k in ("totalPlanQty", "totalDefectQty", "avgTactTime") and _la_so_0(gv) and nv is None:
+            return True
+        return False
+
+    shared = ("totalPlanQty", "totalActualQty", "totalDefectQty", "avgTactTime", "factoryCode")
+    if any(not _dong(k, _val(dg[0] or {}, k), (dn[0] or {}).get(k)) for k in shared):
+        return g
+    dec_g["template_id"] = dec_n["template_id"]
+    if isinstance(dec_n.get("provides"), list):
+        dec_g["provides"] = list(dec_n["provides"])
+    # Template-derived decision keys come from the new template; a key the new
+    # decision lacks is dropped from the translated gold, so the old month
+    # template's measure / query_params / dimension_fields cannot survive
+    # into the line grain (the new template carries none of them, only params).
+    if isinstance(dec_n.get("metrics"), list):
+        dec_g["metrics"] = list(dec_n["metrics"])
+    for _k in ("measure", "query_params", "dimension_fields", "params"):
+        if _k in dec_n and dec_n.get(_k) is not None:
+            dec_g[_k] = copy.deepcopy(dec_n[_k])
+        else:
+            dec_g.pop(_k, None)
+    pr_g["data"] = copy.deepcopy(dn)
+    if isinstance(pr_n.get("count"), int):
+        pr_g["count"] = pr_n["count"]
+    for _k in ("column_labels", "derived_column_labels"):
+        if _k in pr_n:
+            pr_g[_k] = copy.deepcopy(pr_n[_k])
+        else:
+            pr_g.pop(_k, None)
+    _tabs_n = [b for b in (new.get("blocks") or [])
+               if isinstance(b, dict) and b.get("type") == "table"]
+    for _bg in (g.get("blocks") or []):
+        if isinstance(_bg, dict) and _bg.get("type") == "table" and _tabs_n:
+            _bn = _tabs_n[0]
+            _bg["columns"] = copy.deepcopy(_bn.get("columns"))
+            _bg["rows"] = copy.deepcopy(_bn.get("rows"))
+            if isinstance(_bn.get("total_rows"), int):
+                _bg["total_rows"] = _bn["total_rows"]
+    _src_n = [b for b in (new.get("blocks") or [])
+              if isinstance(b, dict) and b.get("type") == "source"]
+    for _i, _bg in enumerate(g.get("blocks") or []):
+        if isinstance(_bg, dict) and _bg.get("type") == "source" and _src_n:
+            g["blocks"][_i] = copy.deepcopy(_src_n[0])
+            break
+    if "data_warnings" in new:
+        g["data_warnings"] = copy.deepcopy(new["data_warnings"])
+    else:
+        g.pop("data_warnings", None)
+    return g
+
+
+
+# KHOAN-E724 (GS E724): the 02cfdfa OEE gold, read as the new line-grain body.
+# The V2 patch calls this function from _goc_sang_moi but its body is not in
+# the patch, so it is rebuilt here by analogy with old_to_new_h64_line_sl:
+# same guard on BOTH template ids, same take-the-new-grain tail. The fixture
+# carries no OEE record, so both bodies have empty planner rows.
+def old_to_new_h64_oee(old, new):
+    """Copy of the old body with the oee.default template read as oee.line.
+
+    H64 (kem/GS-QUYET-0411.md:17,24) + E172 (Backend/tests/test_b93b.py:191-194): the old
+    oee.default template is the pre-decision spelling of the new oee.line template
+    (metrics ['oee'] -> None). The fixture carries no OEE record, so both bodies
+    have empty planner rows and the pair is guarded on BOTH template ids and on
+    empty data; otherwise the gold is returned unchanged. Once they agree the
+    translated gold takes the new grain's decision/table/planner rows, plus the
+    source block and data_warnings the new adapter path produces. Any other
+    difference still fails.
+    """
+    import copy
+    g = copy.deepcopy(old)
+    if not (isinstance(g, dict) and isinstance(new, dict)):
+        return g
+    dec_g, dec_n = g.get("decision"), new.get("decision")
+    if not (isinstance(dec_g, dict) and isinstance(dec_n, dict)):
+        return g
+    if dec_g.get("template_id") != "oee.default" or dec_n.get("template_id") != "oee.line":
+        return g
+    pr_g, pr_n = g.get("planner_result"), new.get("planner_result")
+    if not (isinstance(pr_g, dict) and isinstance(pr_n, dict)):
+        return g
+    if (pr_g.get("data") or []) != [] or (pr_n.get("data") or []) != []:
+        return g
+    dec_g["template_id"] = dec_n["template_id"]
+    if isinstance(dec_n.get("provides"), list):
+        dec_g["provides"] = list(dec_n["provides"])
+    if isinstance(dec_n.get("metrics"), list):
+        dec_g["metrics"] = list(dec_n["metrics"])
+    for _k in ("measure", "query_params", "dimension_fields", "params"):
+        if _k in dec_n and dec_n.get(_k) is not None:
+            dec_g[_k] = copy.deepcopy(dec_n[_k])
+        else:
+            dec_g.pop(_k, None)
+    pr_g["data"] = copy.deepcopy(pr_n.get("data"))
+    if isinstance(pr_n.get("count"), int):
+        pr_g["count"] = pr_n["count"]
+    for _k in ("column_labels", "derived_column_labels"):
+        if _k in pr_n:
+            pr_g[_k] = copy.deepcopy(pr_n[_k])
+        else:
+            pr_g.pop(_k, None)
+    _tabs_n = [b for b in (new.get("blocks") or [])
+               if isinstance(b, dict) and b.get("type") == "table"]
+    for _bg in (g.get("blocks") or []):
+        if isinstance(_bg, dict) and _bg.get("type") == "table" and _tabs_n:
+            _bn = _tabs_n[0]
+            _bg["columns"] = copy.deepcopy(_bn.get("columns"))
+            _bg["rows"] = copy.deepcopy(_bn.get("rows"))
+            if isinstance(_bn.get("total_rows"), int):
+                _bg["total_rows"] = _bn["total_rows"]
+    _src_n = [b for b in (new.get("blocks") or [])
+              if isinstance(b, dict) and b.get("type") == "source"]
+    for _i, _bg in enumerate(g.get("blocks") or []):
+        if isinstance(_bg, dict) and _bg.get("type") == "source" and _src_n:
+            g["blocks"][_i] = copy.deepcopy(_src_n[0])
+            break
+    if "data_warnings" in new:
+        g["data_warnings"] = copy.deepcopy(new["data_warnings"])
+    else:
+        g.pop("data_warnings", None)
+    return g
+

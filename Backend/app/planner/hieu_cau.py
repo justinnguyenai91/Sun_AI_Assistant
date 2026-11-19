@@ -2574,6 +2574,11 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     return None
 
 
+# KHOAN-E679 (GS E679/E677): the ticket path delivers the same bare
+# frame with no vi_tri at all — the adapter only emits fields the kind
+# owns, and ngay_ten owns no vi_tri — so the verbatim itself is the
+# only today pointer left: a missing/empty vi_tri normalizes only when
+# the frame's own nguyen_van, accents stripped, is exactly 'hom nay'.
 def _normalize_bare_named_day_today(tg: Any) -> Any:
     if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
         return tg
