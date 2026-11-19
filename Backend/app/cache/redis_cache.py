@@ -29,7 +29,7 @@ def khoa_chu_phien(session_id: str) -> str:
 def khoa_phien(session_id: str) -> list:
     """B68: MOI khoa Redis gan voi mot sid, liet ke mot cho. Them khoa theo sid moi -> them vao day,
     neu khong xoa phien se bo sot va nguoi dung lai sid doc duoc du lieu cu."""
-    return [f"session:{session_id}", f"session:{session_id}:last_result",
+    return [f"session:{session_id}", khoa_last_result(session_id),
             f"session:{session_id}:last_result_cat", khoa_chua_co_so(session_id), khoa_chu_phien(session_id),
             production_source_key(session_id)]
 
@@ -40,6 +40,12 @@ def production_source_key(session_id: str) -> str:
 
 def khoa_chua_co_so(session_id: str) -> str:
     return f"session:{session_id}:chua_co_so"
+
+
+def khoa_last_result(session_id: str) -> str:
+    """Single definition of the last_result key, shared by set/get_last_result
+    and get_last_result_age (E701: app.py must not read its TTL directly)."""
+    return f"session:{session_id}:last_result"
 
 
 class RedisCache:
@@ -186,6 +192,21 @@ class RedisCache:
         # B102: bang moi la so cua ngu canh hien tai -> bo dau "chua co so" (SAU khi ghi bang: xoa loi thi bang
         # moi bi an, khong bao gio lo bang cu)
         await self.delete(khoa_chua_co_so(session_id))
+
+    async def get_last_result_age(self, session_id: str) -> Optional[int]:
+        """Seconds since the last_result rows were saved (SESSION_TTL minus the
+        remaining TTL); None when there is no such key, it has no TTL, or the
+        lookup fails. Reads only the key's TTL, never the rows."""
+        if not (self.enabled and self.redis_client):
+            return None
+        try:
+            _ttl_left = await self.redis_client.ttl(khoa_last_result(session_id))
+        except Exception as e:
+            logger.warning(f"Cache last_result age error: {e}")
+            return None
+        if not isinstance(_ttl_left, int) or _ttl_left < 0 or _ttl_left > SESSION_TTL:
+            return None
+        return SESSION_TTL - _ttl_left
 
     async def get_data_topic(self, session_id: str) -> Optional[dict]:
         """KHOAN-B12-VET-V6: the session's latest data topic (GS E117) under its
