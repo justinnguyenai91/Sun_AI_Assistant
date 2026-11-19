@@ -26,6 +26,12 @@ Hand-written expectations from the ticket (not copied from product code):
   (g) GS E739: the S2 line in _shift_rows_by_line (E711 merge branch) dates
       a dau_ca-only row by the entry's registered day, not by the start's
       calendar day; an entry without a registered day keeps the old rule.
+  (h) GS E736 continuation: the real API back-dates the after-midnight
+      segment of a night shift by one day, so its startDateTime reads
+      00:30 on D while it really runs 00:30 -> 08:00 on D+1, right after
+      the 20:00 -> 00:30 segment of the same shift. It must take the
+      continuation position 1110, not a negative early start; a genuine
+      05:00 start with no preceding segment keeps -60.
 
 Run: python3 tests/test_e736_lich_ca_giu_doan.py (from Backend).
 No network, no DB, 0$.
@@ -174,6 +180,24 @@ entry_cu = {"doan": [],
 rcu = DS._shift_rows_by_line([entry_cu]).get("L1") or []
 check("(g) entry without a registered day keeps the old start-date rule (D+1)",
       len(rcu) == 1 and rcu[0]["date"] == D1.isoformat(), rcu)
+
+# --------------------------------------------------------------- (h) E736
+# continuation: the after-midnight segment back-dated by the API (its
+# startDateTime reads 00:30 on D; it really runs 00:30 -> 08:00 on D+1,
+# right after the 20:00 -> 00:30 segment of the same shift).
+H = [seg("CA01", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
+     seg("CA01", "D001002", "SHIFT 2", D, "00:30", D, "08:00", D)]
+rH = lich_ca.doan_tu_api(H, D)
+check("(h) back-dated continuation segment takes position 1110, not negative",
+      [(x["tu"], x["den"]) for x in rH["doan"]] == [(840.0, 1110.0), (1110.0, 1560.0)],
+      [(x["tu"], x["den"]) for x in rH["doan"]])
+check("(h) continuation segment real start/end 00:30 D+1 -> 08:00 D+1",
+      len(rH["doan"]) == 2 and rH["doan"][1]["bat_dau"] == at(D1, 0, 30).astimezone(UTC)
+      and rH["doan"][1]["ket_thuc"] == at(D1, 8).astimezone(UTC), rH["doan"])
+H2 = [seg("CA01", "D001001", "SHIFT 1", D, "05:00", D, "13:00", D)]
+rH2 = lich_ca.doan_tu_api(H2, D)
+check("(h) genuine 05:00 start with no preceding segment keeps -60",
+      [(x["tu"], x["den"]) for x in rH2["doan"]] == [(-60.0, 420.0)], rH2["doan"])
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
 sys.exit(1 if FAILS else 0)

@@ -198,6 +198,18 @@ entry_dau = {"dau_ca_ngay_lich": [{"line": "L1", "ten_ca": "K3",
 rdau = row_for(D._shift_rows_by_line([entry_dau]).get("L1") or [], "K3")
 check("D dau_ca entry without a date keeps the old start-date behaviour",
       len(rdau) == 1 and rdau[0]["date"] == "2026-10-22", rdau)
+# E736: a shift that exists ONLY in dau_ca_ngay_lich (no `doan`, no
+# ket_ca_ngay_lich) still belongs to its registered day. The K3 rows
+# above now come from the kept `doan` branch, so they no longer catch
+# the F mutation bo_luat_dau_ca; this dau_ca-only entry catches it on
+# the dau_ca branch again (dropping the registered day dates it D+1).
+entry_dau_reg = {"ngay_sx": D0,
+                 "dau_ca_ngay_lich": [{"line": "L1", "ten_ca": "K3",
+                                       "bat_dau": datetime(2026, 10, 21, 17, 30, tzinfo=UTC)}]}  # 00:30 VN on D+1
+rdau_reg = row_for(D._shift_rows_by_line([entry_dau_reg]).get("L1") or [], "K3")
+check("D dau_ca-only entry dated by registered day D (E736)",
+      len(rdau_reg) == 1 and rdau_reg[0]["date"] == "2026-10-21"
+      and rdau_reg[0]["fixed_start_at"] == datetime(2026, 10, 22, 0, 30), rdau_reg)
 entry_str = dict(entry_d, ngay_sx="2026-10-21")
 rstr = row_for(D._shift_rows_by_line([entry_str]).get("L1") or [], "K2")
 check("D registered day given as text is honoured",

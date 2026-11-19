@@ -138,16 +138,17 @@ check("(c) 09:00 K1 keeps 06:00 (05:00 end is before the configured hour)",
 
 # ------------------------------------------------ (d) production-day
 # `doan` minutes of PREV are exactly the hand-computed ones: SHIFT 1
-# 08:00-17:00 = [120, 660) 540 phut; SHIFT 2 keeps only its in-window
-# segment 20:00-23:00 = [840, 1020) 180 phut (the 23:00 -> 08:00 segment
-# crosses the 06:00 boundary and stays out of `doan`, as on the root).
+# 08:00-17:00 = [120, 660) 540 phut; SHIFT 2 segment 20:00-23:00 =
+# [840, 1020) 180 phut; the 23:00 -> 08:00 segment is kept at its real
+# times [1020, 1560) 540 phut — E736: segment kept by workDate (GS E736).
 SPLIT = [raw_seg("L1", "D001001", "SHIFT 1", "08:00", "17:00", PREV),
          raw_seg("L1", "D001002", "SHIFT 2", "20:00", "23:00", PREV),
          raw_seg("L1", "D001002", "SHIFT 2", "23:00", "08:00", PREV)]
 doan = lich_ca.doan_tu_api(SPLIT, PREV)["doan"]
-check("(d) doan/phut of the production day unchanged",
+check("(d) doan/phut of the production day: E736 segment kept by workDate (GS E736)",
       [(x["ten_ca"], x["tu"], x["den"], x["phut"]) for x in doan]
-      == [("SHIFT 1", 120.0, 660.0, 540.0), ("SHIFT 2", 840.0, 1020.0, 180.0)], doan)
+      == [("SHIFT 1", 120.0, 660.0, 540.0), ("SHIFT 2", 840.0, 1020.0, 180.0),
+          ("SHIFT 2", 1020.0, 1560.0, 540.0)], doan)
 rows = rows_of(SPLIT)
 night = [r for r in rows if r["shift"] == "SHIFT 2"]
 check("(d) split night segments: clipped doan row restored to the real 08:00 end",
