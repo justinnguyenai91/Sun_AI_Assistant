@@ -82,9 +82,16 @@ invalid_day = [dict(r, fixed_is_valid=False) if r["shift"] == "D001001" else r f
 f = shift_frame.resolve_shift_frame(invalid_day, work_date="2026-10-29", selector={"kind": "day"}, factory_code="FAC01", line_id=7)
 check("invalid segments still build a frame (owner law 31/10: only excluded segments leave the calendar)",
       f["status"] == "ok" and f["shift"] == "D001001" and f["start"] == datetime(2026, 10, 29, 6, 0) and f["end"] == datetime(2026, 10, 29, 18, 0))
+# SP 02/11 21:0x, docs/kho-du-lieu-MES.md H59 'Nhieu line' line 141
+# ('line ca 05:00 tinh tu 05:00'), GS E728/E729: the shift belongs to
+# its registered day, and the safety window is [00:00 D, 06:00 D+1),
+# so a frame of D starting 05:00 is valid at its real start. End 13:00:
+# the only frame, no later shift, next day not loaded, so
+# _counting_bounds keeps its own segment end.
 early = [row("D001001", "2026-10-29 05:00", "2026-10-29 13:00")]
 f = shift_frame.resolve_shift_frame(early, work_date="2026-10-29", selector={"kind": "code", "value": "D001001"}, factory_code="FAC01", line_id=7)
-check("frame starting before 06:00 is ambiguous, not trimmed", f["status"] == "ambiguous" and f["start"] is None)
+check("frame starting 05:00 is ok at its real start 05:00, ends 13:00",
+      f["status"] == "ok" and f["shift"] == "D001001" and f["start"] == datetime(2026, 10, 29, 5, 0) and f["end"] == datetime(2026, 10, 29, 13, 0))
 f = shift_frame.resolve_shift_frame(CAL3, work_date="2026-10-29", selector={"kind": "ordinal", "value": 4}, factory_code="FAC01", line_id=7)
 check("ordinal beyond the calendar -> no_calendar", f["status"] == "no_calendar")
 

@@ -78,9 +78,15 @@ for start, end in (("2026-11-19 08:00", "2026-11-19 08:00"), ("2026-11-19 08:00"
     f = resolve([row("X1", start, end)], {"kind": "code", "value": "X1"})
     check("(e) broken frame %s->%s never resolves" % (start[11:], end[11:]), f["status"] != "ok" and f["start"] is None, f)
 
-# (f) A frame starting before the window still asks back (old behaviour).
+# (f) SP 02/11 21:0x, docs/kho-du-lieu-MES.md H59 'Nhieu line' line 141
+# ('line ca 05:00 tinh tu 05:00'), GS E728/E729: the shift belongs to
+# its registered day, and the safety window is [00:00 D, 06:00 D+1),
+# so a frame of D starting 05:00 is valid at its real start. End 13:00:
+# the only frame, no later shift, next day not loaded, so
+# _counting_bounds keeps its own segment end.
 f = resolve([row("E1", "2026-11-19 05:00", "2026-11-19 13:00")], {"kind": "code", "value": "E1"})
-check("(f) frame starting 05:00 is still ambiguous", f["status"] == "ambiguous" and f["start"] is None, f)
+check("(f) frame starting 05:00 is ok at its real start 05:00, ends 13:00",
+      f["status"] == "ok" and f["shift"] == "E1" and f["start"] == datetime(2026, 11, 19, 5, 0) and f["end"] == datetime(2026, 11, 19, 13, 0), f)
 
 # (g) Two night frames still ask back.
 CAL_G = [row("K1", "2026-11-19 08:00", "2026-11-19 20:00"),
