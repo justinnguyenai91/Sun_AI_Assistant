@@ -366,8 +366,12 @@ def chuan(raw):
     d, _ = strip_answer_locale(d)
     # 1B: the one understanding call adds intent.entity and decision.metrics (additive labels the old build never sent);
     # dropped on both sides, every number / block / error code / sentence is still compared
+    # GS E699 (a): GS E554/E667 removed the inner intent key (commits 9979025b/fd644713 aligned
+    # b93/b93b for the main branches); the remaining branches still carry intent.intent on the
+    # 02cfdfa side only, so it is dropped on both sides like intent.entity. intent.source and
+    # every other key are still compared exactly.
     if isinstance(d, dict):
-        for _blk, _key in (("intent", "entity"), ("decision", "metrics")):
+        for _blk, _key in (("intent", "entity"), ("intent", "intent"), ("decision", "metrics")):
             if isinstance(d.get(_blk), dict):
                 d[_blk] = {k: v for k, v in d[_blk].items() if k != _key}
         # 1B (intended): one named month is a filter, not a grouping (N9-B93C) - 02cfdfa's decision.group_by ['month']
