@@ -4174,7 +4174,10 @@ def _prev_turn_line_codes(ctx: Any) -> List[Any]:
     previous turn only when that turn is a data turn; a non-data previous
     turn leaves older lines behind, and those are never inherited. With no
     history there is no previous turn to check, so the stored filters are
-    used as before. A bare string is one line, never its characters (E713).
+    used as before. A bare string is one line, never its characters (E713);
+    that normalisation lives in context_manager._line_codes_list, the single
+    source, and this helper delegates to it instead of keeping its own
+    string branch.
     """
     if not isinstance(ctx, dict):
         return []
@@ -4184,12 +4187,9 @@ def _prev_turn_line_codes(ctx: Any) -> List[Any]:
         rec = _tr.record_of(history[-1])
         if not (isinstance(rec, dict) and rec.get("question_type") == "data"):
             return []
-    raw = ctx.get("line_codes")
-    if isinstance(raw, str):
-        return [raw]
-    if isinstance(raw, (list, tuple)):
-        return list(raw)
-    return []
+    from .context_manager import _line_codes_list as _cm_line_codes
+
+    return _cm_line_codes(ctx.get("line_codes"))
 
 
 def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:

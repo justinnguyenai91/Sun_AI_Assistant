@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import context_manager as cm  # noqa: E402
 
 fails = 0
 total = 0
@@ -67,7 +68,7 @@ check("(ii) two ctx lines -> missing + options",
 
 # (iii) The immediately previous turn is a data turn with line CA01.
 ctx = {"history": [data_turn()], "line_codes": ["CA01"]}
-p = rule(ticket(chi_so=["defect_count"]), "왜 불량이 이렇게 많지?", ctx)
+p = rule(ticket(chi_so=["defect_count"]), "\uc65c \ubd88\ub7c9\uc774 \uc774\ub807\uac8c \ub9ce\uc9c0?", ctx)
 a = (p or {}).get("args") or {}
 check("(iii) previous data turn line CA01 inherited",
       a.get("line") == "CA01" and not p.get("missing"), str(p))
@@ -96,6 +97,32 @@ p = rule(ticket(chi_so=["defect_count"]), "vì sao lỗi nhiều vậy?", ctx)
 a = (p or {}).get("args") or {}
 check("(vi) previous data turn no line -> factory scope",
       "line" not in a and not p.get("missing") and not p.get("line_options"), str(p))
+
+# (vii) A bare string line stored in the DB/cache becomes one line in the
+# context dict built by context_manager (the source, not the readers).
+check("(vii) helper: string -> [string], list/tuple -> list, other -> []",
+      cm._line_codes_list("LINE01") == ["LINE01"]
+      and cm._line_codes_list(("LINE01", "CA01")) == ["LINE01", "CA01"]
+      and cm._line_codes_list(None) == [] and cm._line_codes_list(7) == [])
+_filled = cm.fill_from_data_topic({"line_codes": "", "data_topic": {"line_codes": "LINE01"}})
+check("(vii) topic fill: string line in topic -> dict line_codes ['LINE01']",
+      _filled.get("line_codes") == ["LINE01"], str(_filled))
+check("(vii) topic copy: string line in stored topic -> ['LINE01']",
+      cm._copy_data_topic({"line_codes": "LINE01"}).get("line_codes") == ["LINE01"])
+
+# (viii) The old hoi_sau plan and _reason_about_table get ['LINE01'], not
+# ['L', 'I', ...], through a context dict built by context_manager — the
+# list is never hand-written here.
+_ctx8 = {"line_codes": cm._line_codes_list("LINE01")}
+_p8 = ts.hoi_sau_plan("vì sao lỗi tăng vậy?", _ctx8)
+check("(viii) hoi_sau_plan cu nhan ['LINE01'] -> line LINE01",
+      _p8 and _p8.get("args", {}).get("line") == "LINE01" and not _p8.get("line_options"), str(_p8))
+_loi_turn = {"answer": {"turn_record": {"question_type": "data", "tool": "loi", "factory": "FAC01",
+                                         "period": {"from": "2026-11-02", "to": "2026-11-02"}, "rows": 7}}}
+_r8 = ts._reason_about_table({"kind": "about_result", "khung": {"y_dinh": "tim_nguyen_nhan"}},
+                              "why so many defects?", dict(_ctx8, history=[_loi_turn]))
+check("(viii) _reason_about_table nhan ['LINE01'] -> line LINE01",
+      _r8 and _r8.get("args", {}).get("line") == "LINE01" and not _r8.get("line_options"), str(_r8))
 
 if fails == 0:
     print("DAT — 0 loi / %d ca" % total)
