@@ -279,7 +279,7 @@ _HQ = fs.calendar("hôm qua", "ngay", "truoc")
 _TUAN_TRUOC = {"kieu": "ky_lich", "nguyen_van": "tuần trước", "don_vi": "tuan", "vi_tri": "truoc"}
 _PLANS = {
     "hàng phế theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["scrap_qty"]),
-    "total loss quantity by line TMS yesterday": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["total_loss_qty"]),
+    "total loss quantity by line TMS yesterday": mp.plan("loi", "TMS", fs.calendar("yesterday", "ngay", "truoc"), gb="line", nm="TMS", cs=["total_loss_qty"]),
     "lỗi công đoạn theo ngày TMS tuần trước": mp.plan("loi", "TMS", _TUAN_TRUOC, gb="date", nm="TMS"),
     "lỗi theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["defect_percent"]),
     "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _HQ, gb="line", nm="TMS"),
