@@ -328,7 +328,12 @@ def _morning_start(out: Dict[str, Any]) -> None:
     day-part named is the morning one, the start IS the shift start:
     bat_dau becomes dau_ca and a morning-only hour verbatim is dropped.
     An explicit hour (a verbatim the engine's hour parser reads) keeps
-    the gio start, and any other day-part is left alone."""
+    the gio start, and any other day-part is left alone. A morning of
+    today with no end mark ends now: the frame check requires both
+    marks, and _day_span_default (which would complete an empty start)
+    exits once bat_dau is set, so the end is completed here as bay_gio,
+    the same end the already-marked morning frames carry. A morning of
+    another day has no "now" end and is left exactly as sent."""
     bat = out.get("bat_dau") or ""
     if bat == "dau_ca" or bat not in ("gio", "dau_ngay_lam_viec", ""):
         return
@@ -347,6 +352,8 @@ def _morning_start(out: Dict[str, Any]) -> None:
         return
     out["bat_dau"] = "dau_ca"
     out.pop("gio_bat_dau_nguyen_van", None)
+    if not out.get("ket_thuc") and (out.get("ngay") or {}).get("vi_tri") == "nay":
+        out["ket_thuc"] = "bay_gio"
 
 
 def _hour_marks(out: Dict[str, Any]) -> None:
