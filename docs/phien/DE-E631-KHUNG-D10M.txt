@@ -1,0 +1,20 @@
+KHOAN-E631-KHUNG-D10M (M4) — 3 nhom bo DO tren d10m (511f4739 + vong GIO-TRON cua ban) ma ban dot 9 / prod XANH -> chan deploy. Tim commit dot 10 gay ra + sua TAN GOC, giu nghia prod + nghia dot 10, KHONG doc lai cau tho (E312). 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M3 (GAN-DAY: kieu_thoi_gian.py + test_gan_day_lich) va M2 (SUA-HOI-LAI2: tool_selector._llm_hoi_sau_plan + test_1b_ask_back_unclear, test_g2_kind_by_context) dang chay. Ban KHONG sua kieu_thoi_gian.py, tool_selector.py, ticket_adapter.py (GS E627), Backend/app/config/*.yaml. Goc nam o do -> dung, ghi CAN-S2 kem file:dong + ca toi thieu.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M4-TICHHOP c67d4d5c = d10m + GIO-TRON).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+DO (S2 do tren goc, .venv):
+A) test_kiem_khung_thoi_gian_chap_nhan HONG 16/2244: khoang gio + ngay bi ha thanh khong_ro: C#36 'từ 8h đến 10h hôm qua', C#37 'hôm nay từ 14h đến 16h', C#38, C#40 'từ 22h tới 2h hôm qua', C#44 'from 8am to 10am yesterday', C#49/#51 (ko) -> {'kieu': 'khong_ro', ...}; B6 ky_lich vi_tri ngoai tap ('sau' cho 'tháng trước') khong bi bo.
+B) test_rv_32_G2 HONG 2/10, test_rv_32_G2v2 HONG 8/23: T3-1..T3-5 khung co truong la cua kieu khac (ky_lich + gio_bat_dau_nguyen_van, ca + so_nguyen_van, gan_day + thang_nguyen_van, ngay_ten + so_nguyen_van, khoang + ca_nguyen_van) ky vong BO thoi_gian, nay giu nguyen.
+C) test_b66_noi 6/25, test_b66_noi_b 4/53, test_b66_noi_tester 3/37, test_b66_noi_b_tester 4/64: dem_serial 'between 19:04 and 20:04', '7pm and 8pm', '19h04 và 20h04', '7h-8h' -> hoi lai khung gio / may thay vi dem.
+VIEC:
+1. Moi nhom: tim commit dot 10 gay ra (git log 5a134879..511f4739 -- hieu_cau.py, va bisect bang chinh bo do). Ghi 'nhom -> commit -> file:dong -> vi sao'.
+2. Phan dinh: (a) dot 10 doi luat co chu y (thong diep co GS/E312/E300) va test con doc cau tho / kich ban khong phieu -> sua test sang phieu that (cach test_ton_khong_ky._khung_that), ky vong nghia giu, ghi so GS; (b) dot 10 lam mat nghia (khoang gio + ngay hop le, truong la kieu phai bo) -> sua code hieu_cau.py, ca vi/en/ko. Khong chac -> CAN-S2 voi 2 phuong an + ca.
+3. Lop dau vao: gio dau/cuoi x ngay (hom nay/hom qua/ngay ten) x vi/en/ko, khoang qua nua dem (22h-2h), gio ngan (8h) va gio phut (19:04); truong la x 5 kieu.
+4. Dot bien: moi sua -> bo sua -> do lai dung ca.
+DOI CHUNG (phai giu): test_e624_gio_tron_do 0/24, test_ko_buoi_phieu_sua 106/106, test_thoi_gian_chung 0/777, test_b98_hour_range_spans 0/21, test_hf5_day_part_port 0/19, test_ton_khong_ky 0/44, test_b93b 0/2326, test_e138c0_loi_line 0/38, test_b65_4b 0/449, test_kieu_thoi_gian_chap_nhan (7 do = gan_day cua M3, khong tang).
+FILE SO HUU: Backend/app/planner/hieu_cau.py + cac test nhom A/B/C (ghi trong XONG).
+Commit tach: A | B | C.
+XONG.txt <= 1500: bang nhom -> commit -> a/b, truoc/sau tung bo, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
