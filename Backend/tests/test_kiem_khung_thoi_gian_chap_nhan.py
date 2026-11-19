@@ -114,6 +114,20 @@ def phai_giu(ten, cau, tg, cum=None, mong=None):
     check(ten + ": phan con lai giu nguyen", co2 == goc, (co2, goc))
 
 
+def phai_khong_ro(ten, cau, tg, cum=None, args=None, mong=None):
+    # E721 (a): a bad span asks back as khong_ro, carrying the remaining
+    # verbatim phrase when the code returns one (mong holds the exact frame).
+    o = obj_k(cau, tg, cum, args)
+    co = kk(o, cau)
+    goc = kk(bo_tg(o), cau)
+    check(ten + ": khung van con (khong bo ca khung)", co is not None and goc is not None, (co, goc))
+    if co is None or goc is None:
+        return
+    check(ten + ": khong_ro (E721 a)", thuong(co.get("thoi_gian")) == thuong(mong), co.get("thoi_gian"))
+    co2 = {k: v for k, v in co.items() if k != "thoi_gian"}
+    check(ten + ": phan con lai giu nguyen", co2 == goc, (co2, goc))
+
+
 def ky(nv, don_vi="thang", vi_tri="truoc", **k):
     return dict({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": don_vi, "vi_tri": vi_tri}, **k)
 
@@ -185,10 +199,14 @@ phai_bo("B17 nguyen_van rong", "lỗi hôm qua", dict(ky("hôm qua", "ngay", "tr
 phai_bo("B18 nguyen_van 1 ky tu", "lỗi a", dict(ky("a", "ngay", "truoc")), None)
 phai_bo("B19 nguyen_van qua dai (> 200)", LONG, ky(LONG[4:], "ngay", "truoc"), None)
 phai_bo("B20 nguyen_van cat giua tu ('ang nay' trong 'thang nay')", "lỗi tháng này", ky("ang nay", "thang", "nay"), None)
-phai_bo("B21 gio_bat_dau_nguyen_van khong co trong cau", "sản lượng từ 8h tới giờ",
-        dict(TG_SG, nguyen_van="từ 8h tới giờ", bat_dau="gio", gio_bat_dau_nguyen_van="9h"), "từ 8h tới giờ")
-phai_bo("B22 ngay_nguyen_van khong co trong cau", "lỗi ngày 21/10",
-        {"kieu": "ngay_ten", "nguyen_van": "ngày 21/10", "ngay_nguyen_van": "22/10"}, "ngày 21/10")
+# E721 (a): a lost hour / day span would widen the period, so the frame asks
+# back with the remaining verbatim phrase instead of dropping.
+phai_khong_ro("B21 gio_bat_dau_nguyen_van khong co trong cau", "sản lượng từ 8h tới giờ",
+              dict(TG_SG, nguyen_van="từ 8h tới giờ", bat_dau="gio", gio_bat_dau_nguyen_van="9h"),
+              "từ 8h tới giờ", mong={"kieu": "khong_ro", "nguyen_van": "từ 8h tới giờ"})
+phai_khong_ro("B22 ngay_nguyen_van khong co trong cau", "lỗi ngày 21/10",
+              {"kieu": "ngay_ten", "nguyen_van": "ngày 21/10", "ngay_nguyen_van": "22/10"},
+              "ngày 21/10", mong={"kieu": "khong_ro", "nguyen_van": "ngày 21/10"})
 phai_bo("B23 ngay_ten co nam do LLM sinh", "lỗi ngày 21/10",
         {"kieu": "ngay_ten", "nguyen_van": "ngày 21/10", "ngay_nguyen_van": "21/10", "nam": 2025}, "ngày 21/10")
 phai_bo("B24 trong_ngay ngay co so do LLM sinh", "sản lượng sáng giờ",
@@ -234,7 +252,13 @@ for i, c in enumerate(YAML):
     phai_bo(ten + " kieu la", cau, dict(tg, kieu="khac"), cum)
     # dot bien 2: nguyen_van khong phai chuoi con (khong co khong_co)
     if cum:
-        phai_bo(ten + " nguyen_van bia", cau, dict(tg, nguyen_van="zq " + cum), None)
+        # E721 (a): an unresolvable named date asks back in every case (Q19);
+        # other kinds still drop a fabricated top verbatim (old rule 2).
+        if tg.get("kieu") == "ngay_ten":
+            phai_khong_ro(ten + " nguyen_van bia", cau, dict(tg, nguyen_van="zq " + cum), None,
+                          mong={"kieu": "khong_ro"})
+        else:
+            phai_bo(ten + " nguyen_van bia", cau, dict(tg, nguyen_van="zq " + cum), None)
     # dot bien 3: from / to
     phai_bo(ten + " co from/to", cau, dict(tg, **{"from": "2026-10-01", "to": "2026-10-31"}), cum)
     # dot bien 4: so do LLM sinh
@@ -247,7 +271,15 @@ for i, c in enumerate(YAML):
     # dot bien 6: gan *_nguyen_van mot chuoi khong co trong cau
     for k in sorted(tg):
         if k.endswith("_nguyen_van") and isinstance(tg[k], str):
-            phai_bo(ten + " %s bia" % k, cau, dict(tg, **{k: "zq " + tg[k]}), cum)
+            # E721 (a): losing a day / month / year span (named date, rule (3))
+            # or an hour span (intraday frame, rule (6)) would widen the period,
+            # so the frame asks back; any other fake verbatim still drops it.
+            if tg.get("kieu") == "ngay_ten" or k in ("gio_bat_dau_nguyen_van",
+                                                    "gio_ket_thuc_nguyen_van"):
+                phai_khong_ro(ten + " %s bia" % k, cau, dict(tg, **{k: "zq " + tg[k]}), cum,
+                              mong={"kieu": "khong_ro", "nguyen_van": tg["nguyen_van"]})
+            else:
+                phai_bo(ten + " %s bia" % k, cau, dict(tg, **{k: "zq " + tg[k]}), cum)
             break
 
 print("TONG: %d kiem, %d sai (tay: 16 hop le + 37 sai; YAML: %d cau x 6-9 dot bien)" % (total, fails, len(YAML)))
