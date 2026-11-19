@@ -1,0 +1,23 @@
+KHOAN-E740-M4-OEE-VIEW-TU-PHIEU (M4, code + test, hang A, GS E740; tiep CAN-S2 cua ban o E734)
+
+LOI (ban da ghi U o E734, S2 doc lai DUNG): Backend/app/adapters/oee_service.py execute() :1462-1473 — khi fixed_params.view la loss_line / loss_machine, code QUYET LAI view bang regex tren raw_query (mentions_machine: may / machine / equipment / thiet bi, bo 'nha may'). Phieu da chon loss_line ma cau co chu 'may' -> doi sang loss_machine (va nguoc lai). VI PHAM 'mot bo nao' E312 / V5 / E554: loai loss chi do truong phieu quyet, khong doc cau tho (xem comment oee_service.py:205-213 va _loss_scope_from_plan :216+ ngay trong file).
+DO SAN tren goc: test_e312_oee_loss_scope 6 SAI (ca (11)(12)) — chinh loi nay; muc tieu sau sua 0 SAI.
+
+VIEC:
+1. BUOC 1 (ghi vao XONG truoc khi sua): liet ke truong phieu LLM da co mang thong tin view: template id (templates.yaml :1050-1110 loss.machine*, loss.line* — moi template co fixed_params.view rieng), group_by (equipment / line / processType), filters / args (equipment, station), khung.doi_tuong, scope tu station_scope.resolve_for_plan (:1439). Dem so ca regex DANG quyet khac voi fixed_params.view: chay execute() / ham trich ra voi bang cau vi/en/ko tu viet (>= 6 moi ngon ngu: co chu 'may'/'machine'/'설비' + phieu loss_line, khong co + phieu loss_machine, 'nha may' ...) — ghi bang (cau | view phieu | view regex | khac?).
+2. CO truong (du kien: fixed_params.view + group_by + _loss_scope_from_plan da co): view = theo phieu; XOA regex mentions_machine / raw_wo_factory va moi doc raw_query trong khoi :1462-1473; KHONG giu nhanh du phong doc cau. Giu nguyen viec them 'line' vao dims khi view loss_line ma dims thieu line/process (do la tu phieu, khong tu cau) — neu thay can doi -> CAN-S2. 'equipment' in dims ma view loss_line: ghi bang — co doi view khong la quyet dinh; mac dinh phieu (fixed_params.view) thang, ghi so ca, khong tu them luat.
+   KHONG co truong du phan biet -> DUNG, khong sua code, ghi CAN-S2 (doi schema / prompt / templates.yaml can GS duyet).
+3. Test moi Backend/tests/test_e740_oee_view_tu_phieu.py qua DUONG THAT (execute() voi MES gia / loader gia, khong goi mang): (a) phieu loss_line + cau co 'máy' -> rows line view; (b) phieu loss_machine + cau khong co 'may' -> machine view; (c) en 'machine' / ko '설비' (viet \u trong .py) + loss_line -> line; (d) raw_query rong / None -> y het co raw_query; (e) doi chung: phieu oee -> view oee khong doi.
+4. Dot bien: tra lai regex (ban sao /tmp, KHONG commit) -> (a)(c) + oee_loss_scope (11)(12) do; ghi lenh.
+5. Doi chung (truoc|sau, tung dong): moi bo git grep -l 'oee\|loss_machine\|loss_line' Backend/tests (test_e312_oee_loss_scope, test_e312_planner_oee_budget, test_chi_so_chung, test_b60_op_line, test_bai54_v5_tester, test_b64_2_tester, test_b65_1_vong_sua, test_dw_month_b09d3*, test_b53e1_chi_so_nhat ...). Bo nao tang SAI -> giai thich tung dong (ca cu dua vao regex = T neu dung phieu; sai so voi phieu = U), khong giau.
+
+CAM: KHONG sua oee_service.py ngoai khoi execute() :1458-1475; KHONG templates.yaml, tools.yaml, prompt, ontology, khung_tra_loi, station_scope.py, app.py, lich_ca.py (M3 E736 dang so huu), dem_serial_service.py.
+FILE SO HUU: Backend/app/adapters/oee_service.py (CHI khoi :1458-1475 trong execute()), Backend/tests/test_e740_oee_view_tu_phieu.py (moi), Backend/tests/test_e312_oee_loss_scope.py (chi neu ca cu dua vao regex — ghi T + dan chung).
+CHONG FILE: M3 E736 so huu lich_ca.py (khong oee_service.py — S2 kiem diff M3 khi cham); M1 docs; M2 test e312 station/hoisau.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
