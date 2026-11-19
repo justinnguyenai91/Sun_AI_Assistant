@@ -34,7 +34,7 @@ sections:
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
-        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question and a follow-up changing one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name or a request to show an earlier data question again also asks for data."
+        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question and a follow-up changing one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name or a request to show an earlier data question again also asks for data. After a serial count, a follow-up asking for the serials themselves ('xem tung serial', 'list them', '목록') still asks for data: same tool, factory and period, with `detail` true."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
