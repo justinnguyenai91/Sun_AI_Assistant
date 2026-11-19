@@ -1,0 +1,16 @@
+KHOAN-E632-B108-D10M (M1) — tests/test_b108_rerun.py (hoi lai / sua cau truoc qua /analyze gia): prod 5a134879 DAT 0/41, ung vien d10m CO LOI 11/41. Vi du: 'R1 first turn calls MES (200 0)', 'R3 rerun calls MES again (0 -> 0)', 'R5 rerun keeps filters ({} {})', 'F1 rerun fetches fresh numbers, no replay (None)', 'S3 (c) correct period -> September' (van tra 2026-08), 'K2 after thanks, rerun still calls MES'. Luot dau da khong goi MES -> cac ca sau do theo. Chan deploy. Tim commit dot 10 gay ra + sua TAN GOC, KHONG doc lai cau tho (E312). 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M2 (test_b98_synthesis + code duong tong hop), M3 (kieu_thoi_gian.py chu thich, test_rv_32_G3), M4 (hieu_cau.py + test kiem_khung/rv_32_G2/b66). Ban KHONG sua hieu_cau.py, kieu_thoi_gian.py, ticket_adapter.py (GS E627), Backend/app/config/*.yaml. Goc nam o do -> dung, ghi CAN-S2 kem file:dong + ca toi thieu.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M1-TICHHOP 326bbfcc = d10m + e35878f + INTENT-PARSER + E624 + vong E632 cua ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Tim nguyen nhan luot dau khong goi MES (in phieu/tool_plan/missing cua luot R1 trong test). Tim commit dot 10 gay ra (git log 5a134879..HEAD; bisect bang chinh test, luu y vong INTENT-PARSER cua ban da bo intent — kiem ca truoc/sau 4 patch do). Ghi 'commit -> file:dong -> vi sao'.
+2. Phan dinh: (a) dot 10 doi luat co chu y (E312/E554/E300) va test con dua y dinh/khung bang cau tho hoac fake_intent / kich ban khong phieu -> sua test sang phieu that (fake Groq tra phieu co khung, cach test_ton_khong_ky._khung_that), ky vong NGHIA giu (goi lai MES, giu bo loc, sua ky -> thang 9), E300 rieng ghi so GS; (b) dot 10 lam mat nghia (phieu hop le ma khong goi MES / khong giu bo loc khi hoi lai) -> sua code o file duoc phep. Khong chac -> CAN-S2 voi 2 phuong an + ca.
+3. Lop dau vao: R/F/S/K x vi/en/ko; hoi lai sau cam on; sua ky/sua line/sua nha may; them 1 ca nguoc: hoi lai khi luot truoc la hoi lai (clarify) -> khong goi MES.
+4. Dot bien: moi sua -> bo sua -> do lai dung ca.
+DOI CHUNG (phai giu): test_go_intent_factory_guard 0/9, test_dinh_tuyen_chung 0, test_1b3_one_turn 0/26, test_1b56_one_brain_busy 0/77, test_c4_ask_back_e2e 0/19, test_e312_semres_app 0/14, test_e312_askback_generic 4/31 (khong tang), test_ton_khong_ky 0/44, test_b65_4b 0/449.
+FILE SO HUU: Backend/tests/test_b108_rerun.py + file code ban phai sua (ghi trong XONG, khong thuoc danh sach cam).
+Commit tach: code | test.
+XONG.txt <= 1500: commit gay ra, a/b, truoc/sau, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
