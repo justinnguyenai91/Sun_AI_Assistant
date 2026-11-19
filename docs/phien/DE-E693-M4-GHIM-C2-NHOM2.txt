@@ -1,0 +1,17 @@
+KHOAN-E693-M4-GHIM-C2-NHOM2 (M4; GS E693(1) DAT). VONG GHIM: CHI 1 file test, 1 commit. 0$, KHONG LLM/MES/DB/docker.
+NGUON: M3 E681-V3 (AP M3-TICHHOP ffe6cf35, GS E681(2)/E690) lam khung khoang 'tu gio' .. 'cuoi thang' PHAN GIAI duoc. test_khoan_nhom2.py C2 (~dong 101-106: can_doi_vat_tu, _TG2 khoang tu_nguyen_van 'tu gio' den_nguyen_van 'cuoi thang') con ghim hoi_lai in {khong_ro, khoang_la} -> tren goc ghep nay C2 SAI vi hanh vi moi DUNG (S2 do: plan data can_doi_vat_tu args from hom nay, to ngay cuoi thang).
+VIEC:
+ 1. Doi C2 trong Backend/tests/test_khoan_nhom2.py: ten ca moi phan anh hanh vi (vd C2_now_to_month_end_resolves); ky vong: kind data, tool can_doi_vat_tu, args.from = hom nay, args.to = ngay cuoi thang hien tai (tinh tu gio_vn / ham san co cua repo, KHONG ghi cung ngay), KHONG co time_result.hoi_lai, KHONG ke thua ky cu cua SAVED (_inherited khong co 'period'). Comment 1 dong dan GS E681(2)/E690 (GS E676: doi ky vong phai dan quyet dinh).
+ 2. KHONG doi ca C (kieu khong_ro -> van hoi_lai khong_ro, GS E680(1)), C3, D*, cac ca khac.
+ 3. Dot bien (ghi so, khong commit): hoan nguyen 1 dong ontology.yaml:1762 (bo tu_nguyen_van/den_nguyen_van) -> C2 moi DO; khoi phuc -> XANH.
+GOC: (S2 dien)  (= ghep M4 [E679 V1-V2 + E688, AP tay E515] + M3-TICHHOP ffe6cf35 [E681 V1-V3], ghep sach)
+FILE SO HUU: Backend/tests/test_khoan_nhom2.py (CHI ca C2).
+CHONG FILE (GS E629-E633): M1 (kg_station_resolver.py, test moi cua M1), M2 (prompt_spec.yaml, app.py), M3 (khong co vong). Ban KHONG sua Backend/app/**, ontology.yaml (chi doi tam khi dot bien, khong commit), tests/_ticket.py, tests/_fake_selector.py, run_all.py, retired.txt.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: 1 commit test; message dan GS E693(1)/E681/E690.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+DOI CHUNG (ghi so truoc/sau, phai GIU tru C2): test_khoan_nhom2 (truoc: S2 do 1 SAI = C2), test_khoan_nhom5, test_e681_tu_gio_cuoi_thang 0/20, test_1b_named_period, test_k6_c2_recent_scope 0/18, test_e688_chat_that_1911 0/25. b93b S2 do.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1500: dong da doi, ky vong cu/moi, dot bien, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
