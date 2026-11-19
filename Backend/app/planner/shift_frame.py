@@ -337,6 +337,21 @@ def _k1_result(day_start, day, now, source):
             "name": SHIFT_1_NAME, "source": src, "level": "k1", "per_line": {}, "factory": None}
 
 
+def _day_start_moment(day_start, day):
+    """The production-day start of `day` as a datetime: the day_start hour
+    passed in (factory configuration), else DEFAULT_DAY_START. Parsed the
+    same way as _k1_result; an unreadable hour falls back to the default."""
+    hour = day_start[0] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
+    hour = str(hour or "").strip()
+    try:
+        hh, mm = int(hour[:2]), int(hour[3:5])
+        if not (0 <= hh < 24 and 0 <= mm < 60):
+            raise ValueError
+    except (ValueError, TypeError):
+        hh, mm = 6, 0
+    return datetime(day.year, day.month, day.day, hh, mm)
+
+
 def _raw_frame(by_date, shift, day):
     for frame in by_date.get(day) or []:
         if frame["shift"] == shift:
@@ -371,7 +386,7 @@ def _open_start(rows, moment, resolved_start):
 
 
 
-def _resolve_scope(rows, day, moment, mode):
+def _resolve_scope(rows, day, moment, mode, day_start=None):
     """One scope's frame (one line's rows, or the factory-level rows) as
     {start, end, segment_end, name}, or None. mode 'current' assigns the
     reading time with shift_at; mode 'first' takes the day's first shift
@@ -391,22 +406,42 @@ def _resolve_scope(rows, day, moment, mode):
             return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                     "name": opened.get("shift") or ""}
         return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
+    by_date = _collect_frames(rows)
+    today_has_calendar = bool(by_date.get(day) or [])
     resolved = shift_at(rows, moment)
     if resolved.get("status") != "ok" or resolved.get("start") is None:
         opened = _open_start(rows, moment, None)
         if opened is None:
             return None
+        if opened["fixed_start_at"].date() < day and not today_has_calendar \
+                and moment >= _day_start_moment(day_start, day):
+            # GS E694 choice C: an open-ended shift of the previous day has
+            # no calendar end, so it stops at today's day start; past that,
+            # today has no calendar and the caller falls back to K1.
+            return None
         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                 "name": opened.get("shift") or ""}
-    by_date = _collect_frames(rows)
     frame = _raw_frame(by_date, resolved["shift"], _as_date(resolved.get("work_date")))
     if frame is None:
         return None
     start, end, seg_end = _frame_bounds(by_date, rows, frame)
     opened = _open_start(rows, moment, resolved["start"])
     if opened is not None:
+        if opened["fixed_start_at"].date() < day and not today_has_calendar \
+                and moment >= _day_start_moment(day_start, day):
+            return None
         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                 "name": opened.get("shift") or ""}
+    if frame["date"] < day and not today_has_calendar:
+        # GS E694 choice C: the last shift of the previous day ends at its
+        # own calendar end (its fixed_end_at), not at a next shift's start --
+        # there is no next shift when today has no calendar. Once that end
+        # has passed, no shift of this scope is running today: return None
+        # so current_shift_frame falls back to today's K1 frame.
+        counting_end = seg_end if seg_end is not None else _day_start_moment(day_start, day)
+        if moment >= counting_end:
+            return None
+        end = counting_end
     return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
 
 
@@ -474,13 +509,13 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
         return _k1_result(day_start, work_day, moment, SOURCE_CALENDAR_ERROR)
     scoped = _scope_rows(rows, factory)
     factory_rows = [r for r in scoped if _is_factory_row(r)]
-    factory_frame = _resolve_scope(factory_rows, work_day, moment, mode)
+    factory_frame = _resolve_scope(factory_rows, work_day, moment, mode, day_start=day_start)
     if factory_frame is not None:
         factory_frame["level"] = "factory"
     per_line = {}
     for line in sorted({r.get("line_id") for r in scoped if not _is_factory_row(r)}, key=str):
         scope = [r for r in scoped if r.get("line_id") == line]
-        frame = _resolve_scope(scope, work_day, moment, mode)
+        frame = _resolve_scope(scope, work_day, moment, mode, day_start=day_start)
         if frame is None and factory_frame is not None:
             frame = dict(factory_frame)
         elif frame is not None:
