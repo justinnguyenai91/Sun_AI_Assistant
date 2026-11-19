@@ -1,0 +1,24 @@
+KHOAN-E676-M3-CHUOI-M1-MUON (M3; GS E674 nhom tu bisect chuoi M1, hang A, VONG TEST + CHAN DOAN — KHONG sua Backend/app). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 bisect 19/11, bC): 2 bo xanh o 5b9f6327, DO tu commit da duyet trong chuoi M1, con DO o ung vien 05ccd813:
+- test_go_fb_decision_engine.py HONG 1 ca 'defect_default_pct' (~:106): ky vong decide tu dien metrics ['defect_percent'] khi phieu khong neu chi so. Gay tai 3234009b 'E312-XOA: stop decide inventing defect_percent' (GS E589(b) DA DUYET: khong bia chi so).
+- test_b65_5_schema_tester3.py HONG 34/171: nhom 'S sap_xep ... -> bo' (vd 'least' trong 'at least 3 lines', '높은순' trong 'OEE 높은순 라인') ky vong code BO/DAO chieu sap_xep theo tu khoa trong cau; nhom 'E dot bien ... moc khong duy nhat (0)' tim moc ma nguon da xoa (vd '_bo_cum_khong_huong'). Gay tai e084cb49 'E312 sap_xep: _sap_xep keeps LLM direction, drop keyword checks' (GS E567 DA DUYET) va dot xoa regex E312.
+NGHIA: LOI THOI sau thay doi da duyet (E312: khong doc cau tho; E567: giu chieu LLM; E589(b): khong bia chi so). KHONG khoi phuc hanh vi cu, KHONG sua app.
+VIEC — tung ca DO, phan loai, ghi bang:
+ (a) ca kiem hanh vi CON TON TAI nhung viet theo duong cu -> chuyen sang duong phieu (khung.sap_xep / khung.chi_so qua to_legacy_obj -> kiem_khung), GIU y nghia ky vong. Chi dien truong LLM THAT se dien voi chinh cau do (GS E675), khong bia.
+ (b) LOI APP: phieu DA mang truong ma app doc sai / bo qua -> KHONG sua; CAN-S2 'LOI APP' + file:dong + repro nho nhat. Tim (b) TRUOC.
+ (c) ca CHI kiem hanh vi da bo co duyet (doc tu khoa chieu trong cau, decide tu dien defect_percent, dot bien vao ham da xoa) -> ca tuong duong tren duong phieu da co thi bo ca + ghi file::ca tuong duong; khong co -> doi ky vong theo luat moi (vd defect_default_pct: metrics None) va ghi dan GS; nghi ngo -> CAN-S2.
+GS E675: nhieu ca 1 nguyen nhan (vd 1 bang dot bien dung chung) -> sua 1 lan tai cho chung + ghi 1 dong, KHONG sua tay roi rac tung ca.
+GS E676: ca (c) doi ky vong theo luat moi (vd defect_default_pct -> metrics None) PHAI dan dung so quyet (E589(b) / E567) trong commit message. Bang dot bien dung chung trong test_b65_5_schema_tester3 sua 1 LAN tai cho chung (E675).
+GS E300: moi bo 1 COMMIT RIENG, message liet ke tung ca (a/b/c) + dan GS E567 / E589(b) / E312.
+GS E633: chi sua dung file trong FILE SO HUU.
+CHONG FILE: M2 (test_phep_tinh_noi, test_b65_3_tester, test_b65_7_luot2, test_bai56_v5_tester2), M4 (test_dw_reader_b10f, test_b09e_kho_nguon, test_m2_my_factory_ticket, test_danh_muc_tool_kept), M1 (dem_serial_service.py, production_intraday.py, kieu_thoi_gian.py, khung_tra_loi.py, test_e671*, test_e659*). Ban KHONG sua Backend/app/*, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, retired.txt.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = ung vien d10m-2 05ccd813 + TICHHOP lane + brief; S2 kiem tren repo).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_e312_sap_xep_llm, test_e312_de_engine*, test_b65_5* (bo khac cung ho), test_e312_ts_s2 0/43, test_b93b_tester 0/521 (S2 do), test_4203_cum_ten 0/28. Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+Dot bien: 1 ca (a) da chuyen -> dao chieu trong phieu -> DO; khoi phuc DAT.
+FILE SO HUU: Backend/tests/test_go_fb_decision_engine.py, Backend/tests/test_b65_5_schema_tester3.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; dem (a)/(b)/(c); MOI ca (b) day du; ca (c) kem tuong duong / luat moi; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -1,0 +1,19 @@
+KHOAN-E681-M3-TU-GIO-CUOI-THANG (M3; GS E681(2) = P E680(2) hang A). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 19/11, CAN-S2 KHOAN-E677-M4-CUM-KHUNG-V1 muc 4): 'doi chieu nhu cau tu gio toi cuoi thang' — phieu LLM: thoi_gian kieu khoang, tu_nguyen_van 'tu gio', den_nguyen_van 'cuoi thang'. kieu_thoi_gian.doi_moc nhanh khoang (~:2102-2109): _range_cua_khung(tu) = None -> HoiLai('khoang_la') -> nguoi dung nhan 'chua ro o mot dau' (sai). Cung cau voi kieu khong_ro thi hoi lai la dung (GS E680(1)).
+VIEC:
+ 1. kieu_thoi_gian.py: moc dau cua khoang la BAY GIO khi truong moc LLM dien (thoi_gian.tu / tu_nguyen_van) khop danh sach tu cau hinh co san (tu_bay_gio / tu_hom_nay, config ~:98) — so truong phieu voi cau hinh, KHONG doc cau tho, KHONG them regex. Moc cuoi 'cuoi thang' = ngay cuoi thang hien tai (dung ham san co, vd _ngay_cuoi_thang / _thang_range).
+ 2. Ky mo theo luat kho-du-lieu-MES: cong cu ke hoach / nhu cau -> ca ky (bay gio .. cuoi thang); cong cu thuc te -> cat ve hom nay (thuc te -> hom nay). Doc loai so tu tham so loai_so san co cua doi_moc; doi chieu docs/kho-du-lieu-MES.md truoc khi chot; nghi ngo -> CAN-S2.
+ 3. Khong doi hanh vi khoang khac: moc la that (khong co trong cau hinh) van HoiLai('khoang_la'); khung_dao giu nguyen.
+ 4. Test moi Backend/tests/test_e681_tu_gio_cuoi_thang.py (goi doi_moc truc tiep + 1 ca duong phieu select): (i) nhu_cau 'tu gio'..'cuoi thang' -> from = hom nay (gio bay_gio), to = ngay cuoi thang; (ii) en 'from now to end of month' / ko neu cau hinh co tu tuong ung (khong co -> ghi CAN-S2, khong them tu); (iii) cong cu thuc te -> to cat ve hom nay; (iv) moc la -> khoang_la. Dot bien: bo nhanh bay_gio -> (i) DO.
+ 5. C2 trong test_khoan_nhom2.py (M4 so huu): KHONG sua; chi ghi so du kien sau sua (C2 dang chap nhan hoi_lai in {khong_ro, khoang_la} theo GS E680(2)).
+GOC: (S2 dien)  (= ung vien + M3-TICHHOP + brief)
+FILE SO HUU: Backend/app/planner/kieu_thoi_gian.py, Backend/tests/test_e681_tu_gio_cuoi_thang.py (moi).
+CHONG FILE: M1 (test_bai53_tester.py), M2 (sentence_kind.py, ticket_schema.py, prompt_spec.yaml, data_freshness.py, app.py, test_e681_do_moi_du_lieu.py), M4 (hieu_cau.py, test_khoan_nhom2.py, test_khoan_nhom5.py). Ban KHONG sua ticket_adapter.py (GS E627), prompt (GS E41), tool_selector.py, run_all.py, retired.txt, TIEN-DO.md, tests/_ticket.py, cau hinh tu (yaml) — thieu tu -> CAN-S2.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: code 1 commit, test 1 commit; message dan GS E681/E680(2).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_kieu_thoi_gian_chap_nhan, test_k6_c2_recent_scope, test_e138h2_day_so_far, test_1b_named_period 0/23, thoi_gian_chung*, test_e312_ts_s2 0/43, test_1b_ask_back_unclear 0/114, test_4203_cum_ten 0/28, test_e138c0_loi_line 0/38, test_khoan_nhom2 (ghi so, khong sua), b93b (S2 do). Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2000: file:dong da sua, test moi, dot bien, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

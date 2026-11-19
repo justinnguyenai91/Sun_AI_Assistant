@@ -478,6 +478,11 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                 if sub:
                     out[side] = sub
                 else:
+                    # GS E687 (noi E627): an endpoint the span parser cannot
+                    # read is carried forward as the LLM-filled verbatim
+                    # field only; out[side] stays unset for that end so the
+                    # time engine can still read the verbatim itself.
+                    out[side + "_nguyen_van"] = text
                     logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, safe_log_text(text))
         if "tu" not in out or "den" not in out:
             moc = _khoang_moc_subframe(flat)
