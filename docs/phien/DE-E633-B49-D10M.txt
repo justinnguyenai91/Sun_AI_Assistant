@@ -1,0 +1,20 @@
+KHOAN-E633-B49-D10M (M2) — cung dang b98 ban vua lam DAT (E632): 2 bo do tren ung vien, prod 5a134879 DAT:
+ tests/test_b49.py prod 0/105 -> ung vien 15/105 (vd 'C vi LLM chet: 200 + dong bang theo ngon ngu', 'dat / khong dat theo NGUONG ANH DAT', 'xep hang co mat' — x vi/en/ko)
+ tests/test_b49_tester.py prod 0/292 -> ung vien 27/292 (vd 'A3 vi ky mo / LLM 429: tinh den 16:41, khong dong dat', 'A3 ko ... bat bien so + ngon ngu')
+Moi ca do: tra loi la cau HOI LAI KY ('Bạn muốn xem số liệu của khoảng thời gian nào? ...' / 'Which period should I look at?' / '어느 기간의 데이터를 볼까요?') thay vi so lieu. Nghi cung goc b98: test dua ky bang ke hoach cu (args from/to, khong khung) -> _validate bo from/to -> hoi lai (E312/E300). Chan deploy. 0$. Khong DO/LLM/MES that.
+GS E633 (bat buoc): ban CHI sua 2 file test tren. Can sua code ngoai file test -> DUNG, ghi CAN-S2 file:dong + ca toi thieu TRUOC khi sua; S2 xep tuan tu.
+CHONG FILE: khong — M1 (test_b108_rerun + co the app.py/tool_selector.py), M3 (kieu_thoi_gian.py, test_pr_s2_deterministic), M4 (hieu_cau.py + test kiem_khung/rv_32_G2/b66). Ban KHONG sua Backend/app/** (GS E633), ticket_adapter.py (GS E627), yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M2-TICHHOP 94457313 = d10m + e35878f + HOI-LAI2 + B98 cua ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Probe 1 ca moi bo (in phieu/args/khung/_needs_period_question) nhu b98. Xac nhan cung goc (a) E312/E300 hay khac. Ca 'LLM chet / 429 / cau mau' (khong co LLM): ghi ro duong nao dua phieu (cau mau / phieu du phong) — neu duong do that su mat ky khi phieu co khung -> do la (b) mat nghia -> CAN-S2 (khong sua code).
+2. (a): sua test sang phieu that co khung thoi_gian (cach b98 phieu_hq / test_ton_khong_ky._khung_that), ky vong NGHIA giu (so, dong dat/khong dat, xep hang, ngon ngu, bat bien so). E300 rieng ghi so GS E632/E633.
+3. Lop dau vao: moi nhom A/C... x vi/en/ko x llm/429/cau_mau; them 1 ca nguoc moi bo: phieu khong ky -> van hoi lai ky.
+4. Dot bien: tra ve ke hoach cu -> do lai dung ca -> khoi phuc.
+DOI CHUNG (phai giu): test_b98_synthesis 0/220, test_b98_hour_range_spans 0/21, test_ton_khong_ky 0/44, test_1b_ask_back_unclear 0/114, test_g2_kind_by_context 0/170, test_dinh_tuyen_chung 0, test_e201_5_ask_back_slot 0/13, test_hoi_sau_chat 65/249 (khong tang).
+FILE SO HUU: Backend/tests/test_b49.py, Backend/tests/test_b49_tester.py.
+Commit tach theo bo.
+XONG.txt <= 1500: goc a/b tung bo, truoc/sau, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
