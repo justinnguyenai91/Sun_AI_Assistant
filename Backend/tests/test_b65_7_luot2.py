@@ -20,6 +20,7 @@ Chay: python tests/test_b65_7_luot2.py (tu Backend). 0 Groq, 0 MES, 0 DB. Khong 
 """
 import asyncio
 import contextlib
+import copy
 import os
 import re
 import sys
@@ -55,6 +56,44 @@ def check(name, cond):
     if not cond:
         fails += 1
         print("SAI ", name)
+
+
+_TG_TU_DAU_THANG_10 = {"kieu": "tu_moc_den_nay", "nguyen_van": "từ đầu tháng 10",
+                        "don_vi": "thang", "thang_nguyen_van": "tháng 10"}
+
+
+def _khung_that(tool, tg, text):
+    """KHOAN-E674 (GS E312/E554): old-shape frame for a fake legacy LLM plan.
+    Same real path as test_phep_tinh_noi._khung_that: the period comes from
+    ticket_adapter.to_legacy_obj on an LLM-shaped ticket, validated by
+    hieu_cau.kiem_khung on that legacy obj. The ticket's thoi_gian
+    nguyen_van is in the question's own language. No hand-written thoi_gian.
+    The raw adapter frame is carried (not the validated frame):
+    hieu_cau._kiem_khung reads a legacy plan's period only when its khung
+    carries loai_cau, and select() then validates it with kiem_khung.
+    The loai_cau tag is the validated frame's own kind.
+    The ticket's flat period fields are hoisted back onto thoi_gian: the
+    adapter folds them into a nested moc, but the ticket schema carries
+    them flat, and the fake-Groq round trip (to_ticket) copies only flat
+    str fields -- without thang_nguyen_van the adapter cannot rebuild
+    the moc and doi_moc answers HoiLai('moc_la')."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ticket = {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": ["x"],
+               "thoi_gian": copy.deepcopy(tg)}
+    _legacy = _ta.to_legacy_obj(_ticket)
+    _frame = _kk(_legacy, text, {})
+    if not _frame:
+        raise AssertionError("E674: ticket frame does not validate: %r" % (tg,))
+    _khung = dict(_legacy.get("khung") or {})
+    _khung["loai_cau"] = _frame["kind"]
+    _tg = _khung.get("thoi_gian") if isinstance(_khung.get("thoi_gian"), dict) else {}
+    for _f in ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
+               "thang_nguyen_van", "nam_nguyen_van", "bat_dau", "ket_thuc",
+               "tu_nguyen_van", "den_nguyen_van"):
+        if isinstance(tg.get(_f), str) and tg[_f]:
+            _tg[_f] = tg[_f]
+    return _khung
 
 
 M1861 = "G5592-RA0-CW"
@@ -375,7 +414,8 @@ def phan_d():
     kho_gia()
     try:
         p1861 = {"kind": "data", "tool": "san_luong", "entity": "production",
-                 "args": {"factory": "TMS", "line": M1861, "from": "2026-10-01", "to": HOM_NAY}}
+                 "args": {"factory": "TMS", "line": M1861, "from": "2026-10-01", "to": HOM_NAY},
+                 "khung": _khung_that("san_luong", _TG_TU_DAU_THANG_10, CAU_1861)}
         code, b = ask(client, CAU_1861, p1861, "b657a")
         req = Planner.requests[0] if Planner.requests else {}
         check("D1 1861 qua /analyze -> planner nhan _ma_go modelCode (%s %s)" % (code, req.get("_ma_go")),
