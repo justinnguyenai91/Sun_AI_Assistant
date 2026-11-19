@@ -189,7 +189,7 @@ def _dt(v):
     return None
 
 
-def serial_chain(factory, run, ma, v=V):
+def serial_chain(factory, run, ma, v=V, day_start=None):
     """One serial -> its production chain. Returns a dict:
     {status: 'ok' | 'not_found' | 'unsupported', factory, serial_no, code_kind: 'serial_no',
      header: {line_code, line_id, po_code, model_code, lot_no, lot_seq, po_count, lot_mismatch},
@@ -258,7 +258,7 @@ def serial_chain(factory, run, ma, v=V):
                                                max(days)])] if proc_ids else []
     for s in scans:
         shift_info = shift_and_workers(cal_rows, wf_rows, s["scan_time_vn"], line_id=chain_line_id,
-                         process_id=s["process_id"])
+                         process_id=s["process_id"], day_start=day_start)
         out["steps"].append({"scan_time_vn": s["scan_time_vn"], "workstation_id": s["workstation_id"],
                             "workstation_code": s["workstation_code"], "process_id": s["process_id"],
                             "process_code": s["process_code"], "line_code": s["line_code"],

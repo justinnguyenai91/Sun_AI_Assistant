@@ -1230,16 +1230,32 @@ def resolve_shift_for_question(texts, tool_plan=None, saved_ctx=None, route=None
     return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
 
 
-async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
+async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None, day_start=None, svc=None, token=None):
     """Async twin of resolve_shift_for_question for the async request
     path: the default calendar load is awaited through
     load_shift_calendar_rows_async, and a custom rows_loader must be an
     async callable (it is awaited directly). The event loop is never blocked on a
-    worker thread for a shift-calendar read."""
+    worker thread for a shift-calendar read.
+
+    Law C wiring (GS E722): when the caller hands over the request's MES
+    service (`svc`) and no day start was read yet, the Factory
+    Configuration day start is read exactly once here, through
+    dem_serial_service.factory_day_start, and passed on to
+    _shift_resolution_from_rows. Any failure of that auxiliary read (or
+    no service at all) leaves `day_start` as None, which is the old
+    behaviour: no K1 bound is passed and the owner law of 31/10 stands.
+    The synchronous twin never reads a service: its day start stays None."""
     final, ctx = _shift_question_setup(texts, tool_plan, saved_ctx, route, factory_code)
     if ctx is None:
         return final
     out, selector, work_date, line, factory = ctx
+    if day_start is None and svc is not None:
+        try:
+            from app.adapters import dem_serial_service as _dss_shift
+
+            day_start = await _dss_shift.factory_day_start(svc, factory, token)
+        except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
+            day_start = None
     try:
         if rows_loader is not None:
             rows = await rows_loader(factory, line, work_date)
@@ -1270,8 +1286,10 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
         rows, prev_flag, next_flag = _shift_rows_with_neighbors(rows, rows_prev, rows_next)
         return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
                                            prev_day_has_calendar=prev_flag,
-                                           next_day_has_calendar=next_flag)
-    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
+                                           next_day_has_calendar=next_flag,
+                                           day_start=day_start)
+    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                       day_start=day_start)
 
 
 def apply_shift_frame_to_tool_plan(tool_plan, resolution):
@@ -4696,9 +4714,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # (no loader -> the B70a message stays byte-identical).
         _shift_note = ""
         if _ly_do_ca == "ca_chua_tach":
+            # E722: hand the request's MES service and the asker's token to
+            # the gate so it can read the Factory Configuration day start
+            # once (law C); no service -> day_start stays None (old law).
+            try:
+                from app.adapters.oee_service import get_oee_service as _get_svc_gate
+
+                _svc_gate = _get_svc_gate()
+            except Exception:  # noqa: BLE001 - no service available: the gate keeps the old behaviour
+                _svc_gate = None
             _shift_res = await resolve_shift_for_question_async(
                 [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
-                tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code)
+                tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code,
+                svc=_svc_gate, token=_mes_user_token)
             if _shift_res.get("status") == "ok":
                 apply_shift_frame_to_tool_plan(tool_plan, _shift_res)
                 _ly_do_ca = None
