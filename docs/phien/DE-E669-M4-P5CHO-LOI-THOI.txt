@@ -1,0 +1,25 @@
+KHOAN-E669-M4-P5CHO-LOI-THOI (M4; GS E668 (4) + E669: nhom 1 tu bisect 43 bo do ung vien, hang A, VONG TEST — KHONG sua Backend/app). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 bisect 19/11): 3 bo do tren ung vien, prod xanh, cung 1 nguyen nhan:
+- test_cho_bo_sung.py (MUSE P5-CHO, 11 ca), test_rv_MHM_P5_CHO.py (P5-CHO nguoi cham), test_cho_bo_sung_han.py (P5-CHO-HAN) -> ImportError/AttributeError 'thu_ghep' khong con trong app.planner.cho_bo_sung.
+- Gay tu 62f62167 (KHOAN-C4-HOI-LAI-PHIEU-THAT, GS E422/E423 DA DUYET): bo thu_ghep (ghep cau tra loi hoi lai bang CAU THO) -> thay bang apply_ticket(muc, ticket, bay_gio, ...) doc PHIEU (cho_bo_sung.py ~:140). ghi(), het_han_phut(), _parse_luc() con nguyen.
+NGHIA: day la TEST LOI THOI sau thay doi da duyet (E312: khong doc cau tho). KHONG khoi phuc thu_ghep, KHONG sua app.
+VIEC:
+1. Chay 3 bo tren goc, ghi so truoc (ca 3 chet o import). Doc cho_bo_sung.py (ghi/het_han/apply_ticket) + test da xanh dung apply_ticket (test_one_brain_ask_back_reply.py, test_ask_back_real_flag.py, test_c4_ask_back_e2e.py) de biet hanh vi moi.
+2. Tung ca, phan 2 loai:
+ (a) ca kiem hanh vi CON TON TAI (ghi muc cho, het han theo cho_bo_sung.yaml, log het han, bien 10 phut, gio VN) -> chuyen sang apply_ticket voi phieu bia (thoi_gian/doi_tuong), GIU nguyen y nghia ky vong.
+ (b) ca CHI kiem ghep cau tho (thu_ghep doc chuoi tra loi) ma apply_ticket da co ca tuong duong trong cac test o buoc 1 -> bo ca, ghi ten ca tuong duong (file::ca).
+ (c) ca kiem hanh vi co ve DA MAT (khong co trong apply_ticket, khong co test tuong duong) -> KHONG bo, KHONG sua app: giu ca o dang skip co ly do + ghi CAN-S2 (ca, hanh vi cu, file:dong).
+3. Neu SAU buoc 2 mot bo khong con ca (a) nao -> dua ten file vao tests/retired.txt theo quy tac dau file do (chi bo test duong da bo) kem dong ly do 'C4 GS E422/E423'. Bo nao con ca (a) -> KHONG retired.
+GS E300: moi bo 1 COMMIT RIENG, message liet ke tung ca (cu -> moi / bo -> ca tuong duong / skip CAN-S2) + dan C4 GS E422/E423.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_one_brain_ask_back_reply, test_ask_back_real_flag, test_c4_ask_back_e2e, test_4203_cum_ten 0/28, test_1b_ask_back_unclear 0/114.
+Dot bien: trong 1 ca (a) da chuyen, doi gia tri het han trong phieu/bay_gio qua bien -> ca phai DO; khoi phuc DAT.
+GS E633: chi sua dung file trong FILE SO HUU.
+CHONG FILE: M1 (shift_frame.py, test_e659, test_e668_shift_ended.py), M2 (dem_serial_service.py, test_e667_station_weights.py), M3 (tool_selector.py, test_e312_ts_hoisau_ticket, test_e669_hoisau_ask_back.py). Ban KHONG sua Backend/app/*, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = ung vien d10m-2 05ccd813 + AP tay test_e664_drill_cases (992012 luot 2 -> hoi_lai, GS E666 (4)) + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+FILE SO HUU: Backend/tests/test_cho_bo_sung.py, Backend/tests/test_cho_bo_sung_han.py, Backend/tests/test_rv_MHM_P5_CHO.py, Backend/tests/retired.txt (chi them dong theo buoc 3).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; tung ca (a)/(b)/(c); doi chung truoc/sau; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
