@@ -1,0 +1,31 @@
+KHOAN-E744-M3-HET-CA-GIO-THAT (M3, vong V3 code + test; GS E747(2) DONG Y mo so huu)
+
+TIEP CAN-S2 cua ban (V1): sau E744, _het_ca_gio tra dung ('08:00', D+1) cho ca dem K2 (doan 20:00 -> 00:30 -> 08:00 cung ca, entry ngay D), NHUNG _doi_trong_ngay van chan:
+- kieu_thoi_gian.py :1810 (nhanh bd dau_ca + kt het_ca): if het is None or het[1] != ngay: raise HoiLai("het_ca_la")
+- kieu_thoi_gian.py :1875 (nhanh kt het_ca sau gio_tu ten san): cung guard.
+=> 'tu dau ca toi het ca' / 'tu 21h toi het ca' cho ca dem van HOI LAI het_ca_la (loi nguoi dung thay). LUAT H59 (docs/kho-du-lieu-MES.md): ca thuoc workDate dang ky; het ca = gio that cua doan cuoi chuoi, co the D+1.
+
+VIEC:
+1. Hai guard tren: chap nhan het[1] == ngay + 1 KHI va CHI KHI ket thuc do do _het_ca_gio tra tu chuoi doan cung ca trong entry ngay D (tuc la khung ca). het[1] khac (None, > D+1, < D) -> HoiLai het_ca_la nhu cu. Khung KHONG phai ca (kt gio / bay_gio / ngay ...) giu nguyen moi guard (GS E747: giu guard cho khung khong phai ca).
+2. So sanh thu tu (het[0] <= gio_tu -> khung_dao; gio_den <= gio_tu ...) phai tinh theo (ngay, gio) — 08:00 D+1 > 20:00 D, KHONG khung_dao.
+3. _ket_qua: ket D+1 -> _ket_qua(ngay, ngay + 1, ...) voi gio_tu ngay D, gio_den ngay D+1 (to = D+1). Truoc khi sua: liet ke MOI noi doc ket qua 'trong_ngay:*' (from/to/gio_tu/gio_den) — git grep 'trong_ngay:' 'gio_den' Backend/app — ghi XONG bang (file:dong | co hieu from != to voi gio khong). Noi nao gia dinh from == to ma doc gio_den -> KHONG tu sua file ngoai so huu: ghi CAN-S2 file:dong + ca tai hien (test ky vong hanh vi dung, danh dau DO san), S2 bao GS.
+4. Test (trong test_e744_het_ca_gio_that.py, them ca, qua duong that _doi_trong_ngay / ham public goi no):
+   (g) (A) ca dem K2 'tu dau ca toi het ca' hoi 21:00 D -> from D to D+1, gio_tu 20:00, gio_den 08:00 (hoac ket = bay gio neu duong current_shift — ghi ro nhanh nao);
+   (h) 'tu 21h toi het ca' ngay D -> 21:00 D -> 08:00 D+1;
+   (i) ca ngay 06:00 -> 18:00: ket qua khong doi (from == to);
+   (j) het roi D+2 (lich gia sai) -> HoiLai het_ca_la;
+   (k) kt gio '20h toi 7h' (khong phai ca) -> hanh vi cu y het (khung_dao / tuong_lai nhu truoc);
+   (l) lich rong -> HoiLai nhu cu.
+5. Dot bien: (i) tra guard cu het[1] != ngay -> (g)(h) DO; (ii) bo dieu kien 'chi ca' (cho moi D+1) -> (j) hoac (k) DO; khoi phuc 0 loi.
+6. Doi chung (truoc|sau, tung dong): test_e744, test_e736_lich_ca_giu_doan, test_kieu_thoi_gian, test_kieu_thoi_gian_chap_nhan, test_32s_current_shift, test_45_acceptance, test_45_shift_frame, test_hieu_cau_thoi_gian, test_thoi_gian_ghep, test_e201_shift_frame, moi bo git grep -l 'het_ca' Backend/tests. Bo nao tang SAI -> giai thich tung dong (ghim hoi lai het_ca_la cu cho ca dem = T dan E747), khong giau.
+
+CAM: KHONG sua lich_ca.py, dem_serial_service.py, shift_frame.py, hieu_cau.py, app.py, ticket_adapter.py, prompt/tools.yaml/ontology/yaml.
+FILE SO HUU: Backend/app/planner/kieu_thoi_gian.py (CHI _doi_trong_ngay va _ket_qua; _chuoi_ca/_het_ca_gio/_doi_ca chi doc), Backend/tests/test_e744_het_ca_gio_that.py, test cu chi khi ghim hoi lai het_ca_la cu cho ca dem (ghi T + dan E747).
+CHONG FILE: M1, M2, M4 (vong mang lai noi dung GS E746 — khong cham kieu_thoi_gian.py).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
