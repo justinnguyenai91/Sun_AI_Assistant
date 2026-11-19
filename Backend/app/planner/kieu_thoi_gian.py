@@ -1916,6 +1916,97 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
     raise HoiLai("don_vi_la")
 
 
+def _truong_dau_khoang(frame: Dict[str, Any], side: str) -> Optional[str]:
+    """Verbatim of one khoang endpoint as the ticket carries it: the flat
+    <side>_nguyen_van field, a plain string in <side>, or the nguyen_van
+    of a nested sub-frame. None when the ticket carries no verbatim for
+    that side, so the endpoint stays unresolved."""
+    v = frame.get(side + "_nguyen_van")
+    if isinstance(v, str) and v.strip():
+        return v
+    sub = frame.get(side)
+    if isinstance(sub, str) and sub.strip():
+        return sub
+    if isinstance(sub, dict):
+        nv = sub.get("nguyen_van")
+        if isinstance(nv, str) and nv.strip():
+            return nv
+    return None
+
+
+def _la_moc_bay_gio(text: Optional[str]) -> bool:
+    """True when an endpoint verbatim is only a now/today word (GS E681):
+    after the range connectors are stripped (config dau_khoang_gio +
+    dau_moc_keo_dai, via _bot_tu_noi_khoang), the remainder must be
+    exactly one entry of the existing config lists tu_bay_gio /
+    tu_hom_nay. The ticket field is compared against config; the raw
+    sentence is never read and no word or pattern is added."""
+    t = _bot_tu_noi_khoang(text)
+    if not t:
+        return False
+    cfg = _cau_hinh_gio()
+    words = {str(x).strip().lower() for x in ((cfg.get("tu_bay_gio") or []) + (cfg.get("tu_hom_nay") or [])) if str(x).strip()}
+    return t in words
+
+
+def _dau_cuoi_ky() -> List[str]:
+    """Period-end markers for a month endpoint: the ontology chot enum
+    (khung.thoi_gian_kieu.ngay_ten.chot, GS E452) plus the surface forms
+    that enum takes in the ontology's own ngay_ten examples for the
+    other languages ('end' in 'at the end of August 2024', the Korean
+    end particle in the 2024 August-end example, written \ub9d0)."""
+    doc = _doc_yaml(_ON_PATH, _ON_CACHE)
+    khung = doc.get("khung") if isinstance(doc, dict) else None
+    kieu = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
+    ngay_ten = kieu.get("ngay_ten") if isinstance(kieu, dict) else None
+    chot = ngay_ten.get("chot") if isinstance(ngay_ten, dict) else None
+    out = [str(x).strip().lower() for x in (chot or []) if str(x).strip()]
+    for extra in ("end", "\ub9d0"):
+        if extra not in out:
+            out.append(extra)
+    return out
+
+
+def _la_cuoi_thang_nay(text: Optional[str], hom_nay: date) -> bool:
+    """True when an endpoint verbatim names the end of the CURRENT month
+    (GS E681): either the deterministic engine reads the verbatim as
+    exactly the current month (its closing day is the month end), or the
+    verbatim is composed only of a period-end marker (see _dau_cuoi_ky),
+    a month-unit word (config don_vi_ngay) and today / buffer words
+    (config tu_hom_nay; ontology khung.lenh_nguong.tu_dem). A period
+    START phrase (config dau_ky) is never an end. Anything else stays
+    unresolved, so a strange endpoint still asks back."""
+    t = _bot_tu_noi_khoang(text)
+    if not t:
+        return False
+    rg = _thang_range(hom_nay.year, hom_nay.month)
+    read = time_expressions.find(t, hom_nay)
+    if isinstance(read, dict) and read.get("from") == rg[0].isoformat() and read.get("to") == rg[1].isoformat():
+        return True
+    if _don_vi_dau_ky(t) is not None:
+        return False
+    cfg = _cau_hinh_gio()
+    tg_doc = _doc_yaml(_TG_PATH, _TG_CACHE)
+    dem = tg_doc.get("don_vi_dem") if isinstance(tg_doc, dict) else None
+    units = {str(x).strip().lower() for x in ((((cfg.get("ngay") or {}).get("thang")) or []) + (((dem or {}).get("thang")) or [])) if str(x).strip()}
+    if not units:
+        return False
+    doc = _doc_yaml(_ON_PATH, _ON_CACHE)
+    khung = doc.get("khung") if isinstance(doc, dict) else None
+    nguong = khung.get("lenh_nguong") if isinstance(khung, dict) else None
+    dem = nguong.get("tu_dem") if isinstance(nguong, dict) else None
+    soft = {str(x).strip().lower() for x in ((cfg.get("tu_hom_nay") or []) + (dem or [])) if str(x).strip()}
+    markers = set(_dau_cuoi_ky())
+    for u in units:
+        for m in markers:
+            if t == u + m or t == m + u:
+                return True
+    words = t.split()
+    if not any(w in units for w in words) or not any(w in markers for w in words):
+        return False
+    return all(w in units or w in markers or w in soft for w in words)
+
+
 def _range_cua_khung(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
     if not isinstance(frame, dict):
         return None
@@ -2102,11 +2193,34 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
         if kieu == "khoang":
             rg_tu = _range_cua_khung(thoi_gian.get("tu"), hom_nay, cat, nam_thieu)
             rg_den = _range_cua_khung(thoi_gian.get("den"), hom_nay, cat, nam_thieu)
+            # GS E681 (GS E680(2)): an endpoint the sub-frame grammar cannot
+            # read can still be settled by the ticket's own verbatim field:
+            # a start that is only a now/today word (config tu_bay_gio /
+            # tu_hom_nay) is NOW, and an end naming the end of the current
+            # month closes at this month's last day. Each side falls back
+            # on its own; a side with no such reading stays unresolved.
+            gio_tu = None
+            mo_mo = False
+            if rg_tu is None and _la_moc_bay_gio(_truong_dau_khoang(thoi_gian, "tu")):
+                rg_tu = (hom_nay, hom_nay)
+                gio_tu = bg.strftime("%H:%M")
+                mo_mo = True
+            if rg_den is None and _la_cuoi_thang_nay(_truong_dau_khoang(thoi_gian, "den"), hom_nay):
+                rg_den = _thang_range(hom_nay.year, hom_nay.month)
+                mo_mo = True
             if rg_tu is None or rg_den is None:
                 return HoiLai("khoang_la")
             if rg_tu[0] > rg_den[1]:
                 return HoiLai("khung_dao")
-            return _ket_qua(rg_tu[0], rg_den[1], "khoang", "khung")
+            frm, to = rg_tu[0], rg_den[1]
+            if mo_mo:
+                # Open-period law by figure kind (ontology cat_ky_mo, read
+                # from the loai_so argument): plan / demand figures keep
+                # the whole period (now .. month end); actual figures are
+                # cut back to today. Ranges resolved from both sub-frames
+                # keep their existing behaviour untouched.
+                frm, to = _cat_mo(frm, to, hom_nay, cat)
+            return _ket_qua(frm, to, "khoang", "khung", gio_tu)
         return HoiLai("kieu_la")
     except HoiLai as e:
         return e
