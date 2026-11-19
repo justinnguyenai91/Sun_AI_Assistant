@@ -112,8 +112,9 @@ def schema_cases():
           "scan_count" in (ticket_schema.ticket_enums().get("cong_cu") or []))
     block = ts.tool_contract_block()
     check("(a) prompt contract block lists scan_count", "- scan_count:" in block)
+    # GS E727 (KHOAN-E726 B16-B6): scan_count contract must not name tra_kho (tool hidden when TRA_KHO_CHAT is off; the gate-on tra_kho contract is covered separately by test_b16_prompt B6).
     check("(a) scan_count contract names its boundaries",
-          "dem_serial" in str(sc.get("contract") or "") and "tra_kho" in str(sc.get("contract") or "")
+          "dem_serial" in str(sc.get("contract") or "") and "tra_kho" not in str(sc.get("contract") or "")
           and "san_luong" in str(sc.get("contract") or ""))
     check("(a) scan_count desc is ASCII", str(sc.get("desc") or "").isascii())
     dm = by.get("dem_serial") or {}
