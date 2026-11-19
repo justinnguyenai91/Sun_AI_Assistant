@@ -1,0 +1,24 @@
+KHOAN-E746-M2-NODE-TEXT-E669 (M2, ap tay noi dung rot, GS E746(1); GS E748 DUYET)
+
+BOI CANH (GS E746): goc nay = nhanh tich-dot11 (d10m-7 + 56 commit da AP bi rot noi dung, cherry-pick theo ngay + merge noi dung 4 lan, kiem bang Tools/kiem_rot.sh). Cac commit duoi day da DAT/AP truoc day nhung KHONG ap thang len goc nay (dong code da doi sau do). Ban goc tung commit: docs/phien/patch_E746/<hash>.patch (git am se xung dot — doc patch, ap tay theo Y NGHIA).
+LUAT AP TAY: giu nguyen hanh vi da duyet cua commit goc TREN code hien tai; dong da bi commit sau sua (V2, E7xx) thi giu ban sau, chi them phan con thieu; KHONG them hanh vi moi, KHONG xoa test/ca. Moi commit: ghi XONG bang (hunk | ap / da co tuong duong file:dong / bo vi bi thay boi <commit> + dan chung).
+KIEM: moi test cua commit goc (file test trong patch) chay DAT tren ket qua; doi chung truoc|sau cho moi bo co file bi sua (git grep -l ten ham). Dot bien: bo 1 hunk chinh -> test cua commit do DO; khoi phuc.
+
+XONG BAT BUOC (GS E748): bang (commit goc | hunk | ap / da co tuong duong file:dong / bo vi <commit>) cho MOI hunk cua moi commit tren; S2 chay Tools/kiem_rot.sh sau AP, cac commit cua de phai 0 DROPPED.
+
+COMMIT (theo ngay):
+1. 40c0f7b1 KHOAN-E312-NODE-TEXT-XOA-V1 (18/11): period and node come from the ticket only — danh_muc_service.py, scan_count_service.py, station_scope.py.
+2. 8bb30e3a cung goi (E300): convert pinned text reads to ticket frames — test_kg_station_loi_dung.py, test_kg_station_resolver.py, test_khoan_nhom1.py.
+3. e7f51d81 KHOAN-E669 (19/11): hoi_sau ask-back in _llm_hoi_sau_plan — planner/tool_selector.py (+ test trong patch).
+Luu y: E667 (khop tram co trong so, dem_serial_service) va E701/E734 DA co tren goc — khong dung lai; danh_muc/station_scope sau 18/11 con bi E663-E667/E693 sua -> giu ban sau.
+
+CAM: KHONG sua file ngoai FILE SO HUU; KHONG prompt/tools.yaml/ontology; KHONG dem_serial_service.py, app.py, hieu_cau.py, kieu_thoi_gian.py.
+FILE SO HUU: Backend/app/adapters/danh_muc_service.py, scan_count_service.py, station_scope.py, Backend/app/planner/tool_selector.py, Backend/tests/test_kg_station_loi_dung.py, test_kg_station_resolver.py, test_khoan_nhom1.py, test cua e7f51d81.
+CHONG FILE: M1 (app.py, ontology, run_all, kieu_thoi_gian giai_khung, dem_serial, khung_tra_loi), M3 (kieu_thoi_gian _doi_trong_ngay/_ket_qua + test_e744), M4 (hieu_cau, test_bai56_v5, test_b93_tester, _khung_chung, test_b65_5).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
