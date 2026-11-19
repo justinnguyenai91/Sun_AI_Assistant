@@ -314,11 +314,14 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
                 _frame = current_shift_frame(_rows, factory=routing, day=day, now=_moment,
                                              day_start=_day_start, mode=_mode)
             if _frame["source"] == "khong_co_ca":
-                # GS E668 (2) + 4.5 + H69: a calendar exists but no shift is
-                # running now (the previous day's shift has ended and today
-                # has none), so there is no running shift to count from.
-                # Ask back instead of counting the K1 default window.
-                raise dss.HoiLai("chua_vao_ca")
+                # GS E668 (2) + 4.5 + H69 + E673: a calendar exists but no
+                # shift is running now (the previous day's shift has ended
+                # and today has none), so there is no running shift to count
+                # from. Ask back instead of counting the K1 default window.
+                # The reason is the new key, not 'chua_vao_ca': its ds_
+                # template needs den/tu/nguon, so rendering it through
+                # e.text() would leak placeholders to the user.
+                raise dss.HoiLai("no_shift_running")
             # An open-ended frame has no end; a running window is capped at
             # now by the sum itself, so now stands in for it here. The
             # frame datetimes are naive; the windows here are Vietnam-time
