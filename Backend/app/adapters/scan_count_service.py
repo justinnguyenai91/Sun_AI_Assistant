@@ -322,8 +322,8 @@ def _doi_tuong_loai():
 
 
 def _ticket_node_code(args):
-    """Node code the ticket itself carries (args node_code / equipment)."""
-    for key in ("node_code", "equipment"):
+    """Node code the ticket itself carries (args node_code / equipmentCode / equipment)."""
+    for key in ("node_code", "equipmentCode", "equipment"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
