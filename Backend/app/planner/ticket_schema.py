@@ -200,6 +200,12 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
         "doi_tuong": _string_array_items(_obj({"loai": _enum(e["doi_tuong_loai"]), "nguyen_van": _string()}, required=["loai", "nguyen_van"])),
         "pham_vi": _string_array_items(_obj({"khoa": _enum(e["pham_vi_khoa"]), "gia_tri": _enum(e["pham_vi_gia_tri"]), "nguyen_van": _string()}, required=["khoa", "gia_tri", "nguyen_van"])),
         "chia_theo": _string_array(_enum(e["chia_theo"])),
+        # dims_mode values are prompt-defined (R3.3), not an ontology catalogue.
+        "dims_mode": _enum(["", "add", "replace"]),
+        # detail is prompt-defined (R2.1, 4206): True when a follow-up after
+        # a serial count asks for the serials themselves. hieu_cau reads it
+        # (v.get("detail")) and dem_serial_service lists the rows.
+        "detail": {"type": "boolean"},
         "sap_xep": _obj({"chieu": _enum(e["sap_xep_chieu"]), "so_luong_nguyen_van": _string()}, required=["chieu", "so_luong_nguyen_van"]),
         "phep_tinh": _obj({"loai": _enum(e["phep_tinh_loai"]), "muc_tieu_nguyen_van": _string()}, required=["loai", "muc_tieu_nguyen_van"]),
         "hien_thi": _obj({"ten_ma": _enum(e["hien_thi_ten_ma"]), "bieu_do": _enum(e["hien_thi_bieu_do"]), "an_cot": _string_array()}, required=["ten_ma", "bieu_do", "an_cot"]),
