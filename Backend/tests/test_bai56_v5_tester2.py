@@ -338,7 +338,7 @@ async def _about_none(*a, **k):
 _TG_LICH = {
     "vi": {"kieu": "ngay_ten", "nguyen_van": "tháng 10", "thang_nguyen_van": "tháng 10"},
     "en": {"kieu": "ky_lich", "nguyen_van": "this month", "don_vi": "thang", "vi_tri": "nay"},
-    "ko": {"kieu": "ngay_ten", "nguyen_van": "10월", "thang_nguyen_van": "10월"},
+    "ko": {"kieu": "ngay_ten", "nguyen_van": "10\uc6d4", "thang_nguyen_van": "10\uc6d4"},
 }
 
 
