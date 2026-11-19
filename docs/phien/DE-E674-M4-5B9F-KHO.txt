@@ -1,0 +1,21 @@
+KHOAN-E674-M4-5B9F-KHO (M4; GS E674, nhom tu bisect chuoi M1, hang A, VONG TEST + CHAN DOAN — KHONG sua Backend/app). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 bisect 19/11): cac bo trong FILE SO HUU xanh o 6b673d69, DO tu 5b9f6327 (E312-TS-S2: reconcile lay ky CHI tu khung.thoi_gian cua phieu, bo find(text)/latest fallback — GS E312/E554 DA DUYET) va con DO o ung vien 05ccd813. Mau loi chung: test gia Groq (groq_keys.chat_async gia) tra phieu KHONG co khung.thoi_gian du cau co ky ('thang 8', 'nam sau', 'thang nay') -> Sun hoi ky ('Ban muon xem so lieu cua khoang thoi gian nao?') hoac lay ky mac dinh, thay vi chay bang.
+So tren goc (S2 do, chay truc tiep .venv): test_b09e_kho_nguon 73/314, test_dw_reader_b10f 4/52, test_danh_muc_tool_kept 1/6, test_m2_my_factory_ticket 1/10
+VIEC — tung ca DO, phan 3 loai, ghi bang:
+ (a) LOI THOI fixture: phieu gia thieu truong ma LLM that se dien (khung.thoi_gian / nha_may / doi_tuong) -> bo sung truong do vao phieu gia QUA duong that (to_legacy_obj -> kiem_khung, nhu E300/E574), GIU NGUYEN ky vong. KHONG viet tay dict khung bo qua kiem_khung.
+ (b) LOI APP: phieu DA mang truong (vd khung.thoi_gian hop le) ma app van hoi lai / bo qua / doc sai -> KHONG sua test, KHONG sua app: ghi CAN-S2 'LOI APP' + file:dong app + repro nho nhat (phieu + ket qua). Tim (b) TRUOC (GS E674: nhom loi app uu tien) — chay thu moi ca voi phieu da bo sung truoc khi ket luan (a).
+ (c) ca chi kiem duong doc cau tho (ky lay tu text) ma duong phieu da co ca tuong duong -> bo ca, ghi file::ca tuong duong. Khong co tuong duong -> giu dang skip + CAN-S2.
+GS E675: (a) CHI bo sung truong ma LLM THAT se dien voi CHINH cau do (vd 'thang 8' -> khung.thoi_gian thang 8); KHONG bia truong de cho xanh. Cau mo ho / nghi ngo -> xep (b) hoac CAN-S2. Nhieu ca DO cung 1 nguyen nhan (vd 1 helper phieu gia dung chung) -> sua 1 lan tai cho chung + ghi 1 dong, KHONG sua tay roi rac tung ca.
+GS E300: moi bo 1 COMMIT RIENG, message liet ke tung ca (a/b/c) + dan GS E312/E554.
+GS E633: chi sua dung file trong FILE SO HUU.
+CHONG FILE: M1 (dem_serial_service.py, production_intraday.py, kieu_thoi_gian.py, khung_tra_loi.py, test_e671*, test_e659*), M2 (test_phep_tinh_noi, test_b65_3_tester, test_b65_7_luot2, test_bai56_v5_tester2), M3 (test_b65_2b_l2*, test_b65_8, test_e312_askback_generic). Ban KHONG sua Backend/app/*, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, retired.txt.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = ung vien d10m-2 05ccd813 + TICHHOP lane + brief; S2 kiem tren repo).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_e312_ts_s2, test_1b_ask_back_unclear 0/114, test_b93b_tester 0/521, test_4203_cum_ten 0/28, test_e138c0* (neu co). Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+Dot bien: trong 1 ca (a) da sua, xoa khung.thoi_gian khoi phieu gia -> ca DO lai; khoi phuc DAT.
+FILE SO HUU: Backend/tests/test_b09e_kho_nguon.py, Backend/tests/test_dw_reader_b10f.py, Backend/tests/test_danh_muc_tool_kept.py, Backend/tests/test_m2_my_factory_ticket.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; dem (a)/(b)/(c) moi bo; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
