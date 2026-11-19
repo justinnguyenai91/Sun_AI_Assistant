@@ -100,7 +100,7 @@ async def fake_analysis(**kw):
 def fake_route(messages, *a, **kw):
     return "TRA LOI BANG CU GIA"
 TODAY = gio_vn.hom_nay().isoformat()
-def _ticket(ref=False, window=False):
+def _ticket(ref=False, window=False, period=None):
     args = {"factory": "TMS"}
     khung = {"loai_cau": "data", "tham_chieu_cau_truoc": ref}
     if window:
@@ -108,7 +108,7 @@ def _ticket(ref=False, window=False):
         args["from"] = TODAY + "T08:00:00+07:00"
         args["to"] = TODAY + "T09:30:00+07:00"
     else:
-        khung["thoi_gian"] = {"kieu": "ngay_ten", "nguyen_van": "tháng 9/2026", "thang_nguyen_van": "tháng 9", "nam_nguyen_van": "2026"}
+        khung["thoi_gian"] = period or {"kieu": "ngay_ten", "nguyen_van": "tháng 9/2026", "thang_nguyen_van": "tháng 9", "nam_nguyen_van": "2026"}
     return {"kind": "data", "tool": "oee", "args": args, "khung": khung}
 TICKETS = {}
 def reply_for(q):
@@ -172,10 +172,10 @@ def main():
     logging.getLogger().setLevel(logging.WARNING)
     install()
     try:
-        for loc, q, want in (("vi", "oee tms tháng 9/2026", VI), ("en", "show the oee at tms for september 2026", EN), ("ko", "tms 2026\ub144 9\uc6d4 oee \ubcf4\uc5ec\uc918", KO)):
+        for loc, q, want, period in (("vi", "oee tms tháng 9/2026", VI, None), ("en", "show the oee at tms for september 2026", EN, {"kieu": "ngay_ten", "nguyen_van": "september 2026", "thang_nguyen_van": "september", "nam_nguyen_van": "2026"}), ("ko", "tms 2026\ub144 9\uc6d4 oee \ubcf4\uc5ec\uc918", KO, {"kieu": "ngay_ten", "nguyen_van": "2026\ub144 9\uc6d4", "thang_nguyen_van": "9\uc6d4", "nam_nguyen_van": "2026\ub144"})):
             sid = "e312-g-" + loc
             Ctx.by_sid.pop(sid, None)
-            TICKETS[q] = _ticket()
+            TICKETS[q] = _ticket(period=period)
             EXEC["exc"] = ktl.CauLoi(VI, EN, "khung_gio", KO)
             EXEC["calls"] = []
             code, b = ask(q, sid, loc)
