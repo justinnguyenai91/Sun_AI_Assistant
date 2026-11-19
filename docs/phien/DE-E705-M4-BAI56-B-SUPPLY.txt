@@ -1,0 +1,23 @@
+KHOAN-E705-M4-BAI56-B-SUPPLY (M4, chi test, GS E705(1), dot 11). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: GS E705: 9 dong B2-B6 test_bai56_v5 (supply.inout_api, supply.stock_dw) = TEST CU do d6d1c4a5 (KHOAN-E312-A2-SUPPLY-SUA-V1: bao cao ton chon theo fixed_params.view; bo _stock_inout(raw) va tham so raw cua _view_stock_dw). Ban V2 cua chinh M4 da xac nhan: view=stock -> bang ton 5 cot; inout chi qua view=inout (83d6a853 supply.stock_inout.default).
+VIEC: sua ky vong B2-B6 cho 2 view nay theo hanh vi d6d1c4a5: (a) supply.inout_api: fixture phai dat fixed_params.view='inout' (dung template 83d6a853) neu muon so bao inout; khong doi khung so sanh chung; (b) supply.stock_dw: ky vong cot = cot that cua _view_stock_dw sau d6d1c4a5 (lay tu code, khong chep tu output). KHONG them ngoai le theo ten view vao vong so sanh; KHONG sua Backend/app.
+DONG SAI HIEN TAI (cay d10m-6, S2 do):
+SAI  B2 supply.inout_api: moi khoa cu -> mot khoa moi duy nhat -> (['Tồn đầu kỳ', 'Nhập kho', 'Nhập khác', 'Điều chỉnh tăng', 'Xuất cho line', 'Xuất khác', 'Điều chỉnh gi
+SAI  B2 supply.stock_dw: moi khoa cu -> mot khoa moi duy nhat -> ([], ['factoryCode', 'material_code', 'material_name', 'stock_qty', 'unit'])
+SAI  B3 supply.inout_api: hang bang nhau sau doi khoa -> 
+SAI  B3 supply.stock_dw: hang bang nhau sau doi khoa -> 
+SAI  B4 supply.inout_api: nhan_dinh (khong nguong) bang nhau tru truong ly do -> ('{"entity": "stock", "so_dong": 4, "ky": ["2026-09-01", "2026-09-30"], "nha_may": null, 
+SAI  B4 supply.stock_dw: nhan_dinh (khong nguong) bang nhau tru truong ly do -> ('null', '{"entity": "stock", "so_dong": 3, "ky": ["2026-09-01", "2026-09-30"], "nha_may":
+SAI  B5 supply.inout_api: nhan_dinh (co nguong gia dinh) bang nhau tru truong ly do -> 
+SAI  B5 supply.stock_dw: nhan_dinh (co nguong gia dinh) bang nhau tru truong ly do -> 
+SAI  B6 supply.stock_dw: co 'bang san luong' bang nhau -> (None, False)
+Dot bien: dao view inout<->stock trong fixture -> B do lai.
+FILE SO HUU: Backend/tests/test_bai56_v5.py. 1 commit dan d6d1c4a5 + GS E705 (E676).
+CHONG FILE: M1, M2, M3. Khong sua prompt, run_all.py.
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+XONG.txt <= 800: so loi truoc/sau bai56_v5, bai56_v5_tester2, dot bien.
