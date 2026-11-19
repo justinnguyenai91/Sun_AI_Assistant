@@ -1,0 +1,23 @@
+KHOAN-E724-M4-B93-VANG-H64 (M4, TEST-ONLY, dot 12; tiep KHOANH E722 cua ban)
+
+BOI CANH: S2 doc NGUOC 10 dong SAI cua test_b93_tester trong de E720/E722. _dif(m, g) (test_b93_tester.py:684/738/769) = (HIEN TAI, VANG 02cfdfa). Ban va M2 da dung: cay hien tai KHONG loi. S2 do lai bang --probe tren cay d10m-7:
+- oee_vi_*: hien tai oee.line, group_by [line] (H64 quy tac 5); vang 02cfdfa oee.default (truoc H64).
+- iqc_vi_ok_*: hien tai 0 dong, blocks 2 ('Retrieved 0 records'), _scope IQC loc 3 dong PQC (B102/1B-G6b); vang 02cfdfa 1 dong PQC duoi nhan IQC (loi cu da sua).
+- sl_vi_ok_*: hien tai prod.achievement.line, bang theo line 14 cot (lineCode..factoryCode); vang 02cfdfa 6 cot (prod.po.actual.month, truoc H64/E172).
+=> ca 10 dong = T (vang cu hon quyet dinh). Can dich vang theo quyet dinh, KHONG doi code san pham.
+
+VIEC:
+1. Trong test_b93_tester.py, them buoc dich vang->moi cho DUNG 3 nhom tren theo mau san co (_goc_sang_moi :450-457, old_to_new_* trong tests/_khung_chung.py): moi buoc 1 ham co comment dan quyet dinh (H64 / B102 / E172, file:dong trong docs/kho-du-lieu-MES.md hoac GS-QUYET). Chi ap cho ca thuoc nhom do (oee_*, iqc_vi_ok_*, sl_vi_ok_*), khong noi long so sanh cho ca khac.
+2. IQC: KHONG dich thanh 'bo qua so dong'. Vang dich = 0 dong PQC duoi nhan IQC (loc _scope). Them 1 ca moi trong test (fixture co dong IQC that, goodReceiptPlan PURCHASE theo _norm_inspection wh_service.py:327-351) -> 1 dong IQC giu lai, dong PQC bi loc (phan biet 'loc dung' voi 'khong co du lieu', luu y (3) cua M2).
+3. Dot bien: (a) bo truyen group_by default [line] (tool_selector default_dimensions) -> oee_* SAI lai; (b) bo loc _scope wh_service.py:547 -> iqc_vi_ok_* SAI + ca IQC moi SAI; khoi phuc.
+4. Doi chung: test_b93_tester 10 -> 0 SAI (chay TRONG worktree git — giai_nen_goc can git archive 02cfdfa; archive tho se nem CalledProcessError, khong tinh la 0), test_b93_mes_loi_http, test_b93b, _khung_chung nguoi dung khac (grep import).
+
+CAM: KHONG cham Backend/app/** (code san pham), tests/_khung_chung.py chi THEM ham (khong doi ham co san), prompt/tools.yaml/templates.yaml.
+FILE SO HUU: Backend/tests/test_b93_tester.py, Backend/tests/_khung_chung.py (chi them).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
