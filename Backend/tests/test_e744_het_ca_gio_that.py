@@ -46,6 +46,15 @@ Hand-written expectations from the ticket (not copied from product code):
   (k) Named hours 'tu 20 gio toi 7 gio' (not a shift): old behaviour
       exactly (khung_dao).
   (l) Empty calendar: HoiLai het_ca_la as before, on both paths.
+  (m) GS E750 through the REAL reconcile_with_text path (V5): the
+      resolved night-K2 mark (D 20:00 -> D+1 06:00, from the real
+      doi_moc on the fake calendar) reaches args uncut at 23:00 D,
+      02:00 D+1 and 05:59 D+1. reconcile has no calendar argument, so
+      the mark is bridged in by stubbing kieu_thoi_gian.doi_moc, the
+      exact function reconcile imports at call time; reconcile itself
+      and _cut_open_period are the real code.
+  (n) Control for (m): the same mark WITHOUT gio_tu/gio_den is still
+      cut to the working day D at 02:00 D+1.
 
 Run: python3 tests/test_e744_het_ca_gio_that.py (from Backend).
 No network, no DB, 0$.
@@ -381,6 +390,59 @@ try:
           _out.get("to") == "2026-10-31", _out)
 finally:
     gio_vn.bay_gio = _REAL_BAY
+
+
+# --------------------------------------------------------------- E750 via reconcile (m)/(n)
+# GS E750 / V5: the kept-hours law through the REAL reconcile_with_text.
+# V4 called _cut_open_period directly, so dropping gio_tu/gio_den at the
+# reconcile call site (tool_selector.py, the _cut = _cut_open_period call
+# spreading **{k: ... for k in ("gio_tu", "gio_den") ...}) stayed green:
+# no case went through that call. reconcile_with_text takes no calendar,
+# so the resolved mark is bridged in by stubbing kieu_thoi_gian.doi_moc
+# -- the exact function reconcile imports at call time -- with the mark
+# the REAL doi_moc returns for the night K2 on the fake calendar below
+# (segments 20:00 D -> 00:30 D+1 and 00:30 D+1 -> 06:00 D+1, workDate D).
+# Reconcile itself, _cut_open_period and the pinned VN clock are real.
+# No network, no LLM, no MES.
+_NB = [seg("CA01", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
+       seg("CA01", "D001002", "SHIFT 2", D1, "00:30", D1, "06:00", D)]
+_entryNB = lich_ca.doan_tu_api(_NB, D)
+_markNB = KT.doi_moc(ca_frame(2, "truoc"), D1, at(D1, 10), "san_xuat", lich={D: _entryNB})
+check("(m) precondition: real doi_moc on the fake calendar gives D 20:00 -> D+1 06:00",
+      isinstance(_markNB, dict) and (_markNB.get("from"), _markNB.get("to"),
+      _markNB.get("gio_tu"), _markNB.get("gio_den"))
+      == (D.isoformat(), D1.isoformat(), "20:00", "06:00"), _markNB)
+
+_HOLDER = {}
+_REAL_DOI_MOC = KT.doi_moc
+
+
+def _reconcile_nb(now):
+    KT.doi_moc = lambda tg, hn, bg, ls, lich=None: dict(_HOLDER["mark"])
+    gio_vn.bay_gio = lambda now=None, _n=now: _n
+    TS._khung_luot.set(None)
+    TS._thoi_gian_luot.set(ca_frame(2, "truoc"))
+    _plan = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {}}
+    return TS.reconcile_with_text(_plan, "production of shift 2 yesterday", {}).get("args") or {}
+
+
+try:
+    _HOLDER["mark"] = _markNB
+    for _now in (at(D, 23), at(D1, 2), at(D1, 5, 59)):
+        _args = _reconcile_nb(_now)
+        check("(m) reconcile keeps D..D+1 for the 06:00-ended night frame at %s" % _now.strftime("%d %H:%M"),
+              (_args.get("from"), _args.get("to")) == (D.isoformat(), D1.isoformat()), _args)
+    # (n) Control: the same resolved mark WITHOUT hours is still cut to
+    # the working day (at 02:00 D+1 the working day is still D).
+    _HOLDER["mark"] = {k: v for k, v in _markNB.items() if k not in ("gio_tu", "gio_den")}
+    _args = _reconcile_nb(at(D1, 2))
+    check("(n) reconcile cuts the no-hours mark to the working day D at 02:00 D+1",
+          (_args.get("from"), _args.get("to")) == (D.isoformat(), D.isoformat()), _args)
+finally:
+    KT.doi_moc = _REAL_DOI_MOC
+    gio_vn.bay_gio = _REAL_BAY
+    TS._thoi_gian_luot.set(None)
+    TS._khung_luot.set(None)
 
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
