@@ -1,0 +1,21 @@
+KHOAN-E699-M4-CAND-BAI56-DONG-KQ (M4; GS E698, cong (bo, so loi) dot 10, VONG TEST + CHAN DOAN — KHONG sua Backend/app, prompt). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 do rieng tung bo 19/11, .venv): bo trong FILE SO HUU do CA HAI ben nhung ung vien d10m-5 (3a6e76b7, van tay prompt 4011b08d89e0) NHIEU LOI HON prod 5a134879. Bang (bo | cand | prod) va dong SAI CHI co o cand:
+ test_bai56 4 | 3: H1 'ham tu quyet ngon ngu ngoai ktl.ngon_ngu (moi: hieu_cau._normalize_bare_named_day_today, kieu_thoi_gian.doi_moc)' (nghi (b): luat BAI 56); I2 'danh sach chuoi Viet khong het han / dung so (lech: app.py, mes_screens/read_client.py, dinh_tuyen.py, semantic_resolver.py ...)'.
+ test_bai56_v5 18 | 6: 12 ca B2/B3 supply.inout_api / supply.stock_dw 'moi khoa cu -> mot khoa moi duy nhat', 'hang bang nhau sau doi khoa' (nghi 83d6a853 E312-SUPPLY-INOUT).
+VIEC — tung dong SAI chi-cand (khong dong do san prod), phan 3 loai, ghi bang:
+ (a) KY VONG LOI THOI: chi ra DUNG commit dot 10 + quyet dinh da duyet lam doi hanh vi (git log -S / git log -L tren dong app lien quan, trong 5a134879..goc), roi chi canh assert theo dung diff do; dan so commit + GS Exxx trong comment canh assert (GS E676). Fixture gia thieu truong LLM that se dien -> bo sung QUA duong that (to_legacy_obj -> kiem_khung), giu ky vong.
+ (b) KHONG giai thich duoc bang mot commit/quyet dinh da duyet -> KHONG sua test, KHONG sua app: CAN-S2 'CO THE HOI QUY THAT' + commit nghi + file:dong app + repro nho nhat (dau vao + ket qua cand + ket qua prod). Tim (b) TRUOC.
+ (c) ca trung lap da co tuong duong (file::ca) -> ghi CAN-S2, KHONG xoa ca (GS E698).
+Khong noi ky vong khac, khong xoa ca, khong skip. GS E300: moi file 1 COMMIT, message liet ke tung ca (a/b) + commit/quyet dinh.
+GS E633: chi sua dung file trong FILE SO HUU.
+CHONG FILE: M1 (test_b99_serial_tu_sang.py, test_e201_5b_ask_back_period.py, test_e138r3_tham_so.py), M2 (test_b16_prompt.py, test_xacnhan_ngan.py, test_mhm_p1_tester.py), M3 (test_b98_tester.py, test_b102_tester.py, test_b93_tester.py, test_b10s2b2e_tester.py). Ban KHONG sua Backend/app/*, prompt (GS E41), ticket_adapter.py (GS E627), run_all.py, retired.txt, tests/_ticket.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_bai56_v5_tester2 0/1291, test_template_provides_invariant 0/6, test_e312_supply_inout_ticket (ghi so), test_b93b 0/2326. Bo nao doi so -> tung ca + ly do.
+Dot bien: 1 ca (a) da canh -> hoan nguyen dong app cua commit da dan (trong ban sao tam, khong commit) -> ca DO lai; khoi phuc DAT.
+FILE SO HUU: Backend/tests/test_bai56.py, Backend/tests/test_bai56_v5.py (GS E699: CHI 2 file nay; khong sua dong in ket qua file khac).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
