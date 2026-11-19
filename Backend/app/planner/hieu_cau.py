@@ -1473,21 +1473,17 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             # is reported through ly_do so _khong_ro_giu_lai can tell a
             # class-(1)-only rejection from any other rejection.
             if _is_verbatim_copy_field(khoa):
-                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E502):
-                # a foreign verbatim field carrying a phrase is a claim from
-                # another kind (design 3.2 section 4.1); dropping just the
-                # field would silently lose it. An empty slot keeps the old
-                # drop-the-field path.
-                if isinstance(gia, str) and gia.strip():
-                    if ly_do is not None:
-                        ly_do.append('foreign_verbatim')
-                    DEM_THOI_GIAN['bo'] += 1
-                    return None
-                logger.info('[HieuCau] thoi_gian: bo truong la loai 1 %r (kieu %s)', khoa, kieu)
-                DEM_THOI_GIAN['foreign_dropped'] += 1
+                # KHOAN-E721 (GS E721, supersedes KHOAN-E631-B at this
+                # point): a foreign verbatim field is only a signal here.
+                # The drop / keep / ask-back decision lives in one place,
+                # _e721_decide_frame (reached through _check_time_frame):
+                # the field is dropped and the frame kept when the
+                # remaining fields still carry the same period detail,
+                # because no kind reads such a span as a period value.
                 if ly_do is not None:
                     ly_do.append('foreign_verbatim')
-                continue
+                DEM_THOI_GIAN['bo'] += 1
+                return None
             if ly_do is not None:
                 ly_do.append('foreign_time_value' if _is_time_value_field(khoa, known) else 'foreign_other')
             DEM_THOI_GIAN['bo'] += 1
@@ -1517,13 +1513,11 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             if isinstance(dac_ngay, dict):
                 gia = {sk: sv for sk, sv in gia.items()
                        if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
-                # GS E502 class (1) inside the plain day dict: drop verbatim
-                # copies the kind does not list, keep the listed fields.
-                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1): a
-                # non-empty verbatim field inside the day dict is a claim
-                # from another kind, so it rejects the whole frame.
+                # KHOAN-E721 (GS E721, supersedes KHOAN-E631-B at this
+                # point): a foreign verbatim field inside the plain day
+                # dict is the same signal as the top-level one above;
+                # _e721_decide_frame decides drop / keep / ask-back.
                 if any(sk not in dac_ngay and _is_verbatim_copy_field(sk)
-                       and isinstance(sv, str) and sv.strip()
                        for sk, sv in gia.items()):
                     if ly_do is not None:
                         ly_do.append('foreign_verbatim')
@@ -1720,11 +1714,22 @@ def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum
     reports (GS E502), plus a final 'rejected' marker on any rejection here."""
     if not isinstance(frame, dict):
         return None
-    cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
+    folded = _fold_frame_enums(frame)
+    cleaned = _kiem_thoi_gian(folded, cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
                               trang_thai=trang_thai, ly_do=ly_do)
     if cleaned is None or _has_stray_digits(cleaned):
         if ly_do is not None:
             ly_do.append('rejected')
+        # KHOAN-E721: the single drop / keep / ask-back decision for a
+        # rejected frame. No inherited period is known on this tier, so
+        # co_ky_ke_thua is False here; _kiem_khung re-decides with the
+        # real value through _khong_ro_giu_lai when this returns None.
+        _verdict, _frame = _e721_decide_frame(
+            folded, ly_do, cum, False, cau_chuan, cau_bo_dau,
+            dm.get('thoi_gian_kieu') if isinstance(dm, dict) else None,
+            dm, trang_thai=trang_thai)
+        if _verdict in ('giu', 'khong_ro'):
+            return _frame
         return None
     return cleaned
 
@@ -2377,144 +2382,198 @@ def _is_hour_range(frame: Any) -> bool:
     return frame.get("bat_dau") == "gio" and frame.get("ket_thuc") == "gio"
 
 
-def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
-                      ly_do: Any = None, cum: Any = None,
-                      co_ky_ke_thua: bool = False) -> Optional[Dict[str, Any]]:
-    """Ask-back verdict kept for a rejected time frame (SUA 3 C).
+def _e721_truong_cho(kieu: Any, bang: Any) -> Set[str]:
+    """Allowed fields of one time kind: listed fields + sub-frames + allowed verbatim fields (the same set _kiem_thoi_gian uses)."""
+    if not isinstance(bang, dict) or not isinstance(kieu, str):
+        return set()
+    dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
+    dac_liet = {k for k in dac if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples')}
+    nv_cho = dac.get('nguyen_van_cho_phep')
+    nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
+    return set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
 
-    A stated period whose phrase the sentence actually contains, but
-    whose frame the engine could not validate (an hour span that anchors
-    nowhere, e.g. en3 '2 in the afternoon' joined by 'and', which is not
-    a range connector), must ask back instead of vanishing: dropping it
-    lets reconcile_with_text read 'today' from the text and answer the
-    whole day. Only a known kind (never khong_co, which means no period)
-    that states an hour range (_is_hour_range) with an anchored phrase is
-    kept, as {"kieu": "khong_ro"} carrying that phrase — and only when
-    the rejection is the range's own failure: no invented non-time field
-    ('foreign_other'), no invented absolute dates (from/to), and both
-    spans made of the question's own words (_span_is_own_words). Any other
-    rejected frame (a calendar period, a named date, a current-state
-    frame, a one-ended hour span, a fabricated phrase, an unknown kind)
-    still drops, so the deterministic text period can answer for it
-    (design section 4: drop the time).
 
-    KHOAN-E312-KHONG-RO-CUM-KY (GS E610) adds one narrow exception to
-    that drop: a rejected calendar / named-date frame (ky_lich /
-    ngay_ten) carrying invented absolute dates (from/to) whose period
-    phrase the sentence itself contains asks back as {"kieu":
-    "khong_ro"} carrying that already-checked phrase (cum, re-anchored
-    with _la_chuoi_con) — but only when dropping it could let the
-    selector inherit a previous period (co_ky_ke_thua: a continuation
-    turn, or a previous checked frame carrying a period). On a fresh turn
-    there is nothing to inherit, so the old drop stands. Round 2 of
-    the same ticket adds the real rejected "now" frame to that
-    exception: kind trong_ngay with a missing or empty start (bat_dau
-    absent or "") ending now (ket_thuc "bay_gio") and no invented
-    absolute dates asks back the same way, under the same inheritance
-    condition. Round 3 relaxes the start check to missing-or-empty:
-    the adapter drops empty ticket fields, so the real frame carries
-    no bat_dau key at all. The bare "hien tai" frame (K6-C1) still
-    drops — not because of the bat_dau key, but because its test calls
-    kiem_khung with no follow_up and no khung_truoc, so there is no
-    previous period to inherit (co_ky_ke_thua is False)."""
-    if not isinstance(frame, dict) or not isinstance(bang, dict):
-        return None
-    # GS E502: the ask-back is dropped only when the rejection reason is
-    # foreign-field class (1) alone (a verbatim copy that was dropped; the
-    # rest of the frame / the text period can still answer). Any other
-    # reason (class (2), an unanchored allowed field as in SUA 3, ...) keeps
-    # the ask-back below.
-    _ly = [x for x in (ly_do or []) if x != 'rejected']
-    if _ly and all(x == 'foreign_verbatim' for x in _ly):
-        return None
-    # KHOAN-E631-A (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E541 Q1):
-    # a rejection for an invented non-time field (e.g. the LLM's 'so')
-    # is not the hour range's own failure: drop.
-    if 'foreign_other' in _ly:
-        return None
-    kieu = frame.get("kieu")
-    if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
-        return None
-    # KHOAN-E312-KHONG-RO-CUM-KY (GS E610): a rejected calendar /
-    # named-date frame carrying invented absolute dates (from/to) asks
-    # back with its already-checked period phrase — but only when a
-    # previous period could be inherited (see the docstring). The
-    # phrase is re-anchored with _la_chuoi_con, so a fabricated cum
-    # still drops; nothing is read from the sentence beyond that check.
-    if (kieu in ("ky_lich", "ngay_ten")
-            and {"from", "to", "tu_ngay", "den_ngay"} & set(frame)
-            and co_ky_ke_thua):
-        if isinstance(cum, str) and cum.strip():
-            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
-            if doan is not None:
-                return {"kieu": "khong_ro", "nguyen_van": doan}
-        return None
-    # KHOAN-E312-KHONG-RO-CUM-KY-V3 (GS E610): the same ask-back for
-    # the real rejected "now" frame: kind trong_ngay with a missing or
-    # empty start (bat_dau absent or "") ending now (ket_thuc
-    # "bay_gio"), no invented absolute dates, whose already-checked
-    # period phrase the sentence itself contains — again only when a
-    # previous period could be inherited. V2 required the key to be
-    # present, but the adapter drops empty ticket fields, so the real
-    # frame carries no bat_dau key at all. The bare "hien tai" frame
-    # (K6-C1) still drops because it has nothing to inherit
-    # (co_ky_ke_thua is False), not because of the bat_dau key. A
-    # one-ended hour span (bat_dau "gio") and a frame ending at an
-    # hour (ket_thuc "gio") are not this shape.
-    if (kieu == "trong_ngay"
-            and not frame.get("bat_dau")
-            and frame.get("ket_thuc") == "bay_gio"
-            and not ({"from", "to", "tu_ngay", "den_ngay"} & set(frame))
-            and co_ky_ke_thua):
-        if isinstance(cum, str) and cum.strip():
-            doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
-            if doan is not None:
-                return {"kieu": "khong_ro", "nguyen_van": doan}
-        return None
-    # KHOAN-K6-C1 (GS E541 Q1): only a stated hour range keeps its
-    # ask-back; any other rejected frame drops per design section 4.
-    if not _is_hour_range(frame):
-        return None
-    # KHOAN-K6-C1: invented absolute dates are rejected before any reason
-    # is recorded, so the frame itself must carry the drop: a frame with
-    # from/to (or tu_ngay/den_ngay) drops instead of asking back.
-    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame):
-        return None
-    # KHOAN-K6-C1: both hour spans must be the question's own words.
-    # A span joined by 'and' ('2 in the afternoon') keeps: all its words
-    # are real even though the range as one substring never occurs. A
-    # span carrying a word that appears nowhere ('zq 14h') is fabricated
-    # and drops.
-    if not _span_is_own_words(frame.get("gio_bat_dau_nguyen_van"), cau_chuan, cau_bo_dau):
-        return None
-    if not _span_is_own_words(frame.get("gio_ket_thuc_nguyen_van"), cau_chuan, cau_bo_dau):
-        return None
-    nv = frame.get("nguyen_van")
+def _e721_strip_verbatim(frame: Any, bang: Any) -> Tuple[Any, bool]:
+    """Copy of frame without foreign *_nguyen_van fields (top level, the plain day dict, and kind sub-frames). Returns (stripped, dropped_any)."""
+    if not isinstance(frame, dict):
+        return frame, False
+    kieu = frame.get('kieu')
+    cho = _e721_truong_cho(kieu, bang)
+    out: Dict[str, Any] = {}
+    dropped = False
+    for khoa, gia in frame.items():
+        if khoa != 'kieu' and khoa not in cho and _is_verbatim_copy_field(khoa):
+            dropped = True
+            continue
+        if khoa == 'ngay' and isinstance(gia, dict) and 'kieu' not in gia:
+            dac = bang.get(kieu) if isinstance(bang, dict) and isinstance(bang.get(kieu), dict) else {}
+            dac_ngay = dac.get('ngay') if isinstance(dac, dict) else None
+            if isinstance(dac_ngay, dict):
+                sub = {sk: sv for sk, sv in gia.items()
+                       if sk in dac_ngay or not _is_verbatim_copy_field(sk)}
+                if len(sub) != len(gia):
+                    dropped = True
+                out[khoa] = sub
+                continue
+        if isinstance(gia, dict) and 'kieu' in gia:
+            sub2, d2 = _e721_strip_verbatim(gia, bang)
+            dropped = dropped or d2
+            out[khoa] = sub2
+            continue
+        out[khoa] = gia
+    return out, dropped
+
+
+def _e721_anchored_phrase(frame: Any, cum: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """The period phrase the sentence itself contains: the checked cum phrase first, else the frame's own nguyen_van. None when neither anchors."""
+    if isinstance(cum, str) and cum.strip():
+        doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+        if doan is not None:
+            return doan
+    nv = frame.get('nguyen_van') if isinstance(frame, dict) else None
     if isinstance(nv, str) and nv.strip():
         doan = _la_chuoi_con(nv, cau_chuan, cau_bo_dau)
         if doan is None:
             doan = _joined_phrase_span(nv, cau_chuan, cau_bo_dau)
         if doan is not None:
-            return {"kieu": "khong_ro", "nguyen_van": doan}
-    if kieu == "khong_ro":
-        return {"kieu": "khong_ro"}
+            return doan
     return None
 
 
-# KHOAN-K6-C3 (GS E551(1)): a named-day frame with no date part that only
-# points at today is a calendar day, not a named date. The named-day kind
-# has no vi_tri field in the ontology, so the check below would reject
-# the frame (foreign_time_value) and the empty named-day rule would reject
-# it again; the period would ask back before doi_moc ever sees it. Rewrite
-# such a bare frame to the calendar-day frame the check already accepts
-# (ky_lich don_vi ngay vi_tri nay, the 'hom nay' registration), keeping
-# the verbatim phrase. Only the frame's own fields decide: a date part,
-# another position, or any other non-empty field keeps the old flow.
-# KHOAN-E679 (GS E679/E677): the ticket path delivers the same bare
-# frame with no vi_tri at all — the adapter only emits fields the kind
-# owns, and ngay_ten owns no vi_tri — so the verbatim itself is the
-# only today pointer left: a missing/empty vi_tri normalizes only when
-# the frame's own nguyen_van, accents stripped, is exactly 'hom nay'.
+def _e721_has_ngay_ten_subframe(frame: Any) -> bool:
+    """True when any sub-frame (not the frame itself) is a named date."""
+    if not isinstance(frame, dict):
+        return False
+    for gia in frame.values():
+        if isinstance(gia, dict):
+            if gia.get('kieu') == 'ngay_ten':
+                return True
+            if _e721_has_ngay_ten_subframe(gia):
+                return True
+    return False
+
+
+
+def _e721_decide_frame(frame: Any, ly_do: Any = None, cum: Any = None,
+                       co_ky_ke_thua: bool = False, cau_chuan: str = '', cau_bo_dau: str = '',
+                       bang: Any = None, dm: Any = None, trang_thai: bool = False) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """KHOAN-E721 (GS E721): the ONE drop / keep / ask-back decision for a rejected time frame. It supersedes SUA-V3 (drop-field keep-frame) and KHOAN-E631-B (reject the whole frame) at this point. No sentence is read here except through the shared span checks (_la_chuoi_con / _span_is_own_words); the decision reads the frame's own fields and the rejection reasons only.
+
+    Law (GS E721, as stated in the ticket): never silently widen a period beyond what the asker said.
+    - 'giu': a foreign verbatim field (*_nguyen_van from another kind) is dropped and the remaining frame kept, but only when the remaining fields still validate at the same detail (no kind reads such a span as a period value, so dropping it cannot widen the period).
+    - 'khong_ro': the frame cannot be kept at its stated detail and dropping the bad field would widen it (a lost day -> the whole month, a lost hour -> the whole day), or a named date cannot be resolved at all: ask back, carrying the anchored period phrase when one exists.
+    - 'bo': the frame drops and the deterministic text period may answer (an invented non-time field, a fabricated phrase with nothing anchored, any other rejected frame).
+    """
+    if not isinstance(frame, dict) or not isinstance(bang, dict):
+        return ('bo', None)
+    kieu = frame.get('kieu')
+    if not isinstance(kieu, str) or kieu not in bang or kieu == 'khong_co':
+        return ('bo', None)
+    _ly = [x for x in (ly_do or []) if x != 'rejected']
+    # (1) KHOAN-E631-A (GS E541 Q1): a rejection for an invented non-time field is not the frame's own failure: drop.
+    if 'foreign_other' in _ly:
+        return ('bo', None)
+    # (2) Drop foreign verbatim fields and keep the frame when the rest still validates at the same detail.
+    if _ly and all(x == 'foreign_verbatim' for x in _ly):
+        _stripped, _dropped = _e721_strip_verbatim(frame, bang)
+        if _dropped:
+            _dm = dm if isinstance(dm, dict) and dm.get('thoi_gian_kieu') else {'thoi_gian_kieu': bang}
+            _retry = _kiem_thoi_gian(_stripped, cau_chuan, cau_bo_dau, _dm, cum, echo_ok=True,
+                                      trang_thai=trang_thai, ly_do=None)
+            if _retry is not None and not _has_stray_digits(_retry):
+                return ('giu', _retry)
+
+    # (2b) Tier-1 design 3.2 rule 5, untouched by E721: invented absolute dates
+    # (from / to / tu_ngay / den_ngay from the LLM) drop the frame. _kiem
+    # rejects such a frame before any field check, so without this rule a
+    # named-date frame would fall through to (3) and ask back for a date its
+    # own fields already resolve. The E610 ask-back in (5) still applies
+    # when a previous period could be inherited, so this only fires without one.
+    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame) and not co_ky_ke_thua:
+        return ('bo', None)
+
+    # (3) A named date that cannot be resolved asks back in every case, with or without an inherited period.
+    if kieu == 'ngay_ten':
+        _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
+        if _doan is not None:
+            return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+        return ('khong_ro', {'kieu': 'khong_ro'})
+    # (4) A named-date sub-frame carried as a time-value field: dropping it would widen to the enclosing period.
+    if _e721_has_ngay_ten_subframe(frame) and 'foreign_time_value' in _ly:
+        _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
+        if _doan is not None:
+            return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+        return ('khong_ro', {'kieu': 'khong_ro'})
+    # (5) KHOAN-E312-KHONG-RO-CUM-KY (GS E610): a rejected calendar / named-date frame carrying invented absolute dates asks back with its already-checked period phrase, but only when a previous period could be inherited.
+    if (kieu in ('ky_lich', 'ngay_ten')
+            and {'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame)
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            _doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if _doan is not None:
+                return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+        return ('bo', None)
+    # (5b) KHOAN-E312-KHONG-RO-CUM-KY-V3 (GS E610): the same ask-back for the real rejected 'now' frame.
+    if (kieu == 'trong_ngay'
+            and not frame.get('bat_dau')
+            and frame.get('ket_thuc') == 'bay_gio'
+            and not ({'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame))
+            and co_ky_ke_thua):
+        if isinstance(cum, str) and cum.strip():
+            _doan = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+            if _doan is not None:
+                return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+        return ('bo', None)
+
+    # (6) E721: a lost hour would widen to the whole day, so an intraday frame with a bad hour span asks back when its period phrase anchors; a fabricated phrase with nothing anchored still drops.
+    if kieu == 'trong_ngay' and (frame.get('bat_dau') == 'gio' or frame.get('ket_thuc') == 'gio'):
+        _bad_hour = any(isinstance(frame.get(_k), str) and frame.get(_k).strip()
+                        and not _span_is_own_words(frame.get(_k), cau_chuan, cau_bo_dau)
+                        for _k in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'))
+        if _bad_hour:
+            _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
+            if _doan is not None:
+                return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+            return ('bo', None)
+    # (7) KHOAN-K6-C1 (GS E541 Q1): only a stated hour range keeps its ask-back; any other rejected frame drops.
+    if not _is_hour_range(frame):
+        return ('bo', None)
+    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(frame):
+        return ('bo', None)
+    if not _span_is_own_words(frame.get('gio_bat_dau_nguyen_van'), cau_chuan, cau_bo_dau):
+        return ('bo', None)
+    if not _span_is_own_words(frame.get('gio_ket_thuc_nguyen_van'), cau_chuan, cau_bo_dau):
+        return ('bo', None)
+    nv = frame.get('nguyen_van')
+    if isinstance(nv, str) and nv.strip():
+        _doan = _la_chuoi_con(nv, cau_chuan, cau_bo_dau)
+        if _doan is None:
+            _doan = _joined_phrase_span(nv, cau_chuan, cau_bo_dau)
+        if _doan is not None:
+            return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+    if kieu == 'khong_ro':
+        return ('khong_ro', {'kieu': 'khong_ro'})
+    return ('bo', None)
+
+
+
+def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
+                      ly_do: Any = None, cum: Any = None,
+                      co_ky_ke_thua: bool = False) -> Optional[Dict[str, Any]]:
+    '''Ask-back verdict kept for a rejected time frame.
+
+    KHOAN-E721: this is only a thin wrapper now; the whole drop / keep /
+    ask-back decision lives in _e721_decide_frame (one place). A
+    'khong_ro' verdict passes through, every other verdict drops the frame.
+    '''
+    _verdict, _frame = _e721_decide_frame(
+        frame, ly_do, cum, co_ky_ke_thua, cau_chuan, cau_bo_dau, bang,
+        {'thoi_gian_kieu': bang} if isinstance(bang, dict) else {}, trang_thai=False)
+    if _verdict == 'khong_ro':
+        return _frame
+    return None
+
+
 def _normalize_bare_named_day_today(tg: Any) -> Any:
     if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
         return tg
