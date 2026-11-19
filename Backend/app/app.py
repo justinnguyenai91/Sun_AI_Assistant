@@ -4645,6 +4645,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # message_feedback (vote bat buoc up/down, de ghi oan)
             logger.info("[GopY] %s", str(user_input)[:200])
 
+        if _loai_cau_dt == "do_moi_du_lieu":
+            # E681 (GS E682(3)): the ticket, not the raw text, says the turn asks how
+            # up-to-date the data is. Answer from the warehouse via data_freshness,
+            # with the factories the ticket names, never via LLM chat.
+            from app.services import data_freshness as _fresh_e681
+            _facs_e681 = [c for c in ((_khung_dt or {}).get("nha_may") or []) if isinstance(c, str)]
+            _msg_e681 = await _fresh_e681.answer(_facs_e681, locale, gio_vn.bay_gio())
+            await _persist_exchange(_msg_e681)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "data_freshness", "source": "data"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _msg_e681,
+                "session_id": session_id,
+            })
+
         if _tuyen == "chat":
             # KHOAN-410A: how-to turn with no knowledge source -> fixed sentence, no LLM chat call
             gap_body = knowledge_gap.gap_response(tool_plan, _khung_dt, locale, user_input, session_id)
