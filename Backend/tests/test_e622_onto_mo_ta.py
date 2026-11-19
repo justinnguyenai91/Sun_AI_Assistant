@@ -64,28 +64,28 @@ DETAIL = ("True only when the user asks to list the individual rows behind "
 SCHEMA = build_ticket_schema()
 PROPS = SCHEMA.get("properties") or {}
 
-check("XFAIL-P E751-PROMPT-DOT11B mo_ta dims_mode is the de-bai sentence",
-      MO_TA.get("dims_mode") == DIMS_MODE, xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B schema dims_mode carries that description",
-      (PROPS.get("dims_mode") or {}).get("description") == DIMS_MODE, xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B mo_ta detail is the de-bai sentence",
-      MO_TA.get("detail") == DETAIL, xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B schema detail carries that description",
-      (PROPS.get("detail") or {}).get("description") == DETAIL, xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B no new schema field was added", len(PROPS) == 19
-      and "dims_mode" in PROPS and "detail" in PROPS, xf=True)
+check("mo_ta dims_mode is the de-bai sentence",
+      MO_TA.get("dims_mode") == DIMS_MODE)
+check("schema dims_mode carries that description",
+      (PROPS.get("dims_mode") or {}).get("description") == DIMS_MODE)
+check("mo_ta detail is the de-bai sentence",
+      MO_TA.get("detail") == DETAIL)
+check("schema detail carries that description",
+      (PROPS.get("detail") or {}).get("description") == DETAIL)
+check("no new schema field was added", len(PROPS) == 19
+      and "dims_mode" in PROPS and "detail" in PROPS)
 
 METRIC = (ONTOLOGY_DOC.get("metrics") or {}).get("loss_count") or {}
-check("XFAIL-P E751-PROMPT-DOT11B metric loss_count exists", bool(METRIC), xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B loss_count canonical/unit/rollup/entity/missing_as_zero follow loss_time",
+check("metric loss_count exists", bool(METRIC))
+check("loss_count canonical/unit/rollup/entity/missing_as_zero follow loss_time",
       METRIC.get("canonical") == "loss_count" and METRIC.get("unit") == "count"
       and METRIC.get("rollup") == "count" and METRIC.get("entity") == "loss_time"
-      and METRIC.get("missing_as_zero") is True, xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B loss_count has vi/en synonyms",
+      and METRIC.get("missing_as_zero") is True)
+check("loss_count has vi/en synonyms",
       isinstance(METRIC.get("synonyms"), list) and len(METRIC.get("synonyms") or []) >= 2
-      and all(isinstance(s, str) and s.strip() for s in METRIC.get("synonyms") or []), xf=True)
-check("XFAIL-P E751-PROMPT-DOT11B chi_so enum carries loss_count",
-      "loss_count" in ((PROPS.get("chi_so") or {}).get("items") or {}).get("enum") or [], xf=True)
+      and all(isinstance(s, str) and s.strip() for s in METRIC.get("synonyms") or []))
+check("chi_so enum carries loss_count",
+      "loss_count" in ((PROPS.get("chi_so") or {}).get("items") or {}).get("enum") or [])
 
 # Mutation: dropping the dims_mode mo_ta entry must lose the description,
 # so this test would go red without the ontology change.
