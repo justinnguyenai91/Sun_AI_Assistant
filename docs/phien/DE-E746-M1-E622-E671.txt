@@ -1,0 +1,25 @@
+KHOAN-E746-M1-E622-E671 (M1, ap tay noi dung rot, GS E746(1); GS E748 DUYET)
+
+BOI CANH (GS E746): goc nay = nhanh tich-dot11 (d10m-7 + 56 commit da AP bi rot noi dung, cherry-pick theo ngay + merge noi dung 4 lan, kiem bang Tools/kiem_rot.sh). Cac commit duoi day da DAT/AP truoc day nhung KHONG ap thang len goc nay (dong code da doi sau do). Ban goc tung commit: docs/phien/patch_E746/<hash>.patch (git am se xung dot — doc patch, ap tay theo Y NGHIA).
+LUAT AP TAY: giu nguyen hanh vi da duyet cua commit goc TREN code hien tai; dong da bi commit sau sua (V2, E7xx) thi giu ban sau, chi them phan con thieu; KHONG them hanh vi moi, KHONG xoa test/ca. Moi commit: ghi XONG bang (hunk | ap / da co tuong duong file:dong / bo vi bi thay boi <commit> + dan chung).
+KIEM: moi test cua commit goc (file test trong patch) chay DAT tren ket qua; doi chung truoc|sau cho moi bo co file bi sua (git grep -l ten ham). Dot bien: bo 1 hunk chinh -> test cua commit do DO; khoi phuc.
+
+XONG BAT BUOC (GS E748): bang (commit goc | hunk | ap / da co tuong duong file:dong / bo vi <commit>) cho MOI hunk cua moi commit tren; S2 chay Tools/kiem_rot.sh sau AP, cac commit cua de phai 0 DROPPED.
+
+COMMIT (theo ngay):
+1. 2b9d7f65 KHOAN-E622-ONTO-MO-TA-DOT12-V1 (18/11): mo_ta dims_mode/detail + metric loss_count — config/ontology.yaml (CHI phan mo_ta/metric trong patch; ontology la cau hinh: KHONG them khoa ngoai patch).
+2. 287c207d KHOAN-E622 V2 (18/11): remove scan_count follow-up dims merge (part A), keep serial pending wiring (part B) — app.py, tests/run_all.py (+ test trong patch).
+3. ca34d774 KHOAN-E674 (19/11): test_phep_tinh_noi (a) D3/D4/D4b/D5/D6 khung qua to_legacy_obj->kiem_khung — CHI test.
+4. 44916423 KHOAN-E671-M1-CALLER-KHONG-CO-CA-V2 (19/11, ban cua ban): no-shift ask-back renders the question on both paths — dem_serial_service.py (giai_khung :594), production_intraday.py (_run_impl :314), ai/khung_tra_loi.py (_CAU scope/chua_vao_ca :2734), planner/kieu_thoi_gian.py (CHI giai_khung :1609 + HoiLai :75), test_e659, test_e671. E671 V1 (29f129f3) DA co tren goc.
+Neu ontology.yaml doi lam doi van tay prompt (prompt_env / E41): DUNG o muc 1, ghi CAN-S2 (S2 tinh van tay, GS duyet).
+
+CAM: KHONG prompt/tools.yaml; kieu_thoi_gian.py NGOAI giai_khung/HoiLai; station/danh_muc/scan_count (M2); hieu_cau (M4).
+FILE SO HUU: Backend/app/config/ontology.yaml (muc 1), Backend/app/app.py, Backend/tests/run_all.py, Backend/app/adapters/dem_serial_service.py (CHI giai_khung), production_intraday.py (CHI _run_impl), Backend/app/ai/khung_tra_loi.py (CHI muc 4), Backend/app/planner/kieu_thoi_gian.py (CHI giai_khung + HoiLai), test_phep_tinh_noi.py, test_e659_khung_gio_mo_khoanh.py, test_e671_no_shift_caller.py, test cua 287c207d.
+CHONG FILE: M2 (danh_muc/scan_count/station_scope/tool_selector + test kg_station/khoan_nhom1), M3 (kieu_thoi_gian _doi_trong_ngay/_ket_qua + test_e744); GS E748: cung file kieu_thoi_gian voi M3 E744 V3 nhung KHAC HAM -> cho phep, S2 ghep 3 chieu sau AP, M4 (hieu_cau, test_bai56_v5, test_b93_tester, _khung_chung, test_b65_5).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
