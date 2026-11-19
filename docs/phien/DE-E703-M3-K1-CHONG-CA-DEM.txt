@@ -1,0 +1,19 @@
+KHOAN-E703-M3-K1-CHONG-CA-DEM (M3, hang A dot 11, GS E703 + E699 P; CAN GS SOAT DE). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: docs/de-xuat-xu-ly-sau.md:280 (GS E699). Sau E693 luat C (ca cuoi hom truoc dung tai gio ket thuc cua chinh no trong lich), ngay khong lich -> K1 bat dau tai gio Factory Configuration (06:00) => cau 09:00 dem [06:00,09:00) trong khi ca dem hom qua theo lich 20:00-08:00 da dem den 08:00: doan 06:00-08:00 dem 2 lan.
+LUAT (GS E703): ngay khong lich, khung K1 bat dau tai max(gio Factory Configuration, gio ket thuc ca cuoi hom truoc theo lich cung pham vi line -> nha may). Hom truoc khong lich / khong ca nao vuot qua gio Factory Configuration -> giu gio Factory Configuration. Lich hom truoc thieu gio ket thuc -> giu gio Factory Configuration (E694). loi_lich (doc lich hong) giu nguyen.
+GOC = d10m-6 + E693 (shift_frame luat C + test_e693_ca_ngay_khong_lich da co trong goc).
+VIEC:
+ 1. Truoc khi sua: liet ke MOI cho dung khung K1 (shift_frame._k1_result va noi goi; dem_serial_service._k1_frame va noi goi trong current_shift_start/moc; production_intraday default_window). Luat phai ve MOT ham trong shift_frame; cac cho khac goi ham do, khong lap phep tinh.
+ 2. Sua shift_frame (K1 start = max(...) theo luat) + noi dem_serial_service/production_intraday vao ham do neu chung tu tinh K1. Nhan nguon/cau 'khong co lich' giu nguyen; chi gio bat dau doi.
+ 3. Test moi tests/test_e703_k1_chong_ca_dem.py (TU VIET, du lieu gia), toi thieu: (a) hom nay khong lich + hom qua ca dem 20:00-08:00 -> cau 09:00: K1 tu 08:00; (b) hom qua khong ca dem (ca ngay 08:00-17:00) -> K1 tu 06:00; (c) hom qua khong lich -> 06:00; (d) moc 07:30 van thuoc ca dem hom qua (E694 khong doi); (e) line co lich rieng khong doi; (f) dem_serial current_shift_start va production_intraday cho cung gio bat dau voi shift_frame o ca (a); (g) dot bien: bo max -> (a) do; (h) ca dem hom qua ket thuc 05:00 (som hon 06:00) -> 06:00.
+ 3b. GS E704: neu gom K1 ve 1 ham lam doi so cua bo doi chung nao (dem_serial/production_intraday) -> DUNG, CAN-S2 kem dong SAI, KHONG sua ky vong.
+ 4. Bo doi chung (giu = goc): test_e693_ca_ngay_khong_lich, test_e201_shift_frame*, test_dem_serial*, test_production_intraday*, test_45_v5, b99, e201_5b. Do san y het goc thi ghi so.
+FILE SO HUU: Backend/app/planner/shift_frame.py, Backend/app/adapters/dem_serial_service.py (CHI ham K1 + noi goi), Backend/app/adapters/production_intraday.py (CHI dong K1/default_window), Backend/tests/test_e703_k1_chong_ca_dem.py.
+CHONG FILE: M1 (redis_cache/app.py khoi E4), M2 (test_e201_5b), M4. Khong sua prompt (GS E41), kieu_thoi_gian.py, run_all.py, test cu (doi ky vong -> CAN-S2 kem quyet dinh, E676).
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+XONG.txt <= 1200: danh sach cho dung K1 (file:dong), so loi truoc/sau tung bo, dot bien, CAN-S2.
