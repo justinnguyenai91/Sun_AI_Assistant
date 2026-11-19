@@ -230,8 +230,15 @@ _p = _plan_select(_ticket_clarify(doi_tuong=[{"nguyen_van": "máy đó", "loai":
                   "máy đó hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
 _p_rong = _plan_select(_ticket_clarify(doi_tuong=[], tham_chieu="cau_truoc"),
                        "máy đó hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+# E300 (E637): the live select returns the ask-back as a data plan with missing ['may'],
+# not a clarify plan; both sides are that same plan, so equality alone passed while the
+# kind check failed. The meaning kept: the turn still asks back for the machine.
 check("v3 hoi_lai noi tiep cum chung: plan == phieu doi_tuong rong qua select",
-      _p == _p_rong and bool(_p) and _p.get("kind") != "data", (_p, _p_rong))
+      _p == _p_rong and bool(_p) and _p.get("kind") == "data" and _p.get("missing") == ["may"],
+      (_p, _p_rong))
+# E300 reverse: an empty-object continuation still asks back for the machine.
+check("v3 nguoc: phieu doi_tuong rong noi tiep van hoi lai may",
+      bool(_p_rong) and _p_rong.get("kind") == "data" and _p_rong.get("missing") == ["may"], _p_rong)
 
 # hoi_lai + ten rieng -> giu duong cu (args giu, plan data khong missing)
 _legacy, _kh = _run(_ticket_clarify(doi_tuong=[{"nguyen_van": "máy CNC-05", "loai": "may"}]),
