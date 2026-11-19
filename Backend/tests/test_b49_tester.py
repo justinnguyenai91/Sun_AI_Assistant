@@ -14,6 +14,7 @@ B. Bat bien: moi so trong cau = so trong du lieu / phep tinh tat dinh cua nhan_d
    (luoi ngau nhien co dinh hat giong + cac ca tren).
 A. /analyze that (khung test_dinh_tuyen_chung, LLM gia o groq_keys): LLM 429; KIEM_SO_CHAN=1 + so la (cau mau = CUNG
    cac dong voi duong 429); ky mo ca hai duong; hoi ve bang cu khi LLM rong (duong du phong thu ba).
+   E633: phieu that co khung thoi_gian (phieu_hq/phieu_hn); phieu cu khong khung van hoi lai ky (ca nguoc).
 D. Dot bien (ban sao Backend trong tempfile.mkdtemp): moi dot bien phai sinh it nhat mot ca SAI MOI so voi ban goc.
 
 0 Groq / 0 MES / 0 DB. Chay tu Backend: python tests/test_b49_tester.py. B49T_CON=1 -> bo D (dung cho dot bien).
@@ -518,7 +519,22 @@ CAU = {"vi": "OEE %s TMS theo line", "en": "OEE %s TMS by line", "ko": "%s TMS �
 NGAY_TXT = {"vi": ("hôm qua", "hôm nay"), "en": ("yesterday", "today"), "ko": ("어제", "오늘")}
 DAU_DP = {"vi": "Đã lấy 4 dòng dữ liệu", "en": "Fetched 4 rows", "ko": "데이터 4행을 가져왔습니다"}
 DAU_MAU = chan_so._DAU_MAU
-PLAN = {"kind": "data", "tool": "oee", "entity": "oee", "args": {"factory": "TMS", "from": HQ, "to": HQ}}
+# E633 (E300/E312): the fake LLM returns a real ticket whose thoi_gian names the
+# period in the question's own language (like test_b98_synthesis.phieu_hq).
+# A scripted old plan carries no frame, so _validate drops its args.from/to
+# and the app asks the period back; the period must come from the ticket.
+TG_HQ = {"vi": "hôm qua", "en": "yesterday", "ko": "\uc5b4\uc81c"}
+TG_HN = {"vi": "hôm nay", "en": "today", "ko": "\uc624\ub298"}
+
+
+def phieu_hq(lg):
+    return {"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": ["oee"],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": TG_HQ[lg], "don_vi": "ngay", "vi_tri": "truoc"}}
+
+
+def phieu_hn(lg):
+    return {"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": ["oee"],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": TG_HN[lg], "don_vi": "ngay", "vi_tri": "nay"}}
 CT_DIR = tempfile.mkdtemp(prefix="sun_b49t_nguong_")
 _goc = (groq_keys.chat_async, synthesis.generate_analysis, synthesis.answer_about_result, appmod.planner,
         gio_vn.bay_gio, N._DUONG_DAN_NGUONG, llm_router.route_llm)
@@ -542,10 +558,9 @@ try:
     DONG_429 = {}
     for lg in LANG:
         P.ngay = HQ
-        PLAN["args"].update({"from": HQ, "to": HQ})
         # --- A1: LLM 429
         LLM.chet, LLM.cau, LLM.viet_lai = True, None, None
-        code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][0], lg, PLAN, SAVED)
+        code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][0], lg, phieu_hq(lg), SAVED)
         b = than(txt, DAU_DP[lg])
         check("A1 %s LLM 429: 200 + cau du phong theo ngon ngu" % lg, code == 200 and bool(b), (code, txt))
         dong = b.splitlines()
@@ -564,7 +579,7 @@ try:
         os.environ["KIEM_SO_CHAN"] = "1"
         try:
             LLM.chet, LLM.cau, LLM.viet_lai = False, "OEE trung bình 81,3%, đạt 913 sản phẩm.", "OEE 81,3%."
-            code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][0], lg, PLAN, SAVED)
+            code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][0], lg, phieu_hq(lg), SAVED)
         finally:
             os.environ.pop("KIEM_SO_CHAN", None)
         b = than(txt, DAU_MAU[lg])
@@ -576,12 +591,11 @@ try:
         check("A2 %s cau mau khong roi ngon ngu" % lg, not roi_ngon_ngu(b, lg), (roi_ngon_ngu(b, lg), b))
         # --- A3: ky mo (hom nay, dong ho 16:41), ca hai duong
         P.ngay = HN
-        PLAN["args"].update({"from": HN, "to": HN})
         gio = {"vi": "tính đến 16:41", "en": "up to 16:41", "ko": "16:41까지"}[lg]
         nd_hn = N.nhan_dinh([dict(r) for r in ROWS_OEE], "oee", ky=(HN, HN), nguon={"factory": "TMS"},
                             nguong_gia_dinh=SAVED["nguong_gia_dinh"])
         LLM.chet, LLM.cau, LLM.viet_lai = True, None, None
-        code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][1], lg, PLAN, SAVED)
+        code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][1], lg, phieu_hn(lg), SAVED)
         b = than(txt, DAU_DP[lg])
         check("A3 %s ky mo / LLM 429: '%s', khong dong dat" % (lg, gio), code == 200 and gio in b
               and not any(x in b for x in NGUON_NHAN[lg]), (code, txt))
@@ -591,12 +605,17 @@ try:
         os.environ["KIEM_SO_CHAN"] = "1"
         try:
             LLM.chet, LLM.cau, LLM.viet_lai = False, "OEE trung bình 81,3%, đạt 913 sản phẩm.", "OEE 81,3%."
-            code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][1], lg, PLAN, SAVED)
+            code, txt = hoi(client, CAU[lg] % NGAY_TXT[lg][1], lg, phieu_hn(lg), SAVED)
         finally:
             os.environ.pop("KIEM_SO_CHAN", None)
         b = than(txt, DAU_MAU[lg])
         check("A3 %s ky mo / cau mau: '%s' con (gio dong ho khong bi loai), khong dong dat" % (lg, gio),
               code == 200 and gio in b and not any(x in b for x in NGUON_NHAN[lg]), (code, txt))
+    # E633 nguoc: phieu cu (args from/to, khong khung) -> _validate bo ky -> van hoi lai ky.
+    _cu = {"kind": "data", "tool": "oee", "entity": "oee", "args": {"factory": "TMS", "from": HQ, "to": HQ}}
+    _code, _txt = hoi(client, CAU["vi"] % NGAY_TXT["vi"][0], "vi", _cu, SAVED)
+    check("A nguoc phieu cu khong khung -> van hoi lai ky", _code == 200
+          and "Bạn muốn xem số liệu của khoảng thời gian nào?" in _txt, (_code, _txt))
     # --- A4: hoi ve BANG CU khi LLM tra rong -> dong nhan dinh phai tu CUNG bo, dung ngon ngu, khong lo loi dan LLM
     BANG_CU = [{"line": "RA07", "oee_pct": 92.18}, {"line": "BA02", "oee_pct": 88.74}, {"line": "CA05", "oee_pct": 91.73}]
     CAU_CU = {"vi": "nhận xét giúp mình bảng vừa rồi", "en": "comment on that table for me please",

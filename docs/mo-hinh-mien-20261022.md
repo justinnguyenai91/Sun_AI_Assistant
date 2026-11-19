@@ -69,7 +69,7 @@ Cạnh không khai thì mặc định là tham chiếu.
 | line | line, dây chuyền | line | 라인 |
 | process | công đoạn | process | 공정 |
 | work_station | trạm | workstation, station | 작업장, 스테이션 |
-| equipment_id | máy, thiết bị | machine, equipment | 설비, 장비 |
+| equipment_id | máy, thiết bị | machine, equipment | 설비, 장비, 기계 |
 | equipment_group / code | nhóm máy / loại máy | equipment group / equipment model | 설비그룹 / 설비모델 |
 | stock / zone / bin | kho / khu / ô (bin) | storage / zone / bin | 창고 / 구역 / 빈 |
 | shift_info | ca | shift | 근무조, 교대 |
@@ -78,6 +78,8 @@ Cạnh không khai thì mặc định là tham chiếu.
 
 **Chủ SP duyệt bảng này 22/10** (plant = xưởng, part = bộ phận). Chủ SP sẽ sửa sau nếu cần.
 Sửa 24/10 (chủ SP chốt, MHM-P2b1): tên en/ko của equipment_code "type / 설비코드" → "equipment model / 설비모델". Tên kỹ thuật loại nút KG là `equipment_class` (không `equipment_model`: đã là cột dim_equipment.equipment_model).
+
+Sửa 17/11 (GS E507, KHOAN-KO-GIGYE-ONTOLOGY-SUA): thêm tên ko "기계" cho equipment_id (yaml đã có từ 73c4e4d2); bảng 2.2 khớp lại 19/11 theo GS E646.
 
 ### 2.3 Chỉ số × cấp × nguồn
 Mỗi chỉ số khai các thông tin sau:

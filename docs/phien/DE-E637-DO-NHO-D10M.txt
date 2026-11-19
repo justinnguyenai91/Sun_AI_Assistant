@@ -1,0 +1,21 @@
+KHOAN-E637-DO-NHO-D10M (M2) — 3 bo do nho tren ung vien d10m (prod 5a134879 DAT ca 3), CHI file test:
+ A. tests/test_dem1_generic_object.py prod 0/60 -> ung vien 1/75: 'v3 hoi_lai noi tiep cum chung: plan == phieu doi_tuong rong qua select' -> plan {tool dem_serial, args {factory TMS}, missing ['may']} (hai ve giong nhau ma van SAI -> xem cach so sanh / ky vong).
+ B. tests/test_e138_r5c_tester.py prod 0/58 -> 1/58: 'V2j D1 van chan khi khong co y_dinh' (dot 10 bo intent parser: y_dinh khong con nguon -> test con dua y_dinh?).
+ C. tests/test_dw_month_b09d2_tester3.py (1) + tests/test_dw_month_b09d2_sua2.py (2): AttributeError module 'test_dw_month_b09d2_tester2' has no attribute '_decide_semantic' (helper test cu goi duong da bo o dot 10).
+Chan deploy. 0$. Khong DO/LLM/MES that.
+GS E633 (bat buoc): ban CHI sua cac file test tren. Can sua code ngoai file test -> DUNG, ghi CAN-S2 file:dong + ca toi thieu TRUOC khi sua; S2 xep tuan tu.
+CHONG FILE: khong — M1 (rerun.py + test_ct1911_01), M3 (kieu_thoi_gian.py + test_buoi_chung_khoang), M4 (test_hoa_e470fff_tester). Ban KHONG sua Backend/app/** (GS E633), ticket_adapter.py (GS E627), yaml, test_dw_month_b09d2_tester2.py chi doc (neu phai sua -> CAN-S2).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M2-TICHHOP = d10m + e35878f + HOI-LAI2 + B98 + B49 cua ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Moi bo: probe ca do, phan dinh (a) dot 10 doi luat co chu y (E312: bo intent parser / bo ke hoach khong khung / helper bi bo) -> sua test di duong that hien hanh (phieu that co khung, ticket_adapter.to_legacy_obj -> kiem_khung), ky vong NGHIA giu; hay (b) code mat nghia -> CAN-S2 (khong sua code). Ghi 'ca -> commit/duong da bo -> vi sao'.
+2. C: thay goi _decide_semantic bang duong planner/decide hien hanh; GIU y nghia ca planner + ca mutant (mutant van phai bat duoc loi tact/thang lich).
+3. E300 neu buoc doi ky vong, ghi so GS. Them 1 ca nguoc moi bo A/B (dau vao thieu -> van hoi lai / van chan).
+4. Dot bien: moi bo, pha sua -> do lai dung ca. Khoi phuc.
+DOI CHUNG (phai giu): test_b49 0/106, test_b49_tester 0/293, test_b98_synthesis 0/220, test_4203_cum_ten, test_1b_ask_back_unclear 0/114, test_g2_kind_by_context 0/170, test_ton_khong_ky 0/44, test_dw_month_b09d2_tester2 (khong tang), test_dinh_tuyen_chung 0.
+FILE SO HUU: Backend/tests/test_dem1_generic_object.py, Backend/tests/test_e138_r5c_tester.py, Backend/tests/test_dw_month_b09d2_tester3.py, Backend/tests/test_dw_month_b09d2_sua2.py.
+Commit tach theo bo.
+XONG.txt <= 1500: a/b tung bo, truoc/sau, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

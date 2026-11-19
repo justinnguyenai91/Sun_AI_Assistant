@@ -138,12 +138,39 @@ RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
 client = TestClient(appmod.app, raise_server_exceptions=False)
 
 
-def ask(text, fac, loc, data):
+def ticket_plan(fac, day_txt, day_iso):
+    """Ticket-shaped LLM answer for one OEE day question (E646-C35-T1-D10M).
+    The day is a named date, so the ticket time kind is ngay_ten (the kind
+    that owns ngay_nguyen_van); ky_lich owns only don_vi/vi_tri/ngay_tuan
+    and would drop the date. The adapter converts this ticket to the legacy
+    shape and kiem_khung keeps its thoi_gian frame, so the turn has a period
+    and reaches the MES calendar instead of asking the period back."""
+    tg = {"kieu": "ngay_ten", "nguyen_van": day_txt, "don_vi": "", "vi_tri": "",
+          "so_nguyen_van": "", "ngay_nguyen_van": day_iso, "thang_nguyen_van": "",
+          "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+          "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+          "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""}
+    return {"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": [], "y_dinh": "",
+            "nha_may": fac, "nha_may_nguyen_van": fac, "thoi_gian": tg,
+            "doi_tuong": [], "pham_vi": [], "chia_theo": ["line", "date"],
+            "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+            "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+            "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+            "tham_chieu": "khong", "thieu": [],
+            "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+
+
+# Legacy plan without any period frame (the old test shape): the turn must
+# ask the period back and must not call the MES calendar.
+LEGACY_NO_PERIOD = {"kind": "data", "tool": "oee", "args": {"group_by": ["line", "date"]}}
+
+
+def ask(text, fac, loc, data, plan=None):
     DATA.clear()
     DATA.update(data)
     MES.clear()
     FC.store.clear()
-    Groq.plan = {"kind": "data", "tool": "oee", "args": {"group_by": ["line", "date"]}}
+    Groq.plan = plan if plan is not None else LEGACY_NO_PERIOD
     ctx = {"locale": loc, "session_id": "c35t1", "factoryCode": fac}
     # gop-2610-fix: B111 (luat B1) — khong token = "can dang nhap MES", 0 MES -> goi qua helper gop token test
     r = goi_analyze(client, "/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
@@ -186,14 +213,17 @@ from app.adapters.oee_service import SCAN_PATH  # noqa: E402
 # moi ca mot ngay rieng: OeeService co cache theo tham so, cung ngay se doc du lieu cu
 CASES = [
     ("OEE các line ngày 02/09/2026", "TMS", "vi", {"/work-calendar/search": [cal(None), cal("abc")],
-                                                    "/productionOrder/search": [po(None)], SCAN_PATH: [scan()]}),
+                                                    "/productionOrder/search": [po(None)], SCAN_PATH: [scan()]},
+     "ngày 02/09/2026", "02/09/2026"),
     ("What is the OEE of each production line on 2026-09-03?", "DJVN", "en", {"/work-calendar/search": [cal(True, "2026-09-03")],
-                                                  "/productionOrder/search": [po("x", "2026-09-03")], SCAN_PATH: [scan("2026-09-03")]}),
+                                                  "/productionOrder/search": [po("x", "2026-09-03")], SCAN_PATH: [scan("2026-09-03")]},
+     "2026-09-03", "2026-09-03"),
     ("2026-09-04 라인별 OEE", "TMS", "ko", {"/work-calendar/search": [cal(float("nan"), "2026-09-04")],
-                                          "/productionOrder/search": [po(float("inf"), "2026-09-04")], SCAN_PATH: [scan("2026-09-04")]}),
+                                          "/productionOrder/search": [po(float("inf"), "2026-09-04")], SCAN_PATH: [scan("2026-09-04")]},
+     "2026-09-04", "2026-09-04"),
 ]
-for text, fac, loc, data in CASES:
-    code, body = ask(text, fac, loc, data)
+for text, fac, loc, data, day_txt, day_iso in CASES:
+    code, body = ask(text, fac, loc, data, ticket_plan(fac, day_txt, day_iso))
     j = json.dumps(body, ensure_ascii=False)
     tag = "%s/%s" % (fac, loc)
     check(tag + " 200", code == 200, (code, j[:300]))
@@ -210,11 +240,18 @@ for text, fac, loc, data in CASES:
     print("INFO", tag, "rows:", json.dumps(pr, ensure_ascii=False)[:300])
 # day du: khong ghi chu thieu
 code, body = ask("OEE các line ngày 05/09/2026", "TMS", "vi", {"/work-calendar/search": [cal(600, "2026-09-05")],
-                 "/productionOrder/search": [po(100, "2026-09-05")], SCAN_PATH: [scan("2026-09-05")]})
+                 "/productionOrder/search": [po(100, "2026-09-05")], SCAN_PATH: [scan("2026-09-05")]},
+                 ticket_plan("TMS", "ngày 05/09/2026", "05/09/2026"))
 j = json.dumps(body, ensure_ascii=False)
 check("day du 200", code == 200, j[:300])
 check("day du khong ghi chu thieu", "đoạn lịch" not in j and "thiếu số kế hoạch" not in j, j[:600])
 print("INFO full:", j[:500])
+# nguoc: phieu khong ky -> hoi lai ky, MES lich KHONG goi
+code, body = ask("OEE các line", "TMS", "vi", {}, LEGACY_NO_PERIOD)
+j = json.dumps(body, ensure_ascii=False)
+check("khong ky 200", code == 200, j[:300])
+check("khong ky hoi lai ky", "Bạn muốn xem số liệu của khoảng thời gian nào?" in j, j[:600])
+check("khong ky MES lich khong goi", not any("work-calendar" in u for u in MES), MES)
 
 RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
 mes_gateway.request = REAL["request"]

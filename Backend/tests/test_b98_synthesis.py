@@ -429,9 +429,21 @@ async def analysis_gia(**kw):
     return (Llm.cau or LLM_TRA[Llm.loc]) if Llm.song else None
 
 
-def hoi(client, text, locale, sid):
-    Groq.plan = {"kind": "data", "tool": "oee", "entity": "oee",
-                 "args": {"factory": "TMS", "from": iso(HQ), "to": iso(HQ)}}
+# E632 (E300/E312): the fake LLM returns a real ticket whose thoi_gian names
+# yesterday in the question's own language (like test_ton_khong_ky._khung_that).
+# A scripted old plan carries no frame, so _validate drops its args.from/to
+# and the app asks the period back; the period must come from the ticket.
+TG_HQ = {"vi": "hôm qua", "en": "yesterday", "ko": "\uc5b4\uc81c"}
+
+
+def phieu_hq(locale):
+    return {"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": ["oee"],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": TG_HQ[locale],
+                          "don_vi": "ngay", "vi_tri": "truoc"}}
+
+
+def hoi(client, text, locale, sid, phieu=None):
+    Groq.plan = phieu if phieu is not None else phieu_hq(locale)
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     Ctx.saved = {}
@@ -501,6 +513,12 @@ def phan_f(nhan=""):
                       txt[i_n:])
                 check(ten + " khong con dong B60 rieng", "OP vượt 100 %" not in txt and "has OP above" not in txt
                       and "OP 100% 초과" not in txt, txt)
+        # Reverse case: a ticket with no period still asks the period back.
+        code, b = hoi(client, CAU["vi"], "vi", "b98-khong-ky%s" % nhan,
+                      phieu={"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": ["oee"]})
+        txt = str(b.get("chat_text") or "")
+        check("F%s vi/khong-ky van hoi lai ky" % nhan,
+              code == 200 and txt.startswith("Bạn muốn xem số liệu"), txt[:200])
     finally:
         Planner.execute, synthesis.generate_analysis = goc_exec, goc_an
     return fails - truoc
