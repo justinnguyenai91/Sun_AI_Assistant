@@ -1,0 +1,23 @@
+KHOAN-E726-M3-B16-B6-TRA-KHO-GATE (M3, PROMPT TEXT 1 dong + test, P dot 11 hang A, GS E726(2))
+
+LOI (S2 do tren M3-TICHHOP 04b8c575, test_b16_prompt): 'SAI: B6 tra_kho absent when the gate is off'. Khi TRA_KHO_CHAT tat (prod), tool_contract_block da an tool tra_kho (prompt_build.py:96-99), nhung hop dong scan_count tools.yaml:167 van ghi '... because dem_serial, tra_kho and san_luong answer those.' -> prompt spec nhac ten tool khong co trong menu. Vao tu 8520851b (GS E598, rut gon hop dong); prod 5a134879 KHONG co, ung vien d10m-7 abac2f4f CO, ca 4 TICHHOP CO.
+
+VIEC:
+1. tools.yaml:167 (CHI hop dong scan_count): bo ten tra_kho khoi cau 'Do not use ...', giu nghia: serial -> dem_serial, san luong -> san_luong, ca/khoang khong co nut -> khong phai scan_count. Vi du: '... Do not use it for serials, scans by shift or with no named node, or production quantity; dem_serial and san_luong answer those.' Khong dai hon cau cu (tran spec 24100, hien 24087).
+2. Khi gate BAT, tra_kho tu co hop dong rieng ('only when the question asks for a closed period', b16 B6 dong 223) -> khong can nhac o scan_count.
+3. KHONG doi tool_selector.py / prompt_build.py / tool khac / ticket_schema. Khong them co che loc chu tu dong.
+4. Test: test_b16_prompt B6 3 dong deu DAT (absent khi tat, present + contract khi bat); B1-B5 khong doi so dong SAI ngoai B6. In do dai spec truoc/sau.
+5. Doi chung (truoc|sau): test_b16_prompt, test_e622* va test nao grep hop dong scan_count (grep 'scan_count' tests/ -l, liet ke), test_e312_station_from_ticket, test_32r* neu cham tools.yaml.
+6. Dot bien: tra lai ', tra_kho' vao cau -> B6 do; khoi phuc.
+7. CAN-S2: neu thay tool khac cung nhac ten tool bi an khi gate tat -> chi GHI, khong sua.
+
+DUYET PROMPT: GS E727 cho phep giao (chi rut ', tra_kho' khoi hop dong scan_count, cat chu, khong dai hon). Van tay prompt_env chot SAU khi DAT (S2 gui GS).
+CAM: KHONG cham hieu_cau.py (M1), shift_frame.py (M2), test_b93_tester.py/_khung_chung.py (M4), app.py.
+FILE SO HUU: Backend/app/config/tools.yaml (CHI dong 167 hop dong scan_count).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
