@@ -351,6 +351,9 @@ from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nha
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import old_to_new_unreceived_docs  # noqa: E402  GS E264: warehouse table gained the docs_not_received column
+from _khung_chung import old_to_new_h64_line_sl  # noqa: E402  KHOAN-E724 V2: month grain -> line grain (H64)
+from _khung_chung import old_to_new_h64_oee  # noqa: E402  KHOAN-E724 V2: oee.default -> oee.line (E172)
+from _khung_chung import old_to_new_iqc_scope_text  # noqa: E402  KHOAN-E724 V2: IQC scope filter (B102/1B-G6b)
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
@@ -449,12 +452,16 @@ def _khoa_cu_sang_moi(goc, moi):
 
 def _goc_sang_moi(g_raw, m_raw):
     """Body 02cfdfa da chuan, dich sang ban moi o hai doi CO CHU Y: khoa cot (BAI56 v5) va tong thieu -> None (MUSE-C34)."""
+    # KHOAN-E724 V2: the IQC scope filter runs BEFORE chuan(), on the raw strings,
+    # because normalisation drops the qc_type column from the table.
+    g_raw = old_to_new_iqc_scope_text(g_raw, m_raw)
     m = chuan(m_raw)
     # G3-FIX N2 (5.1, intentional): old total 0.0 -> fixture sum (old_to_new_g3_total)
     # GS E264 (intentional): the warehouse table gained the docs_not_received column
     # (old_to_new_unreceived_docs derives each old value from the old row itself).
-    return old_to_new_unreceived_docs(
-        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m)
+    # KHOAN-E724 V2: month grain -> line grain (H64) and oee.default -> oee.line (E172).
+    return old_to_new_h64_line_sl(old_to_new_h64_oee(old_to_new_unreceived_docs(
+        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m), m), m, FIXTURE_TOTAL)
 
 
 def _dif(a, b, path=""):
