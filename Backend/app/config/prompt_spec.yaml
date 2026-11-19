@@ -34,11 +34,11 @@ sections:
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
-        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question, and a follow-up that changes one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name, or a request to show an earlier data question again, also asks for data."
+        text: "`du_lieu`: the user wants figures about something a tool describes. This covers a new question and a follow-up changing one thing (period, factory, dimension, filter) of the table on screen. In a follow-up, a bare metric name or a request to show an earlier data question again also asks for data."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain, translate, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -46,11 +46,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
-        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
+        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or symbols with no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.5
         source: "P1, 05/11"
-        text: "`gop_y`: praise, complaint or emotion about Sun with no request attached."
+        text: "`gop_y`: praise, complaint or emotion about Sun, no request attached."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.6
         source: "df00, 05/11"
@@ -58,23 +58,27 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.7
         source: "L0 E9"
-        text: "`ngoai_pham_vi`: a request no tool describes that is not about the MES or Sun either."
+        text: "`ngoai_pham_vi`: a request no tool describes, not about the MES or Sun either."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.8
         source: "B-khai_bao"
-        text: "`khai_bao`: the user states their own role or area of responsibility."
+        text: "`khai_bao`: the user states their role or area of responsibility."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.9
         source: "B-lenh_nguong"
-        text: "`lenh_nguong`: the user sets, or describes, an alert threshold. Fill `nguong` with that threshold, including its mode (`che_do`) and the user's own words (`nguyen_van`)."
+        text: "`lenh_nguong`: the user sets or describes an alert threshold. Fill `nguong` with that threshold, with its mode (`che_do`) and the user's own words (`nguyen_van`)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no object at all asks about the whole factory, and is not missing an object."
+        text: "`hoi_lai` applies only when one of these holds, after using NGU CANH and HISTORY:\n- the message asks for something whose subject cannot be identified;\n- it refers to a specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty; code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question naming a period but no object asks about the whole factory, not a missing object."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.11
         source: "chu SP H41=b; chu SP Q4"
         text: "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+      - id: R2.12
+        source: "GS E681"
+        text: "`do_moi_du_lieu`: the user asks how up-to-date the data is, or up to which date it runs."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
     budget_chars: 3539
