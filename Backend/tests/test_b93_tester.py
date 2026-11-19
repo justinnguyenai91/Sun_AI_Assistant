@@ -364,14 +364,16 @@ def chuan(raw):
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
     d, _ = strip_answer_locale(d)
-    # 1B: the one understanding call adds intent.entity and decision.metrics (additive labels the old build never sent);
+    # 1B: the one understanding call adds decision.metrics (an additive label the old build never sent);
     # dropped on both sides, every number / block / error code / sentence is still compared
-    # GS E699 (a): GS E554/E667 removed the inner intent key (commits 9979025b/fd644713 aligned
-    # b93/b93b for the main branches); the remaining branches still carry intent.intent on the
-    # 02cfdfa side only, so it is dropped on both sides like intent.entity. intent.source and
-    # every other key are still compared exactly.
+    # GS E699 V2 (a): GS E554 (2de17908 removed the old intent parser) — the new body has no
+    # 'intent' block at all (.intent/.raw_query/.source are all gone) while 02cfdfa still
+    # carries it, so the whole 'intent' key is dropped on both sides, the way fd644713 aligned
+    # b93b. The V1 per-subkey drops (intent.entity / intent.intent) are redundant and removed;
+    # every other key is still compared exactly.
     if isinstance(d, dict):
-        for _blk, _key in (("intent", "entity"), ("intent", "intent"), ("decision", "metrics")):
+        d = {k: v for k, v in d.items() if k != "intent"}
+        for _blk, _key in (("decision", "metrics"),):
             if isinstance(d.get(_blk), dict):
                 d[_blk] = {k: v for k, v in d[_blk].items() if k != _key}
         # 1B (intended): one named month is a filter, not a grouping (N9-B93C) - 02cfdfa's decision.group_by ['month']
