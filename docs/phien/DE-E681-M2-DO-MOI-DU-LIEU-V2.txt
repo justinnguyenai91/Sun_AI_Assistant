@@ -1,0 +1,16 @@
+KHOAN-E681-M2-DO-MOI-DU-LIEU (M2 vong 2; GS E683(1) + E637 CAT TRUOC). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 cham V1): hanh vi DAT (test_e681 22/22, doi chung giu). GS E683 duyet NOI DUNG R2.12, nhung E637: cat truoc roi moi nang tran. V1: sentence_kind 3316/3245 (vuot 71), system 24176/24100 (vuot 76).
+VIEC:
+ 1. prompt_spec.yaml muc sentence_kind: cat >= 71 ky tu bang gop / rut cau TRUNG Y trong cac rule hien co cua muc (KHONG doi nghia rule nao, KHONG bo rule, KHONG bo vi du ma test ghim; R2.12 giu nguyen van GS da duyet). Ghi TUNG cat: rule id, cau cu -> cau moi, so ky tu bot.
+ 2. Muc tieu: sentence_kind <= 3245 VA system <= 24100; tran trong code GIU NGUYEN. Cat khong du: ghi da thu gi + vi sao khong cat them duoc; phan con vuot (<= +300) xin nang tran KEM DO (khong tu nang).
+ 3. Doi chung tu chay: test_e681_do_moi_du_lieu 22/22 giu; test_pr_prompt_build / test_pr_prompt_lint / test_b12_vet_v3/v9/v11: ghi so truoc/sau (ghim 29 rule id -> S2 sua sau khi GS duyet; KHONG sua test ghim).
+GOC: (S2 dien)
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (CHI muc sentence_kind).
+CHONG FILE: M1 (mes_api_adapter.py, station_scope.py, test_m9_line_san_luong.py), M3 (kieu_thoi_gian.py, test_e681_tu_gio_cuoi_thang.py), M4 (hieu_cau.py, test_khoan_nhom2.py, test_khoan_nhom5.py). Ban KHONG sua app.py, sentence_kind.py, test (ke ca test ghim prompt), ticket_adapter.py (GS E627), tool_selector.py, run_all.py, retired.txt, TIEN-DO.md.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: 1 commit prompt; message dan GS E683/E637/E681.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang cat (rule id, cu -> moi, -ky tu), so ky tu sentence_kind + system truoc/sau, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
