@@ -793,6 +793,12 @@ try:
                                   all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
                             va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
                             vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
+                            # GS E699 (a): the frame label follows the question language (BAI56 label
+                            # law); 16eff9e headed the ko chain with the English label "**Production**",
+                            # the new build heads it with the ko label. Map only that one label token
+                            # on the old side (same pattern as the h_ko_def "**Defects**" mapping below);
+                            # the rerun note and every other word are still compared exactly.
+                            vb = vb.replace("**Production**", "**\uc0dd\uc0b0\ub7c9**", 1)
                         if ten == "h_ko_def_ok" and b:
                             # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
                             # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), nhan khoi dau Defects, ngu canh luu defect;
