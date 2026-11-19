@@ -1,0 +1,17 @@
+KHOAN-E693-M1-CA02-GOI-Y-LINE (M1; GS E693(2) DAT). 0$, KHONG LLM/MES/DB/docker.
+NGUON (S2 cham E683): ten line go sai/khong co (vd 'CA02' khi danh muc chi co CA01) -> resolve tra not_found, khong goi y line gan. kg_station_resolver.suggest (~dong 183-207) chi duyet node STATION/EQUIPMENT; node LINE (va PROCESS) khong bao gio vao goi y.
+VIEC:
+ 1. kg_station_resolver.suggest: them node LINE vao goi y, nguon CHI tu KG index (code + name + aliases cua node line), stdlib difflib; KHONG bang tay, KHONG regex, KHONG doc cau tho (chi doi so query da trich). Luu y: difflib('ca02','ca01') = 0.75 < nguong 0.8 hien tai -> ban phai chon cach so ma line co can cu (vd so ca chuoi ma chuan hoa, hoac nguong rieng cho ma line ghi ro ly do trong comment) — khong ha nguong chung cho tram/may. Fail open: KG khong co line / loi doc -> giu hanh vi cu (tra danh sach cu), khong nem loi.
+ 2. GIU: goi y chi la goi y — status 'suggest', KHONG bao gio resolve CA02 thanh CA01 (ca 'CA02 bia' phai giu MAT/khong ra so, GS-QUYET ~6880). Ca XYZ99 (ma la khong gan gi) van not_found. Thu tu va gioi han limit=3 giu; goi y tram/may hien co khong doi thu tu khi khong co line gan.
+ 3. Test MOI Backend/tests/test_e693_kg_suggest_line.py (KG gia nho tu fixture san co cua test_kg_station_resolver neu dung duoc; ma gia, khong ma that ngoai danh muc gia): CA02 -> suggest co CA01, status suggest, khong single; CA011 / XCA01 / A1B -> khong resolve; XYZ99 -> not_found; ten tram go sai cu -> goi y nhu cu; KG khong co node line -> giu ket qua cu; vi/en/ko qua extract_typed_name (dong ~443) neu duong do goi suggest. Dot bien: bo nhanh LINE -> ca CA02 DO.
+GOC: (S2 dien)
+FILE SO HUU: Backend/app/planner/kg_station_resolver.py (CHI ham suggest + helper moi canh no), Backend/tests/test_e693_kg_suggest_line.py (moi).
+CHONG FILE (GS E629-E633): M4 (Backend/tests/test_khoan_nhom2.py), M2 (prompt_spec.yaml, app.py), M3 (vong khac, S2 bao sau). Ban KHONG sua tool_selector.py, ticket_adapter.py, mes_api_adapter.py, station_scope.py, test_kg_station_resolver.py, test_m9_line_san_luong.py, prompt (GS E41), run_all.py, retired.txt, yaml.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: code 1 commit, test 1 commit; message dan GS E693(2).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_kg_station_resolver 66/66, test_m9_line_san_luong 0/17, test_e312_station_from_ticket 22/32, test_e312_ts_s2 0/43, test_4203_cum_ten 0/28, test_e138c0_loi_line 0/38, test_kg_station_loi_dung, test_kg_station_resolver_real, test_ko_ma_latin_lop_chan, test_ko_ma_latin_resolve (ghi so). b93b S2 do.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1500: file:dong, cach so ma line + ly do, test moi, dot bien, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
