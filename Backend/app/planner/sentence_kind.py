@@ -21,6 +21,7 @@ SENTENCE_KIND_MAP: Dict[str, Tuple[str, Optional[str], str]] = {
     "khai_bao": ("chat", "khai_bao", "khong_ro"),
     "lenh_nguong": ("data", "lenh_nguong", "san_xuat"),
     "ngoai_pham_vi": ("chat", "chat", "khong_ro"),
+    "do_moi_du_lieu": ("chat", "do_moi_du_lieu", "san_xuat"),
 }
 
 SENTENCE_KINDS = tuple(SENTENCE_KIND_MAP)
