@@ -1,0 +1,22 @@
+KHOAN-E671-M2-E663-THEO-E666 (M2; tiep GS E666 (2) / vong E667 cua ban, hang A, VONG TEST — KHONG sua Backend/app). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: vong E667 (AP M2-TICHHOP b3498cf75d88) doi khop tram theo trong so danh muc (GS E666 (2) DA DUYET). test_e663_station_phrase_scan.py DAT 0/10 tren goc -> HONG 2/10 sau patch, ca 2 check khang dinh HANH VI CU (CAN-S2 (1) cua ban):
+ (a) check scan 'tram han Zulu Final' doi none -> nay one {Zulu Final} (tu chung 'han' khong chan khop tu hiem 'Zulu').
+ (b) check CLI doi summary one/many/none = 1/0/2 -> nay 2/0/1 ('tram han Alpha Press' -> one Alpha Press).
+NGHIA: day la TEST LOI THOI sau thay doi da duyet E666 (2): phai khop >= 1 tu HIEM; tu chung (vd 'han', 'station', 'M/C') khong bat buoc co trong nhan. Sua 2 check theo ky vong moi, KHONG sua app.
+- 2 cum semantic con DO trong ban scan ('welding station Zulu Final', 'welding station'): neu ky vong cu dua tren 'tu cong doan phai co trong nhan' -> doi theo E666 (2) ('welding station' chi tu chung -> none; 'welding station Zulu Final' -> one Zulu Final). Ca nao KHONG suy ra duoc tu E666 (2) -> giu, ghi CAN-S2.
+GS E300: 1 COMMIT, message liet ke tung check (cu -> moi) + dan GS E666 (2).
+GS E633: chi sua dung file trong FILE SO HUU.
+CHONG FILE: M1 (production_intraday.py, dem_serial_service.py, test_e671_no_shift_caller.py), M3/M4 (nhom bisect, khong cham file nay). Ban KHONG sua Backend/app/*, Tools/ (cong cu scan), ticket_adapter.py (GS E627), prompt (GS E41), run_all.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M2-TICHHOP b3498cf75d88 + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay test_e663 (2/10), test_e666 (0/50), test_e667 (0/62) tren goc, ghi so truoc.
+2. Sua 2 check + 2 cum semantic theo NGHIA. test_e663 0 loi.
+3. Dot bien: tam dua luat cu 'moi tu phai co trong nhan' vao ban sao ham trong test (khong sua app) hoac dao 1 ky vong -> check (a) DO; khoi phuc DAT.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_e666_station_match_spec 0/50, test_e667_station_weights 0/62, test_e201_station_suggest, test_31c_station_not_found, test_dem1_generic_object 0/76.
+FILE SO HUU: Backend/tests/test_e663_station_phrase_scan.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1500: tung check cu -> moi; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
