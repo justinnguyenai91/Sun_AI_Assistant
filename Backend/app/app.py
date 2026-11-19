@@ -1108,9 +1108,17 @@ def _shift_question_setup(texts, tool_plan=None, saved_ctx=None, route=None, fac
 
 
 def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
-                                prev_day_has_calendar=None, next_day_has_calendar=None):
+                                prev_day_has_calendar=None, next_day_has_calendar=None,
+                                day_start=None):
     """Second half of the shift resolution, shared by the sync and async
-    entry points: turn already-loaded calendar rows into the gate result."""
+    entry points: turn already-loaded calendar rows into the gate result.
+    Law C (GS E719): when the caller also read the Factory Configuration
+    day start (`day_start`, the (hour, source) pair of
+    dem_serial_service.factory_day_start) and the day after the work
+    date has no calendar, the next day's K1 start is passed to the
+    resolver so the last shift stops at its own end instead of counting
+    over the K1 window. A caller that read no factory configuration
+    passes nothing (the default) and the owner law of 31/10 is unchanged."""
     out["loader_used"] = True
     try:
         from app.planner import shift_frame as _sf_shift
@@ -1124,10 +1132,14 @@ def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
             # line by code): use that single id for the resolver's second
             # pass instead of dropping every row on a code/id mismatch.
             effective_line = next(iter(row_line_ids))
+        k1_next = _sf_shift.law_c_k1_start(day_start, rows or [], work_date,
+                                           next_day_has_calendar=next_day_has_calendar,
+                                           factory_code=factory, line_id=effective_line)
         resolved = _sf_shift.resolve_shift_frame(rows or [], work_date=work_date, selector=selector,
                                                  factory_code=factory, line_id=effective_line,
                                                  prev_day_has_calendar=prev_day_has_calendar,
-                                                 next_day_has_calendar=next_day_has_calendar)
+                                                 next_day_has_calendar=next_day_has_calendar,
+                                                 next_day_k1_start=k1_next)
     except Exception:
         out["status"] = "ambiguous"
         return out

@@ -383,6 +383,41 @@ def k1_frame_start(day_start, day, now, rows=None, line_id=None):
     return start
 
 
+def law_c_k1_start(day_start, rows, frame_day, *, next_day_has_calendar=None,
+                   factory_code=None, line_id=None, process_id=None):
+    """Law C wiring (GS E719): the K1 start of the day after `frame_day`,
+    or None when law C does not apply there.
+
+    Law C applies only when the day after `frame_day` has NO calendar
+    (the caller's explicit flag wins; otherwise the rows decide, the
+    _day_flag rule) and a Factory Configuration day start was actually
+    read: `day_start` must be the (hour, source) pair whose source is
+    factory_config, the same pair dem_serial_service.current_shift_start
+    receives from factory_day_start. No factory configuration (None, or
+    a default-sourced pair) -> None, and the caller passes no K1, so the
+    owner law of 31/10 keeps its bounds. The start itself comes from
+    k1_frame_start for the next day (the E703 max rule applies: the last
+    shift of `frame_day` ending after the configured hour pushes the K1
+    start to that end); it is evaluated at the end of the next day, a
+    moment at or after any configured start, so the result never rolls
+    back to the previous production day. Exported for the production
+    callers of resolve_shift_frame / shift_at (the app shift gate and
+    the serial trace) so this decision lives once, here, next to
+    _counting_bounds."""
+    if not (isinstance(day_start, (list, tuple)) and len(day_start) == 2
+            and day_start[1] == SOURCE_FACTORY_CONFIG):
+        return None
+    base = _as_date(frame_day)
+    if base is None:
+        return None
+    nxt = base + timedelta(days=1)
+    by_date = _collect_frames(rows, factory_code, line_id, process_id)
+    if _day_flag(by_date, rows, nxt, next_day_has_calendar) is not False:
+        return None
+    return k1_frame_start(day_start, nxt, datetime.combine(nxt, time(23, 59)),
+                          rows=rows, line_id=line_id)
+
+
 def _k1_result(day_start, day, now, source, rows=None, line_id=None):
     """K1 frame (owner law 02/11): one SHIFT 1 for the whole production day,
     starting at the production-day start hour (GS E703: or at the end of
