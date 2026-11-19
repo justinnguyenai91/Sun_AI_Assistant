@@ -1,0 +1,13 @@
+KHOAN-E705-M1-KHOANH-DEM-SERIAL-LINE (M1, KHOANH chi doc, 0$, GS E705(2) 'de xuat tu backlog' — S2 de xuat; khong cham shift_frame/kieu_thoi_gian). Khong DO/LLM/MES that, khong DB, khong docker. KHONG patch.
+NGUON: DO that E701 (S2, d10m-5, prod env): cau dem serial theo LINE co ngay ro — vi chon scan_count; en/ko chon dem_serial (args line, khung ngay). GS E701/E702: khong chan, P dot 11 (sua hop dong can E41).
+CAU HOI CAN TRA (moi cau 1-3 dong, file:dong):
+ 1. dem_serial nhan phieu chi co line (khong may/tram) + khung ngay: tra gi tren duong that (stub MES/DW gia)? Dem theo line dung bang scan_count khong, hay hoi may, hay dem pham vi khac (vd ca nha may)? So sanh voi scan_count cung phieu (cung bang/cot/so khi du lieu gia giong nhau?).
+ 2. Hop dong tool trong prompt spec (app/ai/... hoac config — S2 dan: 3434b736 SCAN-COUNT-CONG-CU-LLM, fingerprint 4011b08d89e0): cau nao trong mo ta dem_serial/scan_count khien cau line-level en/ko nghieng ve dem_serial? Trich dung dong (khong sua).
+ 3. Ket luan 1 trong 3: (A) nguoi dung thay CUNG ket qua -> chi ghi P thap; (B) thay SAI/hoi thua -> huong sua tan goc trong hop dong (1 doan van ban de xuat cho E41, khong regex ep tool — E312); (C) KHONG RO -> can DO gi (cau tu viet, tran $).
+FILE SO HUU: khong (chi doc). Neu can script do, de trong ws tam, khong commit.
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+XONG.txt <= 1000: 3 cau tra loi + ket luan A/B/C.
