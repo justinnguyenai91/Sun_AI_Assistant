@@ -1,0 +1,21 @@
+KHOAN-E755-M1-KHOANH-WORKDATE (M1, CHI DOC / KHOANH, 0$; GS E755(3))
+
+BOI CANH: S2 do (khong mang/LLM) tren goc nay: decision_engine.decide (Backend/app/planner/decision_engine.py:194 -> _cut_open_actual_period :218) chay cho MOI plan Planner va goi tool_selector.cut_open_period_for_entity (:522) CHI voi (from, to, entity), khong gio. Ca dem 'het ca' moc D 20:00 .. D+1 06:00 (filters from D, to D+1, time_window 20:00..06:00) luc 23:00 D / 02:00 D+1 / 05:59 D+1 -> to bi cat ve D cho production, oee, loss_time (9/9). Cung kieu: app.py multi-metric :6145 va :6167 (_mm_inherited tu last_time_from/to, khong gio). Chi san_luong co args.time_window di nhanh intraday (app.py:5190 _WINDOW_TOOLS) nen thoat.
+CAU HOI GS: cat D..D+1 -> D..D co SAI khong phu thuoc nguon du lieu loc theo NGAY LAM VIEC (workDate: D = 06:00 D -> 06:00 D+1, H59 docs/kho-du-lieu-MES.md) hay theo MOC GIO/ngay lich. Entity loc workDate -> D..D DUNG, khong sua. Chi entity loc moc gio / ngay lich moi vao vong sua.
+
+VIEC (chi doc code + du lieu da ghi; KHONG goi MES, KHONG DB, KHONG LLM):
+1. Liet ke moi entity / tool di qua decision_engine.decide hoac multi-metric (doc Backend/app/config/tools.yaml, ontology.yaml entity, domain_registry; it nhat: production, oee, loss_time, san_luong, defect/loi, dung_may, nhap_kho/xuat_kho, ton_kho, inspection/IQC-PQC, dem_serial, scan_count). Entity nao co cat_ky_mo (bi cat) ghi ro.
+2. Moi entity: tim adapter/QueryBuilder template dung (file:dong), tham so ngay gui API (ten truong: workDate / startDate / fromDate / createdAt ...), va bang chung tu phan hoi API DA GHI trong repo (Backend/tests/eval/snapshots, fixture trong tests/, docs/kho-du-lieu-MES.md) cho biet ngay loc la ngay lam viec hay moc gio/ngay lich. Khong chac -> ghi 'KHONG RO' + ly do, khong doan.
+3. Bang ket qua: entity | tool | adapter file:dong | truong ngay gui API | loc theo (workDate / moc gio / ngay lich / KHONG RO) | bang chung (file:dong snapshot/fixture/docs) | cat D..D+1 -> D..D luc 02:00 D+1 la DUNG/SAI/KHONG RO.
+4. Viet 1 test do chi doc (khong sua app): Backend/tests/test_e755_khoanh_workdate.py in bang muc 3 cho cac entity xac dinh duoc bang cach goi _cut_open_actual_period voi dong ho ghim (gio_vn.bay_gio, cach test_e744 dang lam) va in from/to; test KHONG khang dinh dung/sai, chi in + exit 0 (la cong cu khoanh, khong vao run_all).
+
+KHONG sua Backend/app/**, khong sua test cu. Khong de xuat code sua trong vong nay (S2/GS mo vong sau theo bang).
+FILE SO HUU: Backend/tests/test_e755_khoanh_workdate.py (moi).
+CHONG FILE: M2 (tool_selector reconcile_with_text, test_serial_explicit_window, test_b99_serial_tu_sang), M3 (prompt_spec, ticket_schema, tools.yaml, ontology.yaml, test_e622_onto_mo_ta, test_e312_p_dot13_gon, test_ticket_schema), M4 (tests/run_all.py va 7 bo dinh dang — chi doc).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang muc 3 (day du file:dong), entity KHONG RO + ly do, lenh repro test khoanh, CAN-S2. Patch: git format-patch -- Backend (khong kem file ngoai Backend/).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
