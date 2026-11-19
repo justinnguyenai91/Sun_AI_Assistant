@@ -1,0 +1,16 @@
+KHOAN-E695-M4-RUN-ALL-GACH (M4; GS E695(1) DAT, vong nho chan do cong). 0$, KHONG LLM/MES/DB/docker.
+NGUON (S2, tang 1 d10m-3): 7 bo test DAT nhung in 'DAT - n loi / m ca' (gach thuong '-', vd test_k6_c2_recent_scope, test_k6_c7a_future_span, test_nam_tuong_doi_doi_moc, test_e681_tu_gio_cuoi_thang, test_e688_chat_that_1911). run_all.py _SCORE_RES (~dong 2386-2392) chi co '(DAT|CO LOI|HONG) — (\d+) loi' (gach dai U+2014) -> _score '?' -> _verdict HONG + 'ma thoat 0 nhung khong thay dong ket qua' (~dong 2637).
+VIEC:
+ 1. Backend/tests/run_all.py: CHI regex dong ket qua trong _SCORE_RES nhan ca gach dai va gach thuong giua tu ket qua va so loi (vd '(DAT|CO LOI|HONG) [\u2014-] (\d+) loi'). Khong doi _score/_verdict/thu tu dong cuoi, khong doi QUA GIO / TRAN RAM / '?' / 'n SAI' / ti so a/b.
+ 2. Test MOI Backend/tests/test_e695_run_all_score_dash.py (import run_all, goi _score va _verdict truc tiep, khong chay bo con): 'DAT \u2014 0 loi' -> '0 lỗi' OK; 'DAT - 0 loi / 18 ca' -> OK; 'CO LOI - 3 loi' + rc 0 -> HONG '3 lỗi'; 'HONG \u2014 2 loi' -> HONG '2 lỗi'; dong rac ('DATA - 0 loi', 'DAT-0 loi', 'xx loi') -> '?' nhu cu; late=True -> 'QUA GIO'; dong 'SAI x' -> 'n SAI'; '5/5 ca dung' + 'CO LOI - 2 loi' sau no -> '2 lỗi' (dong cuoi thang, B05p). Dot bien: hoan nguyen regex -> ca gach thuong DO.
+ 3. KHONG sua 9 file test nao (GS E695). Bo in 'DAT n/n' (test_ko_buoi_phieu_sua) NGOAI pham vi vong nay: khong them mau, ghi CAN-S2.
+GOC: (S2 dien)
+FILE SO HUU: Backend/tests/run_all.py (CHI _SCORE_RES), Backend/tests/test_e695_run_all_score_dash.py (moi).
+CHONG FILE (GS E629-E633): M1 (kg_station_resolver.py, test_e693_kg_suggest_line.py), M3 (shift_frame.py, test_e693_ca_ngay_khong_lich.py), M2 (prompt_spec.yaml, app.py). Ban KHONG sua Backend/app/**, retired.txt, cac test_*.py khac, Tools/.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: code 1 commit, test 1 commit; message dan GS E695(1).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_run_all, test_run_all_kiemthu, test_retired (ghi so). KHONG chay run_all toan bo / tang1 (S2 chay).
+XONG.txt <= 1500: dong da doi, test moi, dot bien, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
