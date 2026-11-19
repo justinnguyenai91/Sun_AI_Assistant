@@ -449,7 +449,9 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
     with its 'line'); the top-level fields describe the earliest
     per-line frame so single-window callers keep a covering window,
     while counting callers must use 'per_line'. A calendar ERROR keeps
-    the legacy behaviour: default hour with source loi_lich."""
+    the legacy behaviour: default hour with source loi_lich. When the frame
+    reports no running shift ('khong_co_ca', GS E668 (2)), raise
+    HoiLai('chua_vao_ca') instead of the K1 frame."""
     entries = _calendar_entries(lich)
     loi = lich is None or any(bool(e.get("_loi")) for e in entries)
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
@@ -464,6 +466,12 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             moment = bg.replace(tzinfo=None)
             rows = [r for line_rows in by_line.values() for r in line_rows]
             frame = _sf.current_shift_frame(rows, factory=None, day=ngay, now=moment, day_start=day_start)
+            if frame.get("source") == _sf.SOURCE_NO_SHIFT:
+                # GS E668 (2) + 4.5 + H69: a calendar exists but no shift is
+                # running now (the previous day's shift has ended and today
+                # has none), so there is no running shift to count from.
+                # Ask back instead of falling back to the K1 default.
+                raise HoiLai("chua_vao_ca")
             for line in sorted(by_line):
                 f = frame["factory"] if line == "" else frame["per_line"].get(line)
                 if f is None:
