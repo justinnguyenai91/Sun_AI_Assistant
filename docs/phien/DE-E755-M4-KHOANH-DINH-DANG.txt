@@ -1,0 +1,24 @@
+KHOAN-E755-M4-KHOANH-DINH-DANG (M4, CHI DOC / KHOANH, 0$; GS E755(2)+(5); tiep XONG-BO KHOAN-E751-M4-E679V2-IQC-V1)
+
+IQC (GS E755(2)): S2 chon (iii) — iqc_vi_ok_s/u giu 2 SAI, ghi P. Ly do: (i) dua 1 dong inspection that (DW) vao fixture trong cay Muse, trai luat chu SP 'khong chep du lieu that vao vung muse_dev'. Ban KHONG lam gi them cho IQC.
+
+BOI CANH (5): tang 1 tren ung vien dot 10 d10m-7 (0dbd771b) co 7 bo chi do o do: KHOAN-K6-C2-GAN-DAY-SUA, k6_c7a, k6_c7b, ko_buoi_phieu_sua, nam_tuong_doi, ngay_tuan, thang_nay_nam_truoc. S2 khoanh so bo: test in 'DAT - n loi' (gach ngan) ma run_all.py cua d10m-7 chi nhan '— ' (gach dai) -> 'khong thay dong ket qua'. Tren cay nay (tich) run_all da co 291fa8f2 (GS E695(1), accept hyphen) nen 7 bo doc duoc.
+Tai lieu trong goc: docs/phien/khoanh_E755_M4/run_all_d10m7.py (run_all.py cua d10m-7, nguyen van); docs/phien/khoanh_E755_M4/tests_7_d10m7_vs_tich.diff (RONG = 7 file test giong het giua d10m-7 va tich).
+
+VIEC (chi doc + chay test le; KHONG sua file nao trong Backend/):
+1. Chay rieng 7 file test tren goc (python tests/<file>.py): ghi dong ket qua cuoi nguyen van + so SAI. File: tests/test_k6_c2_recent_scope.py, test_k6_c7a_future_span.py, test_k6_c7b_future_time_result.py, test_ko_buoi_phieu_sua.py, test_nam_tuong_doi_doi_moc.py, test_ngay_tuan.py, test_thang_nay_nam_truoc_doi_moc.py.
+2. Voi moi output: ap _SCORE_RES (va moi ham doc ket qua lien quan) cua run_all_d10m7.py va cua tests/run_all.py hien tai (import ham/regex, khong chay run_all day du) -> bang: bo | dong ket qua | d10m-7 doc duoc? (so loi) | tich doc duoc? (so loi).
+3. diff run_all_d10m7.py vs tests/run_all.py: liet ke MOI hunk lien quan doc ket qua (ke ca 'cases=N fails=N'), commit dua vao (git log -L / -S tren goc), va hunk TOI THIEU can mang sang d10m-7 de 7 bo doc dung. Hunk khac (them bo moi, doi ten) ghi 'khong can cho 7 bo'.
+4. Xac nhan khong co bo nao trong 7 la DO SAN PHAM: SAI = 0 o muc 1; neu co SAI > 0 -> ghi ten ca, file:dong, de CAN-S2.
+
+KET QUA: bang muc 2 + danh sach hunk toi thieu (commit | file:dong | ly do). S2 dung de mang sang d10m-7 (S2 lam, khong phai ban).
+FILE SO HUU: khong (vong chi doc; khong commit code). XONG chi gom XONG.txt; neu viet script khoanh tam thi de ngoai Backend/ va KHONG dua vao patch.
+CAM: sua bat ky file Backend/**; chay tang1/run_all day du.
+CHONG FILE: M1 (test_e755_khoanh_workdate moi), M2 (test_serial_explicit_window), M3 (prompt_spec, ticket_schema, tools.yaml, ontology.yaml, test_e622_onto_mo_ta, test_e312_p_dot13_gon, test_ticket_schema).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang muc 1+2 (dong ket qua nguyen van), hunk toi thieu muc 3 (commit | file:dong), muc 4, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
