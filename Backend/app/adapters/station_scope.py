@@ -28,10 +28,9 @@ from app.ai import khung_tra_loi as ktl
 from app.planner import kg_station_resolver as kg
 
 # No marker word list, no stop-word list and no name regex live here.
-# Reading a station / machine name out of question text belongs to the
-# shared resolver (kg_station_resolver.extract_typed_name), whose marker
-# words come from the ontology and whose name boundary is decided by the
-# KG itself. This module only ever reads the plan.
+# A station / machine name is resolved by the shared resolver
+# (kg_station_resolver.resolve) from a ticket frame object phrase;
+# the question text is never scanned. This module only ever reads the plan.
 
 _ONTOLOGY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ontology.yaml")
 
@@ -105,6 +104,57 @@ def _frame_station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
 def _lang(locale: Any) -> str:
     # BAI 56 H1: the language is decided in ONE place (ktl.ngon_ngu).
     return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
+
+
+_DOI_TUONG_LOAI_KEYS: Optional[frozenset] = None
+
+
+def _doi_tuong_loai_keys() -> frozenset:
+    """Kind keys of ontology khung.doi_tuong_loai, cached; unreadable -> empty."""
+    global _DOI_TUONG_LOAI_KEYS
+    if _DOI_TUONG_LOAI_KEYS is not None:
+        return _DOI_TUONG_LOAI_KEYS
+    keys = set()
+    try:
+        from app.yaml_chat import nap_chat
+        with open(_ONTOLOGY_PATH, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+        khung = doc.get("khung") if isinstance(doc, dict) else None
+        mapping = khung.get("doi_tuong_loai") if isinstance(khung, dict) else None
+        if isinstance(mapping, dict):
+            keys = {str(k).strip() for k in mapping if isinstance(k, str) and str(k).strip()}
+    except Exception:
+        keys = set()
+    _DOI_TUONG_LOAI_KEYS = frozenset(keys)
+    return _DOI_TUONG_LOAI_KEYS
+
+
+def _cum_doi_tuong(plan: Dict[str, Any]):
+    """Object phrases the LLM extracted, for kinds the ontology does not know.
+
+    khung.doi_tuong nguyen_van items (or a plain plan['doi_tuong'] list),
+    order kept, duplicates dropped. Only dict items whose ``loai`` is not
+    a known ontology kind count here: a known kind is already handled by
+    station_query (station / machine kinds) or is no station signal at
+    all (line / model / process / ...), and a bare string or a non-list
+    doi_tuong is malformed, not a phrase. The 40c-era generic kind
+    (``doi_tuong`` itself, not an ontology key) still resolves.
+    """
+    known = _doi_tuong_loai_keys()
+    out = []
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    for src in (khung.get("doi_tuong"), plan.get("doi_tuong")):
+        if not isinstance(src, (list, tuple)):
+            continue
+        for item in src:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("loai") or "").strip() in known:
+                continue
+            value = str(item.get("nguyen_van") or "").strip()
+            if value and value not in out:
+                out.append(value)
+    return out
 
 
 def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
@@ -200,13 +250,8 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
     line_code = str(filters.get("lineCode") or "").strip() or None
     found = station_query(plan)
     if found is None:
-        text = str(plan.get("raw_query") or plan.get("text") or "")
-        if not text.strip():
-            return None
-        # T6: no type marker, no index load. The marker scan needs no
-        # index, and without a marker (or with the marker last, so no
-        # name can follow) extract_typed_name cannot return a name.
-        if not kg.has_type_marker(text):
+        phrases = _cum_doi_tuong(plan)
+        if not phrases:
             return None
         loader = index_loader or dw_reader.kg_index
         try:
@@ -214,12 +259,12 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
             index = await loaded if asyncio.iscoroutine(loaded) else loaded
         except dw_reader.DwUnavailable:
             return None
-        found = kg.extract_typed_name(text, index)
-        if found is None:
-            return None
-        query, explicit = found
-        return await resolve_scope(factory, query, explicit, line_code=line_code,
-                                   locale=locale, index=index)
+        for phrase in phrases:
+            scope = await resolve_scope(factory, phrase, True, line_code=line_code,
+                                        locale=locale, index=index)
+            if scope is not None:
+                return scope
+        return None
     query, explicit = found
     return await resolve_scope(factory, query, explicit, line_code=line_code,
                                index_loader=index_loader, locale=locale)

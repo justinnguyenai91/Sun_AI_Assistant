@@ -4200,15 +4200,13 @@ def _prev_turn_line_codes(ctx: Any) -> List[Any]:
     return _cm_line_codes(ctx.get("line_codes"))
 
 
-def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
-    """Lines for a hoi_sau plan, from the ticket and the context only.
-
-    Order: the plan's line argument and the frame's line items (resolved
-    by _named_lines through the catalogue, plus a bare stated code the
-    catalogue cannot take), then the line of the top machine the frame
-    names, then the previous turn's filtered lines only (E713: never an
-    older turn's lines, never the characters of a bare string).
-    """
+def _hoi_sau_own_lines(frame: Any, args: dict, ctx: dict) -> List[str]:
+    """Lines the ticket itself resolves: the plan's line argument and the
+    frame's line items (resolved by _named_lines through the catalogue,
+    plus a bare stated code the catalogue cannot take), then the line of
+    the top machine the frame names. Context lines are NOT included, so a
+    caller can tell a ticket that names an unresolvable line or machine
+    apart from a ticket that names no line at all (GS E669)."""
     lines = set(_named_lines(frame, args))
     factory = args.get("factory")
     for phrase in _ticket_items(frame, _ticket_kinds_for_dimension("line")):
@@ -4217,9 +4215,19 @@ def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
             lines.add(code.upper() if code.isascii() else code)
     if lines:
         return sorted(lines)
-    top_lines = _hoi_sau_line_of_top_machine(frame, ctx.get("doi_tuong_top"), factory)
-    if top_lines:
-        return top_lines
+    return _hoi_sau_line_of_top_machine(frame, ctx.get("doi_tuong_top"), factory)
+
+
+def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
+    """Lines for a hoi_sau plan, from the ticket and the context only.
+
+    Order: the ticket's own lines (_hoi_sau_own_lines), then the previous
+    turn's filtered lines only (E713: never an older turn's lines, never
+    the characters of a bare string).
+    """
+    own = _hoi_sau_own_lines(frame, args, ctx)
+    if own:
+        return own
     return sorted({str(x).strip().upper() for x in _prev_turn_line_codes(ctx) if _ma_ok(str(x or ""))})
 
 
@@ -4246,11 +4254,20 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
     Line and model: the frame's doi_tuong items (kinds read from ontology
     khung.doi_tuong_loai), resolved through the name catalogue. The raw
     question is never read, so one ticket yields one plan for any question
-    text. hoi_sau analyses one line, but a plan with no resolved line does
-    not ask back here (GS-QUYET H64, as in _reason_about_table: no line is
-    no ask-back at this step; app.py settles the line before the service,
-    asking back there when it stays unresolved). More than one resolved
-    line still asks back with missing ['line'] and line_options.
+    text. Ask-back (GS E669): hoi_sau analyses one line, so a ticket that
+    names a line or machine which does not resolve to a line of the plan's
+    factory (an unresolved name, a machine of another factory, or a named
+    machine that is not the screen's top machine) asks back with missing
+    ['line'] (E201), offering the context's filtered lines as suggestions
+    through line_options. A ticket that names NO line or machine is the
+    only no-ask case, and only with a period: H64 (docs/kho-du-lieu-MES.md
+    line 146) answers the whole factory split by line for a question with
+    a period naming no line/model/machine. With no period and no factory
+    settled either, the line is asked back; with the line settled but a stated time frame that
+    yields no from/to, the period is asked back with missing ['period'].
+    More than one resolved line asks back with missing ['line'] and
+    line_options. (app.py also asks back when a hoi_sau plan reaches it
+    with no line; that downstream guard is unchanged.)
     """
     ctx = ctx if isinstance(ctx, dict) else {}
     args = dict(plan.get("args") or {})
@@ -4294,11 +4311,38 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
     out = {k: v for k, v in plan.items() if k != "missing"}
     out["args"] = args
     lines = _hoi_sau_lines_from_ticket(frame, args, ctx)
-    if len(lines) == 1:
+    own_lines = _hoi_sau_own_lines(frame, args, ctx)
+    named_scope = bool(_ticket_items(frame, _ticket_kinds_for_dimension("line"))
+                       or _ticket_items(frame, _ticket_kinds_for_dimension("equipment_id")))
+    if named_scope and not own_lines:
+        # GS E669: the ticket names a line or machine, but none of it
+        # resolves to a line of the plan's factory -> ask back for the
+        # line (E201); the context's filtered lines, when any, are the
+        # suggestions (the existing line_options mechanism). H64 (docs/
+        # kho-du-lieu-MES.md line 146) does not cover a named scope.
+        out["missing"] = ["line"]
+        if lines:
+            out["line_options"] = lines[:20]
+    elif len(lines) == 1:
         args["line"] = lines[0]
     elif lines:
         out["missing"] = ["line"]
         out["line_options"] = lines[:20]
+    elif not (args.get("from") and args.get("to")) and not args.get("factory"):
+        # GS E669: no line named, no period, and no factory settled on
+        # the plan or the context either -> H64 (line 146) has no factory
+        # to answer for, so ask back instead of answering an unbounded
+        # scope. (With a factory settled, the no-period shape stays a
+        # whole-factory plan: test_g2_kind_by_context R_llm_hoi_sau_* and
+        # test_1b_ask_back_unclear D_hoi_sau_rule_path_no_line_no_ask.)
+        out["missing"] = ["line"]
+    if not out.get("missing") and args.get("line") and not (args.get("from") and args.get("to")):
+        _tg_frame = frame.get("thoi_gian") if isinstance(frame, dict) else None
+        if isinstance(_tg_frame, dict) and _tg_frame:
+            # GS E669: the line is settled but the ticket's stated time
+            # frame yields no period (kieu khong_co / no from-to) -> ask
+            # back for the period.
+            out["missing"] = ["period"]
     if not str(args.get("model") or "").strip():
         models = _hoi_sau_model_from_ticket(frame, args.get("factory"))
         if len(models) == 1:
