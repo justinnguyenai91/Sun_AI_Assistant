@@ -69,25 +69,25 @@ try:
         f.truncate(4 * GB)
 
     # ------------------------------------------------------------------ (A) DW_KEEP mac dinh 2
-    check("A DEFAULT_KEEP = 2", lr.DEFAULT_KEEP == 2, lr.DEFAULT_KEEP)
+    check("A DEFAULT_KEEP = 1 (E300 owner 19/11 GS E641)", lr.DEFAULT_KEEP == 1, lr.DEFAULT_KEEP)
     kept = []
     drive_fetch.read_manifest = lambda d: {}
     lr.restore_orphans = lambda: []
     lr.list_dbs = lambda: []
     lr.rotate = lambda k: kept.append(k) or []
     lr._run_locked(tmp, (), lr.CORE_TABLES, None)
-    check("A khong truyen keep, khong DW_KEEP -> xoay vong giu 2", kept == [2], kept)
+    check("A khong truyen keep, khong DW_KEEP -> xoay vong giu 1", kept == [1], kept)
     os.environ["DW_KEEP"] = "3"
     lr._run_locked(tmp, (), lr.CORE_TABLES, None)
     check("A DW_KEEP=3 van ghi de duoc", kept[-1] == 3, kept)
     os.environ["DW_KEEP"] = "abc"
     lr._run_locked(tmp, (), lr.CORE_TABLES, None)
-    check("A DW_KEEP hong -> 2", kept[-1] == 2, kept)
+    check("A DW_KEEP hong -> 1", kept[-1] == 1, kept)
     os.environ.pop("DW_KEEP")
     lr._run_locked(tmp, (), lr.CORE_TABLES, 5)
     check("A keep tuong minh thang mac dinh", kept[-1] == 5, kept)
     names = ["raw_tms_20261013", "raw_tms_20261014", "raw_tms_20261015", "raw_djvn_20261015"]
-    check("A pick_drop keep=2 bo ban thu ba", lr.pick_drop(names, lr.DEFAULT_KEEP) == ["raw_tms_20261013"],
+    check("A pick_drop keep=2 bo ban thu ba", lr.pick_drop(names, 2) == ["raw_tms_20261013"],
           lr.pick_drop(names, 2))
 
     # ------------------------------------------------------------------ (B) check_free thuan
