@@ -1,0 +1,11 @@
+KHOAN-E637-1-SPAN-BUOI vong 2 (S2 cham V1: DAT, AP -> M1-TICHHOP 62b0ed99). SUA DUY NHAT: comment moi trong tool_selector._drop_fabricated_ticket_spans (khoi 'KHOAN-E637-1-SPAN-BUOI-V1: a span is hour mark + one day-part word ...') ghi ten khoa cau hinh KHONG co that: 'hau_to_buoi / hau_to_gio / dau_buoi_truoc_gio'. Code doc that cac khoa: hau_buoi, hau, truoc, buoi_sang, buoi_khac, buoi_trua_12, buoi_khong_doc (kieu_thoi_gian._cau_hinh_gio). Doi comment cho khop dung ten khoa code doc. KHONG doi logic, KHONG doi dong code nao khac. 0$. Khong DO/LLM/MES that.
+GS E633 (bat buoc): ban CHI sua comment do trong Backend/app/planner/tool_selector.py. Can sua khac -> DUNG, ghi CAN-S2.
+CHONG FILE: khong — M2 (test job dem tren nhanh JOB), M3 (build_core.py, cho S2 do), M4 (khong vong). Ban KHONG sua ticket_adapter.py (GS E627), kieu_thoi_gian.py, test.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = TICHHOP lan + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC: 1. Sua comment. 2. git diff chi co dong comment (khong dong code). 3. Chay test_e637_1_span_buoi 0/16 (so ca nhu V1).
+FILE SO HUU: Backend/app/planner/tool_selector.py (chi comment khoi E637-1).
+XONG.txt <= 500: dong truoc/sau, ket qua test.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
