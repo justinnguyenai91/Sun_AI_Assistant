@@ -1,0 +1,17 @@
+KHOAN-E699-M3-CAND-5B9F-B98 (M3 vong 2, follow-up cung ma; GS E699 da duyet de V1). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+S2 CHAM V1 tren cay day du (.venv): DAT mot phan, da AP 4 commit (b98 280->0, b10s2b2e 2->1 = prod). CON DO chi-o-cand:
+ A. test_b93_tester 18 = 18 (prod 10). 8 dong cand-only, KHONG phai intent.intent ma intent.raw_query:
+    SAI {baotri,hangve,nhap,ton}_vi_ok_{s,u} y het 02cfdfa (ok) | (('/intent/raw_query', 'thieu', 'co'), None, None)
+    Quyet dinh: GS E554 (2de17908 bo parser intent cu): body moi KHONG con khoi 'intent' (.intent.intent/.raw_query/.source); fd644713 da canh b93b bang cach bo CA khoa 'intent' o hai phia. Viec: canh b93_tester theo dung cach fd644713 (bo ca 'intent' hai phia, dan 2de17908/E554), xoa ngoai le tung khoa V1 neu thanh thua. Cac khoa khac giu so y het.
+ B. test_b102_tester G g_ok_ko.1 chat_text con lech sau anh xa nhan: moi '...실제 생산량이 가장 높은 line은 L2: 92입니다.' / cu '...nhan xet gia' (cau nhan xet LLM gia, dong 250). Ban moi khong goi LLM nhan xet ma tu viet cau nhan xet. Tim commit/quyet dinh da duyet doi hanh vi nay (git log -S tren app/); co -> canh chi cau nhan xet do, dan commit; khong tim thay -> KHONG sua, CAN-S2 'CO THE HOI QUY THAT'.
+ C. b102 D app.py:4264 giu (b) CAN-S2, khong sua.
+FILE SO HUU: Backend/tests/test_b93_tester.py, Backend/tests/test_b102_tester.py.
+CHONG FILE: M1, M2, M4. KHONG sua Backend/app/*, prompt (GS E41), run_all.py, retired.txt.
+Moi file 1 commit test, message dan quyet dinh (E676).
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+XONG.txt <= 1200: moi muc file:dong, commit dan, so loi truoc/sau, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
