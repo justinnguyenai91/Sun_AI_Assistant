@@ -777,7 +777,9 @@ def phan_p():
     try:
         c = ns["TestClient"](appmod.app, raise_server_exceptions=False)
         dp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
-        code, b = ns["ask"](c, "sản lượng TMS năm sau", dp, "b658p1")
+        dp_ns = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+                 "khung": {"loai_cau": "data", "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "năm sau", "don_vi": "nam", "vi_tri": "sau"}}}
+        code, b = ns["ask"](c, "sản lượng TMS năm sau", dp_ns, "b658p1")
         check("P /analyze nam sau -> cau co dinh (%s %s)" % (code, (b.get("intent") or {}).get("source")),
               code == 200 and (b.get("intent") or {}).get("source") == "period_future"
               and "chưa tới" in str(b.get("chat_text")) and not ns["Planner"].requests and ns["Dem"].mes == 0, b)

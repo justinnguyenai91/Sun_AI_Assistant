@@ -4,7 +4,9 @@
 A catalogue question whose wording carries a present-tense marker
 ("dang co" / "now") stays on danh_muc with no period, and the bare
 follow-up stays on danh_muc too. A figures plan with a real period is
-unaffected and stays on san_luong.
+unaffected and stays on san_luong (E674 (c): the raw-text period case
+below was dropped; the ticket-path equivalent is
+test_e312_ts_s2.py::B5/B6 -- san_luong + a real khung gives from/to). 
 
 All fixtures are hand-written for this test: hand-made questions and
 frames. No sentence or figure comes from the real chat fixture.
@@ -62,10 +64,12 @@ check("DM kept tool bare follow-up after catalogue",
           {"factory_code": "TMS", "last_entity": "production",
            "last_time_from": "2026-11-13", "last_time_to": "2026-11-13"})))
 
-_r = ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"]), "san luong hom nay theo line", {})
-check("DM kept tool figures plan with period stays san_luong",
-      _r.get("tool") == "san_luong" and bool((_r.get("args") or {}).get("from")) and bool((_r.get("args") or {}).get("to")), _r)
+# E674 (c): the figures case below was dropped -- it only tests the
+# raw-text period-reading path (hand plan, khung khong_co, text
+# 'san luong hom nay theo line'); reconcile (E312) reads the period
+# only from khung.thoi_gian, never from text. Ticket-path equivalent:
+# test_e312_ts_s2.py::B5 (san_luong + THANG9 frame -> 2026-09-01..30)
+# and B6 (ky_lich this month -> 2026-11-01..04).
 
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
