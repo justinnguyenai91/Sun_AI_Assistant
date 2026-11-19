@@ -420,26 +420,34 @@ def old_to_new_unreceived_docs(old, new):
 def old_to_new_iqc_scope_text(gold_raw, new_raw):
     """Copy of the old inspection body filtered to the new scope.
 
-    B102 / 1B-G6b (Backend/app/adapters/wh_service.py:546-547): after _norm_inspection maps a row
-    to its qc_type (wh_service.py:327-351: goodReceiptPlanType PURCHASE -> IQC, materialType
-    FINISHED GOOD -> OQC, else PQC), rows whose qc_type differs from
-    decision.filters._scope.loai_kiem_tra are dropped. The 02cfdfa gold predates the filter AND
-    carries no qc_type at all: its inspection rows are month-grouped aggregates (month, checks,
-    qty, ng_qty, ng_rate_pct, pass_rate_pct, factoryCode) with no qc_type column, so filtering
-    the gold by qc_type is vacuous -- that was the V1 bug (the filter only ran when a gold row
-    already had qc_type, which never happens). The translation therefore identifies the IQC
-    group from the FIXTURE data, via the new body: the fixture has exactly one IQC raw row
-    (row 0, goodReceiptPlan PURCHASE, qty 7), which groups to {month '2026-09', checks 1,
-    qty 7.0}; the other gold group {month '', checks 2, qty 35.0} is the PQC rows (qty 14+21)
-    and matches no new IQC row. A gold row is kept only when every one of its (label-mapped)
-    values equals a new row whose qc_type is the scope; the kept rows gain qc_type (the new
-    row's exact value) and the table gains the qc_type column at the new body's position
-    (first, so the caller's normalisation still strips it on both sides before the positional
-    key rename). The scope is read from the NEW raw body, never from the case name. No gold
-    row matches -> the gold is returned unchanged, so the comparison still fails honestly.
-    This runs BEFORE the caller normalises, because normalisation drops the qc_type column
-    from the table. Row counts are kept in step only when they equalled the pre-filter row
-    count; the text/chat of the body is left alone.
+    B102 / 1B-G6b: after _norm_inspection maps a row to its qc_type
+    (wh_service.py:332-351: goodReceiptPlanType PURCHASE -> IQC, materialType FINISHED GOOD
+    -> OQC, else PQC), rows whose qc_type differs from decision.filters._scope.loai_kiem_tra
+    are dropped. The 02cfdfa gold predates the filter and its month-grouped rows carry no
+    qc_type at all (decision.group_by ['month']). CORRECTION of the V1 docstring: the gold
+    has a SINGLE group {month '', checks 3, qty 42.0} covering all three fixture rows, not
+    two groups and no IQC group -- the fixture rows carry no goodReceiptPlan, so
+    _norm_inspection maps every one of them to PQC and the new scope view is empty
+    (verified: probing the new tree gives 2 blocks, planner [], 'Retrieved 0 records'; a
+    no-filter simulation of the gold gives 5 blocks, the one PQC group, 'Retrieved 1
+    records', matching the two numbers S2 reported for the real gold).
+    A gold row is kept only when it can be attributed to the scope: its own qc_type equals
+    the scope (the app's filter rule, applied to the gold row itself), or -- when it carries
+    no qc_type -- every one of its (label-mapped) values equals a new row whose qc_type is
+    the scope. When the new scope view is empty, a qc-less row cannot be attributed, so it
+    is dropped; a row whose own qc_type is the scope is still kept, so a genuinely present
+    scope row survives and the mismatch stays visible. That empty-scope drop assumes the
+    app correctly returned no scope rows (verified for this fixture); it is not proof the
+    app is right -- the full-run luu/setlr comparison still records the count change. No
+    gold row matches while the new scope view is non-empty -> the gold is returned
+    unchanged, so the comparison still fails honestly. A table block whose rows all drop
+    out is removed (the new empty view has no table). The kept rows gain qc_type (the new
+    row's exact value, or their own) and the table gains the qc_type column at the new
+    body's position (first, so the caller's normalisation still strips it on both sides
+    before the positional key rename). The scope is read from the NEW raw body, never from
+    the case name. This runs BEFORE the caller normalises, because normalisation drops the
+    qc_type column from the table. Row counts are kept in step only when they equalled the
+    pre-filter row count; the text/chat of the body is left alone.
     """
     import copy
     import json
@@ -462,8 +470,7 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
     if isinstance(pr_n, dict) and isinstance(pr_n.get("data"), list):
         scope_rows = [r for r in pr_n["data"]
                       if isinstance(r, dict) and str(r.get("qc_type") or "").upper() == scope]
-    if not scope_rows:
-        return gold_raw
+    _no_scope_rows = not scope_rows  # new scope view empty: qc-less gold rows cannot be attributed (see below)
     # Gold -> technical key map, matched BY LABEL not position: the gold table lacks the
     # qc_type column, so its columns sit one position before the new body's. A gold key that
     # is already a new key maps to itself; otherwise the new key whose vi label it is wins.
@@ -494,13 +501,15 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
         return {keymap.get(k, k): v for k, v in row.items()}
 
     def _match(row):
-        """The new scope row this gold row's values equal, or None."""
+        """The new scope row this gold row matches, or the row itself, or None."""
         t = _tech(row)
         if t.get("qc_type") is not None and str(t.get("qc_type") or "").upper() != scope:
             return None
         compared = [k for k in t if k != "qc_type"]
         if not compared:
             return None
+        if t.get("qc_type") is not None:
+            return t  # own label is the scope: kept on the app's filter rule alone
         for nr in scope_rows:
             if all(t.get(k) == nr.get(k) for k in compared):
                 return nr
@@ -522,7 +531,7 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
             r = dict(r)
             r["qc_type"] = m.get("qc_type")
             kept.append(r)
-        if not kept:
+        if not kept and not _no_scope_rows:
             return gold_raw
         pr["data"] = kept
         pr["count"] = len(kept)
@@ -534,8 +543,10 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
                 break
         if qc_col is not None:
             break
+    _blocks = []
     for b in (g.get("blocks") or []):
         if not (isinstance(b, dict) and b.get("type") == "table" and isinstance(b.get("rows"), list)):
+            _blocks.append(b)
             continue
         kept = []
         for r in b["rows"]:
@@ -548,7 +559,7 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
             r["qc_type"] = m.get("qc_type")
             kept.append(r)
         if not kept:
-            continue
+            continue  # scope-filtered view has no table for this block: drop it
         b["rows"] = kept
         if isinstance(b.get("total_rows"), int):
             b["total_rows"] = len(kept)
@@ -558,6 +569,8 @@ def old_to_new_iqc_scope_text(gold_raw, new_raw):
             cols = list(cols)
             cols.insert(qc_idx if qc_idx is not None else 0, dict(qc_col))
             b["columns"] = cols
+        _blocks.append(b)
+    g["blocks"] = _blocks
     if pre_len is not None and isinstance(pr, dict):
         new_len = len(pr.get("data") or [])
         for b in (g.get("blocks") or []):

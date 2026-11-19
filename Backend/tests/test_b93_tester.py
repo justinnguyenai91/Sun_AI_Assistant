@@ -638,6 +638,82 @@ def phan_a():
             check("A4 dem_serial %s khong 500" % kieu, False, type(e).__name__)
     mes_gateway.request = _goc
 
+    # A5: old_to_new_iqc_scope_text -- real-gold shape (see its docstring): the 02cfdfa gold
+    # has ONE qc-less month group {month '', checks 3, qty 42.0} (all 3 fixture rows are PQC:
+    # no goodReceiptPlan), and the new IQC scope view is empty. De-bai's "1 record" premise
+    # came from V1's wrong 2-group claim; the correct scope-filtered result is 0 records.
+    # (Text blocks are inert for this function, so the fakes below use short English text.)
+    _goc_iqc = {
+        "decision": {"filters": {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30"},
+                     "group_by": ["month"], "metrics": ["qty"]},
+        "planner_result": {"data": [{"month": "", "checks": 3, "qty": 42.0, "ng_qty": 0.0,
+                                     "ng_rate_pct": 0.0, "pass_rate_pct": None, "factoryCode": "TMS"}],
+                           "count": 1},
+        "blocks": [
+            {"type": "table", "columns": [{"key": "month"}, {"key": "checks"}, {"key": "qty"},
+                                          {"key": "ng_qty"}, {"key": "ng_rate_pct"},
+                                          {"key": "pass_rate_pct"}, {"key": "factoryCode"}],
+             "rows": [{"month": "", "checks": 3, "qty": 42.0, "ng_qty": 0.0, "ng_rate_pct": 0.0,
+                       "pass_rate_pct": None, "factoryCode": "TMS"}],
+             "total_rows": 1},
+            {"type": "text", "text": "Quality inspection report"},
+        ],
+        "chat_text": "Quality inspection report",
+    }
+    _moi_iqc = {
+        "decision": {"filters": {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30",
+                                 "_scope": {"loai_kiem_tra": "IQC"}},
+                     "group_by": ["month"], "metrics": ["qty"]},
+        "planner_result": {"data": [], "count": 0},
+        "blocks": [{"type": "text", "text": "No inspection records."},
+                   {"type": "link", "url": "x"}],
+        "chat_text": "No inspection records.",
+    }
+    _dich = json.loads(old_to_new_iqc_scope_text(json.dumps(_goc_iqc, ensure_ascii=False),
+                                                 json.dumps(_moi_iqc, ensure_ascii=False)))
+    check("A5 iqc real-gold 1 PQC group + empty new IQC view -> 0 planner rows",
+          _dich.get("planner_result", {}).get("data") == [] and _dich.get("planner_result", {}).get("count") == 0, _dich.get("planner_result"))
+    check("A5 iqc table block dropped, text block kept",
+          [b.get("type") for b in (_dich.get("blocks") or [])] == ["text"], _dich.get("blocks"))
+    # (b) synthetic V1-path guard: qc-less groups matched by value against a new IQC row.
+    _goc_2 = dict(_goc_iqc)
+    _goc_2["planner_result"] = {"data": [{"month": "2026-09", "checks": 1, "qty": 7.0, "ng_qty": 0.0,
+                                          "ng_rate_pct": 0.0, "pass_rate_pct": None, "factoryCode": "TMS"},
+                                         {"month": "", "checks": 2, "qty": 35.0, "ng_qty": 0.0,
+                                          "ng_rate_pct": 0.0, "pass_rate_pct": None, "factoryCode": "TMS"}],
+                                "count": 2}
+    _goc_2["blocks"] = [dict(_goc_iqc["blocks"][0], rows=list(_goc_2["planner_result"]["data"]), total_rows=2),
+                        _goc_iqc["blocks"][1]]
+    _moi_2 = dict(_moi_iqc)
+    _moi_2["planner_result"] = {"data": [{"qc_type": "IQC", "month": "2026-09", "checks": 1, "qty": 7.0,
+                                          "ng_qty": 0.0, "ng_rate_pct": 0.0, "pass_rate_pct": None,
+                                          "factoryCode": "TMS"}],
+                                "count": 1}
+    _dich2 = json.loads(old_to_new_iqc_scope_text(json.dumps(_goc_2, ensure_ascii=False),
+                                                  json.dumps(_moi_2, ensure_ascii=False)))
+    check("A5 iqc synthetic value-match keeps 1 of 2 groups",
+          len(_dich2.get("planner_result", {}).get("data") or []) == 1
+          and _dich2["planner_result"]["data"][0].get("month") == "2026-09", _dich2.get("planner_result"))
+    # (c) direct qc_type rule: a gold row labelled IQC survives an empty new view; PQC does not.
+    _goc_3 = dict(_goc_iqc)
+    _goc_3["planner_result"] = {"data": [{"qc_type": "IQC", "month": "2026-09", "checks": 1, "qty": 7.0,
+                                          "ng_qty": 0.0, "ng_rate_pct": 0.0, "pass_rate_pct": None,
+                                          "factoryCode": "TMS"}],
+                                "count": 1}
+    _dich3 = json.loads(old_to_new_iqc_scope_text(json.dumps(_goc_3, ensure_ascii=False),
+                                                  json.dumps(_moi_iqc, ensure_ascii=False)))
+    check("A5 iqc own qc_type IQC kept on empty new view",
+          len(_dich3.get("planner_result", {}).get("data") or []) == 1, _dich3.get("planner_result"))
+    _goc_4 = dict(_goc_iqc)
+    _goc_4["planner_result"] = {"data": [{"qc_type": "PQC", "month": "", "checks": 3, "qty": 42.0,
+                                          "ng_qty": 0.0, "ng_rate_pct": 0.0, "pass_rate_pct": None,
+                                          "factoryCode": "TMS"}],
+                                "count": 1}
+    _dich4 = json.loads(old_to_new_iqc_scope_text(json.dumps(_goc_4, ensure_ascii=False),
+                                                  json.dumps(_moi_iqc, ensure_ascii=False)))
+    check("A5 iqc own qc_type PQC dropped on empty new IQC view",
+          _dich4.get("planner_result", {}).get("data") == [], _dich4.get("planner_result"))
+
 
 # ---------------------------------------------------------------- Phan B: /analyze, so voi 02cfdfa
 def giai_nen_goc(tmp):

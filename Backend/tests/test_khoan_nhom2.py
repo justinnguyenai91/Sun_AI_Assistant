@@ -114,6 +114,28 @@ _TG3B = dict(_TG, kieu="ngay_ten", nguyen_van="thu hai", vi_tri="nay")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG3B, cong_cu="san_luong", chi_so=["actual_production_qty"]))
 plan = run(ts.select("san luong thu hai", dict(history=[], factory_code="TMS"), "vi")) or {}
 check("C3_other_named_day_keeps_old_behaviour", plan.get("kind") == "data" and not (plan.get("args") or {}).get("from") and not (plan.get("args") or {}).get("to"), str(plan)[:300])
+# C3 shared-table (GS E679/E675): a bare named-day frame (no vi_tri) whose
+# verbatim is a shared-table today word in another language normalizes to
+# the calendar-day frame, so select() resolves it to today in that language.
+_TG3C = dict(_TG, kieu="ngay_ten", nguyen_van="today")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3C, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("production output today", dict(history=[], factory_code="TMS"), "en")) or {}
+check("C3_bare_named_day_today_en_resolves", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY and (plan.get("args") or {}).get("to") == TODAY, str(plan)[:300])
+_TG3D = dict(_TG, kieu="ngay_ten", nguyen_van="\uc624\ub298")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3D, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("\uc624\ub298 \uc0dd\uc0b0\ub7c9", dict(history=[], factory_code="TMS"), "ko")) or {}
+check("C3_bare_named_day_today_ko_resolves", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY and (plan.get("args") or {}).get("to") == TODAY, str(plan)[:300])
+# C3 negatives (GS E679/E675): 'this' / 'the' sit in tu_hom_nay but NOT in
+# ngay_tuong_doi.nay, so a bare frame carrying them must NOT normalize.
+_TG3E = dict(_TG, kieu="ngay_ten", nguyen_van="this")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3E, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("production output this", dict(history=[], factory_code="TMS"), "en")) or {}
+check("C3_bare_named_day_this_not_normalized", plan.get("kind") == "data" and not (plan.get("args") or {}).get("from") and not (plan.get("args") or {}).get("to"), str(plan)[:300])
+_TG3F = dict(_TG, kieu="ngay_ten", nguyen_van="the")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3F, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("production output the", dict(history=[], factory_code="TMS"), "en")) or {}
+check("C3_bare_named_day_the_not_normalized", plan.get("kind") == "data" and not (plan.get("args") or {}).get("from") and not (plan.get("args") or {}).get("to"), str(plan)[:300])
+
 # D: present tense, on the ticket path (GS E680(5)): the ticket carries
 # a trong_ngay frame at vi_tri nay whose verbatim is the real LLM field
 # ('currently' / jigeum); a status question (no chi_so) keeps it as
