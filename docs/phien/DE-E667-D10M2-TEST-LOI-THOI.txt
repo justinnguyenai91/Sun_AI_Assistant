@@ -1,0 +1,21 @@
+KHOAN-E667-D10M2-TEST-LOI-THOI (M3; hang A, VONG TEST: chi sua 3 test loi thoi tren ung vien d10m-2, KHONG sua Backend/app). Tang 1 d10m-2 (S2 19/11): 3 bo do that so voi prod 5a134879, ca 3 do ky vong cu sau thay doi DA DUYET. 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 da khoanh, bisect theo first-parent ung vien):
+- test_b93_mes_loi_http (6 loi) + test_b93b (8 loi): do tu 2de17908 (GS E554 bo intent parser cu). Ca *_ok_user so 'phan con lai cua body' voi commit cu (02cfdfa / 553c4d3) — body moi KHONG con khoi 'intent' (.intent.intent / .intent.raw_query / .intent.source), ngoai ra Y HET. Frontend khong doc truong 'intent' (grep Frontend/src = 0). Sua: so sanh bo khoa 'intent' o CA HAI ve (moi va cu) — KHONG bo them khoa nao khac; ghi ly do E554 trong comment.
+- test_e312_ts_hoisau_ticket (5 loi): do tu 8debe175 (gop c24eb6b3, mang f3382603 'hoi_sau no-line no-ask (H64)'). Ca '3 no line / 6 unresolved line name / 8 factory mismatch / 8 other machine named' con ky vong missing [line]. Luat chu SP H64 (docs/kho-du-lieu-MES.md dong 146): cau co ky ma khong neu line -> tra ca nha may, chia theo line, KHONG hoi lai. Sua tung ca theo H64 (va theo hanh vi tool_selector hien tai sau f3382603) — DOC tool_selector quanh cho f3382603 sua truoc khi doi; ca nao H64 khong noi ro (vd ten line khong giai duoc, nha may lech, may khac) -> KHONG doan: giu ky vong cu + ghi CAN-S2 (ca, ly do).
+CANH BAO GS E667: H64 CHI ap khi cau KHONG neu line. Ca 6 'unresolved line name' (nguoi dung NEU line khong ton tai) va ca 8 'factory mismatch' (line cua nha may khac) KHONG thuoc H64 -> van phai hoi lai/goi y (E201); neu app tra ca nha may thi do la LOI APP -> GIU ky vong, ghi CAN-S2, KHONG doi test cho xanh. b93/b93b: CHI bo khoa 'intent' khoi body, cac khoa con lai giu nguyen.
+GS E300: moi thay doi ky vong trong COMMIT RIENG theo bo (3 commit), message liet ke tung ca (ky vong cu -> moi) + dan luat (E554 / H64 dong 146).
+GS E633: CHI sua dung 3 file trong FILE SO HUU + XONG.txt.
+CHONG FILE: M1 (tool_selector.py, kieu_thoi_gian.py, dem_serial_service.py, test_e659, test_b99*/test_32r*), M4 (test_e666_station_match_spec.py), M2 (khong co vong). Ban KHONG sua tool_selector.py, app.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = ung vien d10m-2 05ccd813 + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay 3 bo tren goc (python tests/<bo>.py), ghi so loi truoc (ky vong 6 / 8 / 5).
+2. Sua theo NGUON, chay lai: 3 bo 0 loi (hoac chi con ca CAN-S2).
+3. Dot bien: (a) b93: them lai 1 khoa ngoai 'intent' vao body moi (vd sua tam ham so) -> ca ok_user phai DO; (b) e312: dao 1 ky vong H64 -> DO; khoi phuc.
+DOI CHUNG (chi chay, ghi so truoc/sau): test_b93b_tester, test_go_intent_factory_guard, test_dinh_tuyen_chung, test_1b_ask_back_unclear, test_g2_kind_by_context.
+FILE SO HUU: Backend/tests/test_b93_mes_loi_http.py, Backend/tests/test_b93b.py, Backend/tests/test_e312_ts_hoisau_ticket.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; tung ca e312 doi (cu -> moi, dong luat); dot bien; doi chung; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
