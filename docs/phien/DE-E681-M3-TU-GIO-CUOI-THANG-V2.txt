@@ -1,0 +1,17 @@
+KHOAN-E681-M3-TU-GIO-CUOI-THANG (M3 vong 2; GS E681(2) + CHO GS NOI E627 CHO 1 KHOI ticket_adapter). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON (S2 cham V1): V1 kieu_thoi_gian dung khi khung co tu/tu_nguyen_van (test moi 16/16, doi chung giu), NHUNG duong phieu that khong toi: S2 probe to_legacy_obj(ticket nhu_cau, khoang tu_nguyen_van 'tu gio', den_nguyen_van 'cuoi thang') -> {"kieu":"khoang","nguyen_van":...} — ticket_adapter.py:473-481 (_parse_time_span tung dau that bai -> chi log, bo ca hai truong). Ca select() that test_khoan_nhom2 C2 (can_doi_vat_tu) van khoang_la. Ca 'select' cua test V1 dat khung tay, bo qua adapter.
+VIEC:
+ 1. ticket_adapter.py nhanh khoang (:473-481), CHI 1 khoi (GS E687 noi E627): khi _parse_time_span KHONG doc duoc mot dau -> chi chuyen tiep truong LLM da dien out[side + "_nguyen_van"] = text; out[side] CHI cho dau doc duoc (de nhanh du phong _khoang_moc_subframe giu thu tu/hanh vi). Khong doan, khong regex.
+ 2. kieu_thoi_gian.py (V1 da co, AP cung vong nay): doc dung ten truong adapter giu o buoc 1; sua neu lech.
+ 3. Test: test_e681_tu_gio_cuoi_thang.py them ca DUONG PHIEU THAT (tests/_ticket.py ticket + _fake_selector + tool_selector.select, KHONG dat khung tay): vi 'tu gio toi cuoi thang' nhu_cau -> from hom nay, to cuoi thang; en 'from now to the end of the month'; can_doi_vat_tu (C2). Ca am: moc la that ('tu XYZ toi cuoi thang') -> van khoang_la. Dot bien: bo buoc 1 -> ca duong phieu DO. DOI CHUNG GS E687: 1 ca khoang mot dau la that truoc day roi vao tu_moc_den_nay qua _khoang_moc_subframe -> van y nhu cu (ghi so truoc/sau).
+GOC: (S2 dien)
+FILE SO HUU: Backend/app/planner/ticket_adapter.py (CHI khoi khoang :473-481, theo GS noi E627), Backend/app/planner/kieu_thoi_gian.py, Backend/tests/test_e681_tu_gio_cuoi_thang.py.
+CHONG FILE: M1 (mes_api_adapter.py, station_scope.py, test_m9_line_san_luong.py), M2 (prompt_spec.yaml), M4 (hieu_cau.py, test_khoan_nhom2.py, test_khoan_nhom5.py). Ban KHONG sua prompt (GS E41), tool_selector.py, run_all.py, retired.txt, TIEN-DO.md, tests/_ticket.py, cau hinh yaml.
+GS E633: chi sua dung file trong FILE SO HUU. GS E300: code 1 commit, test 1 commit; message dan GS E681/E627-noi.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+DOI CHUNG (ghi so truoc/sau, phai GIU): cac bo V1 (chap_nhan 0/1292, k6_c2 0/18, e138h2, thoi_gian_chung 0/777, thoi_gian_chung_tester 0/332, e312_ts_s2 0/43, 1b_ask_back 0/114, 4203 0/28, e138c0 0/38) + test_khoan_nhom2 (ghi so, khong sua) + moi test import ticket_adapter co ca khoang (grep 'khoang' tests/test_*ticket*; ghi so) + b93b (S2 do).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2000: file:dong, test moi, dot bien, doi chung, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
