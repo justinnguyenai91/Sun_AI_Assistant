@@ -1,0 +1,24 @@
+KHOAN-E746-M4-E679-E699-E724 (M4, ap tay noi dung rot, GS E746(1); GS E748 DUYET)
+
+BOI CANH (GS E746): goc nay = nhanh tich-dot11 (d10m-7 + 56 commit da AP bi rot noi dung, cherry-pick theo ngay + merge noi dung 4 lan, kiem bang Tools/kiem_rot.sh). Cac commit duoi day da DAT/AP truoc day nhung KHONG ap thang len goc nay (dong code da doi sau do). Ban goc tung commit: docs/phien/patch_E746/<hash>.patch (git am se xung dot — doc patch, ap tay theo Y NGHIA).
+LUAT AP TAY: giu nguyen hanh vi da duyet cua commit goc TREN code hien tai; dong da bi commit sau sua (V2, E7xx) thi giu ban sau, chi them phan con thieu; KHONG them hanh vi moi, KHONG xoa test/ca. Moi commit: ghi XONG bang (hunk | ap / da co tuong duong file:dong / bo vi bi thay boi <commit> + dan chung).
+KIEM: moi test cua commit goc (file test trong patch) chay DAT tren ket qua; doi chung truoc|sau cho moi bo co file bi sua (git grep -l ten ham). Dot bien: bo 1 hunk chinh -> test cua commit do DO; khoi phuc.
+
+XONG BAT BUOC (GS E748): bang (commit goc | hunk | ap / da co tuong duong file:dong / bo vi <commit>) cho MOI hunk cua moi commit tren; S2 chay Tools/kiem_rot.sh sau AP, cac commit cua de phai 0 DROPPED.
+
+COMMIT (theo ngay):
+1. 09d4e72d KHOAN-E679-M4-CODE-CHUNG-KHUNG-V1 (19/11, ban cua ban): check and keep the normalized base — planner/hieu_cau.py (+ test trong patch). E679 V2 (eda02f9d/1d75c1e6) xem co tren goc chua: ghi file:dong.
+2. 2d49a902 KHOAN-E676 (19/11): test_b65_5_schema_tester3 27 (a), 0 (b), 7 (c) — CHI test; Hangul viet \u (846b7fc0 da escape).
+3. 915cdc81 KHOAN-E699-M4-CAND-BAI56-DONG-KQ-V1 (19/11, ban cua ban): test_bai56_v5 supply.stock_dw joins _THEM_COT — CHI test; V2 5d59356a (E5 ticket) DA co tren goc, giu.
+4. 9ade8c9c KHOAN-E724-M4-B93-VANG-H64-V2 (19/11, ban cua ban): dich vang IQC theo fixture, SL theo cot chung — test_b93_tester.py, tests/_khung_chung.py. b93 SAI = (current, golden).
+
+CAM: KHONG sua Backend/app/** ngoai hieu_cau.py (va trong hieu_cau CHI hunk cua 09d4e72d); KHONG prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/app/planner/hieu_cau.py (muc 1), test cua 09d4e72d, Backend/tests/test_b65_5_schema_tester3.py, test_bai56_v5.py, test_b93_tester.py, _khung_chung.py.
+CHONG FILE: M1 (app.py, ontology, run_all, kieu_thoi_gian giai_khung, dem_serial, khung_tra_loi, production_intraday), M2 (danh_muc/scan_count/station_scope/tool_selector), M3 (kieu_thoi_gian _doi_trong_ngay/_ket_qua).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
