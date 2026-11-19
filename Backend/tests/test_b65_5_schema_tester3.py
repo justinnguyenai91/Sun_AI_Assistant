@@ -158,9 +158,9 @@ for c, nv, cau, giu in (
         ("tang", "top 5", "top 5 line, lowest OEE", True),
         ("tang", "TOP 5", "TOP 5 LINE OEE THẤP NHẤT TUẦN NÀY", True),
         ("tang", "top 5", "top 5 line OEE thap nhat", True),
-        ("tang", "top 5", "top 5 line 가장 낮은 OEE", True),
-        ("tang", "top 5", "top 5 line 하위", True),
-        ("tang", "top 3", "top 3 line 불량 적은순", True),
+        ("tang", "top 5", "top 5 line \uac00\uc7a5 \ub0ae\uc740 OEE", True),
+        ("tang", "top 5", "top 5 line \ud558\uc704", True),
+        ("tang", "top 3", "top 3 line \ubd88\ub7c9 \uc801\uc740\uc21c", True),
         ("tang", "top 5", "top 5 lines with the least defects", True),
         ("tang", "top 5", "top 5 line, sắp xếp tăng dần", True),
         ("giam", "top", "top 3 line 불량 많은순", True),
@@ -245,9 +245,9 @@ for c, nv, cau, giu in (
         ("tang", "적은순", "불량 적은순", True),
         # (a) GS E675: the LLM writes the Korean direction as stated
         # (\u1102\u3161\uc740\uc21c = giam, \ub0ae\uc740\uc21c = tang); code keeps it.
-        ("giam", "", "OEE 높은순 라인", True),
-        ("tang", "", "OEE 낮은순", True),
-        ("giam", "", "OEE 높은순, 낮은순 아님", True),
+        ("giam", "", "OEE \ub192\uc740\uc21c \ub77c\uc778", True),
+        ("tang", "", "OEE \ub0ae\uc740\uc21c", True),
+        ("giam", "", "OEE \ub192\uc740\uc21c, \ub0ae\uc740\uc21c \uc544\ub2d8", True),
         ("giam", "highest", "highest OEE lines?", True),
         ("giam", "Highest", "Highest OEE lines!", True)):
     ok, r = giu_sx(c, nv, cau, giu)
