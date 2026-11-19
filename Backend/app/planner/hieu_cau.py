@@ -1473,6 +1473,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             # is reported through ly_do so _khong_ro_giu_lai can tell a
             # class-(1)-only rejection from any other rejection.
             if _is_verbatim_copy_field(khoa):
+                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E502):
+                # a foreign verbatim field carrying a phrase is a claim from
+                # another kind (design 3.2 section 4.1); dropping just the
+                # field would silently lose it. An empty slot keeps the old
+                # drop-the-field path.
+                if isinstance(gia, str) and gia.strip():
+                    if ly_do is not None:
+                        ly_do.append('foreign_verbatim')
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
                 logger.info('[HieuCau] thoi_gian: bo truong la loai 1 %r (kieu %s)', khoa, kieu)
                 DEM_THOI_GIAN['foreign_dropped'] += 1
                 if ly_do is not None:
@@ -1509,6 +1519,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                        if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
                 # GS E502 class (1) inside the plain day dict: drop verbatim
                 # copies the kind does not list, keep the listed fields.
+                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1): a
+                # non-empty verbatim field inside the day dict is a claim
+                # from another kind, so it rejects the whole frame.
+                if any(sk not in dac_ngay and _is_verbatim_copy_field(sk)
+                       and isinstance(sv, str) and sv.strip()
+                       for sk, sv in gia.items()):
+                    if ly_do is not None:
+                        ly_do.append('foreign_verbatim')
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
                 gia = {sk: sv for sk, sv in gia.items() if sk in dac_ngay or not _is_verbatim_copy_field(sk)}
             if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
                 DEM_THOI_GIAN['bo'] += 1
