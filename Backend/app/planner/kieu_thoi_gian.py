@@ -1807,11 +1807,19 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             if moc is None:
                 raise HoiLai("het_ca_la")
             het = _het_ca_gio(entry, ngay, moc["gio_tu"])
-            if het is None or het[1] != ngay:
+            # GS E747 (H59): a shift belongs to its registered workDate, so
+            # the real end of its segment chain in this entry may fall on
+            # the next calendar day; only that D+1 end is accepted besides
+            # the same-day end. Any other end date (or none) keeps the old
+            # ask-back. _het_ca_gio only returns chain ends of this entry,
+            # so the shift-only provenance is structural.
+            if het is None or het[1] not in (ngay, ngay + timedelta(days=1)):
                 raise HoiLai("het_ca_la")
-            if het[0] <= moc["gio_tu"]:
+            # Order is compared as (day, hour): 08:00 on D+1 is after
+            # 20:00 on D, never a reversed frame.
+            if (het[1], het[0]) <= (ngay, moc["gio_tu"]):
                 raise HoiLai("khung_dao")
-            return _ket_qua(ngay, ngay, "trong_ngay:dau_ca-het_ca", moc["nguon"], moc["gio_tu"], het[0])
+            return _ket_qua(ngay, het[1], "trong_ngay:dau_ca-het_ca", moc["nguon"], moc["gio_tu"], het[0])
         if kt == "gio":
             gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
             if gio_den is None:
@@ -1854,6 +1862,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
         gio_tu = _gio_khung(tg.get("gio_bat_dau_nguyen_van"), tg.get("nguyen_van"))
         if gio_tu is None:
             raise HoiLai("gio_la")
+        ngay_den = ngay
         if kt in ("", "bay_gio"):
             if ngay != hom_nay:
                 raise HoiLai("khung_nhieu_ngay")
@@ -1872,12 +1881,16 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
         elif kt == "het_ca":
             entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else None
             het = _het_ca_gio(entry, ngay, gio_tu) if entry is not None else None
-            if het is None or het[1] != ngay:
+            # GS E747 (H59): same rule as the dau_ca branch — the chain
+            # end in the entry of day D may land on D+1 for a night shift;
+            # any other end date (or none) keeps the old ask-back.
+            if het is None or het[1] not in (ngay, ngay + timedelta(days=1)):
                 raise HoiLai("het_ca_la")
             gio_den = het[0]
+            ngay_den = het[1]
         else:
             raise HoiLai("ket_thuc_la")
-        if gio_den <= gio_tu:
+        if (ngay_den, gio_den) <= (ngay, gio_tu):
             # End is "now" and the clock hour the user named is still ahead
             # today. Before the working day starts (same mark as the
             # dau_ngay_lam_viec branch) the shift has not started yet; once
@@ -1895,7 +1908,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             # day the user explicitly called today.
             if kt != "gio" or relative_day_position(tg.get("nguyen_van")) == "nay":
                 raise HoiLai("tuong_lai")
-        return _ket_qua(ngay, ngay, "trong_ngay:gio", "khung", gio_tu, gio_den)
+        return _ket_qua(ngay, ngay_den, "trong_ngay:gio", "khung", gio_tu, gio_den)
     raise HoiLai("bat_dau_la")
 
 

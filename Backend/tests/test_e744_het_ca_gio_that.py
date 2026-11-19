@@ -35,6 +35,17 @@ Hand-written expectations from the ticket (not copied from product code):
       CA01 sorts first in the entry, so a chain that ignored the line
       would take CA01's 06:00 first; the real end for CA02 is 08:00.
   (f) Broken calendar / no segment: HoiLai / None exactly as before.
+  (g)-(l) GS E747: _doi_trong_ngay accepts the chain end on D+1 for a
+      shift frame only (H59: the shift belongs to its workDate D).
+  (g) Night K2 'tu dau ca toi het ca' asked 21:00 D (dau_ca branch, not
+      current_shift, so the end is not capped at now): D 20:00 -> D+1 08:00.
+  (h) 'tu 21 gio toi het ca' on a night shift starting 21:00, asked
+      22:00 D: 21:00 D -> 08:00 D+1 (order compared as (day, hour)).
+  (i) Day shift 06:00 -> 18:00: unchanged, from == to, on both paths.
+  (j) Chain end on D+2 (broken calendar) -> HoiLai het_ca_la, both paths.
+  (k) Named hours 'tu 20 gio toi 7 gio' (not a shift): old behaviour
+      exactly (khung_dao).
+  (l) Empty calendar: HoiLai het_ca_la as before, on both paths.
 
 Run: python3 tests/test_e744_het_ca_gio_that.py (from Backend).
 No network, no DB, 0$.
@@ -214,6 +225,93 @@ try:
 except KT.HoiLai as e:
     check("(f) dau_ca -> het_ca with an empty entry -> HoiLai het_ca_la",
           e.ly_do == "het_ca_la", e.ly_do)
+
+# --------------------------------------------------------------- (g)-(l) E747
+D2 = D + timedelta(days=2)
+H = [seg("CA01", "D001002", "SHIFT 2", D, "21:00", D1, "00:30", D),
+     seg("CA01", "D001002", "SHIFT 2", D1, "00:30", D1, "08:00", D)]
+entryH = lich_ca.doan_tu_api(H, D)
+check("(h) precondition: het_ca from 21:00 follows the chain to 08:00 D+1",
+      KT._het_ca_gio(entryH, D, "21:00") == ("08:00", D1),
+      KT._het_ca_gio(entryH, D, "21:00"))
+
+# (g) dau_ca branch (not current_shift): the end is the real chain end.
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "het_ca"},
+               D, at(D, 21), "san_xuat", lich={D: entryA})
+check("(g) dau_ca -> het_ca night K2 at 21:00 D -> from D to D+1, 20:00 -> 08:00",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D1.isoformat(), "20:00", "08:00"), r)
+
+# (h) gio branch: 21:00 D -> 08:00 D+1, no khung_dao.
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 21 gio toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "het_ca",
+                "gio_bat_dau_nguyen_van": "21 gio"},
+               D, at(D, 22), "san_xuat", lich={D: entryH})
+check("(h) 21:00 -> het_ca night shift -> 21:00 D to 08:00 D+1",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D1.isoformat(), "21:00", "08:00"), r)
+
+# (i) Day shift: unchanged, from == to, on both het_ca paths.
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "het_ca"},
+               D, at(D, 19), "san_xuat", lich={D: entryD})
+check("(i) dau_ca -> het_ca day shift -> 06:00 to 18:00, from == to == D",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D.isoformat(), "06:00", "18:00"), r)
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 6 gio sang toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "het_ca",
+                "gio_bat_dau_nguyen_van": "6 gio sang"},
+               D, at(D, 19), "san_xuat", lich={D: entryD})
+check("(i) 06:00 -> het_ca day shift -> 06:00 to 18:00, from == to == D",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D.isoformat(), "06:00", "18:00"), r)
+
+# (j) Broken calendar: one segment runs 20:00 D -> 08:00 D+2. The API
+# builder (doan_tu_api) normalizes every segment end into the work day
+# plus its spill, so a D+2 end can only arrive on a hand-made entry in
+# the internal segment format — the guard must still reject it.
+_segJ = {"line": "CA01", "ca": "D001002", "ten_ca": "SHIFT 2",
+         "bat_dau": at(D, 20), "ket_thuc": at(D2, 8)}
+entryJ = {"doan": [_segJ], "moc": at(D, 6), "dau_ca_ngay_lich": [_segJ]}
+check("(j) precondition: chain end of the D+2 segment is 08:00 D+2",
+      KT._het_ca_gio(entryJ, D, "20:00") == ("08:00", D2),
+      KT._het_ca_gio(entryJ, D, "20:00"))
+from app.adapters.dem_serial_service import moc_tu_sang as _moc_tu_sang  # noqa: E402
+check("(j) precondition: first shift start of the fake entry is 20:00 from the calendar",
+      _moc_tu_sang(entryJ, D, at(D, 21))["gio_tu"] == "20:00",
+      _moc_tu_sang(entryJ, D, at(D, 21)))
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "het_ca"},
+               D, at(D, 21), "san_xuat", lich={D: entryJ})
+check("(j) dau_ca -> het_ca ending D+2 -> HoiLai het_ca_la", la_hoi_lai(r, "het_ca_la"), r)
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 20 gio toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "het_ca",
+                "gio_bat_dau_nguyen_van": "20 gio"},
+               D, at(D, 21), "san_xuat", lich={D: entryJ})
+check("(j) 20:00 -> het_ca ending D+2 -> HoiLai het_ca_la", la_hoi_lai(r, "het_ca_la"), r)
+
+# (k) Named hours, not a shift frame: old behaviour exactly.
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 20 gio toi 7 gio",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "gio",
+                "gio_bat_dau_nguyen_van": "20 gio", "gio_ket_thuc_nguyen_van": "7 gio"},
+               D, at(D, 22), "san_xuat", lich={D: entryA})
+check("(k) 20:00 -> 07:00 named hours (not a shift) -> HoiLai khung_dao as before",
+      la_hoi_lai(r, "khung_dao"), r)
+
+# (l) Empty calendar: ask-back as before, on both het_ca paths.
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "het_ca"},
+               D, at(D, 21), "san_xuat", lich={})
+check("(l) dau_ca -> het_ca with no calendar entry -> HoiLai het_ca_la",
+      la_hoi_lai(r, "het_ca_la"), r)
+r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 21 gio toi het ca",
+                "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "het_ca",
+                "gio_bat_dau_nguyen_van": "21 gio"},
+               D, at(D, 22), "san_xuat", lich={D: {"doan": [], "dau_ca_ngay_lich": []}})
+check("(l) 21:00 -> het_ca with an empty entry -> HoiLai het_ca_la",
+      la_hoi_lai(r, "het_ca_la"), r)
+
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
 sys.exit(1 if FAILS else 0)
