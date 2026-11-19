@@ -1,0 +1,24 @@
+KHOAN-E671-M1-CALLER-KHONG-CO-CA (M1 vong 2; tiep KHOAN-E671 GS E672 (1), hang A, VONG CODE). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: vong 1 cua ban (patch 0001, goc 52812dc18021) dung huong (khong dem, khong K1) nhung CAN-S2 (1)(2)(3) cua ban dung — S2 xac nhan:
+(1) dss.HoiLai('chua_vao_ca') -> ma 'ds_chua_vao_ca' (khung_tra_loi.py:2534) can %(den)s/%(tu)s/%(nguon)s -> nguoi dung thay placeholder tran ca 3 ngon ngu. Cau 'ds_' do con SAI nghia (gia dinh hom nay CO ca sap bat dau). LOI LO CHO NGUOI DUNG -> phai sua truoc AP.
+(2) Duong engine: giai_khung nhanh current_shift (kieu_thoi_gian.py ~:1605-1615) goi current_shift_start; dss.HoiLai bay qua -> doi_moc 'except Exception' (~:2113) -> HoiLai('khong_ro') = SAI ly do.
+(3) test_e659 ca 'engine current_shift no calendar day ended' ghim hanh vi cu K1.
+NGHIA (GS E668 (2) DA DUYET; S2 chot cach lam theo tien le san co):
+- Duong engine: trong nhanh current_shift cua giai_khung, bat RIENG dss.HoiLai co ly_do 'chua_vao_ca' -> raise kieu_thoi_gian.HoiLai('chua_vao_ca', khung_sang=...) (ly do da co trong ontology thoi_gian_hoi_lai -> hoi_ky_chua_vao_ca, cung duong nhanh dau_ca ~:1602). KHONG doi 'except Exception' chung cua doi_moc.
+- Duong dss (production_intraday, cac caller dung e.text(locale) app.py ~:5158/5503): doi ly do raise sang key moi tieng Anh 'no_shift_running' + 1 dong alias trong khung_tra_loi.py theo tien le :2736: _CAU["ds_no_shift_running"] = _CAU["hoi_ky_chua_vao_ca"]. KHONG dung lai 'chua_vao_ca' cho dss.HoiLai (KhongThay('chua_vao_ca') hien huu giu cau ds chi tiet). Slot missing cua HoiLai moi: theo cach app xu ly hoi_ky_chua_vao_ca o duong engine (doc app._hoi_ky + turn record; ghi file:dong) — cau tra loi 'co'/'ca hom qua' cua nguoi dung phai di vao nhanh ky, khong roi.
+- KHONG them cau moi, KHONG sua ontology.yaml.
+GS E633: chi sua dung file/ham trong FILE SO HUU, comment tieng Anh dan GS E668 (2) + E673.
+CHONG FILE: M2 (test_e663_station_phrase_scan.py), M4 (kg_station_resolver.py, test_e672_kg_number_rule.py), M3 (cho nhom bisect). Ban KHONG sua tool_selector.py, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, shift_frame.py, ontology.yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = goc vong 1 + patch vong 1 cua ban + brief; S2 kiem tren repo).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Ghi so truoc (test_e671, test_e659, DOI CHUNG).
+2. Sua theo NGHIA.
+3. test_e671: them kiem chat_text vi/en/ko cua ca khong co ca = DUNG cau hoi_ky_chua_vao_ca, KHONG chua '%(' o ca 2 duong (dss qua e.text, engine qua doi_moc -> ly_do 'chua_vao_ca' -> ontology -> khung_tra_loi). test_e659 ca tren: doi ky vong sang ask ly_do 'chua_vao_ca' o 4 moc 09:00/15:00/20:30/05:01, giu 02:00/04:59. Dot bien: (a) bo dong alias -> ca chat_text DO; (b) bo nhanh bat rieng o giai_khung -> e659 ra 'khong_ro' -> DO; khoi phuc DAT.
+DOI CHUNG (ghi so truoc/sau, phai GIU): nhu vong 1 (e668 0/20, m1_39 0/40, 32s 0/43, e201_shift_frame, e32 0/9, b98 0/21, e138h2, e637_1 0/16, e666 0/50, e667 0/62, dem1 0/76, 31c, b99 9/111 do san, 32s_v3a 1/17 do san) + thoi_gian_chung*, test_b93_unified_period, test_e138c0_ticket_contract. Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/adapters/dem_serial_service.py (current_shift_start + HoiLai moi), Backend/app/adapters/production_intraday.py (cho raise vong 1), Backend/app/planner/kieu_thoi_gian.py (CHI nhanh current_shift cua giai_khung), Backend/app/ai/khung_tra_loi.py (CHI 1 dong alias canh :2736), Backend/tests/test_e671_no_shift_caller.py, Backend/tests/test_e659_khung_gio_mo_khoanh.py (CHI ca 'engine current_shift no calendar day ended').
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: cho sua (file:dong); slot missing chon + ly do (file:dong); bang moc 2 duong (ly_do + 30 ky tu dau chat_text vi); doi chung truoc/sau; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
