@@ -1,0 +1,297 @@
+From dcf2129e7664825c84a9dcd82c217310a8a000e7 Mon Sep 17 00:00:00 2001
+From: cau noi <cn@local>
+Date: Thu, 19 Nov 2026 06:29:47 +0000
+Subject: [PATCH] E668: current_shift reports no running shift when prev-day
+ shift ended
+
+GS E668 (2), owner laws 4.5 + H69: if the previous day's shift has ended and the asked day has no shift starting at or before the asked time, current_shift_frame returns source khong_co_ca instead of stretching the previous night shift over a 24.5h window. Still-running previous shifts (02:00/04:59 vs 20:00-05:00) are kept; shift_at, mode first/het and the K1 fallback (neither day has a calendar) are unchanged. Tests: new test_e668_shift_ended.py DAT 0/20; test_e659 +1 engine case DAT 0/20.
+---
+ Backend/app/planner/shift_frame.py            |  39 ++++-
+ .../tests/test_e659_khung_gio_mo_khoanh.py    |  23 +++
+ Backend/tests/test_e668_shift_ended.py        | 156 ++++++++++++++++++
+ 3 files changed, 216 insertions(+), 2 deletions(-)
+ create mode 100644 Backend/tests/test_e668_shift_ended.py
+
+diff --git a/Backend/app/planner/shift_frame.py b/Backend/app/planner/shift_frame.py
+index 66342fe0..2a5b6e9f 100644
+--- a/Backend/app/planner/shift_frame.py
++++ b/Backend/app/planner/shift_frame.py
+@@ -292,6 +292,7 @@ SOURCE_CALENDAR = "lich"
+ SOURCE_FACTORY_CONFIG = "factory_config"
+ SOURCE_DEFAULT = "mac_dinh"
+ SOURCE_CALENDAR_ERROR = "loi_lich"
++SOURCE_NO_SHIFT = "khong_co_ca"
+ DEFAULT_DAY_START = "06:00"
+ SHIFT_1_NAME = "SHIFT 1"
+ 
+@@ -375,7 +376,9 @@ def _resolve_scope(rows, day, moment, mode):
+     """One scope's frame (one line's rows, or the factory-level rows) as
+     {start, end, segment_end, name}, or None. mode 'current' assigns the
+     reading time with shift_at; mode 'first' takes the day's first shift
+-    with resolve_shift_frame (ordinal 1)."""
++    with resolve_shift_frame (ordinal 1). E668: in mode 'current' a
++    previous-day shift whose segment has already ended resolves to None
++    (no shift running now), never to the ended shift."""
+     if mode == "first":
+         resolved = resolve_shift_frame(rows, work_date=day, selector={"kind": "ordinal", "value": 1})
+         if resolved.get("status") != "ok" or resolved.get("shift") is None:
+@@ -407,6 +410,23 @@ def _resolve_scope(rows, day, moment, mode):
+     if opened is not None:
+         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
+                 "name": opened.get("shift") or ""}
++    # E668 (GS E668 (2), owner laws 4.5 + H69): the reading-assignment law
++    # (shift_at) names the nearest shift that started at or before
++    # `moment`, looking back one day — but a *running* shift is different
++    # from an assigned reading. When the resolved shift belongs to the
++    # previous day and its segment has already ended, no shift is running
++    # now and no shift of the asked day has started yet, so this scope
++    # resolves to nothing instead of stretching the previous night's shift
++    # over a 24.5-hour window. A previous-day shift still running at
++    # `moment` (segment end after `moment`) keeps resolving to it, and a
++    # shift of the asked day that already ended keeps its counting frame
++    # (4.5 (4)): only a previous-day resolution can reach this branch,
++    # because a shift of the asked day starting at or before `moment`
++    # would have been picked by shift_at instead.
++    if (_as_date(resolved.get("work_date")) is not None
++            and _as_date(resolved.get("work_date")) < day
++            and frame["end"] is not None and frame["end"] <= moment):
++        return None
+     return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
+ 
+ 
+@@ -454,7 +474,9 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
+     failed read; per_line maps each line with a calendar to its frame
+     (level 'line', or 'factory' when it falls back to the factory frame);
+     factory is the factory-level frame or None. 'het' returns None when
+-    no shift resolves (the caller asks back) and per_line is {} there."""
++    no shift resolves (the caller asks back) and per_line is {} there.
++    'khong_co_ca' (E668) when a calendar exists but no shift is running
++    now: start/end/segment_end/name are None and per_line is {} there."""
+     moment = _as_datetime(now)
+     work_day = _as_date(day)
+     if moment is None:
+@@ -497,5 +519,18 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
+                 "segment_end": factory_frame["segment_end"], "name": factory_frame["name"],
+                 "source": SOURCE_CALENDAR, "level": "factory", "per_line": {},
+                 "factory": factory_frame}
++    # E668 (GS E668 (2)): in mode 'current' only, a calendar exists for
++    # the asked day or the previous day but no scope has a shift running
++    # now — the previous day's shift has ended and the asked day has
++    # none — so there is no running shift. Report that explicitly
++    # instead of falling back to the K1 default frame: K1 applies only
++    # when neither day has a calendar at all. Mode 'first' keeps the K1
++    # fallback (GS: unchanged). The shape stays the same (callers index
++    # the dict directly), with empty bounds.
++    _by_date = _collect_frames(scoped)
++    if mode == "current" and (_by_date.get(work_day)
++                              or _by_date.get(work_day - timedelta(days=1))):
++        return {"start": None, "end": None, "segment_end": None, "name": None,
++                "source": SOURCE_NO_SHIFT, "level": None, "per_line": {}, "factory": None}
+     src = day_start[1] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
+     return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT)
+diff --git a/Backend/tests/test_e659_khung_gio_mo_khoanh.py b/Backend/tests/test_e659_khung_gio_mo_khoanh.py
+index 5a9be8d7..3f8fb43e 100644
+--- a/Backend/tests/test_e659_khung_gio_mo_khoanh.py
++++ b/Backend/tests/test_e659_khung_gio_mo_khoanh.py
+@@ -31,6 +31,12 @@ of the shift running now, dau_ca the start of today's first shift; examples
+ "shift start" chain cases below therefore carry bat_dau current_shift and
+ keep a window at 00:30 / 02:00 (20:00 the previous day); the "morning"
+ cases keep dau_ca and ask back chua_vao_ca at night.
++E668 (GS E668 (2)): when the asked day is missing from the calendar and the
++previous day's night shift has already ended, current_shift no longer
++borrows it: shift_frame reports khong_co_ca and the engine falls back per
++line to the 06:00 default (nguon mac_dinh), exactly like lich=None — the
++24.5-hour window is gone. A true ask-back needs a caller change (CAN-S2).
++
+ 
+ Roots shared with older suites (no new case opened for the shared root
+ itself, only the clocked full-chain measurement is new):
+@@ -346,6 +352,23 @@ _engine_case("engine dau_ca no calendar day", _frame("t\u1eeb \u0111\u1ea7u ca t
+ _engine_case("engine current_shift no calendar day at night", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
+              {"00:30": ("win", PREV, DAY, "20:00", "00:30", "lich"),
+               "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich")}, lich=LICH_NO_DAY)
++# E668 (GS E668 (2)): the asked day is missing from the calendar and the
++# previous night shift (20:00-05:00) has already ended at 09:00/15:00/20:30
++# and at 05:01, so there is no running shift: shift_frame reports
++# khong_co_ca and the engine falls back per line to the 06:00 default
++# (nguon mac_dinh), exactly like lich=None — the 24.5-hour PREV window is
++# gone. At 02:00/04:59 the night shift is still running, so PREV 20:00
++# stays. A true ask-back (chua_vao_ca / ca_chua_co_lich) needs a caller
++# change (dem_serial_service.current_shift_start, outside FILE SO HUU):
++# see CAN-S2 in XONG.txt. The with-today-calendar behaviour is unchanged
++# and stays pinned by "engine current_shift" (ENG_SHIFT) above.
++_engine_case("engine current_shift no calendar day ended", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
++             {"09:00": ("win", DAY, DAY, "06:00", "09:00", "mac_dinh"),
++              "15:00": ("win", DAY, DAY, "06:00", "15:00", "mac_dinh"),
++              "20:30": ("win", DAY, DAY, "06:00", "20:30", "mac_dinh"),
++              "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich"),
++              "04:59": ("win", PREV, DAY, "20:00", "04:59", "lich"),
++              "05:01": ("win", PREV, DAY, "06:00", "05:01", "mac_dinh")}, lich=LICH_NO_DAY)
+ 
+ print(("DAT" if fails == 0 else "HONG") + " - %d loi / %d ca" % (fails, total))
+ sys.exit(1 if fails else 0)
+diff --git a/Backend/tests/test_e668_shift_ended.py b/Backend/tests/test_e668_shift_ended.py
+new file mode 100644
+index 00000000..e00f44b3
+--- /dev/null
++++ b/Backend/tests/test_e668_shift_ended.py
+@@ -0,0 +1,156 @@
++# -*- coding: utf-8 -*-
++"""E668 (GS E668 (2)): current_shift when the asked day has no calendar
++and the previous day's shift has already ended.
++
++Owner laws 4.5 + H69 (docs/kho-du-lieu-MES.md): a previous-day shift that
++has ended (asked time past its segment end) and no shift of the asked day
++starting at or before the asked time means NO shift is running now — the
++answer must not stretch the previous night's shift over a 24.5-hour window.
++Only when the previous-day shift is still running at the asked time (e.g.
++02:00 with a 20:00-05:00 night shift) does current_shift keep it.
++
++Expectations are hand-written from the brief (de-bai.md) and the owner laws,
++never copied from product code. Direct current_shift_frame calls only:
++language (vi/en/ko) is irrelevant, only the time marks matter. No LLM, no
++MES, no DB, no docker. Run from Backend: python3 tests/test_e668_shift_ended.py
++"""
++import io
++import os
++import sys
++from datetime import date, datetime, timedelta
++
++sys.path.insert(0, os.getcwd())
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++
++from app.planner import shift_frame  # noqa: E402
++
++PREV = date(2026, 11, 15)
++DAY = date(2026, 11, 16)
++NEXT = date(2026, 11, 17)
++FAILS = []
++COUNT = [0]
++
++
++def check(name, ok, detail=""):
++    COUNT[0] += 1
++    print(("DAT  " if ok else "SAI  ") + name + ("" if ok else "  -> %r" % (detail,)))
++    if not ok:
++        FAILS.append(name)
++
++
++def at(day, hhmm):
++    h, m = int(hhmm[:2]), int(hhmm[3:5])
++    return datetime(day.year, day.month, day.day, h, m)
++
++
++def row(shift, start, end, line_id="CA01", day=PREV, factory_code="TMS"):
++    return {"factory_code": factory_code, "line_id": line_id, "process_id": None,
++            "date": day.isoformat(), "shift": shift,
++            "fixed_start_at": start, "fixed_end_at": end,
++            "is_valid": True, "fixed_is_valid": True, "excluded": False}
++
++
++def frame(rows, day, hhmm, factory="TMS", mode="current"):
++    return shift_frame.current_shift_frame(rows, factory=factory, day=day,
++                                           now=at(day, hhmm), mode=mode)
++
++
++def no_shift(f):
++    return (f["source"], f["start"], f["end"], f["segment_end"], f["name"],
++            f["per_line"], f["factory"]) == ("khong_co_ca", None, None, None,
++                                              None, {}, None)
++
++
++# Previous day (15th) only: SHIFT 1 08:00-17:00, SHIFT 2 20:00-05:00.
++NIGHT_PREV = [row("SHIFT 1", "2026-11-15 08:00", "2026-11-15 17:00"),
++              row("SHIFT 2", "2026-11-15 20:00", "2026-11-16 05:00")]
++# Previous day only: one evening shift ending 23:00.
++EVENING_PREV = [row("SHIFT 2", "2026-11-15 15:00", "2026-11-15 23:00")]
++# Previous day only: overnight shift 18:00-06:00.
++OVERNIGHT_PREV = [row("SHIFT 2", "2026-11-15 18:00", "2026-11-16 06:00")]
++
++# --- A: asked day missing, previous night shift ended -> no running shift ---
++for _hhmm in ("09:00", "15:00", "20:30", "05:01"):
++    check("A ended night shift, asked %s: no shift running" % _hhmm,
++          no_shift(frame(NIGHT_PREV, DAY, _hhmm)),
++          frame(NIGHT_PREV, DAY, _hhmm))
++# The segment end itself is exclusive: at 05:00 the 20:00-05:00 shift is over.
++check("A ended night shift, asked 05:00: no shift running",
++      no_shift(frame(NIGHT_PREV, DAY, "05:00")), frame(NIGHT_PREV, DAY, "05:00"))
++
++# --- B: previous-day shift still running -> keep it ---
++for _hhmm in ("02:00", "04:59"):
++    _f = frame(NIGHT_PREV, DAY, _hhmm)
++    check("B night shift still running, asked %s: PREV 20:00" % _hhmm,
++          (_f["source"], _f["start"], _f["end"], _f["segment_end"], _f["name"], _f["level"])
++          == ("lich", at(PREV, "20:00"), at(DAY, "05:00"), at(DAY, "05:00"), "SHIFT 2", "line"), _f)
++
++# --- C: previous-day shift ending 23:00, asked 23:30 next day -> none ---
++check("C prev shift ended 23:00, asked 23:30 next day: no shift running",
++      no_shift(frame(EVENING_PREV, DAY, "23:30")), frame(EVENING_PREV, DAY, "23:30"))
++# Contrast: the same shift asked on its own day after it ended keeps its
++# counting frame (4.5 (4)) — only a previous-day resolution is no-shift.
++_f = frame(EVENING_PREV, PREV, "23:30")
++check("C same-day ended shift, asked 23:30: keeps 15:00 SHIFT 2",
++      (_f["source"], _f["start"], _f["end"], _f["segment_end"], _f["name"])
++      == ("lich", at(PREV, "15:00"), at(PREV, "23:00"), at(PREV, "23:00"), "SHIFT 2"), _f)
++
++# --- D: overnight shift crossing midnight, still running at 02:00 ---
++_f = frame(OVERNIGHT_PREV, DAY, "02:00")
++check("D overnight 18:00-06:00, asked 02:00: PREV 18:00",
++      (_f["source"], _f["start"], _f["name"]) == ("lich", at(PREV, "18:00"), "SHIFT 2"), _f)
++
++# --- E: one line has today's calendar, the other does not ---
++MIXED = NIGHT_PREV + [row("SHIFT 2", "2026-11-15 20:00", "2026-11-16 05:00", line_id="CA02"),
++                       row("SHIFT 1", "2026-11-16 08:00", "2026-11-16 17:00", line_id="CA02", day=DAY),
++                       row("SHIFT 2", "2026-11-16 20:00", "2026-11-17 05:00", line_id="CA02", day=DAY)]
++_f = frame(MIXED, DAY, "09:00")
++check("E mixed lines, asked 09:00: CA02 today 08:00, CA01 absent",
++      (_f["source"], _f["start"], _f["name"], sorted(_f["per_line"]), _f["factory"])
++      == ("lich", at(DAY, "08:00"), "SHIFT 1", ["CA02"], None), _f)
++_f = frame(MIXED, DAY, "02:00")
++check("E mixed lines, asked 02:00: both lines PREV 20:00",
++      (_f["source"], _f["start"], _f["name"], sorted(_f["per_line"]))
++      == ("lich", at(PREV, "20:00"), "SHIFT 2", ["CA01", "CA02"]), _f)
++
++# --- F: factory-level calendar ---
++FAC_PREV = [row("SHIFT 2", "2026-11-15 20:00", "2026-11-16 05:00", line_id=None)]
++check("F factory prev night ended, asked 09:00: no shift running",
++      no_shift(frame(FAC_PREV, DAY, "09:00")), frame(FAC_PREV, DAY, "09:00"))
++FAC_TODAY = FAC_PREV + [row("SHIFT 1", "2026-11-16 06:00", "2026-11-16 18:00", line_id=None, day=DAY)]
++_f = frame(FAC_TODAY, DAY, "10:00")
++check("F factory today 06:00, asked 10:00: factory SHIFT 1",
++      (_f["source"], _f["start"], _f["name"], _f["level"], _f["per_line"])
++      == ("lich", at(DAY, "06:00"), "SHIFT 1", "factory", {}), _f)
++
++# --- G: no calendar on either day -> K1 default, unchanged ---
++_f = frame([], DAY, "09:00")
++check("G no rows at all, asked 09:00: K1 06:00 mac_dinh",
++      (_f["source"], _f["start"], _f["name"]) == ("mac_dinh", at(DAY, "06:00"), "SHIFT 1"), _f)
++NEXT_ONLY = [row("SHIFT 1", "2026-11-17 08:00", "2026-11-17 17:00", day=NEXT)]
++_f = frame(NEXT_ONLY, DAY, "09:00")
++check("G rows only for the next day, asked 09:00: K1 06:00 mac_dinh",
++      (_f["source"], _f["start"], _f["name"]) == ("mac_dinh", at(DAY, "06:00"), "SHIFT 1"), _f)
++
++# --- H/I: modes 'first' and 'het' unchanged ---
++_f = frame(NIGHT_PREV, DAY, "09:00", mode="first")
++check("H mode first, asked day missing: K1 06:00 mac_dinh (unchanged)",
++      (_f["source"], _f["start"], _f["name"]) == ("mac_dinh", at(DAY, "06:00"), "SHIFT 1"), _f)
++check("I mode het, prev night ended, asked 09:00: None (unchanged)",
++      frame(NIGHT_PREV, DAY, "09:00", mode="het") is None,
++      frame(NIGHT_PREV, DAY, "09:00", mode="het"))
++
++# --- J: shift_at (reading assignment, law 4.5) is NOT changed ---
++_r = shift_frame.shift_at(NIGHT_PREV, at(DAY, "09:00"))
++check("J shift_at still assigns 09:00 to PREV 20:00 SHIFT 2",
++      (_r["status"], _r["shift"], _r["start"], _r["work_date"])
++      == ("ok", "SHIFT 2", at(PREV, "20:00"), "2026-11-15"), _r)
++_r = shift_frame.shift_at(NIGHT_PREV, at(DAY, "02:00"))
++check("J shift_at still assigns 02:00 to PREV 20:00 SHIFT 2",
++      (_r["status"], _r["shift"], _r["start"], _r["work_date"])
++      == ("ok", "SHIFT 2", at(PREV, "20:00"), "2026-11-15"), _r)
++
++print(("DAT" if not FAILS else "HONG") + " - %d loi / %d ca" % (len(FAILS), COUNT[0]))
++if FAILS:
++    print("failed:", FAILS)
++sys.exit(1 if FAILS else 0)
+-- 
+2.43.0
+

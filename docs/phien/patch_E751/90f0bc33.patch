@@ -1,0 +1,61 @@
+From 90f0bc3381d257a4d6e6f572e994e15bc3993f4c Mon Sep 17 00:00:00 2001
+From: Muse M3 <m3@muse.local>
+Date: Mon, 16 Nov 2026 00:29:29 +0000
+Subject: [PATCH] KHOAN-KHUNG-GIO-SERIAL-V2: narrow the explicit time_window
+ carry to dem_serial only
+
+---
+ Backend/app/planner/tool_selector.py         |  2 +-
+ Backend/tests/test_serial_explicit_window.py | 16 +++++++++++++---
+ 2 files changed, 14 insertions(+), 4 deletions(-)
+
+diff --git a/Backend/app/planner/tool_selector.py b/Backend/app/planner/tool_selector.py
+index dfebeab7..99f6becf 100644
+--- a/Backend/app/planner/tool_selector.py
++++ b/Backend/app/planner/tool_selector.py
+@@ -2244,7 +2244,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
+             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
+                         period["text"], period["from"], period["to"])
+         args["from"], args["to"] = period["from"], period["to"]
+-        if period.get("key") == "time_window" and str(plan.get("tool") or "") in ("dem_serial", "san_luong"):
++        if period.get("key") == "time_window" and str(plan.get("tool") or "") == "dem_serial":
+             # KHOAN-KHUNG-GIO-SERIAL-V1 (proposal A, one source): find() read the
+             # explicit hours (gio_tu / gio_den) from the same phrase as the dates
+             # above, but only the dates were copied, so an hour-window question
+diff --git a/Backend/tests/test_serial_explicit_window.py b/Backend/tests/test_serial_explicit_window.py
+index 80d4e34d..b0632c6a 100644
+--- a/Backend/tests/test_serial_explicit_window.py
++++ b/Backend/tests/test_serial_explicit_window.py
+@@ -14,6 +14,10 @@ below, never copied from product tables:
+   - The count window is [from, to): a scan exactly at the start hour counts,
+     a scan exactly at the end hour does not (the service's standing boundary
+     rule, also pinned by test_b66_dem_serial).
++  - Scope (V2): the carry is dem_serial only. The same explicit-window
++    question reconciled for san_luong keeps its root args exactly (dates
++    only, no time_window key); the standing production behaviour for clock
++    windows stays pinned by test_b76_tester, outside this file.
+   - A question with no hours keeps the E159-B1 day-so-far frame
+     (first shift start -> now); this file pins that the fallback still fires
+     there and stays off for explicit windows.
+@@ -195,9 +199,15 @@ def main():
+         for loc, q in Q_MORNING.items():
+             check_window("morning " + loc, reconcile(q)["args"], TODAY, "07:00", "09:00")
+ 
+-        # ---- Scope: only the tools that read a time_window gain the key
+-        args_prod = reconcile(Q_TODAY["en"], tool="san_luong")["args"]
+-        check("scope san_luong window carried", isinstance(args_prod.get("time_window"), dict), args_prod)
++        # ---- Scope (V2): the carry is dem_serial only. For the same
++        # explicit-window question, san_luong args stay exactly as on the
++        # pre-V1 root: the resolved dates plus reconcile's standing default
++        # dimension for production (group_by line) and NO time_window key.
++        for loc in ("vi", "en"):
++            args_prod = reconcile(Q_TODAY[loc], tool="san_luong")["args"]
++            check("scope san_luong " + loc + " no window key", "time_window" not in args_prod, args_prod)
++            check("scope san_luong " + loc + " args equal root",
++                  args_prod == {"from": "2026-10-21", "to": "2026-10-21", "group_by": ["line"]}, args_prod)
+         args_stock = reconcile(Q_TODAY["en"], tool="ton_kho")["args"]
+         check("scope ton_kho args byte-identical", args_stock == {"from": "2026-10-21", "to": "2026-10-21"}, args_stock)
+ 
+-- 
+2.43.0
+

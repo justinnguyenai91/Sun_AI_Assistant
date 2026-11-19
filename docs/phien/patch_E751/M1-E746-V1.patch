@@ -1,0 +1,743 @@
+From 7e8e360d33daee678f70085351bd766dbe832fd3 Mon Sep 17 00:00:00 2001
+From: M1 <m1@local>
+Date: Thu, 19 Nov 2026 21:50:54 +0000
+Subject: [PATCH] KHOAN-E746-M1-E622-E671-V1: manual re-apply of 2b9d7f65,
+ 287c207d, ca34d774 (already-equivalent), 44916423 (excl. test_e659, file
+ absent on base)
+
+---
+ Backend/app/adapters/dem_serial_service.py    |  19 +-
+ Backend/app/adapters/production_intraday.py   |  13 +-
+ Backend/app/ai/khung_tra_loi.py               |   4 +
+ Backend/app/config/ontology.yaml              |   3 +
+ Backend/app/planner/kieu_thoi_gian.py         |  19 +-
+ Backend/tests/run_all.py                      |   1 +
+ Backend/tests/test_e622_onto_mo_ta.py         |  92 ++++++
+ .../tests/test_e622_scan_count_no_grouping.py | 293 ++++++++++++++++++
+ Backend/tests/test_e671_no_shift_caller.py    | 140 ++++++++-
+ 9 files changed, 562 insertions(+), 22 deletions(-)
+ create mode 100644 Backend/tests/test_e622_onto_mo_ta.py
+ create mode 100644 Backend/tests/test_e622_scan_count_no_grouping.py
+
+diff --git a/Backend/app/adapters/dem_serial_service.py b/Backend/app/adapters/dem_serial_service.py
+index 66a3bef..db570f1 100644
+--- a/Backend/app/adapters/dem_serial_service.py
++++ b/Backend/app/adapters/dem_serial_service.py
+@@ -75,8 +75,12 @@ class HoiLai(_CauCoDinh):
+     record must report (time window / machine / factory), so the
+     ask-back is recorded as what was actually asked."""
+ 
++    # GS E668 (2) + E673: 'no_shift_running' is a time-window ask-back like
++    # the other reasons here, so its missing slot is 'khung_gio' (see the
++    # engine path, which records missing ['period'] for the same question).
+     _KHUNG_LY_DO = ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+-                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong")
++                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong",
++                    "no_shift_running")
+ 
+     def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
+         super().__init__(ly_do, hau=hau, **tham_so)
+@@ -666,7 +670,18 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
+         if _current:
+             entries = [lich_truoc, lich] if isinstance(lich, dict) else []
+             day_start = await factory_day_start(svc, routing, token)
+-            khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
++            try:
++                khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
++            except HoiLai as _e_khong_co_ca:
++                # GS E668 (2) + E673: current_shift_start signals no running
++                # shift with HoiLai('chua_vao_ca') for the engine caller,
++                # but this caller renders through e.text(), whose ds_
++                # template for that reason needs den/tu/nguon and would leak
++                # placeholders. Convert to the new key, which renders the
++                # ask-back question instead. Other reasons pass through.
++                if _e_khong_co_ca.ly_do == "chua_vao_ca":
++                    raise HoiLai("no_shift_running") from _e_khong_co_ca
++                raise
+             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+         else:
+             khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+diff --git a/Backend/app/adapters/production_intraday.py b/Backend/app/adapters/production_intraday.py
+index 59df59d..97ce2eb 100644
+--- a/Backend/app/adapters/production_intraday.py
++++ b/Backend/app/adapters/production_intraday.py
+@@ -314,11 +314,14 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
+                 _frame = current_shift_frame(_rows, factory=routing, day=day, now=_moment,
+                                              day_start=_day_start, mode=_mode)
+             if _frame["source"] == "khong_co_ca":
+-                # GS E668 (2) + 4.5 + H69: a calendar exists but no shift is
+-                # running now (the previous day's shift has ended and today
+-                # has none), so there is no running shift to count from.
+-                # Ask back instead of counting the K1 default window.
+-                raise dss.HoiLai("chua_vao_ca")
++                # GS E668 (2) + 4.5 + H69 + E673: a calendar exists but no
++                # shift is running now (the previous day's shift has ended
++                # and today has none), so there is no running shift to count
++                # from. Ask back instead of counting the K1 default window.
++                # The reason is the new key, not 'chua_vao_ca': its ds_
++                # template needs den/tu/nguon, so rendering it through
++                # e.text() would leak placeholders to the user.
++                raise dss.HoiLai("no_shift_running")
+             # An open-ended frame has no end; a running window is capped at
+             # now by the sum itself, so now stands in for it here. The
+             # frame datetimes are naive; the windows here are Vietnam-time
+diff --git a/Backend/app/ai/khung_tra_loi.py b/Backend/app/ai/khung_tra_loi.py
+index 58a6f88..c6af444 100644
+--- a/Backend/app/ai/khung_tra_loi.py
++++ b/Backend/app/ai/khung_tra_loi.py
+@@ -2740,6 +2740,10 @@ _CAU["scope_value_dropped"] = (
+ # which looks up "ds_" + reason, so reuse the existing tier-2
+ # question text here. No new Korean literal is added (bai59 ratchet).
+ _CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
++# GS E668 (2) + E673: the no-shift-running ask-back renders through
++# dem_serial_service HoiLai, which looks up "ds_" + reason, so reuse the
++# existing tier-2 question text here. No new sentence is added.
++_CAU["ds_no_shift_running"] = _CAU["hoi_ky_chua_vao_ca"]
+ # GS E441: label of the total row in a per-group table.
+ _CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
+ 
+diff --git a/Backend/app/config/ontology.yaml b/Backend/app/config/ontology.yaml
+index 5c9cce2..cae812e 100644
+--- a/Backend/app/config/ontology.yaml
++++ b/Backend/app/config/ontology.yaml
+@@ -1108,6 +1108,7 @@ metrics:
+       - number of stops
+       - số lần dừng
+       - so lan dung
++      - loss count
+     unit: count
+     rollup: count
+     entity: loss_time
+@@ -1398,6 +1399,8 @@ khung:
+       doi_tuong: "Objects the question asks about."
+       pham_vi: "Scope values stated in the message."
+       chia_theo: "Split dimensions, only when asked."
++      dims_mode: "How the follow-up dimension relates to the previous split: 'add' when it details the previous split, 'replace' when it takes its place, '' when unchanged."
++      detail: "True only when the user asks to list the individual rows behind a count (dem_serial)."
+       sap_xep: "Sort order, only when asked."
+       phep_tinh: "Calculation, only when asked for."
+       hien_thi: "Display settings, only when asked for."
+diff --git a/Backend/app/planner/kieu_thoi_gian.py b/Backend/app/planner/kieu_thoi_gian.py
+index 6a07d13..883bf21 100644
+--- a/Backend/app/planner/kieu_thoi_gian.py
++++ b/Backend/app/planner/kieu_thoi_gian.py
+@@ -1609,7 +1609,24 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
+         except Exception:
+             _moc_current = None
+         if _moc_current is not None:
+-            khung_sang = _moc_current(lich, ngay_out, bg, day_start)
++            try:
++                khung_sang = _moc_current(lich, ngay_out, bg, day_start)
++            except Exception as _e_khong_co_ca:
++                # GS E668 (2) + E673: the calendar says no shift is running
++                # (the previous day's shift has ended and today has none).
++                # Only that signal converts to the time ask-back, with the
++                # same reason the dau_ca branch raises above; any other
++                # error keeps the old behaviour (it reaches doi_moc, which
++                # answers khong_ro). There is no running shift, so the
++                # frame carries no start hour (gio_tu).
++                if getattr(_e_khong_co_ca, "ly_do", None) == "chua_vao_ca":
++                    raise HoiLai("chua_vao_ca", khung_sang={
++                        "ngay": ngay_out,
++                        "gio_den": bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59",
++                        "nguon": "lich", "ten_ca": "", "chua_vao_ca": True,
++                        "rang_sang": bg.date() == ngay_out and bg.hour < 6,
++                        "bat_dau_dt": None, "ket_thuc_dt": None}) from _e_khong_co_ca
++                raise
+         else:
+             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
+             khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+diff --git a/Backend/tests/run_all.py b/Backend/tests/run_all.py
+index e9b66ec..eb1b679 100644
+--- a/Backend/tests/run_all.py
++++ b/Backend/tests/run_all.py
+@@ -1756,6 +1756,7 @@ UNIT = [
+     ("KHOAN-E312-TS-S2: reconcile_with_text takes the period / latest only from the ticket frame khung.thoi_gian (doi_moc); no frame period -> no period from the raw text, inherit or ask back as before; same ticket with reworded question gives the same plan, 28 cases", ["tests/test_e312_ts_s2.py"], ""),
+     ("KHOAN-E312-SEMRES-APP: app.py has no semantic_resolver import or call (AST); the debug payload is built from the turn tool plan without calling resolve; Planner(None, ...) still executes a schema plan, 14 cases", ["tests/test_e312_semres_app.py"], ""),
+     ("KHOAN-E312-SEMRES-XOA: the deleted regex resolver module is absent and no Backend/app source imports it (AST); Planner still imports and builds with None, 6 cases", ["tests/test_e312_semres_xoa.py"], ""),
++    ("KHOAN-E622-V2: scan_count has no grouping (tools.yaml group_by == []); a follow-up + dims_mode add plan through /analyze gains no new group_by key, ticket group_by passes verbatim", ["tests/test_e622_scan_count_no_grouping.py"], ""),
+     ("KHOAN-C4-E2E-HOI-LAI-MAY-SUA-V1 (M2): C4 ask-back end to end, via POST /analyze.", ["tests/test_c4_ask_back_e2e.py"], ""),
+     ("KHOAN-E312-M2-DEM-SERIAL-SUA-V1: dem_serial resolves the machine ONLY from", ["tests/test_e312_dem_serial_ticket.py"], ""),
+     ("E312-XOA (GS E589(b)): decide never invents a defect metric.", ["tests/test_e312_de_xoa.py"], ""),
+diff --git a/Backend/tests/test_e622_onto_mo_ta.py b/Backend/tests/test_e622_onto_mo_ta.py
+new file mode 100644
+index 0000000..b56a4d4
+--- /dev/null
++++ b/Backend/tests/test_e622_onto_mo_ta.py
+@@ -0,0 +1,92 @@
++# -*- coding: utf-8 -*-
++"""KHOAN-E622-ONTO-MO-TA-DOT12-V1: ontology descriptions for the three
++dot-12/13 fields (dims_mode, detail, loss_count).
++
++Expectations come from de-bai.md (the two mo_ta sentences are quoted
++verbatim from it; the loss_count shape follows the loss_time pattern it
++prescribes: canonical, vi/en synonyms, unit count, rollup count, entity
++loss_time, missing_as_zero). No network / LLM / DB.
++
++Run: python tests/test_e622_onto_mo_ta.py (from the Backend directory).
++Last line "DAT - 0 loi / N ca"."""
++import copy
++import io
++import os
++import sys
++
++import yaml
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++BACKEND = os.path.abspath(os.path.join(HERE, ".."))
++sys.path.insert(0, BACKEND)
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++os.environ.update({"DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "REDIS_ENABLED": "false"})
++
++from app.planner.ticket_schema import build_ticket_schema  # noqa: E402
++
++LOI = []
++CA = [0]
++
++
++def check(name, cond):
++    CA[0] += 1
++    if not cond:
++        LOI.append(name)
++        print("SAI:", name)
++
++
++def _load_yaml(name):
++    with open(os.path.join(BACKEND, "app", "config", name), encoding="utf-8") as f:
++        return yaml.safe_load(f)
++
++
++ONTOLOGY_DOC = _load_yaml("ontology.yaml")
++TOOLS_DOC = _load_yaml("tools.yaml")
++MO_TA = ((ONTOLOGY_DOC.get("khung") or {}).get("phieu") or {}).get("mo_ta") or {}
++
++# Verbatim from de-bai.md (NGUON, CAN-S2 drafts).
++DIMS_MODE = ("How the follow-up dimension relates to the previous split: "
++              "'add' when it details the previous split, 'replace' when it "
++              "takes its place, '' when unchanged.")
++DETAIL = ("True only when the user asks to list the individual rows behind "
++          "a count (dem_serial).")
++
++SCHEMA = build_ticket_schema()
++PROPS = SCHEMA.get("properties") or {}
++
++check("mo_ta dims_mode is the de-bai sentence", MO_TA.get("dims_mode") == DIMS_MODE)
++check("schema dims_mode carries that description",
++      (PROPS.get("dims_mode") or {}).get("description") == DIMS_MODE)
++check("mo_ta detail is the de-bai sentence", MO_TA.get("detail") == DETAIL)
++check("schema detail carries that description",
++      (PROPS.get("detail") or {}).get("description") == DETAIL)
++check("no new schema field was added", len(PROPS) == 19
++      and "dims_mode" in PROPS and "detail" in PROPS)
++
++METRIC = (ONTOLOGY_DOC.get("metrics") or {}).get("loss_count") or {}
++check("metric loss_count exists", bool(METRIC))
++check("loss_count canonical/unit/rollup/entity/missing_as_zero follow loss_time",
++      METRIC.get("canonical") == "loss_count" and METRIC.get("unit") == "count"
++      and METRIC.get("rollup") == "count" and METRIC.get("entity") == "loss_time"
++      and METRIC.get("missing_as_zero") is True)
++check("loss_count has vi/en synonyms",
++      isinstance(METRIC.get("synonyms"), list) and len(METRIC.get("synonyms") or []) >= 2
++      and all(isinstance(s, str) and s.strip() for s in METRIC.get("synonyms") or []))
++check("chi_so enum carries loss_count",
++      "loss_count" in ((PROPS.get("chi_so") or {}).get("items") or {}).get("enum") or [])
++
++# Mutation: dropping the dims_mode mo_ta entry must lose the description,
++# so this test would go red without the ontology change.
++_mut = copy.deepcopy(ONTOLOGY_DOC)
++_mut["khung"]["phieu"]["mo_ta"].pop("dims_mode", None)
++_mut_schema = build_ticket_schema(TOOLS_DOC, _mut)
++check("mutation: no dims_mode mo_ta -> no dims_mode description",
++      not ((_mut_schema.get("properties") or {}).get("dims_mode") or {}).get("description"))
++_mut2 = copy.deepcopy(ONTOLOGY_DOC)
++_mut2["metrics"].pop("loss_count", None)
++_mut2_schema = build_ticket_schema(TOOLS_DOC, _mut2)
++check("mutation: no loss_count metric -> chi_so lacks loss_count",
++      "loss_count" not in (((_mut2_schema.get("properties") or {}).get("chi_so") or {}).get("items") or {}).get("enum") or [])
++
++print(("DAT - 0 loi / %d ca" % CA[0]) if not LOI else ("HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
++sys.exit(1 if LOI else 0)
+diff --git a/Backend/tests/test_e622_scan_count_no_grouping.py b/Backend/tests/test_e622_scan_count_no_grouping.py
+new file mode 100644
+index 0000000..1e54466
+--- /dev/null
++++ b/Backend/tests/test_e622_scan_count_no_grouping.py
+@@ -0,0 +1,293 @@
++# -*- coding: utf-8 -*-
++"""E622 round 2 (S2 review of round 1): scan_count has no grouping.
++
++Round 1 part A merged follow-up dimensions into the scan_count plan
++group_by, but the round-2 brief shows the premise was wrong: the
++scan_count entry in tools.yaml carries group_by == [] and its
++contract says 'No grouping', and the scan_count service never reads
++group_by. So the merge is removed and this suite pins the no-op:
++
++- the runtime tool registry entry for scan_count has group_by == [];
++- a scan_count plan whose frame refers to the previous turn and
++  states dims_mode 'add', posted through /analyze with a saved
++  last_group_by, reaches the (fake) scan_count service with args
++  that carry NO new group_by key;
++- a ticket group_by on the plan passes to the service verbatim
++  (the branch neither merges nor drops it);
++- app.py no longer defines or calls the round-1 merge helper.
++
++If scan_count ever gains real dimensions, the first check fails on
++purpose and the merge question must be reopened. The /analyze
++harness mirrors test_scan_count_llm_tool.py: stub selector, fake
++service, 0 LLM / 0 MES / 0 DB.
++
++Run: python tests/test_e622_scan_count_no_grouping.py (from Backend).
++Last line "DAT - 0 loi / N ca".
++"""
++import io
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++from _goi_analyze import goi_analyze  # noqa: E402
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++BACKEND = os.path.abspath(os.path.join(HERE, ".."))
++sys.path.insert(0, BACKEND)
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++import json  # noqa: E402
++
++USER_TOK = "tok-e622-v2-Nguoi-Hoi"
++API_KEY = "khoa-thu-e622-v2"
++BASES = {"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084",
++         "FAC01": "http://113.test:9082", "DJVN1": "http://113.test:9083"}
++ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000",
++       "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
++       "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "true",
++       "DW_READ_DSN": "postgresql://sun_reader@sun_dw:5432/sun_core",
++       "MES_FACTORY_BASE_URLS": json.dumps(BASES),
++       "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
++       "EXTERNAL_API_TOKEN": "tok-e622-v2", "DATABASE_ENABLED": "false",
++       "DATABASE_URL": "postgresql://e622v2:x@127.0.0.1:1/khong_co"}
++os.environ.update(ENV)
++for _k in ("DW_READ_TIMEOUT_S", "MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "OEE_API_TOKEN",
++           "TRA_KHO_CHAT", "MES_FACTORY_API_CODES"):
++    os.environ.pop(_k, None)
++
++import importlib as _il  # noqa: E402
++import types as _types  # noqa: E402
++
++try:
++    _il.import_module("app.ai.groq_keys")
++except ImportError:
++    _stub = _types.ModuleType("app.ai.groq_keys")
++    _stub.GROQ_URL = "http://khong-duoc-dung:1"
++    _stub.has_keys = lambda: True
++
++    async def _stub_chat_async(payload, timeout=None):
++        raise RuntimeError("e622-v2: real Groq must not be called")
++
++    def _stub_chat_sync(payload, timeout=None):
++        raise RuntimeError("e622-v2: real Groq must not be called")
++
++    _stub.chat_async = _stub_chat_async
++    _stub.chat_sync = _stub_chat_sync
++    _stub.soonest_wait = lambda: 0.0
++    _stub.status = lambda: {}
++    _stub.keys_overview = lambda: []
++    sys.modules["app.ai.groq_keys"] = _stub
++
++from fastapi.testclient import TestClient  # noqa: E402
++
++from app import app as appmod  # noqa: E402
++from app import history  # noqa: E402
++from app.adapters import dw_reader, mes_gateway  # noqa: E402
++from app.adapters import oee_service  # noqa: E402
++from app.adapters import scan_count_service as scs  # noqa: E402
++from app.adapters import supply_service as ss  # noqa: E402
++from app.adapters import tra_kho_llm  # noqa: E402
++from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
++from app.planner import tool_selector as ts  # noqa: E402
++
++FAILS = []
++TOTAL = [0]
++
++
++def check(name, got, want):
++    TOTAL[0] += 1
++    if got != want:
++        FAILS.append("%s: got %r want %r" % (name, got, want))
++
++
++_sc = next((t for t in ts.tools() if isinstance(t, dict) and t.get("name") == "scan_count"), None)
++check("registry-scan_count-exists", isinstance(_sc, dict), True)
++check("registry-scan_count-group_by-empty", (_sc or {}).get("group_by"), [])
++
++with open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8") as fh:
++    _src = fh.read()
++check("src-no-merge-helper", "_scan_count_follow_up_group_by" in _src, False)
++check("src-branch-passes-plan-args",
++      '_kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},' in _src, True)
++
++from datetime import datetime  # noqa: E402
++
++from app.dw import gio_vn  # noqa: E402
++
++_FIXED_NOW = datetime(2026, 10, 31, 10, 0, tzinfo=gio_vn.VN)
++_ORIG_BAY_GIO = gio_vn.bay_gio
++gio_vn.bay_gio = lambda now=None: _ORIG_BAY_GIO(now if now is not None else _FIXED_NOW)
++SNAP = gio_vn.hom_nay().replace(day=1)
++
++
++class State:
++    sel = None
++    scan_calls = []
++    mes_calls = []
++    saved = {}
++
++
++async def fake_select(user_input, ctx, locale="vi"):
++    return json.loads(json.dumps(State.sel))
++
++
++async def fake_chay(plan):
++    State.scan_calls.append(plan)
++    return {"chat_text": "FAKE SCAN 42 at WS9", "rows": [{"node": "WS9", "scans": 42}]}
++
++
++async def fake_sinh(cau, factory, **kw):
++    return {"ok": True, "sql": "SELECT ...", "cot": [], "dong": [], "so_dong": 0,
++            "bang": [], "co_the_bi_cat": False, "giai_thich": "", "so_lan_goi_llm": 0,
++            "lan_sua": 0, "tu_cache": False}
++
++
++async def fake_snap(code):
++    return SNAP
++
++
++class FakeShiftCalendar:
++    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
++        return None
++
++
++class Svc:
++    async def _token_ok(self, f, t, m):
++        return True
++
++
++async def fake_exec(plan):
++    return []
++
++
++async def fake_request(method, url, **kw):
++    State.mes_calls.append(url)
++    raise RuntimeError("e622-v2: real MES must not be called")
++
++
++async def fake_chat_async(payload, timeout=None):
++    raise RuntimeError("e622-v2: real Groq must not be called")
++
++
++class Ctx:
++    async def get_or_create_conversation(self, **kw):
++        return None
++
++    async def save_message(self, **kw):
++        return None
++
++    async def get_context(self, session_id):
++        return dict(State.saved)
++
++    async def update_context(self, *a, **kw):
++        return None
++
++    async def merge_context_with_request(self, session_id, request):
++        return request
++
++    async def extract_and_save_context(self, *a, **kw):
++        return None
++
++
++async def fake_intent(query):
++    return {"intent": "statistic", "source": "e622-v2"}
++
++
++async def fake_record(**kw):
++    return None
++
++
++async def fake_analysis(**kw):
++    return "fake analysis"
++
++
++def fake_route(messages, *a, **kw):
++    return "FAKE REPLY"
++
++
++REAL = {"request": mes_gateway.request, "has_keys": groq_keys.has_keys,
++        "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "select": ts.select,
++        "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
++        "ctx": appmod.context_manager, "record": history.record_exchange,
++        "route": llm_router.route_llm, "sinh": tra_kho_llm.sinh_va_chay,
++        "snap": dw_reader.snapshot_date, "enabled": dw_reader.enabled,
++        "svc": ss.get_supply_service, "exec": appmod.planner.data_adapter.execute,
++        "oee_get": oee_service.get_oee_service, "chay": scs.chay}
++
++
++def install():
++    mes_gateway.request = fake_request
++    groq_keys.has_keys = lambda: True
++    groq_keys.chat_async = fake_chat_async
++    ts.ENABLED = True
++    ts.select = fake_select
++    appmod.intent_parser.parse = fake_intent
++    synthesis.generate_analysis = fake_analysis
++    appmod.context_manager = Ctx()
++    history.record_exchange = fake_record
++    llm_router.route_llm = fake_route
++    tra_kho_llm.sinh_va_chay = fake_sinh
++    dw_reader.snapshot_date = fake_snap
++    dw_reader.enabled = lambda: True
++    ss.get_supply_service = lambda: Svc()
++    appmod.planner.data_adapter.execute = fake_exec
++    oee_service.get_oee_service = lambda: FakeShiftCalendar()
++    scs.chay = fake_chay
++
++
++def restore():
++    mes_gateway.request = REAL["request"]
++    groq_keys.has_keys = REAL["has_keys"]
++    groq_keys.chat_async = REAL["chat_async"]
++    ts.ENABLED = REAL["ENABLED"]
++    ts.select = REAL["select"]
++    appmod.intent_parser.parse = REAL["parse"]
++    synthesis.generate_analysis = REAL["analysis"]
++    appmod.context_manager = REAL["ctx"]
++    history.record_exchange = REAL["record"]
++    llm_router.route_llm = REAL["route"]
++    tra_kho_llm.sinh_va_chay = REAL["sinh"]
++    dw_reader.snapshot_date = REAL["snap"]
++    dw_reader.enabled = REAL["enabled"]
++    ss.get_supply_service = REAL["svc"]
++    appmod.planner.data_adapter.execute = REAL["exec"]
++    oee_service.get_oee_service = REAL["oee_get"]
++    scs.chay = REAL["chay"]
++    gio_vn.bay_gio = _ORIG_BAY_GIO
++
++
++FRAME_ADD = {"loai_cau": "du_lieu", "locale": "en", "tham_chieu_cau_truoc": True, "dims_mode": "add"}
++QUESTION = "How many scans were recorded at station WS9 on 2026-09-15?"
++
++
++def run_case(name, ticket_args):
++    State.sel = {"kind": "data", "tool": "scan_count", "entity": "scan_count",
++                 "args": dict(ticket_args), "khung": dict(FRAME_ADD)}
++    State.scan_calls = []
++    State.mes_calls = []
++    State.saved = {"last_group_by": ["line"]}
++    install()
++    try:
++        client = TestClient(appmod.app, raise_server_exceptions=False)
++        ctx = {"locale": "en", "session_id": "e622-v2-" + name,
++               "mesToken": USER_TOK, "factoryCode": "TMS"}
++        r = goi_analyze(client, "/analyze", json={"input": QUESTION, "context": ctx},
++                        headers={"Authorization": "Bearer " + API_KEY})
++        check(name + "-http", r.status_code, 200)
++        check(name + "-service-called", len(State.scan_calls), 1)
++        return (State.scan_calls[0].get("args") or {}) if State.scan_calls else {}
++    finally:
++        restore()
++
++
++_args1 = run_case("add-no-ticket-dims", {"factory": "TMS"})
++check("add-no-ticket-dims-no-group_by-key", "group_by" in _args1, False)
++_args2 = run_case("add-ticket-dims", {"factory": "TMS", "group_by": ["shift"]})
++check("add-ticket-dims-verbatim", _args2.get("group_by"), ["shift"])
++check("no-real-mes", State.mes_calls, [])
++
++if FAILS:
++    print("HONG \u2014 %d loi / %d ca" % (len(FAILS), TOTAL[0]))
++    for fail in FAILS:
++        print("  SAI: " + fail)
++else:
++    print("DAT \u2014 0 loi / %d ca" % TOTAL[0])
+diff --git a/Backend/tests/test_e671_no_shift_caller.py b/Backend/tests/test_e671_no_shift_caller.py
+index e3bfbf3..fa46fc5 100644
+--- a/Backend/tests/test_e671_no_shift_caller.py
++++ b/Backend/tests/test_e671_no_shift_caller.py
+@@ -1,21 +1,23 @@
+ # -*- coding: utf-8 -*-
+-"""E671 (GS E668 (2)): the two current_shift callers must ask back when no
++"""E671 (GS E668 (2) + E673): the two current_shift callers must ask back when no
+ shift is running, instead of counting the K1 06:00 default.
+ 
+ Source: shift_frame reports 'khong_co_ca' when a calendar exists for the
+ asked day or the previous day but no shift is running now (the previous
+-day's night shift has ended and today has none). Both callers must surface
+-that as HoiLai('chua_vao_ca') with no counting: dem_serial_service
+-.current_shift_start and the production_intraday current_shift window.
++day's night shift has ended and today has none). dem_serial_service
++.current_shift_start still signals that internally as HoiLai('chua_vao_ca')
++(the engine converts it to the time ask-back); the callers that render
++through e.text() raise HoiLai('no_shift_running') instead, so the user
++sees the ask-back question, not placeholders: production_intraday and
++dem_serial_service.giai_khung.
+ 
+ Expectations are hand-written from the brief (de-bai.md) and the owner laws
+-(GS E668 (2) + 4.5 + H69), never copied from product code. The ask-back
++(GS E668 (2) + 4.5 + H69 + E673), never copied from product code. The ask-back
+ sentence is pinned in vi/en/ko from khung_tra_loi 'hoi_ky_chua_vao_ca'
+-(the brief quotes the vi text; en/ko are the same entry). NOTE: a bare
+-dss HoiLai('chua_vao_ca') does NOT render that sentence today — its
+-ds_chua_vao_ca template needs den/tu/nguon, so e.text() leaks placeholders
+-(see CAN-S2.txt); this suite pins the reason + no-counting and the sentence
+-in three languages, not the rendering. No LLM, no MES, no DB, no docker.
++(the brief quotes the vi text; en/ko are the same entry), and sections (e)
++and (f) pin the rendered chat_text itself in three languages on both paths
++(dss through e.text, engine through doi_moc -> ontology -> khung_tra_loi),
++with no unfilled '%(' placeholder. No LLM, no MES, no DB, no docker.
+ Run from Backend: python3 tests/test_e671_no_shift_caller.py
+ """
+ import asyncio
+@@ -34,6 +36,8 @@ from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa:
+ from app.ai import khung_tra_loi as ktl  # noqa: E402
+ from app.ai import lich_ca  # noqa: E402
+ from app.dw import gio_vn  # noqa: E402
++from app.planner import kieu_thoi_gian as KT  # noqa: E402
++from app.yaml_chat import nap_chat  # noqa: E402
+ 
+ VN = gio_vn.VN
+ UTC = timezone.utc
+@@ -223,15 +227,15 @@ WIN = {"start": "current_shift", "end": "bay_gio", "day": DAY.isoformat()}
+ for _hhmm in ("09:00", "15:00", "20:30", "05:01"):
+     _mes = Mes(CAL_PREV_ONLY, SCANS)
+     _kind, _res, _why = asyncio.run(run_pi(_mes, WIN, at(DAY, _hhmm)))
+-    check("b intraday ended night shift, asked %s: HoiLai chua_vao_ca, no scan" % _hhmm,
+-          _kind == "raise" and _why == "chua_vao_ca" and _mes.scan_params is None,
++    check("b intraday ended night shift, asked %s: HoiLai no_shift_running, no scan" % _hhmm,
++          _kind == "raise" and _why == "no_shift_running" and _mes.scan_params is None,
+           (_kind, _res, _why, _mes.scan_params))
+ 
+ _mes = Mes(CAL_PREV_ONLY, SCANS)
+ _kind, _res, _why = asyncio.run(run_pi(_mes, {"start": "current_shift", "end": "het_ca",
+                                               "day": DAY.isoformat()}, at(DAY, "09:00")))
+-check("b intraday ended night shift, het_ca end: HoiLai chua_vao_ca, no scan",
+-      _kind == "raise" and _why == "chua_vao_ca" and _mes.scan_params is None,
++check("b intraday ended night shift, het_ca end: HoiLai no_shift_running, no scan",
++      _kind == "raise" and _why == "no_shift_running" and _mes.scan_params is None,
+       (_kind, _res, _why, _mes.scan_params))
+ 
+ for _hhmm, _total in (("02:00", 5), ("04:59", 5)):
+@@ -241,6 +245,114 @@ for _hhmm, _total in (("02:00", 5), ("04:59", 5)):
+           and _res["rows"][0]["start"] == "20:00" and _res["rows"][0]["day"] == PREV.isoformat(),
+           (_kind, _why, str(_res)[:200]))
+ 
++# --- (e) dss path: the raised exception renders as the ask-back question ---
++# production_intraday raises HoiLai('no_shift_running'); app.py renders it
++# with e.text(locale). The text must be exactly the hoi_ky_chua_vao_ca
++# sentence in vi/en/ko, with no unfilled '%(' placeholder.
++async def _run_pi_exc(mes, window, now):
++    svc = get_oee_service()
++    saved = svc._fetch_all
++    svc._fetch_all = mes.fetch
++    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
++    try:
++        with auth_plan.nguoi_hoi({"mes_token": "tok-gia"}):
++            try:
++                await pi.run({"filters": {"factoryCode": "TMS"},
++                              "args": {"time_window": window},
++                              "text": "x", "locale": "vi"})
++            except Exception as e:  # noqa: BLE001
++                return e
++    finally:
++        svc._fetch_all = saved
++        gio_vn.bay_gio = REAL_BAY
++    return None
++
++
++_e = asyncio.run(_run_pi_exc(Mes(CAL_PREV_ONLY, SCANS), WIN, at(DAY, "09:00")))
++check("e dss intraday 09:00: HoiLai no_shift_running, missing khung_gio",
++      isinstance(_e, dss.HoiLai) and _e.ly_do == "no_shift_running" and _e.missing == "khung_gio",
++      (getattr(_e, "ly_do", None), getattr(_e, "missing", None)))
++if isinstance(_e, dss.HoiLai):
++    for _lg, _want in _WANT.items():
++        try:
++            _txt = _e.text(_lg)
++        except Exception as _exc:  # noqa: BLE001 - a missing ds_ template must fail the case, not crash the suite
++            check("e dss chat_text in %s is the ask-back question" % _lg, False, repr(_exc))
++            continue
++        check("e dss chat_text in %s is the ask-back question" % _lg,
++              _txt == _want and "%(" not in _txt, _txt)
++
++
++# --- (f) engine path: doi_moc asks back with ly_do chua_vao_ca ---
++# The ontology table thoi_gian_hoi_lai maps that reason to
++# hoi_ky_chua_vao_ca (the same question app._hoi_ky renders), so the user
++# sees the question, not a placeholder or khong_ro.
++LICH_ENG = {PREV: lich_ca.doan_tu_api(night_segs(PREV), PREV)}
++
++
++def _eng_frame():
++    return {"kieu": "trong_ngay", "nguyen_van": "current shift",
++            "ngay": {"vi_tri": "nay"}, "bat_dau": "current_shift", "ket_thuc": "bay_gio"}
++
++
++for _hhmm in ("09:00", "15:00", "20:30", "05:01"):
++    _r = KT.doi_moc(_eng_frame(), DAY, at(DAY, _hhmm), "san_xuat", lich=LICH_ENG)
++    _ok = (isinstance(_r, KT.HoiLai) and _r.ly_do == "chua_vao_ca"
++           and isinstance(_r.khung_sang, dict) and _r.khung_sang.get("chua_vao_ca") is True)
++    check("f engine current_shift no calendar day, asked %s: ask chua_vao_ca" % _hhmm,
++          _ok, repr(_r)[:200])
++
++_ont_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app", "config", "ontology.yaml"))
++with open(_ont_path, "r", encoding="utf-8") as _f_ont:
++    _doc_ont = nap_chat(_f_ont)
++_ma = ((_doc_ont.get("khung") or {}).get("thoi_gian_hoi_lai") or {}).get("chua_vao_ca")
++check("f engine ontology maps chua_vao_ca to hoi_ky_chua_vao_ca", _ma == "hoi_ky_chua_vao_ca", _ma)
++if _ma == "hoi_ky_chua_vao_ca":
++    for _lg, _want in _WANT.items():
++        _txt = ktl.cau(_ma, _lg)
++        check("f engine chat_text in %s is the ask-back question" % _lg,
++              _txt == _want and "%(" not in _txt, _txt)
++
++
++# --- (g) dem_serial path: dss.giai_khung converts the same signal ---
++class _SvcLich:
++    def __init__(self, lich_by_day):
++        self._lich = lich_by_day
++
++    async def lich_hom_nay(self, routing, ngay, token=None, bao_loi=False):
++        return self._lich.get(ngay) or lich_ca.doan_tu_api([], ngay)
++
++    async def factory_start_hour(self, routing, token=None):
++        return "06:00"
++
++
++async def _run_giai_khung(now):
++    _svc = _SvcLich({PREV: lich_ca.doan_tu_api(night_segs(PREV), PREV),
++                     DAY: lich_ca.doan_tu_api([], DAY)})
++    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
++    try:
++        return await dss.giai_khung("current_shift", "bay_gio", _svc, "TMS", None)
++    finally:
++        gio_vn.bay_gio = REAL_BAY
++
++
++try:
++    _gk = asyncio.run(_run_giai_khung(at(DAY, "09:00")))
++    check("g dss giai_khung 09:00: HoiLai no_shift_running", False, _gk)
++except dss.HoiLai as _e2:
++    check("g dss giai_khung 09:00: HoiLai no_shift_running, missing khung_gio",
++          _e2.ly_do == "no_shift_running" and _e2.missing == "khung_gio",
++          (_e2.ly_do, _e2.missing))
++    try:
++        _txt2 = _e2.text("vi")
++    except Exception as _exc2:  # noqa: BLE001 - a missing ds_ template must fail the case, not crash the suite
++        check("g dss giai_khung chat_text vi is the ask-back question", False, repr(_exc2))
++    else:
++        check("g dss giai_khung chat_text vi is the ask-back question",
++              _txt2 == _WANT["vi"] and "%(" not in _txt2, _txt2)
++except Exception as _e2:  # noqa: BLE001
++    check("g dss giai_khung 09:00: HoiLai no_shift_running", False, repr(_e2))
++
+ print(("DAT" if not FAILS else "HONG") + " - %d loi / %d ca" % (len(FAILS), COUNT[0]))
+ if FAILS:
+     print("failed:", FAILS)
+-- 
+2.43.0
+
