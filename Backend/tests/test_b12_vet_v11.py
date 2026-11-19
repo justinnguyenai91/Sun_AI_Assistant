@@ -78,8 +78,10 @@ check("history_askback 1027/1027 (3.1b R4.2 + GS E239 R4.4 + GS E257 V4)",
       stats["history_askback"])
 
 # --- 3. Tran sentence_kind theo GS E126; khong muc nao vuot --------------------
-check("sentence_kind 3245/3245 (GS E126 + GS E239 R2.10)",
-      stats["sentence_kind"]["chars"] == 3245 and stats["sentence_kind"]["budget_chars"] == 3245,
+# GS E678/E637: the 3245 ceiling stays; chars is bounded by it (shorter after the E514 cut).
+check("sentence_kind <= 3245 budget (GS E126 + GS E239 R2.10, GS E678/E637)",
+      stats["sentence_kind"]["budget_chars"] == 3245
+      and stats["sentence_kind"]["chars"] <= stats["sentence_kind"]["budget_chars"],
       stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
