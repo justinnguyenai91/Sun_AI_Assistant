@@ -3,8 +3,8 @@
 tact). Khong Groq / MES / kho that: dung lai bo gia test_dw_month_b09d2.
 
   (a) don vi _dw_text_has_tact: tact / takt / takt_time / avgTactTime / tieng Han; "contact" / "tactical" khong khop
-  (b) ke hoach THAT (tool_selector.to_semantic_plan + SemanticResolver -> DecisionEngine) voi cau Viet / Anh / Han
-      -> duong API; cau thuong -> kho
+  (b) ke hoach THAT (tool_selector.to_semantic_plan -> DecisionEngine) voi cau Viet / Anh / Han
+      -> kho (B09d4b); cau thuong -> kho
   (c) dot bien: bo phan quet raw_query thi cau Viet / Anh / Han quay ve kho (chung minh (b) bat duoc loi)
 
 Chay:  python tests/test_dw_month_b09d2_sua2.py   (tu thu muc Backend)
@@ -63,13 +63,15 @@ def case_unit():
 
 
 def _plans(q):
-    """Hai ke hoach that cho cung mot cau: duong schema LLM va duong semantic."""
+    """Hai ke hoach that cho cung mot cau: duong schema LLM, cau goc va cau them TMS."""
     out = []
     ep = T2._decide_schema(q, ["line"])
     out.append(("schema", T2._as_dw_plan(ep)))
-    ep = T2._decide_semantic(q + " TMS")
-    out.append(("semantic", T2._as_dw_plan(ep, ep.get("template_id") or "prod.stat.month.line",
-                                           ep.get("group_by") or "line")))
+    # E300 (E637): _decide_semantic retired with the deleted resolver (see tester2);
+    # the second live plan is the same schema path on the TMS-suffixed question.
+    ep = T2._decide_schema(q + " TMS", ["line"])
+    out.append(("schema-tms", T2._as_dw_plan(ep, ep.get("template_id") or "prod.stat.month.line",
+                                             ep.get("group_by") or "line")))
     return out
 
 
