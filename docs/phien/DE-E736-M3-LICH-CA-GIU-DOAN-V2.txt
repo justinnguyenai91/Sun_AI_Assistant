@@ -1,0 +1,19 @@
+KHOAN-E736-M3-LICH-CA-GIU-DOAN (M3, vong noi tiep V2 cua de GS E736/E737/E739 da duyet; TEST-ONLY)
+
+S2 cham V1: code DAT (lich_ca doan_tu_api cua so [-360,1440), _doan_phut_ke_hoach giu so OEE cu, khong cham oee_service/app.py — DUNG). Goc V2 = goc V1 + patch V1 cua ban (da co trong goc nay). Con 3 ghim cu do + 1 lo hong test:
+1. test_e711_lich_ca_ca_dem (d): ghim doan 23:00->08:00 bi cat — E736 giu doan (1020->1560). Doi ky vong sang hanh vi moi (doan giu, gio that), comment 'E736: segment kept by workDate (GS E736)'. (a)(b)(c)(e) giu nguyen.
+2. test_e730_dem_serial_ngay_dang_ky F 'bo_luat_dau_ca' (dot bien): khong con bat vi dong K3 nay tu nhanh doan. Doi dot bien F cho no van bat luat ngay dang ky tren nhanh dau_ca: dung lich gia ma ca CHI co trong dau_ca_ngay_lich (khong co doan, khong ket_ca) -> dot bien bo ngay dang ky phai do. Khong noi long, khong xoa ca. Comment 'E736'.
+3. test_b99_serial_tu_sang 'G1 doan_tu_api giu hanh vi cu: doan khong co SHIFT 1 05:00' (S2 do: tang tu 6 -> 7 sau V1, ban chua liet ke): ghim hanh vi cu, E736 (B) giu ca 05:00 workDate D -> doi ky vong: doan CO SHIFT 1 05:00 (gio that), comment 'E736 (B)'. 6 SAI 'E dau_ca 08:00-21:37' / 'E cau neu khung' la do san tren goc — KHONG sua, nhung ghi 1 dong: sau E736 co nen ra 05:00 khong (file:dong) -> CAN-S2 neu la U.
+4. Lo hong: S2 dot bien tat khoi 'continuation' trong doan_tu_api (if prev_den is not None -> False): test_e736 van 0/18 (chi test_phep_tinh_chung bat 4). Them ca (h) vao test_e736: ca dem API lui ngay doan sau 00:00 (startDateTime ngay D-1 hoac gio 00:30 lien sau doan 20:00-00:30 cung ca) -> doan 2 vi tri noi tiep (1110), KHONG thanh ca som am; va ca som that 05:00 khong co doan truoc -> giu -60. Dot bien tat continuation -> (h) do.
+5. Doi chung (truoc|sau): test_e736, test_e733, test_e730 25/25, test_e711 15/15, test_b99_serial_tu_sang (7 -> 6), test_phep_tinh_chung 0/267, test_45_acceptance, test_e703, test_32s_current_shift.
+
+CAM: KHONG sua Backend/app/** (code V1 da DAT; thay can sua code -> CAN-S2).
+FILE SO HUU: Backend/tests/test_e711_lich_ca_ca_dem.py (chi (d)), Backend/tests/test_e730_dem_serial_ngay_dang_ky.py (chi F), Backend/tests/test_b99_serial_tu_sang.py (chi G1), Backend/tests/test_e736_lich_ca_giu_doan.py.
+CHONG FILE: M1 (test_e742 + docs), M2 (test e312 station/hoisau), M4 (oee_service execute() + test_e740).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
