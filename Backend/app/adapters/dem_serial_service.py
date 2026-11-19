@@ -75,8 +75,12 @@ class HoiLai(_CauCoDinh):
     record must report (time window / machine / factory), so the
     ask-back is recorded as what was actually asked."""
 
+    # GS E668 (2) + E673: 'no_shift_running' is a time-window ask-back like
+    # the other reasons here, so its missing slot is 'khung_gio' (see the
+    # engine path, which records missing ['period'] for the same question).
     _KHUNG_LY_DO = ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
-                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong")
+                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong",
+                    "no_shift_running")
 
     def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
         super().__init__(ly_do, hau=hau, **tham_so)
@@ -594,7 +598,18 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
         if _current:
             entries = [lich_truoc, lich] if isinstance(lich, dict) else []
             day_start = await factory_day_start(svc, routing, token)
-            khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
+            try:
+                khung_sang = current_shift_start(entries, ngay, bay_gio, day_start)
+            except HoiLai as _e_khong_co_ca:
+                # GS E668 (2) + E673: current_shift_start signals no running
+                # shift with HoiLai('chua_vao_ca') for the engine caller,
+                # but this caller renders through e.text(), whose ds_
+                # template for that reason needs den/tu/nguon and would leak
+                # placeholders. Convert to the new key, which renders the
+                # ask-back question instead. Other reasons pass through.
+                if _e_khong_co_ca.ly_do == "chua_vao_ca":
+                    raise HoiLai("no_shift_running") from _e_khong_co_ca
+                raise
             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         else:
             khung_sang = moc_tu_sang(lich, ngay, bay_gio)

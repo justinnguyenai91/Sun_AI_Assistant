@@ -1609,7 +1609,24 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
         except Exception:
             _moc_current = None
         if _moc_current is not None:
-            khung_sang = _moc_current(lich, ngay_out, bg, day_start)
+            try:
+                khung_sang = _moc_current(lich, ngay_out, bg, day_start)
+            except Exception as _e_khong_co_ca:
+                # GS E668 (2) + E673: the calendar says no shift is running
+                # (the previous day's shift has ended and today has none).
+                # Only that signal converts to the time ask-back, with the
+                # same reason the dau_ca branch raises above; any other
+                # error keeps the old behaviour (it reaches doi_moc, which
+                # answers khong_ro). There is no running shift, so the
+                # frame carries no start hour (gio_tu).
+                if getattr(_e_khong_co_ca, "ly_do", None) == "chua_vao_ca":
+                    raise HoiLai("chua_vao_ca", khung_sang={
+                        "ngay": ngay_out,
+                        "gio_den": bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59",
+                        "nguon": "lich", "ten_ca": "", "chua_vao_ca": True,
+                        "rang_sang": bg.date() == ngay_out and bg.hour < 6,
+                        "bat_dau_dt": None, "ket_thuc_dt": None}) from _e_khong_co_ca
+                raise
         else:
             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
             khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",

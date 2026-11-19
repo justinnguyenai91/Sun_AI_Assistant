@@ -2734,6 +2734,10 @@ _CAU["scope_value_dropped"] = (
 # which looks up "ds_" + reason, so reuse the existing tier-2
 # question text here. No new Korean literal is added (bai59 ratchet).
 _CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
+# GS E668 (2) + E673: the no-shift-running ask-back renders through
+# dem_serial_service HoiLai, which looks up "ds_" + reason, so reuse the
+# existing tier-2 question text here. No new sentence is added.
+_CAU["ds_no_shift_running"] = _CAU["hoi_ky_chua_vao_ca"]
 # GS E441: label of the total row in a per-group table.
 _CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
 
