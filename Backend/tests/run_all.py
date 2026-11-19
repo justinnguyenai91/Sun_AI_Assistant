@@ -1756,6 +1756,7 @@ UNIT = [
     ("KHOAN-E312-TS-S2: reconcile_with_text takes the period / latest only from the ticket frame khung.thoi_gian (doi_moc); no frame period -> no period from the raw text, inherit or ask back as before; same ticket with reworded question gives the same plan, 28 cases", ["tests/test_e312_ts_s2.py"], ""),
     ("KHOAN-E312-SEMRES-APP: app.py has no semantic_resolver import or call (AST); the debug payload is built from the turn tool plan without calling resolve; Planner(None, ...) still executes a schema plan, 14 cases", ["tests/test_e312_semres_app.py"], ""),
     ("KHOAN-E312-SEMRES-XOA: the deleted regex resolver module is absent and no Backend/app source imports it (AST); Planner still imports and builds with None, 6 cases", ["tests/test_e312_semres_xoa.py"], ""),
+    ("KHOAN-E622-V2: scan_count has no grouping (tools.yaml group_by == []); a follow-up + dims_mode add plan through /analyze gains no new group_by key, ticket group_by passes verbatim", ["tests/test_e622_scan_count_no_grouping.py"], ""),
     ("KHOAN-C4-E2E-HOI-LAI-MAY-SUA-V1 (M2): C4 ask-back end to end, via POST /analyze.", ["tests/test_c4_ask_back_e2e.py"], ""),
     ("KHOAN-E312-M2-DEM-SERIAL-SUA-V1: dem_serial resolves the machine ONLY from", ["tests/test_e312_dem_serial_ticket.py"], ""),
     ("E312-XOA (GS E589(b)): decide never invents a defect metric.", ["tests/test_e312_de_xoa.py"], ""),
