@@ -1,0 +1,17 @@
+KHOAN-E706-M2-CT1911-04-NGUON-PHIEU-DO (M2, GS E706; CHI DOC + 1 file docs; 0$). Khong DO/LLM/MES that, khong DB, khong docker. KHONG sua Backend/*.
+PHAN A — CHI DOC (cho GS hoi chu SP ky vong CT-1911-04; ca da co trong tests/test_e688_chat_that_1911.py xfail (c), KHONG sua file do):
+ (a) Duong phieu clarify/hoi_lai voi missing [] -> cau hoi lai chung 'Please tell me which data you would like to see' (vi/ko tuong ung): chuoi goi file:dong tu tool_selector toi khung_tra_loi.
+ (b) Co template/tool/API doc NGAY SAN XUAT theo MA VAT TU hoac LOT khong: tim trong app/config/templates.yaml, ontology.yaml, docs/api-mes-da-cung-cap.md (+ danh muc man hinh neu co). Co -> ten template/endpoint + truong; khong -> 'khong co nguon' kem cac cho da tim.
+PHAN B — SOAN PHIEU DO dot 11 (CHUA CHAY), file moi docs/phien/DO-DOT11-PHIEU.md:
+ - Moi phieu: MUC_TIEU (1 dong: do dieu gi, ket qua nao = DAT/CHAN), cau TU VIET MOI vi/en/ko, tool/kind ky vong, uoc so goi LLM, uoc $ (Claude Haiku prod: ~0.003$/goi co cache — ghi cach tinh).
+ - 5 nhom: (1) do_moi_du_lieu (cau hoi so lieu da cap nhat den dau/den ngay nao — khong chep cau test_b58 A1); (2) B58 A1 (cung y 'so lieu co den hom nay chua', cach noi khac); (3) 1 cau how-to nghiep vu (ky vong chua_co_tri_thuc, khong bia quy trinh); (4) canary dem serial co khung gio ro (kieu 'may X tu 19h04 den 20h04', viet lai cach khac) -> dem_serial dung gio_tu/gio_den; (5) CT-1911-04: hoi ngay san xuat cua mot ma vat tu GIA (vd 'ZX900B'), ky vong theo ket qua PHAN A(b) — ghi 'cho chu SP' neu chua co ky vong.
+ - Tong $ <= 0.40 (ghi bang tong). Cau KHONG lay tu test/fixture/bien the; S2 se grep fixture_duyet/bien_the/kho_cht truoc khi gui GS (ban khong doc duoc ~/giam_sat — khong thu).
+ - Khong ten nguoi, khong chu chat that.
+FILE SO HUU: docs/phien/DO-DOT11-PHIEU.md (moi). Khong file nao khac.
+CHONG FILE: M1, M3, M4.
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+XONG.txt <= 1000: A(a) file:dong, A(b) nguon/khong co nguon, so phieu + tong $ phan B.
