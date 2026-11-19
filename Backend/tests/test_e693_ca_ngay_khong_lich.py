@@ -66,10 +66,11 @@ for t in ("05:50", "07:30"):
     check("19/11 %s before the night shift ends: still SHIFT 2 of 18/11" % t,
           f["name"] == "SHIFT 2" and f["start"] == datetime(2026, 11, 18, 20, 0)
           and f["end"] == datetime(2026, 11, 19, 8, 0) and f["source"] == "lich", f)
+# GS E703: K1 starts at the previous night shift end (replaces E693 06:00)
 for t in ("08:00", "09:00", "15:00", "20:30"):
     f = frame(CAL_PREV, DAY, t)
     check("19/11 %s at/after the night shift end 08:00: K1 of 19/11" % t,
-          f["name"] == "SHIFT 1" and f["start"] == datetime(2026, 11, 19, 6, 0)
+          f["name"] == "SHIFT 1" and f["start"] == datetime(2026, 11, 19, 8, 0)
           and f["source"] == "factory_config" and f["level"] == "k1", f)
 
 # ------------------------------------------------ last shift has no end in
