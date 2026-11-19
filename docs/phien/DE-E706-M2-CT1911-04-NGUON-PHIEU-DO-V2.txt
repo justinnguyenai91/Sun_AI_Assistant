@@ -1,0 +1,21 @@
+KHOAN-E706-M2-CT1911-04-NGUON-PHIEU-DO (M2, vong noi tiep V2 cua de GS E706 da duyet; chi sua docs/phien/DO-DOT11-PHIEU.md)
+
+S2 cham V1: phan A (a)(b) DAT (giu nguyen). Phan B SUA vi 3 loi do duoc (0$):
+1. Ky vong nhom 1-2 sai: S2 goi app.services.data_freshness.is_freshness_question tren 18 cau cua ban: chi D11-01 EN va D11-01 KO = True; 16 cau con lai (ca 6 cau VI) = False -> KHONG di cong data_freshness, se goi LLM. Phieu ghi 'intent data_freshness, 0 goi LLM' la chua kiem.
+2. Cau VI viet KHONG DAU (0/15 cau co dau). Nguoi dung that go co dau; cau do phai giong cau that.
+3. Tien: moi phieu co 3 cau (vi/en/ko) = 3 luot, ban tinh 1 goi/phieu (9 goi). Tinh lai theo luot.
+
+VIEC:
+a. Viet lai 15 cau VI CO DAU day du (giu y, van tu viet moi; khong lay tu test/fixture/bien the/chat that).
+b. Voi MOI cau (45): chay is_freshness_question (python goc, stub neu can, khong mang, khong LLM) va ghi cot 'cong regex True/False'. Ky vong TOOL/KIND ghi theo ket qua do: True -> data_freshness 0 LLM; False -> 'qua selector (1 goi LLM)', ky vong hanh vi (DAT/CHAN) giu theo MUC_TIEU. Khong sua code de cau qua cong.
+c. Bang tong tinh theo luot: so luot qua cong (0 LLM) + so luot LLM x 0.003$; tong <= 0.40$.
+d. Them dong dau file: 'Kiem bang is_freshness_question tai goc <hash>, <ngay>'.
+
+FILE SO HUU: docs/phien/DO-DOT11-PHIEU.md (chi file nay).
+TIEN: 0$ (khong DO/LLM/MES that; KHONG chay phieu).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
