@@ -1,0 +1,22 @@
+KHOAN-E744-M3-HET-CA-GIO-THAT (M3, vong noi tiep V2 TEST-ONLY cua de GS E744/E745 da duyet)
+
+V1 cua ban: DAT, da AP M3-TICHHOP 1c2dfa91 (_chuoi_ca + _het_ca_gio + _doi_ca). S2 prepost 16 bo: e744 0/18 moi, moi bo khac truoc=sau.
+LO HONG S2 TIM DUOC (dot bien S2): xoa dieu kien s["line"] != line trong vong noi chuoi cua _chuoi_ca (kieu_thoi_gian.py ~:1719) -> test_e744 VAN DAT 0/18. Ca (e) hien co 2 line gio khac nhau nen chuoi cheo line khong bao gio noi duoc -> khong bat.
+
+VIEC (CHI test_e744_het_ca_gio_that.py):
+1. Them ca (e2) qua duong that nhu (e): CUNG entry ngay D, CUNG ca + ten_ca, line A doan 20:00 -> 00:30 D+1, line B doan 00:30 -> 08:00 D+1 (noi lien dung gio). _het_ca_gio tu 20:00 line A -> ('00:30', D+1) (khong noi sang line B); _doi_ca 'ca 2 hom qua' chon line A -> gio_den 00:30, khong 08:00.
+2. Them ca (e3): line A co 2 doan lien 20:00 -> 00:30 va 00:30 -> 08:00 + line B 1 doan 00:30 -> 06:00 cung ca -> line A ra 08:00 D+1 (khong lay 06:00 cua B).
+3. Dot bien bat buoc ghi XONG: (iii) xoa loc line trong _chuoi_ca (ban sao /tmp, KHONG commit) -> (e2) va/hoac (e3) DO; (i)(ii) cua V1 van DO; khoi phuc -> 0 loi.
+4. Doi chung (truoc|sau): test_e744, test_e736_lich_ca_giu_doan, test_kieu_thoi_gian, test_kieu_thoi_gian_chap_nhan, test_32s_current_shift, test_45_acceptance giu nguyen.
+
+KHONG LAM vong nay: guard het[1] != ngay trong _doi_trong_ngay (:1810, :1875) — CAN-S2 cua ban da ghi nhan, S2 bao GS (can mo so huu), vong sau.
+CAM: KHONG sua Backend/app/** (ke ca kieu_thoi_gian.py), test khac, prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_e744_het_ca_gio_that.py.
+CHONG FILE: M1, M2, M4 (vong mang lai noi dung roi theo GS E746).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
