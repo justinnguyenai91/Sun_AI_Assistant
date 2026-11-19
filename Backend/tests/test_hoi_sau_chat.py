@@ -55,6 +55,8 @@ for _k in POP:
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from _groq_keys_fallback import install_if_missing as _gk_fallback  # noqa: E402
+_gk_fallback()  # GS E655: stub app.ai.groq_keys only when the cut package lacks it
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app import response_blocks as rb  # noqa: E402

@@ -21,6 +21,8 @@ ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000",
 SAVED = {k: os.environ.get(k) for k in ENV}
 os.environ.update(ENV)
 from fastapi.testclient import TestClient  # noqa: E402
+from _groq_keys_fallback import install_if_missing as _gk_fallback  # noqa: E402
+_gk_fallback()  # GS E655: stub app.ai.groq_keys only when the cut package lacks it
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402

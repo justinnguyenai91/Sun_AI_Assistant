@@ -1772,6 +1772,7 @@ UNIT = [
     ("KHOAN-GO-FB-DE-ENGINE: decide keeps only the schema path (GS E564); 15 schema plans byte-identical to the pre-change root, non-schema plans get schema behaviour with no entity rescue, fallback identifiers gone from the source", ["tests/test_go_fb_decision_engine.py"], ""),
     ("KHOAN-4203-CUM-TEN: window-only reply fills the waiting khung_gio slot and keeps the waiting station name (GS E544), vi/en/ko", ["tests/test_4203_cum_ten.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
+    ("KHOAN-E655 groq_keys fallback: real module kept, missing module stubbed, other import errors re-raised", ["tests/test_groq_keys_fallback.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun + English-name ratchet, 28 cases", ["tests/test_b108_rerun_unit.py"], ""),
     ("KHOAN-31B: rerun note only when this turn runs the same tool as the asked question (ask-back keeps dem_serial; vi/en/ko), 25 cases", ["tests/test_31b_ask_back_keeps_tool.py"], ""),
     ("MUSE-71: screen catalog load at runtime - callable / not_get / masked_path flags, path overrides validation", ["tests/test_71_catalog.py"], ""),

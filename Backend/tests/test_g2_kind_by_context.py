@@ -36,6 +36,8 @@ os.environ.update({
 for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
     os.environ.pop(k, None)
 
+from _groq_keys_fallback import install_if_missing as _gk_fallback  # noqa: E402
+_gk_fallback()  # GS E655: stub app.ai.groq_keys only when the cut package lacks it
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner import turn_record as tr  # noqa: E402
 from app.planner import dinh_tuyen as dt  # noqa: E402
