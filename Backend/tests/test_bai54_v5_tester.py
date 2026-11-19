@@ -173,7 +173,26 @@ groq_keys.chat_async = _cam
 # E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _ticket.selector_reply).
 import _fake_selector as _fs54v5t  # noqa: E402
 import _ticket as _tk54v5t  # noqa: E402
-_fs54v5t.install(_tk54v5t.selector_reply)
+
+
+def _reply54v5t(q):
+    # E677 (a): a ticket time frame whose verbatim words do not occur in the question is invented,
+    # not what the real selector would emit (prompt rule: time words are copied verbatim from the
+    # question). "ton kho hien tai" states no calendar period (SP E430: stock with no period is
+    # CURRENT stock), so the blanket today() frame _ticket.selector_reply attaches to every
+    # "ton kho" question is dropped to khong_co; every other reply passes through unchanged.
+    r = _tk54v5t.selector_reply(q)
+    if isinstance(r, dict) and isinstance(q, str):
+        tf = r.get("thoi_gian")
+        if isinstance(tf, dict):
+            nv = tf.get("nguyen_van") or ""
+            if nv and nv not in q:
+                r = dict(r)
+                r["thoi_gian"] = _tk54v5t.time_frame()
+    return r
+
+
+_fs54v5t.install(_reply54v5t)
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none
