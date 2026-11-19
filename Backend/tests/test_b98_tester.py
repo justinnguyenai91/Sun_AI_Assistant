@@ -53,6 +53,7 @@ API_KEY = NS["API_KEY"]
 from fastapi.responses import JSONResponse  # noqa: E402
 
 import _mig_plan as mp  # noqa: E402
+import _ticket_plan as _tp  # noqa: E402  (GS E699: legacy plan -> ticket, as in test_dinh_tuyen_chung)
 import _ticket as tk  # noqa: E402  (T1c: prod-shaped ticket carrying an hour frame)
 from app.adapters import data_notes  # noqa: E402
 from app.adapters import dem_serial_service as DSS  # noqa: E402
@@ -199,6 +200,24 @@ SID = [0]
 def hoi(client, text, locale, plan, saved=None, bang=None):
     SID[0] += 1
     sid = "b98t-%d" % SID[0]
+    # GS E699 (a), pattern GS E674: the legacy data plan carries its period only in
+    # args.from/to. On the ticket path those model dates are dropped and a range built
+    # from them is cut by kiem_khung (its cum_ky is not a substring of the question), so
+    # every data case was answered with the period ask-back instead of the figure.
+    # Supplement through real paths only: the plan becomes a ticket via _ticket_plan
+    # (to_legacy_obj -> kiem_khung stays the app's own), and the plan's own period rides
+    # the saved context, which select() inherits (_inherited period) exactly as for a
+    # follow-up turn. Expectations unchanged.
+    if isinstance(plan, dict) and plan.get("kind") == "data" \
+            and (plan.get("args") or {}).get("from") and (plan.get("args") or {}).get("to"):
+        _args = plan["args"]
+        saved = dict(saved or {})
+        saved.setdefault("factory_code", _args.get("factory") or "TMS")
+        saved.setdefault("last_time_from", _args["from"])
+        saved.setdefault("last_time_to", _args["to"])
+        if plan.get("entity"):
+            saved.setdefault("last_entity", plan["entity"])
+        plan = _tp.to_ticket(plan)
     Groq.plan = plan
     _don_phien()
     if bang is not None:
