@@ -1,0 +1,28 @@
+KHOAN-E734-M4-E312-OEE-B99-SUPPLY (M4, TEST-ONLY hang B, lam sach tang 1 dot 11, GS E734)
+
+GOC: M4-TICHHOP 3316bc67 + patch E730 V1 cua ban (AP tay theo E512/E515 vi subprocess chi trong test) — test_e730 phai DAT 0/25 tren goc, khong sua.
+DO SAN (S2 do tren d10m-7 abac2f4f, cung do tren goc nay):
+- test_e312_oee_loss_scope: crash KeyError 'oee_hoi_loai_loss' (khoa thong diep/khung khong con).
+- test_b99_tester: SAI T1/T2 ('ca som nhat 06:50 ...', 'cau ghi SHIFT 1', 'workDate khac ngay bi bo (MES loc from/to=True/False)') -> Sun tra 'Bạn muốn đếm serial cho máy nào? ...' roi crash IndexError.
+- test_e312_supply_inout_ticket: 2 SAI '(C) wh no scope returns all types', '(C) wh raw None vs wording: same full result' (ket qua chi IQC).
+
+VIEC (moi dong SAI / crash):
+1. Phan loai T / U / K, dan chung git log -S / git blame (commit + ngay) cho ca code va dong test:
+   T = test cu: hanh vi doi CO CHU Y sau khi test viet (dan commit + quyet dinh GS/chu SP trong docs/kho-du-lieu-MES.md hoac docs/phien/GS-QUYET-0411.md; vd B102/1B-G6b loc _scope IQC, E730 ngay dang ky) -> sua ky vong / khoa, comment 'E734 T: <commit/quyet dinh>'.
+   U = loi nguoi dung thay (code sai so voi quyet dinh) -> KHONG sua code, KHONG doi ky vong; ghi CAN-S2 file:dong + repro.
+   K = khong chac -> giu nguyen, ghi CAN-S2.
+2. Crash (KeyError / IndexError): tim nguyen nhan; crash do test doc khoa/chi so cu = T (sua test cho test chay het, khong nuot loi bang try/except chung); crash do code = U.
+3. b99: dem serial hoi 'may nao' thay vi tra gio dau ca -> nghi U (duong dem serial theo ca); chi ket luan T khi co quyet dinh doi hanh vi.
+4. Dot bien: voi 1 ca T moi bo, tra lai hanh vi cu trong ban sao /tmp (KHONG commit) -> ca do SAI; ghi lenh.
+5. Doi chung (truoc|sau): 3 bo tren; test_e730_dem_serial_ngay_dang_ky 0/25, test_b99 (neu co), test_e312_supply_ticket_only, test_e312_planner_oee_budget giu nguyen.
+
+CAM: KHONG sua Backend/app/** (code san pham, ke ca dem_serial_service.py), tests/_*.py dung chung, prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_e312_oee_loss_scope.py, Backend/tests/test_b99_tester.py, Backend/tests/test_e312_supply_inout_ticket.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+XONG.txt them: bang moi dong (ca | T/U/K | dan chung commit/quyet dinh | sua gi).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
