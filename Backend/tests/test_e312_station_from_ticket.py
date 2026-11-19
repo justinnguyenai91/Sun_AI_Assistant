@@ -201,6 +201,6 @@ if __name__ == "__main__":
     absent_cases()
     invariance_cases()
     frame_cases()
-    print("DAT %d / %d" % (n - fails, n))
+    print("%s %d / %d" % ("DAT" if fails == 0 else "HONG", n - fails, n))
     sys.exit(1 if fails else 0)
 

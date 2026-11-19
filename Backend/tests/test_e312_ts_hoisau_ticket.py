@@ -73,9 +73,14 @@ for text in ("", "unrelated words", "why did defects on line ZZ99 model QQ1 rise
 a = (p0 or {}).get("args") or {}
 check("2 model item -> model 10109-CA0", a.get("model") == "10109-CA0", str(a))
 
-# 3. No line on the ticket and none in context -> ask back for the line.
+# 3. E734 T: a40373c / GS E669 + H64 - no line/machine named, period stated
+#    (Sep 2026) and factory settled -> whole factory, no ask-back.
 p = rule(ticket(chi_so=["defect_count"], tg=SEP_2026), "why did defects rise?")
-check("3 no line -> missing [line]", p and p.get("missing") == ["line"] and "line" not in (p.get("args") or {}), str(p))
+a = (p or {}).get("args") or {}
+check("3 no named scope + period -> whole factory, no missing",
+      p and not p.get("missing") and "line" not in a and a.get("chi_so") == "loi"
+      and (a.get("from"), a.get("to")) == ("2026-09-01", "2026-09-30")
+      and a.get("factory") == "FAC01", str(p))
 
 # 4. Two line items -> ask back with both as options, no line chosen.
 p = rule(ticket(items=(("line", "FC01"), ("line", "FC02")), chi_so=["defect_count"]), "why?")
