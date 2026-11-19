@@ -71,6 +71,17 @@ def _is_defect_plan(plan: Dict[str, Any]) -> bool:
         return True
     endpoint = str(plan.get("endpoint") or "")
     return "/process-defect/search" in endpoint or "/processDefect/search" in endpoint
+
+
+def _is_production_plan(plan: Dict[str, Any]) -> bool:
+    """True for production-output (san_luong) plans: the prod.stat.* /
+    prod.achievement.* DW templates, any plan whose entity is
+    production, or the production-order endpoint they all share."""
+    if str(plan.get("template_id") or "") in DW_PO_TEMPLATES:
+        return True
+    if str(plan.get("entity") or "") == "production":
+        return True
+    return str(plan.get("endpoint") or "") == "/productionOrder/search"
 # Chieu nhom ma ban ghi kho dung duoc (co cot / suy tu ngay). Chieu khac (ca, cong doan, ...) kho khong co cot -> API.
 DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year", "quarter", "week"})
 # Tham so thu hep pham vi gui MES (line/xuong/to/cong doan/model). SQL kho chi loc nha may + ngay -> co mot trong so
@@ -513,6 +524,22 @@ class ApiDataAdapter:
                 return _hang_tu_than(None, "", "GET")
             if isinstance(_scope, dict):
                 execution_plan["_kg_station_scope"] = _scope
+        # E683 (M1): a named line in a san_luong question is resolved once
+        # here through the shared KG resolver, like a named station in a
+        # defect question above. Clarify (near name / several matches /
+        # not in the catalogue) ends the question with the suggestion
+        # instead of a whole-factory total or an empty filter; a resolved
+        # line is stashed and the question runs as before. No line named,
+        # or the warehouse unreadable, fails open to the old behaviour.
+        # Defect plans keep their own guard above and never reach this one.
+        if _is_production_plan(execution_plan) and not _is_defect_plan(execution_plan):
+            from . import station_scope as _ss_line
+            _line_scope = await _ss_line.resolve_line_for_plan(execution_plan)
+            if isinstance(_line_scope, dict) and _line_scope.get("kind") == "clarify":
+                _ss_line.note_clarify(_line_scope)
+                return _hang_tu_than(None, "", "GET")
+            if isinstance(_line_scope, dict):
+                execution_plan["_kg_line_scope"] = _line_scope
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)

@@ -1,4 +1,4 @@
-"""Station / machine scope for loi and dung_may (E46, E47, E50, M2 V2).
+"""Station / machine scope for loi and dung_may (E46, E47, E50, M2 V2), and line scope for san_luong (E683, M1).
 
 The shared KG resolver (app.planner.kg_station_resolver) is the only place
 that maps a typed station / machine name to KG nodes. This module is the
@@ -72,6 +72,41 @@ def _station_frame_kinds() -> frozenset:
     return _STATION_FRAME_KINDS
 
 
+# Frame kinds that name a line, read from the ontology the same way as
+# _station_frame_kinds above: a kind counts when the ontology maps it to
+# a line node; every other kind is not a line signal here. When the
+# ontology cannot be read, the kind it maps that way today is the
+# fallback, so a missing config file never turns a line question into None.
+_LINE_FRAME_KINDS: Optional[frozenset] = None
+_FALLBACK_LINE_FRAME_KINDS = frozenset({"line"})
+_LITERAL_LINE_KINDS = frozenset({"line"})
+
+
+def _line_frame_kinds() -> frozenset:
+    global _LINE_FRAME_KINDS
+    if _LINE_FRAME_KINDS is not None:
+        return _LINE_FRAME_KINDS
+    kinds = set(_FALLBACK_LINE_FRAME_KINDS) | set(_LITERAL_LINE_KINDS)
+    try:
+        from app.yaml_chat import nap_chat
+        with open(_ONTOLOGY_PATH, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+        khung = doc.get("khung") if isinstance(doc, dict) else None
+        mapping = khung.get("doi_tuong_loai") if isinstance(khung, dict) else None
+        if isinstance(mapping, dict):
+            kinds = set(_LITERAL_LINE_KINDS)
+            for kind, value in mapping.items():
+                target = value[0] if isinstance(value, (list, tuple)) and value else value
+                if isinstance(kind, str) and kind and isinstance(target, str):
+                    if target.strip() == "line":
+                        kinds.add(kind.strip())
+    except Exception:
+        kinds = set(_FALLBACK_LINE_FRAME_KINDS) | set(_LITERAL_LINE_KINDS)
+    _LINE_FRAME_KINDS = frozenset(kinds)
+    return _LINE_FRAME_KINDS
+
+
+
 def _frame_station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
     """(typed value, explicit) from khung.doi_tuong, or None.
 
@@ -100,6 +135,32 @@ def _frame_station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
         if isinstance(value, str) and value.strip():
             return (value.strip(), True)
     return None
+
+
+def _frame_line_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
+    """(typed value, explicit) from khung.doi_tuong, or None.
+
+    Same shape as _frame_station_query, but only an item whose kind
+    names a line under the ontology counts; a station or a machine named
+    beside a line never scopes the question to that line.
+    """
+    khung = plan.get("khung")
+    if not isinstance(khung, dict):
+        return None
+    items = khung.get("doi_tuong")
+    if not isinstance(items, (list, tuple)):
+        return None
+    kinds = _line_frame_kinds()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("loai") or "").strip() not in kinds:
+            continue
+        value = item.get("nguyen_van")
+        if isinstance(value, str) and value.strip():
+            return (value.strip(), True)
+    return None
+
 
 
 def _lang(locale: Any) -> str:
@@ -223,6 +284,61 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
     query, explicit = found
     return await resolve_scope(factory, query, explicit, line_code=line_code,
                                index_loader=index_loader, locale=locale)
+
+
+def line_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
+    """(typed value, explicit) of the named line of a plan, or None.
+
+    Only the plan speaks here: first the line / lineCode filter and the
+    line / lineCode arguments, which the planner / LLM set, then the
+    frame object (khung.doi_tuong) the LLM filled with a line kind. The
+    typed value is resolved against the KG by the shared resolver
+    (kg_station_resolver.resolve); no line name is ever read out of the
+    question text. A non-dict ``filters`` / ``args`` is treated as no
+    line signal instead of raising.
+    """
+    filters = plan.get("filters")
+    if not isinstance(filters, dict):
+        filters = {}
+    for key in ("lineCode", "line"):
+        value = filters.get(key)
+        if isinstance(value, str) and value.strip():
+            return (value.strip(), True)
+    args = plan.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    for key in ("line", "lineCode"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip():
+            return (value.strip(), True)
+    return _frame_line_query(plan)
+
+
+async def resolve_line_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Optional[Dict[str, Any]]:
+    """Resolve the line signal of one adapter plan, or None.
+
+    Same outcome shapes as resolve_for_plan (a scope dict, a clarify
+    dict, or None): single / grouped -> scope; ambiguous / suggest /
+    not_found -> clarify; no line named -> None. A warehouse failure
+    fails open to None; other errors propagate. Unlike
+    resolve_for_plan there is no raw-text fallback: a line is only ever
+    named by the ticket fields, never read out of the question text.
+    """
+    filters = plan.get("filters")
+    if not isinstance(filters, dict):
+        filters = {}
+    factory = str(filters.get("factoryCode") or plan.get("factoryCode") or "").strip()
+    if not factory:
+        return None
+    locale = plan.get("locale") or "vi"
+    line_code = str(filters.get("lineCode") or "").strip() or None
+    found = line_query(plan)
+    if found is None:
+        return None
+    query, explicit = found
+    return await resolve_scope(factory, query, explicit, line_code=line_code,
+                               index_loader=index_loader, locale=locale)
+
 
 
 def note_clarify(scope: Dict[str, Any]) -> None:
