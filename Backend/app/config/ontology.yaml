@@ -1759,7 +1759,7 @@ khung:
         - {text: "output since Tuesday at the factory", frame: {kieu: tu_moc_den_nay, nguyen_van: "since Tuesday", moc: {kieu: ky_lich, nguyen_van: "Tuesday", don_vi: tuan, vi_tri: nay}}}
         - {text: "이번 달 초부터 지금까지 출고량", frame: {kieu: tu_moc_den_nay, nguyen_van: "이번 달 초부터 지금까지", moc: {kieu: ky_lich, nguyen_van: "이번 달 초", don_vi: thang, vi_tri: nay}}}
     khoang:
-      nguyen_van_cho_phep: [nguyen_van]
+      nguyen_van_cho_phep: [nguyen_van, tu_nguyen_van, den_nguyen_van]
       khung_con: [ky_lich, ngay_ten]
       examples:
         - {text: "sản lượng từ tuần trước đến tuần này", frame: {kieu: khoang, nguyen_van: "từ tuần trước đến tuần này", tu: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc}, den: {kieu: ky_lich, nguyen_van: "tuần này", don_vi: tuan, vi_tri: nay}}}
