@@ -1,0 +1,25 @@
+KHOAN-E667-M2-KHOP-TRAM (M2; GS E666 (2), hang A, VONG CODE) — sua khop ten tram theo DANH MUC. Tieu chi xong = tests/test_e666_station_match_spec.py (M4, co san trong goc, hien HONG 23/50) ve DAT, KHONG sua file do. 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: bang that E663 (S2): 19 cum that, 11 hong do tu thua/so/go sai/tu khong co trong nhan, 2 khop nham ('1 máy'/'1 trạm' -> BALANCE 1 o DJVN), 6 dung. Ham hien tai: dem_serial_service._station_word_matches (~:1024, doi MOI tu cua cum co trong nhan), _station_decision (~:1054), _station_suggestions (~:1036), goi tu giai_may (~:1164).
+HUONG (GS E666 (2) DA DUYET — KHONG hoi lai, KHONG doi):
+- Trong so tu tinh TU CHINH DANH MUC cua nha may do (tu xuat hien o it nhan = hiem, o nhieu nhan = chung, vd 'test', 'M/C', 'machine'). KHONG danh sach tu cung (GS E662 tu choi).
+- Phai khop it nhat 1 tu HIEM cua nhan; chi tu chung -> khong khop.
+- So tran (chu so / chu cai le) CHI de chon trong nhom da khop bang tu hiem; so khong co trong nhan nao cua nhom -> hoi lai, liet ke nhom (many).
+- '1 máy' / '1 trạm' / '1 machine' (khong tu hiem) -> none.
+- Go sai (khong tu hiem nao khop) -> none + goi y (_station_suggestions giu nguyen thu tu difflib).
+- 'trạm hàn leadwire': CHO CHU SP (GS E666 (3)) — test da bo qua; KHONG them xu ly rieng.
+GS E633: chi sua dung file trong FILE SO HUU. GS E312: chi doc cum doi_tuong cua phieu (da co), KHONG doc cau tho.
+CHONG FILE: M1 (tool_selector.py, kieu_thoi_gian.py, shift_frame.py, test_e659), M3 (test_b93_mes_loi_http, test_b93b, test_e312_ts_hoisau_ticket), M4 (test_e666_station_match_spec.py, test_e664_drill_cases.py). Ban KHONG sua ticket_adapter.py (GS E627), prompt (GS E41), run_all.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = d10m-2 05ccd813 + test_e663 + test_e666 + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay test_e666 + test_e663 tren goc, ghi so truoc (e666 23/50).
+2. Sua _station_word_matches/_station_decision theo HUONG (ham nho, comment tieng Anh). Duong KG (giai_may goi KG resolver TRUOC danh muc, ~:1110-1160): DOC xem cum that co qua KG khong; neu KG cung khop sai cung kieu -> KHONG sua KG trong vong nay, ghi CAN-S2 (file:dong, vi du).
+3. Chay lai: test_e666 0 loi (tru ca bo qua). Ca nao test_e666 doi hoi trai HUONG -> KHONG sua test, ghi CAN-S2.
+4. Test moi Backend/tests/test_e667_station_weights.py: trong so tu tren danh muc bia (tu hiem/chung), so chon trong nhom, so khong co -> many, chi tu chung -> none, go sai -> none + goi y. Dot bien: (a) bo dieu kien tu hiem -> '1 máy' khop -> DO; (b) cho so chon ngoai nhom -> DO; khoi phuc DAT.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_e201_station_suggest, test_31c_station_not_found, test_dem1_generic_object 0/76, test_b12_vet_v10 0/23, test_4203_cum_ten 0/28, test_e312_station_from_ticket, test_e663_station_phrase_scan. Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/adapters/dem_serial_service.py (chi cac ham _station_* va cho goi trong giai_may neu can), Backend/tests/test_e667_station_weights.py (moi).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: cach tinh trong so (file:dong); bang 19 cum that truoc/sau (tu test_e666); doi chung truoc/sau; KG co khop sai khong; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
