@@ -1,0 +1,32 @@
+KHOAN-E751-M3-PROMPT-DOT11B (M3, prompt + ontology; GS E751(2)/E752/E754; GS E755(1) DUYET de)
+
+BOI CANH: tich-dot11 giu van tay prompt a7ef47bacd0c (GS E732). Bon phan prompt/ontology bi tach khoi cac vong truoc va gom vao DUY NHAT vong nay (GS E752). Vong M1 E746 V2 da AP code + test nhung KHONG ontology; test_e622_onto_mo_ta.py dang co 9 ca 'XFAIL-P E751-PROMPT-DOT11B' cho dung vong nay.
+Ban goc (doc truoc, trong goc): docs/phien/patch_DOT11B/
+- 50f97d9a.patch: PROMPT-GON-DOT13-V2 (prompt_spec.yaml 8 cau khoi phuc + quy tac 4206; ticket_schema.py them truong detail/dims_mode; test_e312_p_dot13_gon.py, test_ticket_schema.py).
+- 2b9d7f65.patch: E622-ONTO-MO-TA (ontology.yaml mo_ta dims_mode + detail + metric loss_count; test_e622_onto_mo_ta.py).
+- 21824134.patch: CHI de doi chieu metric loss_count (ban dot 12, cung noi dung 2b9d7f65) — KHONG ap lai lan 2; phan tool_selector cua no da song tren tich.
+- 016e2978.patch: GS E516 cat cau group_by khoi hop dong loi/dung_may/nhap_kho (tools.yaml, -248 ky tu).
+
+VIEC:
+1. Ap tay 50f97d9a tren goc (prompt_spec.yaml, ticket_schema.py, 2 test). Dong da doi sau 17/11 thi giu ban hien tai, chi them phan thieu; ghi tung hunk.
+   GS E755(a) E637 GON TRUOC: 8 cau 'revert shrunken sentences' cua 50f97d9a CHI khoi phuc cau nao tren goc dang la ban rut gon gay SAI (chung minh bang ca test do tren goc, ghi ly do TUNG cau); cau rut gon khong gay sai -> giu ban gon, KHONG khoi phuc mac dinh. Bang XONG: cau | khoi phuc/giu gon | ly do (test:dong).
+2. Ap phan ontology cua 2b9d7f65: mo_ta dims_mode, mo_ta detail, metric loss_count (MOT ban duy nhat; synonyms lay hop cua 2b9d7f65 va 21824134, khong trung). Khong them metric/chieu nao khac.
+3. Ap 016e2978 (tools.yaml). Neu cau da khac -> ghi file:dong, giu y nghia 'bo cau group_by o 3 hop dong'.
+4. test_e622_onto_mo_ta.py: bo danh dau XFAIL-P o 9 ca (:67-:88) -> ca thuong, phai DAT. Khong sua noi dung ca.
+5. Do do dai prompt: in so ky tu system prompt truoc|sau (tests/test_pr_prompt_build hoac ham build spec dang dung trong test). Tang toi da +300 ky tu so voi goc; vuot -> CAN-S2, khong tu cat cau khac. GS E755(b): tran system prompt 24100 ky tu; neu sau vong > 24100 -> van toi da +300 va ghi ro 'VUOT TRAN' trong XONG (S2 phai do DO co tran 0.05$ truoc deploy, KD=0, E723 — khong phai viec cua ban). Moi cau vi du MOI trong prompt -> liet ke rieng trong XONG (GS tu so voi fixture_duyet/bien_the/kho_cht).
+6. Kiem truoc|sau tung dong: test_e622_onto_mo_ta (2 XFAIL-P -> 11/11 DAT), test_e312_p_dot13_gon, test_ticket_schema, test_pr_prompt_build (do san 1/101 — so ten), test_b65_5_schema_tester3, test_e312_noi_day_dot12, test_g2_kind_by_context, test_1b_ask_back_unclear, test_b16_prompt (do san 3/57 — so ten), test_e622_scan_count_no_grouping. Bo nao tang SAI -> giai thich tung dong.
+7. Dot bien (ban sao, khoi phuc): bo loss_count -> ca loss_count DO; bo truong detail khoi ticket_schema -> test_ticket_schema hoac e622 DO.
+
+KET QUA CAN GS DUYET (S2 lam sau XONG, khong phai viec cua ban): van tay prompt moi (S2 chay van_tay tren commit cua ban), so ky tu truoc|sau, diff 4 file. Chua duyet thi KHONG vao cay ung vien.
+
+XONG BAT BUOC (GS E748): bang (commit goc | hunk | ap / da co tuong duong file:dong / bo vi <commit>) cho 50f97d9a, 2b9d7f65, 016e2978 (21824134 chi ghi 'doi chieu'). S2 chay Tools/kiem_rot.sh sau AP: 0 DROPPED, 0 LOST.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml, Backend/app/planner/ticket_schema.py, Backend/app/config/tools.yaml (CHI 3 cau group_by), Backend/app/config/ontology.yaml (CHI muc metric loss_count + mo_ta dims_mode/detail), Backend/tests/test_e312_p_dot13_gon.py, Backend/tests/test_ticket_schema.py, Backend/tests/test_e622_onto_mo_ta.py (CHI bo XFAIL-P).
+CAM: tool_selector.py, app.py, decision_engine.py, kieu_thoi_gian.py, shift_frame.py, sentence_kind.py, moi file app/** khac; khong them khoa ontology/chi so/chieu ngoai 3 muc tren; khong sua cau prompt ngoai 50f97d9a.
+CHONG FILE: khong lane nao khac giu cac file tren trong vong nay.
+TIEN: 0$ (khong DO/LLM/MES that; S2 lam probe goi that co schema sau khi GS duyet).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2. Patch: git format-patch -- Backend (KHONG kem TIEN-DO.md hay file ngoai Backend/ — bridge tu choi).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
