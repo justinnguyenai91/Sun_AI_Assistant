@@ -133,9 +133,18 @@ class Kho:
                           "out_qty": 100.0, "defect_qty_manual": 1.0, "ideal_minutes": 400.0, "no_tact_qty": 0.0}
                          for d in _days(frm, to)], "snapshot": Kho.snap}
 
+    @staticmethod
+    async def warehouse_day_marker(factory, table="defect"):
+        # 5febe13f (KHOAN-MOC-PHU-NGAY, GS E536/E537): the defect/po warehouse paths now also
+        # require the day marker to reach the last asked day. The fake dump is dated 08/10
+        # (2026), so by the real rule (snapshot minus one day) it covers through 2026-10-07 --
+        # every month this suite asks about. Same pattern as E674 (c) in test_b09e_kho_nguon.
+        return date(2026, 10, 7)
+
 
 REAL = {"request": mes_gateway.request, "calendar_range_closed": dw_reader.calendar_range_closed,
-        "defect_range": dw_reader.defect_range, "po_range": dw_reader.po_range, "oee_range": dw_reader.oee_range}
+        "defect_range": dw_reader.defect_range, "po_range": dw_reader.po_range, "oee_range": dw_reader.oee_range,
+        "warehouse_day_marker": dw_reader.warehouse_day_marker}
 
 
 def install():
@@ -144,6 +153,7 @@ def install():
     dw_reader.defect_range = Kho.defect_range
     dw_reader.po_range = Kho.po_range
     dw_reader.oee_range = Kho.oee_range
+    dw_reader.warehouse_day_marker = Kho.warehouse_day_marker
 
 
 def restore():
@@ -152,6 +162,7 @@ def restore():
     dw_reader.defect_range = REAL["defect_range"]
     dw_reader.po_range = REAL["po_range"]
     dw_reader.oee_range = REAL["oee_range"]
+    dw_reader.warehouse_day_marker = REAL["warehouse_day_marker"]
     ss._token_cache.clear()
     for k, v in SAVED.items():
         if v is None:

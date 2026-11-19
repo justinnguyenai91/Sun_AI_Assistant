@@ -90,6 +90,9 @@ VIEW_KEYS = {
                               "shortage_qty": "shortage_qty", "stock_qty": "stock_qty"},
     ("supply", "stock"): {"stock_qty": "stock_qty"},
     ("supply", "demand"): {"demand_qty": "demand_qty"},
+    # 83d6a853 (KHOAN-E312-SUPPLY-INOUT): supply.stock_inout.default, view=inout;
+    # supply_service._inout_cols keys table columns by the API name, closingQty included.
+    ("supply", "inout"): {"closingQty": "closingQty"},
     ("views", "schedule"): {"plan_qty": "po_plan_qty", "actual_production_qty": "po_actual_qty"},
     ("views", "inbound"): {"delivery_qty": "delivery_qty"},
     ("views", "pm_schedule"): {"planned_date": "planned_date", "done_date": "done_date"},

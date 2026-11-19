@@ -279,8 +279,19 @@ async def _checked_defect(*a, **k):
 class _Svc:
     _dw_checked = staticmethod(_checked_defect)
 
-_old = (dw_reader.enabled, ss.get_supply_service)
+_old = (dw_reader.enabled, ss.get_supply_service, dw_reader.warehouse_day_marker)
 dw_reader.enabled = lambda: True
+
+
+async def _day_marker(factory, table="defect"):
+    # 5febe13f (KHOAN-MOC-PHU-NGAY, GS E536/E537): _defect_from_dw / _po_from_dw now also
+    # require the warehouse day marker to reach the last asked day. The fake dump is dated
+    # 02/10, so by the real rule (snapshot minus one day) it covers through 01/10 -- past
+    # the asked 2025-08 range.
+    return datetime(2026, 10, 1).date()
+
+
+dw_reader.warehouse_day_marker = _day_marker
 ss.get_supply_service = lambda: _Svc()
 try:
     ad = maa.ApiDataAdapter()
@@ -298,7 +309,7 @@ try:
     check("lenh SX tu kho -> origin kho (%s, %s)" % (out is not None, s["origins"]),
           out is not None and s["origins"] == ["kho"] and s["snapshot_date"] == "02/10")
 finally:
-    dw_reader.enabled, ss.get_supply_service = _old
+    dw_reader.enabled, ss.get_supply_service, dw_reader.warehouse_day_marker = _old
 
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)

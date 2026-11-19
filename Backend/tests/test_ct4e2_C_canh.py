@@ -27,7 +27,7 @@ FILES = [
     "test_b84v2_tester.py",
     "test_b84v3_tester.py",
     "test_b87.py",
-    "test_c16v2_tester.py",
+    # test_c16v2_tester.py removed by 8c9ff2d3 (HAM-CHET V3B, GS E516).
     "test_c18v2_tester.py",
     "test_defect_note_b57_tester.py",
     "test_dinh_tuyen_chung.py",
