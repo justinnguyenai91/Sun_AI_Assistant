@@ -118,14 +118,18 @@ def ky_con_chay_sx(to: Any, now: Any = None) -> bool:
 
 
 # ------------------------------------------------------------------ dat moc vao cua so ngay SX
-def _vi_tri(dt_raw: Any, gio_raw: Any, moc: datetime, duoi: float, chat: bool) -> Tuple[Optional[float], bool]:
-    """(phut tu moc, co phai sua ngay) cua mot moc trong cua so [0, 1440] cua ngay SX.
+def _vi_tri(dt_raw: Any, gio_raw: Any, moc: datetime, duoi: float, chat: bool,
+            lo: float = 0.0, hi: float = PHUT_NGAY) -> Tuple[Optional[float], bool]:
+    """(minutes from `moc`, whether the date had to be repaired) of one point
+    inside the placement window [`lo`, `hi`] (minutes from `moc`).
 
-    Uu tien ngay-gio day du khi no nam trong cua so va sau `duoi` (chat = phai lon hon han). Khong thi dat gio
-    trong ngay vao cua so: chon vi tri nho nhat thoa dieu kien. Khong vi tri nao -> None (doan vuot ngay SX).
+    The full datetime wins when it lands in the window and past `duoi`
+    (chat = strictly past). Otherwise the time of day is placed into the
+    window, preferring the position inside the old production-day window,
+    then one day later, then one day earlier. No position -> None.
     """
     def hop_le(x: float) -> bool:
-        return 0 <= x <= PHUT_NGAY and (x > duoi if chat else x >= duoi)
+        return lo <= x <= hi and (x > duoi if chat else x >= duoi)
 
     dt = _doc_dt(dt_raw)
     if dt is not None:
@@ -138,7 +142,7 @@ def _vi_tri(dt_raw: Any, gio_raw: Any, moc: datetime, duoi: float, chat: bool) -
     if gio is None:
         return None, False
     goc = (gio - (moc.hour * 60 + moc.minute)) % PHUT_NGAY
-    for x in (goc, goc + PHUT_NGAY):
+    for x in (goc, goc + PHUT_NGAY, goc - PHUT_NGAY):
         if hop_le(x):
             return x, dt is not None
     return None, False
@@ -327,6 +331,7 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
         return kq
     ngay_txt = d.isoformat()
     theo_line: Dict[str, List[dict]] = {}
+    cuoi_doan_ca: Dict[Tuple[str, str, str], float] = {}
     proc_cuoi: Dict[str, set] = {}
     co_line = set()
     sua_ngay = bo_vuot = thieu_line = 0
@@ -351,18 +356,49 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
             continue
         pc = _chuoi(p.get("code"))
         proc_cuoi.setdefault(line, set()).add(pc)
-        tu, sua1 = _vi_tri(s.get("startDateTime"), s.get("startTime"), moc, 0.0, False)
-        if tu is None or tu >= PHUT_NGAY:
+        ma_ca_som = _chuoi((s.get("shift") or {}).get("code")) if isinstance(s.get("shift"), dict) else ""
+        # GS E736: a segment belongs to its registered workDate, so it is
+        # placed in the workday window [00:00 D, 06:00 D+1) = [-360, 1440)
+        # minutes from the 06:00 anchor, keeping its real start/end times:
+        # a night segment ending after 06:00 D+1 and a shift starting in
+        # [00:00, 06:00) on D are both kept. A segment is at most one day
+        # long (den <= tu + 1440); broken rows (den <= tu, overlaps) are
+        # still dropped below as before.
+        tu, sua1 = _vi_tri(s.get("startDateTime"), s.get("startTime"), moc, -360.0, False,
+                           lo=-360.0, hi=float(PHUT_NGAY))
+        if tu is not None and tu < 0:
+            # The real API back-dates the after-midnight segments of a night
+            # shift by one day (see the module header), which lands their
+            # start in the same [-360, 0) zone as a genuine early start.
+            # A segment that continues the previous segment of the SAME
+            # shift (its clock start equals that segment's placed end, in
+            # the old window) is the continuation, not an early start, so
+            # it takes the continuation position. A genuine early start has
+            # no such predecessor and keeps its real (negative) position.
+            prev_den = cuoi_doan_ca.get((line, pc, ma_ca_som))
+            if prev_den is not None:
+                gio_bd = _phut_trong_ngay(s.get("startTime"))
+                dt_bd = _doc_dt(s.get("startDateTime"))
+                if gio_bd is None and dt_bd is not None:
+                    gio_bd = dt_bd.hour * 60 + dt_bd.minute + dt_bd.second / 60
+                if gio_bd is not None:
+                    goc_bd = (gio_bd - (moc.hour * 60 + moc.minute)) % PHUT_NGAY
+                    if abs(goc_bd - prev_den) < 1e-9:
+                        tu, sua1 = goc_bd, True
+        if tu is None or tu >= PHUT_NGAY or tu < -360.0:
             bo_vuot += 1
             continue
-        den, sua2 = _vi_tri(s.get("endDateTime"), s.get("endTime"), moc, tu, True)
-        if den is None:
+        den, sua2 = _vi_tri(s.get("endDateTime"), s.get("endTime"), moc, tu, True,
+                            lo=tu, hi=tu + PHUT_NGAY)
+        if den is None or den <= tu or den > tu + PHUT_NGAY:
             bo_vuot += 1
             continue
         nghi = None
-        n_tu, sua3 = _vi_tri(s.get("startRestDateTime"), s.get("startRestTime"), moc, tu, False)
+        n_tu, sua3 = _vi_tri(s.get("startRestDateTime"), s.get("startRestTime"), moc, tu, False,
+                             lo=tu, hi=tu + PHUT_NGAY)
         if n_tu is not None:
-            n_den, sua4 = _vi_tri(s.get("endRestDateTime"), s.get("endRestTime"), moc, n_tu, False)
+            n_den, sua4 = _vi_tri(s.get("endRestDateTime"), s.get("endRestTime"), moc, n_tu, False,
+                                  lo=n_tu, hi=tu + PHUT_NGAY)
             if n_den is not None and n_den > n_tu:
                 nghi = (n_tu, n_den)
             sua3 = sua3 or sua4
@@ -378,13 +414,14 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
               "bat_dau": moc + timedelta(minutes=tu), "ket_thuc": moc + timedelta(minutes=den)}
         dn["phut"] = _phut_lam_trong(dn, tu, den)
         theo_line.setdefault(line, []).append(dn)
+        cuoi_doan_ca[(line, pc, ma_ca)] = den
     if thieu_line:
         ghi_chu.append("%d đoạn lịch thiếu mã line — bỏ" % thieu_line)
     if sua_ngay:
         ghi_chu.append("%d đoạn có ngày trong startDateTime/endDateTime lệch ngày SX (ca qua 00:00) — dùng giờ "
                        "trong ngày" % sua_ngay)
     if bo_vuot:
-        ghi_chu.append("%d đoạn lịch không đặt được trong ngày SX %s (06:00→06:00) — bỏ" % (bo_vuot, ngay_txt))
+        ghi_chu.append("%d đoạn lịch không đặt được trong ngày SX %s (00:00→06:00 ngày hôm sau) — bỏ" % (bo_vuot, ngay_txt))
     for line in sorted(co_line - set(proc_cuoi)):
         ghi_chu.append("line %s: lịch ngày %s không có process cuối (finalYn=Y) — bỏ" % (line, ngay_txt))
     for line in sorted(proc_cuoi):
@@ -426,6 +463,30 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
 
 
 # ------------------------------------------------------------------ phut lam den hien tai / den cuoi ca
+def _doan_phut_ke_hoach(ds: List[dict]) -> List[dict]:
+    """Segments visible to the planned-minutes paths (phut_lam / nhip_ngay).
+
+    GS E736 temporary exception, awaiting the owner decision (cho chu SP
+    E736): doan_tu_api now keeps segments outside the old production-day
+    window, but the planned minutes of day D are an unresolved pair of
+    numbers, so these two paths keep the OLD rule exactly — a segment with
+    tu < 0 or den > 1440 is dropped whole, never clipped (clipping a kept
+    00:30 -> 08:00 segment to 06:00 would change its minutes). This cut
+    lives only here, not in lich_hom_nay / doan_tu_api, so the dem_serial
+    path keeps the full segments. Both callers are planned-minutes paths
+    (OEE forecast / pace); every caller was checked by grep (app.py
+    phut_lam + nhip_ngay wrappers, moc_noi_tai via nhip_ngay).
+    """
+    out: List[dict] = []
+    for x in ds:
+        tu, den = x.get("tu"), x.get("den")
+        if isinstance(tu, (int, float)) and isinstance(den, (int, float)) \
+                and (tu < 0 or den > PHUT_NGAY):
+            continue
+        out.append(x)
+    return out
+
+
 def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
     """Phut lam da qua va tong phut lam den cuoi ca dang chay, cong qua cac line (phut-line).
 
@@ -444,6 +505,7 @@ def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
     else:
         ds = doan
     ds = [x for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict) and "tu" in x and "bat_dau" in x]
+    ds = _doan_phut_ke_hoach(ds)  # GS E736: planned minutes keep the old window (see helper)
     if not isinstance(now, datetime) or now.tzinfo is None:
         ghi_chu.append("thời điểm hiện tại thiếu múi giờ — không tính phút làm")
         return kq
@@ -525,6 +587,7 @@ def nhip_ngay(doan: Any, now: Any, gom_tang_ca: Any = None) -> Dict[str, Dict[st
           and isinstance(x.get("tu"), (int, float)) and isinstance(x.get("den"), (int, float))
           and math.isfinite(x["tu"]) and math.isfinite(x["den"])
           and isinstance(x.get("bat_dau"), datetime)]
+    ds = _doan_phut_ke_hoach(ds)  # GS E736: planned minutes keep the old window (see helper)
     if not isinstance(now, datetime) or now.tzinfo is None or not ds:
         return {}
     mocs = {x["bat_dau"] - timedelta(minutes=x["tu"]) for x in ds}

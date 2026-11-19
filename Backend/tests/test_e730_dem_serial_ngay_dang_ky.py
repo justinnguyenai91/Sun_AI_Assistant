@@ -15,10 +15,12 @@ Real path throughout: fake /work-calendar/search items ->
 lich_ca.doan_tu_api -> dem_serial._shift_rows_by_line ->
 current_shift_start / shift_frame.resolve_shift_frame.
 
-Known upstream limits, NOT fixed here (see CAN-S2): lich_ca drops a
-segment whose end falls outside the 06:00 production-day window, so a
-shift ending at 08:00 on D+1, or starting at 05:00 on D, has no `doan`
-segment at all; only dau_ca_ngay_lich keeps its start.
+Upstream note: on the E730 root, lich_ca dropped a segment whose end
+fell outside the 06:00 production-day window, so a shift ending at
+08:00 on D+1, or starting at 05:00 on D, had no `doan` segment at all.
+GS E736 superseded that: doan_tu_api now keeps both segments at their
+real times, so the A-merge and B rows below are CLOSED at the E711 real
+end instead of open-ended (expectations updated, E711 real end + E736).
 
 Run: python tests/test_e730_dem_serial_ngay_dang_ky.py (from Backend).
 E730_BACKEND=<copy> runs the checks against that copy (mutations).
@@ -126,31 +128,34 @@ check("A2 resolve K3 on day D is ok 00:30 to 06:00 D+1",
 m = D.current_shift_start(ek3, D0, datetime(2026, 10, 22, 1, 0, tzinfo=VN))
 check("A2 running shift at 01:00 D+1 is K3 from 00:30", (m["ten_ca"], m["gio_tu"]) == ("K3", "00:30"), m)
 
-# (A-merge) dau_ca-only start after midnight: the merge branch uses the
-# registered day too. Upstream drops the 00:30-08:00 segment (CAN-S2), so
-# the row is open-ended, but it must still be dated D.
+# (A-merge) start after midnight: the merge branch uses the registered
+# day too. On the E730 root the 00:30-08:00 segment was dropped upstream,
+# so the row came from the merge branch and was open-ended; with E736 the
+# segment is kept, so the row is closed at the real end — dated D either way.
 items_am = [seg("L1", "K1", "K1", "08:00", "20:00"),
             seg("L1", "K3", "K3", "00:30", "08:00", ngay=D1, work_date=D0)]
 eam = lich_ca.doan_tu_api(items_am, D0)
-check("A-merge upstream drops the segment ending 08:00 D+1",
-      [x["ten_ca"] for x in eam["doan"]] == ["K1"], eam["doan"])
+check("A-merge E736: the segment ending 08:00 D+1 is kept in doan",
+      [x["ten_ca"] for x in eam["doan"]] == ["K1", "K3"], eam["doan"])
 ram = row_for(rows_of(eam), "K3")
-check("A-merge open K3 row dated D",
+check("A-merge closed K3 row dated D (E711 real end + E736)",
       len(ram) == 1 and ram[0]["date"] == "2026-10-21"
       and ram[0]["fixed_start_at"] == datetime(2026, 10, 22, 0, 30)
-      and ram[0].get("fixed_end_at") is None and ram[0].get("open_end") is True, ram)
+      and ram[0].get("fixed_end_at") == datetime(2026, 10, 22, 8, 0)
+      and not ram[0].get("open_end"), ram)
 
 # ------------------------------------------------------------------ (B) 05:00 shift
 items_b = [seg("L1", "K1", "K1", "05:00", "13:00")]
 eb = lich_ca.doan_tu_api(items_b, D0)
-check("B upstream drops the 05:00 segment (CAN-S2), dau_ca keeps it",
-      eb["doan"] == [] and [(x["ten_ca"], x["bat_dau"].astimezone(VN).strftime("%H:%M"))
-                            for x in eb.get("dau_ca_ngay_lich") or []] == [("K1", "05:00")], eb)
+check("B E736: the 05:00 segment is kept in doan, dau_ca keeps it too",
+      [(x["tu"], x["den"]) for x in eb["doan"]] == [(-60.0, 420.0)]
+      and [(x["ten_ca"], x["bat_dau"].astimezone(VN).strftime("%H:%M"))
+           for x in eb.get("dau_ca_ngay_lich") or []] == [("K1", "05:00")], eb)
 rb = row_for(rows_of(eb), "K1")
-check("B open K1 row dated D from 05:00",
+check("B closed K1 row dated D from 05:00 (E711 real end + E736)",
       len(rb) == 1 and rb[0]["date"] == "2026-10-21"
       and rb[0]["fixed_start_at"] == datetime(2026, 10, 21, 5, 0)
-      and rb[0].get("fixed_end_at") is None, rb)
+      and rb[0].get("fixed_end_at") == datetime(2026, 10, 21, 13, 0), rb)
 m = D.current_shift_start(eb, D0, datetime(2026, 10, 21, 10, 0, tzinfo=VN))
 check("B shift at 10:00 starts 05:00 K1", (m["ten_ca"], m["gio_tu"]) == ("K1", "05:00"), m)
 items_b3 = [seg("L1", "K1", "K1", "05:00", "13:00"),

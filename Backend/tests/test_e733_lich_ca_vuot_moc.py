@@ -1,21 +1,20 @@
 # -*- coding: utf-8 -*-
-"""E733 (GS E733; nguon CAN-S2 M4 E730 V1) — tai hien, CHI DOC: hai doan lich
-bi `lich_ca.doan_tu_api` BO khoi `doan` cua ngay SX D = 2026-10-21 vi cua so
+"""E733 (GS E733; nguon CAN-S2 M4 E730 V1) — tai hien hai doan lich tung bi
+`lich_ca.doan_tu_api` BO khoi `doan` cua ngay SX D = 2026-10-21 vi cua so
 [0, 1440] phut tinh tu moc 06:00 D.
 
-Ky vong viet TAY tu de bai E733 (khong sao luat san pham):
-  (A) Ca K2 (SHIFT 2) 20:00 D -> 08:00 D+1, dang ky workDate = D, hai doan
-      20:00 -> 00:30 D+1 va 00:30 -> 08:00 D+1. Doan 2 co den that =
-      1560 phut tu moc (> 1440) nen bi bo (bo_vuot); doan 1 giu 840 -> 1110
-      = 270 phut. Tong phut `doan` cua ca = 270 thay vi 720 that.
-  (B) Ca K1 (SHIFT 1) 05:00 -> 13:00 workDate = D: _vi_tri dat 05:00 thanh
-      1380 phut (05:00 D+1 trong cua so) nen den 13:00 khong dat duoc sau
-      tu -> ca doan bi bo, `doan` rong. Gio that phai la tu = -60, den = 420,
-      480 phut (ca bat dau trong [00:00 D, 06:00 D) hop le tu gio that).
+E736: ky vong 'hanh vi hien tai' cua E733 da doi sang HANH VI MOI theo GS
+E736/E737 — doan dat theo workDate dang ky, cua so [-360, 1440), giu gio
+that; phut ke hoach (phut_lam / nhip_ngay) GIU SO CU theo ngoai le tam
+GS E736 (chu SP chua quyet so doi cua OEE ngay D).
 
-Test nay in HANH VI HIEN TAI va danh dau 'E733 hien tai': no DAT tren goc
-8cb5918d4405 va se DO o bat ky ban nao giu doan that — khi do S2 cap nhat
-test theo quyet dinh sua. KHONG viet ky vong sua o day.
+Ky vong viet TAY tu de bai E733/E736 (khong sao luat san pham):
+  (A) Ca K2 (SHIFT 2) 20:00 D -> 08:00 D+1, dang ky workDate = D, hai doan
+      20:00 -> 00:30 D+1 va 00:30 -> 08:00 D+1. E736: ca hai doan deu giu,
+      doan 2 tu 1110 den 1560; tong phut `doan` cua ca = 720 that.
+  (B) Ca K1 (SHIFT 1) 05:00 -> 13:00 workDate = D: E736: doan giu voi
+      tu = -60, den = 420, 480 phut (ca bat dau trong [00:00 D, 06:00 D)
+      hop le tu gio that).
 
 Khoa rieng `dau_ca_ngay_lich` / `ket_ca_ngay_lich` van mang gio that cua ca
 ca hai ca (da kiem o cac bo E711/B99) — ghi lai o day de thay ro loi chi o
@@ -87,15 +86,15 @@ check("chung E733: doan 08:00-17:00 giu nguyen tu/den/phut = 120/660/540",
 A = [seg("CA01", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
      seg("CA01", "D001002", "SHIFT 2", D1, "00:30", D1, "08:00", D)]
 rA = lich_ca.doan_tu_api(A, D)
-check("(A) E733 hien tai: chi doan 1 con trong 'doan' (840->1110, 270 phut)",
+check("(A) E736: ca hai doan deu giu trong 'doan' (840->1110 va 1110->1560)",
       [(x["ten_ca"], x["tu"], x["den"], x["phut"]) for x in rA["doan"]]
-      == [("SHIFT 2", 840.0, 1110.0, 270.0)], rA["doan"])
-check("(A) E733 hien tai: doan 2 (00:30->08:00 D+1, den that 1560) bi bo",
-      all(x["den"] <= 1440 for x in rA["doan"]) and len(rA["doan"]) == 1, rA["doan"])
-check("(A) E733 hien tai: ghi_chu bao 1 doan khong dat duoc trong ngay SX",
-      any("1 đoạn lịch không đặt được" in g for g in rA["ghi_chu"]), rA["ghi_chu"])
-check("(A) E733 hien tai: tong phut doan cua ca = 270 (that: 720)",
-      sum(x["phut"] for x in rA["doan"]) == 270.0, rA["doan"])
+      == [("SHIFT 2", 840.0, 1110.0, 270.0), ("SHIFT 2", 1110.0, 1560.0, 450.0)], rA["doan"])
+check("(A) E736: doan 2 (00:30->08:00 D+1, den that 1560) duoc giu",
+      len(rA["doan"]) == 2 and rA["doan"][1]["den"] == 1560.0, rA["doan"])
+check("(A) E736: ghi_chu khong con bao doan khong dat duoc",
+      not any("không đặt được" in g for g in rA["ghi_chu"]), rA["ghi_chu"])
+check("(A) E736: tong phut doan cua ca = 720 that",
+      sum(x["phut"] for x in rA["doan"]) == 720.0, rA["doan"])
 check("(A) khoa rieng van dung: dau ca 20:00 D, ket ca that 08:00 D+1",
       [(x["ten_ca"], x["bat_dau"]) for x in rA["dau_ca_ngay_lich"]]
       == [("SHIFT 2", at(D, 20).astimezone(UTC))]
@@ -103,20 +102,20 @@ check("(A) khoa rieng van dung: dau ca 20:00 D, ket ca that 08:00 D+1",
       == [("SHIFT 2", at(D1, 8).astimezone(UTC))],
       (rA["dau_ca_ngay_lich"], rA["ket_ca_ngay_lich"]))
 pl = lich_ca.phut_lam(rA, at(D, 21))
-check("(A) E733 hien tai: phut_lam 21:00 D -> da_qua/tong = 60/270 (tong that 720)",
+check("(A) E736: phut_lam 21:00 D giu so cu 60/270 (ngoai le GS E736, tong that 720)",
       (pl["da_qua"], pl["tong"], pl["ca_hien_tai"]) == (60.0, 270.0, "SHIFT 2"), pl)
 pl = lich_ca.phut_lam(rA, at(D1, 7))
-check("(A) E733 hien tai: phut_lam 07:00 D+1 (trong doan 2 that) -> ngoai ca, 0 phut",
+check("(A) E736: phut_lam 07:00 D+1 van ngoai cua so ke hoach cu -> 0 phut",
       (pl["da_qua"], pl["tong"], pl["ca_hien_tai"]) == (0.0, 0.0, None), pl)
 
 # --------------------------------------------------------------- (B) ca som
 # 05:00 truoc moc 06:00: ca doan bi bo het.
 B = [seg("CA01", "D001001", "SHIFT 1", D, "05:00", D, "13:00", D)]
 rB = lich_ca.doan_tu_api(B, D)
-check("(B) E733 hien tai: 'doan' rong — ca 05:00-13:00 bi bo het",
-      rB["doan"] == [], rB["doan"])
-check("(B) E733 hien tai: ghi_chu bao 1 doan khong dat duoc trong ngay SX",
-      any("1 đoạn lịch không đặt được" in g for g in rB["ghi_chu"]), rB["ghi_chu"])
+check("(B) E736: doan 05:00-13:00 duoc giu voi tu/den = -60/420",
+      [(x["tu"], x["den"], x["phut"]) for x in rB["doan"]] == [(-60.0, 420.0, 480.0)], rB["doan"])
+check("(B) E736: ghi_chu khong con bao doan khong dat duoc",
+      not any("không đặt được" in g for g in rB["ghi_chu"]), rB["ghi_chu"])
 check("(B) khoa rieng van dung: dau ca 05:00 D, ket ca 13:00 D",
       [(x["ten_ca"], x["bat_dau"]) for x in rB["dau_ca_ngay_lich"]]
       == [("SHIFT 1", at(D, 5).astimezone(UTC))]
@@ -124,10 +123,10 @@ check("(B) khoa rieng van dung: dau ca 05:00 D, ket ca 13:00 D",
       == [("SHIFT 1", at(D, 13).astimezone(UTC))],
       (rB["dau_ca_ngay_lich"], rB["ket_ca_ngay_lich"]))
 pl = lich_ca.phut_lam(rB, at(D, 9))
-check("(B) E733 hien tai: phut_lam 09:00 D -> 0 phut, ngoai ca (that: trong ca 05:00-13:00)",
+check("(B) E736: phut_lam 09:00 D giu so cu 0 phut (ngoai le GS E736; doan that 05:00-13:00)",
       (pl["da_qua"], pl["tong"], pl["ca_hien_tai"]) == (0.0, 0.0, None), pl)
 nh = lich_ca.nhip_ngay(rB, at(D, 9))
-check("(B) E733 hien tai: nhip_ngay 09:00 D -> {} (khong co phut ke hoach)",
+check("(B) E736: nhip_ngay 09:00 D giu so cu {} (ngoai le GS E736)",
       nh == {}, nh)
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
