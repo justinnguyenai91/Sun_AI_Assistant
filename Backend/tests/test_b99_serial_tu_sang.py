@@ -141,7 +141,7 @@ class Env:
     def paths(self):
         return [c[0] for c in self.calls]
 
-    def run(self, text, locale="vi", args=None, fac="TMS"):
+    def run(self, text, locale="vi", args=None, fac="TMS", khung=None):
         args = dict(DC) if args is None else args
         svc = get_oee_service()
         sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen, gio_vn.bay_gio)
@@ -155,7 +155,7 @@ class Env:
             # names; the service never reads it from the text.
             plan = {"filters": {"factoryCode": fac}, "args": args, "text": text, "locale": locale,
                     "auth": {"mes_token": "tok-gia"},
-                    "khung": {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}]}} 
+                    "khung": khung if khung is not None else {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}]} }
             # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze) -> khai dich vu, token
             # trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:
@@ -312,11 +312,39 @@ for a, ly in (({"bat_dau": "sang"}, "khung_hong"), ({"bat_dau": "2026-10-21T25:0
           (r.get("chat_text"), e.paths()))
 
 # gio so cu: y nhu truoc, khong goi lich
-for c, tu, den in (("đếm số serial máy EOLE 1 từ 19h04 đến 20h04", "19:04", "20:04"),
-                   ("máy EOLE 1 sáng nay từ 8h đến 9h có bao nhiêu serial", "08:00", "09:00"),
-                   ("how many serials on machine EOLE 1 from 07:00 to 08:30", "07:00", "08:30")):
+def _khung_gio_so(cau, span, gio_tu, gio_den):
+    """Validated ticket frame for a question that states its own hours.
+
+    Dot-10 E312 (GS E312; KHOAN-BO-DOC-GIO-CAU-THO-KHOANH-V1, 17/11): the
+    service no longer reads hours from the raw question text
+    (dem_serial_service.py doc_khung_gio:153-169, chay:1274-1277); the
+    window arrives only through the ticket frame. These three cases
+    therefore carry the frame the real LLM ticket would carry: the ticket
+    is built here and run through the real ticket_adapter.to_legacy_obj
+    + hieu_cau.kiem_khung path, which fails loudly if the frame is
+    dropped. The machine phrase is the one Env.run always used; only the
+    window comes from the validated frame. Expectations (count, no
+    calendar call) are unchanged.
+    """
+    from app.planner import hieu_cau as _hc
+    from app.planner import ticket_adapter as _ta
+    ticket = {"loai_cau": "du_lieu", "cong_cu": "dem_serial",
+              "doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}],
+              "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": span, "vi_tri": "nay",
+                            "bat_dau": "gio", "gio_bat_dau_nguyen_van": gio_tu,
+                            "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": gio_den}}
+    cleaned = _hc.kiem_khung(_ta.to_legacy_obj(ticket), cau)
+    assert isinstance(cleaned, dict) and isinstance(cleaned.get("thoi_gian"), dict), \
+        "ticket frame dropped for %r" % cau
+    return {"doi_tuong": [{"nguyen_van": "máy EOLE 1", "loai": "may"}],
+            "thoi_gian": cleaned["thoi_gian"]}
+
+
+for c, tu, den, span, g1, g2 in (("đếm số serial máy EOLE 1 từ 19h04 đến 20h04", "19:04", "20:04", "từ 19h04 đến 20h04", "19h04", "20h04"),
+                   ("máy EOLE 1 sáng nay từ 8h đến 9h có bao nhiêu serial", "08:00", "09:00", "từ 8h đến 9h", "8h", "9h"),
+                   ("how many serials on machine EOLE 1 from 07:00 to 08:30", "07:00", "08:30", "from 07:00 to 08:30", "07:00", "08:30")):
     e = Env(LICH_NHIEU)
-    r = e.run(c, args={})
+    r = e.run(c, args={}, khung=_khung_gio_so(c, span, g1, g2))
     check("E gio so giu cach cu: %s" % c, r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == (tu, den),
           r.get("rows") or r.get("chat_text"))
     check("E gio so khong goi lich: %s" % c, LICH_PATH not in e.paths(), e.paths())
