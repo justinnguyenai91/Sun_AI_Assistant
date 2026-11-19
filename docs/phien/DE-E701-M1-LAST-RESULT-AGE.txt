@@ -1,0 +1,16 @@
+KHOAN-E701-M1-LAST-RESULT-AGE (M1, P dot 11 tu GS E701(1); CAN GS SOAT DE). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: app.py:4264 (a8250072 KHOAN-E4-PHIEU-SUA-V1, GS E509/E510) doc thang redis_client.ttl('session:%s:last_result') — trai luat chi doc bang truoc qua redis_cache (get_last_result). S2 da xac nhan: dung session da qua _phien_hop_le (app.py:3777), chi TTL, khong lo -> KHONG chan, sua dot 11.
+VIEC:
+ 1. app/cache/redis_cache.py: them 1 ham async get_last_result_age(session_id) -> int|None (giay ke tu luc luu = SESSION_TTL - ttl con lai; None khi khong co khoa/ttl am/loi). Dung cung ten khoa voi set/get_last_result (mot cho dinh nghia khoa, khong lap chuoi).
+ 2. app.py khoi E4 (~4262-4268): thay doc ttl truc tiep bang ham moi; hanh vi giu y het (_age_e4 None khi loi).
+ 3. Test moi tests/test_last_result_age.py: khoa vang/ttl -1/-2/loi -> None; ttl con 100 -> SESSION_TTL-100; dot bien doc sai khoa -> do. test_b102_tester D phai xanh (D: 7 -> 6).
+ 4. Grep toan app: con cho nao doc 'session:%s:' truc tiep ngoai redis_cache -> liet ke XONG (khong sua ngoai pham vi).
+FILE SO HUU: Backend/app/cache/redis_cache.py, Backend/app/app.py (CHI khoi E4 4245-4280), Backend/tests/test_last_result_age.py.
+CHONG FILE: M2, M3, M4. Khong sua prompt (GS E41), run_all.py.
+TO TIEN (GS E628): S2 kiem 5a134879 la to tien goc.
+XONG.txt <= 1000: file:dong, so loi truoc/sau b102/e4, danh sach grep.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+KHONG chay tang1/run_all (S2 chay).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
