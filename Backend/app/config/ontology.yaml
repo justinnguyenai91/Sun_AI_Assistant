@@ -1100,6 +1100,20 @@ metrics:
     entity: loss_time
     missing_as_zero: true
 
+  # Count of loss events.
+  loss_count:
+    canonical: loss_count
+    synonyms:
+      - số lần dừng
+      - so lan dung
+      - loss count
+      - number of stops
+      - stop count
+    unit: count
+    rollup: count
+    entity: loss_time
+    missing_as_zero: true
+
   # -----------------------------
   # Downtime & Loss Metrics
   # -----------------------------
@@ -1385,6 +1399,8 @@ khung:
       doi_tuong: "Objects the question asks about."
       pham_vi: "Scope values stated in the message."
       chia_theo: "Split dimensions, only when asked."
+      dims_mode: "How the follow-up dimension relates to the previous split: 'add' when it details the previous split, 'replace' when it takes its place, '' when unchanged."
+      detail: "True only when the user asks to list the individual rows behind a count (dem_serial)."
       sap_xep: "Sort order, only when asked."
       phep_tinh: "Calculation, only when asked for."
       hien_thi: "Display settings, only when asked for."
