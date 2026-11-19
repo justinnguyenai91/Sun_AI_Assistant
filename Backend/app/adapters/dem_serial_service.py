@@ -275,7 +275,28 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
     were already read: `doan` segments carry absolute start/end datetimes;
     when no segment exists, `dau_ca_ngay_lich` starts are chained (each
     shift ends where the next one on the same line starts). Datetimes are
-    naive Vietnam time, the shape shift_frame works in. Nothing is fetched."""
+    naive Vietnam time, the shape shift_frame works in. Nothing is fetched.
+    GS E711: `doan` is clipped to the 06:00 production-day window, so a
+    night shift crossing it keeps a clipped end (or no segment at all);
+    the real calendar end carried separately in `ket_ca_ngay_lich`
+    (lich_ca.ket_ca_ngay_lich, matched by line + shift name + start)
+    restores that end on the row. It only ever extends an end, never
+    shortens one, and a shift with no known real end keeps the old
+    chained / open-ended shape."""
+    real_ends: Dict[Any, Any] = {}
+    for entry in entries:
+        ket = entry.get("ket_ca_ngay_lich") if isinstance(entry, dict) else None
+        for x in ket if isinstance(ket, list) else []:
+            if not isinstance(x, dict):
+                continue
+            bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+            if not (isinstance(bd, datetime) and isinstance(kt, datetime)):
+                continue
+            bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
+            ktv = (kt.astimezone(VN) if kt.tzinfo is not None else kt).replace(tzinfo=None)
+            if ktv > bdv:
+                real_ends[(str(x.get("line") or ""),
+                           str(x.get("ten_ca") or x.get("ca") or ""), bdv)] = ktv
     groups: Dict[Any, Dict[str, Any]] = {}
     for entry in entries:
         doan = entry.get("doan") if isinstance(entry, dict) else None
@@ -298,6 +319,13 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
         by_line.setdefault(g["line_id"], []).append(
             {"line_id": g["line_id"], "date": g["date"], "shift": g["shift"],
              "fixed_start_at": min(g["starts"]), "fixed_end_at": max(g["ends"]), "excluded": False})
+    # GS E711: restore the real end on rows whose `doan` end was clipped
+    # at the 06:00 production-day boundary (only ever extends).
+    for rows in by_line.values():
+        for r in rows:
+            real_end = real_ends.get((r["line_id"], r["shift"], r["fixed_start_at"]))
+            if real_end is not None and real_end > r["fixed_end_at"]:
+                r["fixed_end_at"] = real_end
     starts: Dict[str, List[Any]] = {}
     for entry in entries:
         dau = entry.get("dau_ca_ngay_lich") if isinstance(entry, dict) else None
@@ -318,6 +346,15 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
         all_starts = sorted(known | {bdv for bdv, _ in ds})
         for bdv, name in ds:
             if bdv in known:
+                continue
+            # GS E711: a start with a known real end (a night shift whose
+            # segments were all clipped out of `doan`) is a closed row at
+            # that end, not a chained or open-ended one.
+            real_end = real_ends.get((line, name, bdv))
+            if real_end is not None and real_end > bdv:
+                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": real_end, "excluded": False})
+                known.add(bdv)
                 continue
             later = [s for s in all_starts if s > bdv]
             # No later start on this line: the shift end is unknown. The start
