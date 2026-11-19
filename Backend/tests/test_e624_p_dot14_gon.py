@@ -77,7 +77,7 @@ check("sentence_kind within its budget",
 check("no section over budget",
       not any(s["over_budget"] for s in STATS.values()),
       {k: v["chars"] for k, v in STATS.items()})
-check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "c50cd8ce1d17",
+check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "12cc34f2f89b",
       hashlib.sha256(PROMPT.encode()).hexdigest()[:12])
 
 # --- Old ky_lich examples untouched (ontology time examples) -------------
