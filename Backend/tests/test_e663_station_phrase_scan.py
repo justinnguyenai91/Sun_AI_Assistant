@@ -246,7 +246,7 @@ _CASES = [
     ("m\u00e1y \u00e9p Alpha Press", "name_process", "one", ["Alpha Press"]),
     ("tr\u1ea1m ki\u1ec3m tra Echo Test", "name_process", "one", ["Echo Test"]),
     ("m\u00e1y r\u1eeda Gamma Wash", "name_process", "one", ["Gamma Wash"]),
-    ("welding station Zulu Final", "name_process", "one", ["Zulu Final"]),
+    ("welding station Zulu Final", "name_process", "ask", []),
     ("tr\u1ea1m h\u00e0n Leadwire", "name_process", "many", _LEADWIRE),
     ("tr\u1ea1m h\u00e0n Mu Solder", "name_process", "one", ["Mu Solder"]),
     ("leadwir", "abbrev", "ask", []),
@@ -257,7 +257,7 @@ _CASES = [
     ("zulu final", "abbrev", "one", ["Zulu Final"]),
     ("tr\u1ea1m h\u00e0n", "process_only", "ask", []),
     ("m\u00e1y \u00e9p", "process_only", "ask", []),
-    ("welding station", "process_only", "one", ["Welding M/C"]),
+    ("welding station", "process_only", "ask", []),
     ("c\u00f4ng \u0111o\u1ea1n", "process_only", "ask", []),
     ("\uacf5\uc815", "process_only", "ask", []),
     ("tr\u1ea1m 10106", "type_number", "one", ["Leadwire Assy 10106"]),
@@ -334,8 +334,9 @@ def _case_units():
           len(none) == 1 and none[0]["result"] == "none"
           and none[0]["matched"] == [] and none[0]["nearest_station"] != "", none)
     bad = scan(_DM, ["tr\u1ea1m h\u00e0n Zulu Final"])
-    check("scan: process word breaks the match, bad word is the process word",
-          len(bad) == 1 and bad[0]["result"] == "none"
+    check("scan: common process word does not block a rare-word match",
+          len(bad) == 1 and bad[0]["result"] == "one"
+          and bad[0]["matched"] == ["Zulu Final"]
           and bad[0]["first_bad_word"] == "han"
           and bad[0]["nearest_station"] == "Zulu Final", bad)
 
@@ -365,8 +366,8 @@ def _case_cli():
         lines = saved.splitlines()
         check("cli: header + 3 rows + summary",
               len(lines) == 5 and lines[0].startswith("phrase\tresult\t"), lines)
-        check("cli: summary counts one/many/none = 1/0/2",
-              lines[-1] == "one/many/none = 1/0/2; hong do tu thua = 2", lines[-1])
+        check("cli: summary counts one/many/none = 2/0/1",
+              lines[-1] == "one/many/none = 2/0/1; hong do tu thua = 2", lines[-1])
         try:
             main(["--catalogue", cat])
             code = 0
