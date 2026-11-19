@@ -555,6 +555,8 @@ _NN_NGOAI_LE = {
                                                       "day la noi QUYET locale, khong phai noi dung cau tra loi"),
     ("app/planner/time_expressions.py", "_khung_tu_khop"): (2, "`lang` = ngon ngu cua MAU REGEX khung gio dang khop trong cau hoi (en/ko/vi), khong phai ngon ngu tra loi"),
     ("app/planner/time_expressions.py", "_khung_gio"): (1, "`lang` = ngon ngu cua MAU REGEX khung gio dang khop trong cau hoi, khong phai ngon ngu tra loi"),
+    ("app/planner/hieu_cau.py", "_normalize_bare_named_day_today"): (1, "Scanner false positive: the flag is the frame field name 'vi_tri' (position), not a language code; the function only normalizes a bare named-day frame to today and never picks a reply language. Added by 53b9308 (KHOAN-K6-C3-HOM-NAY-NGAY-TEN-SUA-V1, GS E551)."),
+    ("app/planner/kieu_thoi_gian.py", "doi_moc"): (1, "Scanner false positive: the flag is the frame field name 'vi_tri' (position) in the bare-named-day branch, not a language code; the branch only resolves the frame to today and never picks a reply language. Added by d825e0b (KHOAN-E628-D10M-GAN-DAY-V1, K6-C2 companion, GS E541 Q2)."),
 }
 
 
@@ -614,6 +616,26 @@ _KHOA_KB = _qc.khoa_khai_bao()  # khoa ky thuat lay tu noi khai bao ma (khung_tr
 def quet_viet(nguon: str, ten: str) -> dict:
     return _qc.quet(nguon, ten, _KHOA_KB)
 
+
+# KHOAN-E699-M4-CAND-BAI56-DONG-KQ-V1 (a): the frozen list in
+# _bai56_viet_ngoai_le.py is not owned by this round, so the stale entries
+# below are corrected here, in this file only. Each change cites the dot-10
+# commit + approved decision that changed the behaviour (GS E676).
+# - role_screens._log_fetch is new: 3e52798 (KHOAN-410B-MAN-HINH-THEO-ROLE-V1).
+# - app.py <module> 40 -> 38 (RE 17 -> 15, NO 23): 6bed895 (KHOAN-HAM-CHET-V3A-SUA-V3-L2, GS E516)
+#   deleted the module-level _CAPABILITY_RE and _THAM_CHIEU_CO_DAU regexes.
+# - dinh_tuyen <module> 19 -> 13: 6702dc3 (KHOAN-HAM-CHET-V1-SUA-V1, GS E516) removed the E1 row and
+#   9593259 (KHOAN-HAM-CHET-V4A-SUA-V1, GS E516) removed the E3 row from BANG_UU_TIEN.
+# - tool_selector <module> 21 -> 19: 6702dc3 (GS E516) deleted _EP_CHIEU_RE and _E5_HOI_RE.
+# - read_screen_api 2 -> 3: 3e52798 (KHOAN-410B) added the role_unknown detail.
+# - semantic_resolver.py is deleted: 21d827d (KHOAN-E312-SEMRES-XOA-SUA-V1-L2); its 4 entries are dropped.
+_vnl.VIET_NGOAI_LE[("app/mes_screens/role_screens.py", "_log_fetch")] = (1, "LOG")
+_vnl.VIET_NGOAI_LE[("app/app.py", "<module>")] = (38, {"RE": 15, "NO": 23})
+_vnl.VIET_NGOAI_LE[("app/planner/dinh_tuyen.py", "<module>")] = (13, "RE")
+_vnl.VIET_NGOAI_LE[("app/planner/tool_selector.py", "<module>")] = (19, "PR")
+_vnl.VIET_NGOAI_LE[("app/mes_screens/read_client.py", "read_screen_api")] = (3, "LOG")
+for _k in (("app/planner/semantic_resolver.py", "<module>"), ("app/planner/semantic_resolver.py", "_map_sort_dir"), ("app/planner/semantic_resolver.py", "_map_sort_field"), ("app/planner/semantic_resolver.py", "resolve")):
+    _vnl.VIET_NGOAI_LE.pop(_k, None)
 
 _thuc_i: dict = {}
 for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):
