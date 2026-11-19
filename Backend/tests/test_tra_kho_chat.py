@@ -32,6 +32,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -100,7 +101,7 @@ def check(name, cond, out=None):
 
 BASELINE_TOOLS = ['san_luong', 'lich_san_xuat', 'loi', 'oee', 'dung_may', 'nhap_kho', 'xuat_kho', 'ton_kho',
                   'can_doi_vat_tu', 'nhu_cau', 'kiem_tra', 'bien_ban_kiem_tra', 'bao_tri', 'lich_bao_tri',
-                  'hang_dang_ve', 'hoi_sau', 'truy_vet', 'danh_muc', 'dem_serial']  # B10b-2c them truy_vet, B66 them dem_serial (truoc tra_kho trong yaml); KHOAN-NHOM-0811 them danh_muc, GS E69
+                  'hang_dang_ve', 'hoi_sau', 'truy_vet', 'danh_muc', 'scan_count', 'dem_serial']  # B10b-2c them truy_vet, B66 them dem_serial (truoc tra_kho trong yaml); KHOAN-NHOM-0811 them danh_muc, GS E69; KHOAN-SCAN-COUNT-CONG-CU-LLM-V1 them scan_count (truoc dem_serial trong yaml)
 
 
 def co(on):
@@ -503,7 +504,7 @@ def selector_cases():
         for v in (None, "", "0", "false", "False", "off", "2", "bat"):
             co(v)
             names = [t["name"] for t in ts.tools()]
-            check("co %r: danh sach = 19 cong cu truoc (%s)" % (v, names), names == BASELINE_TOOLS)
+            check("co %r: danh sach = 20 cong cu truoc (%s)" % (v, names), names == BASELINE_TOOLS)
             check("co %r: tool_by_name(tra_kho) None" % v, ts.tool_by_name("tra_kho") is None
                   and ts.tool_by_name("TRA_KHO") is None)
             check("co %r: prompt y het yaml khong tra_kho" % v, prompt() == p_truoc)
@@ -550,6 +551,32 @@ class Mes:
         return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
 
 
+def _phieu_tra_kho(cau):
+    """Ticket a real LLM returns for a tra_kho question (E679 (a), GS E312/E574).
+
+    The period comes ONLY from the words of the question itself: one month
+    -> ngay_ten, two months joined by 'den' -> a flat khoang (tu/den as verbatim
+    strings, the ticket shape _legacy_thoi_gian reads), no month -> khong_co.
+    The ticket goes through the real path (goi_tool_select -> to_legacy_obj ->
+    kiem_khung); this helper never builds a khung dict by hand.
+    """
+    text = str(cau or "")
+    thang = re.findall(r"tháng\s+(\d{1,2})/(\d{4})", text, re.IGNORECASE)
+    if len(thang) >= 2 and "đến" in text.lower():
+        tg = {"kieu": "khoang",
+              "nguyen_van": "từ tháng %s/%s đến tháng %s/%s" % (thang[0][0], thang[0][1], thang[1][0], thang[1][1]),
+              "tu_nguyen_van": "tháng %s/%s" % thang[0],
+              "den_nguyen_van": "tháng %s/%s" % thang[1]}
+    elif len(thang) == 1:
+        tg = {"kieu": "ngay_ten",
+              "nguyen_van": "tháng %s/%s" % thang[0],
+              "thang_nguyen_van": "tháng %s" % thang[0][0],
+              "nam_nguyen_van": thang[0][1]}
+    else:
+        tg = {"kieu": "khong_co"}
+    return {"loai_cau": "du_lieu", "cong_cu": Groq.tool, "chi_so": [], "thoi_gian": tg}
+
+
 class Groq:
     calls = []
     tool = "tra_kho"
@@ -559,8 +586,10 @@ class Groq:
         sys_msg = str(((payload.get("messages") or [{}])[0]).get("content") or "")
         Groq.calls.append(sys_msg[:40])
         if "bo dinh tuyen" in sys_msg:
-            obj = {"kind": "data", "tool": Groq.tool, "args": {}}
-            return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+            msgs = payload.get("messages") or [{}, {}]
+            usr = str((msgs[1] if len(msgs) > 1 else {}).get("content") or "")
+            cau = usr.rsplit("CAU HOI: ", 1)[-1].strip() if "CAU HOI: " in usr else usr
+            return {"choices": [{"message": {"content": json.dumps(_phieu_tra_kho(cau))}}]}
         raise RuntimeError("b10s2b1: chi duoc goi LLM chon cong cu")
 
 
