@@ -245,7 +245,8 @@ check("oee: two instances keep separate caches (07:00 vs 08:00, each fetched onc
 class NamedSvc:
     """Value equality: two DISTINCT objects that compare equal and hash equal
     (e.g. a service keyed by factory name). WeakKeyDictionary is a dict, so
-    equal keys alias the same cache entry."""
+    equal keys alias the same cache entry: the second service reuses the
+    first service's cached hour and its factory_start_hour is never read."""
     def __init__(self, name, hour):
         self.name, self.hour, self.calls = name, hour, 0
 
@@ -260,11 +261,22 @@ class NamedSvc:
         return self.hour
 
 
+# E738 T: the cache is keyed by the service OBJECT in a WeakKeyDictionary
+# (dem_serial_service.py:374-376, 412-418), so two objects that compare equal
+# and hash equal alias the same entry by dict semantics; the old expectation
+# (identity isolation) contradicts that intentional keying (S2 slice-A round-3
+# move to module-level WeakKeyDictionary; squash base 9e5cddd, no separable
+# commit/date, as in E734). Production OeeService defines no __eq__ (identity
+# equality) and runs as the get_oee_service() singleton (oee_service.py:1532-
+# 1536), so no cross-factory leak: different factories are separate inner
+# routing keys. The two fakes differ only in the hour they return, same
+# routing "TMS", same token None -- not a factory/token difference (no U).
 _n1, _n2 = NamedSvc("TMS", "07:00"), NamedSvc("TMS", "08:00")
 n1 = asyncio.run(dss.factory_day_start(_n1, "TMS"))
 n2 = asyncio.run(dss.factory_day_start(_n2, "TMS"))
-check("dem_serial: two distinct but equal services do not share a cache entry",
-      n1 == ("07:00", "factory_config") and n2 == ("08:00", "factory_config") and _n2.calls == 1,
+check("dem_serial: two distinct but equal services share one cache entry",
+      n1 == ("07:00", "factory_config") and n2 == ("07:00", "factory_config")
+      and _n1.calls == 1 and _n2.calls == 0,
       (n1, n2, _n1.calls, _n2.calls))
 
 # ------------------------------------------------- 4. failures are not cached
