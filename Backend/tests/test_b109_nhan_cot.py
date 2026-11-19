@@ -48,6 +48,7 @@ Planner = NS["Planner"]
 Groq = NS["Groq"]
 Ctx = NS["Ctx"]
 FC = NS["FC"]
+fs = NS["fs"]  # _fake_selector: ticket builders (named / data)
 
 from app import columns  # noqa: E402
 
@@ -143,8 +144,17 @@ class PlannerGia(Planner):
         return {"data": rows, "count": len(rows), "_execution_plan": dec, "_semantic_plan": None}
 
 
-def hoi(client, text, sid, lg):
-    Groq.plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+def hoi(client, text, sid, lg, khung=True):
+    # E633: the selector plan a correct LLM returns for the typed question is
+    # a real ticket with the period frame (KY[lg], built by fs.named from the
+    # exact words of CAU[lg]). The old frameless plan converted to a ticket
+    # with thoi_gian khong_co, so /analyze asked the period back (E312) and
+    # never reached the planner (column_labels None). khung=False keeps that
+    # old plan for the B9 reverse case.
+    if khung:
+        Groq.plan = fs.data("san_luong", {"factory": "TMS"}, period=KY[lg])
+    else:
+        Groq.plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     Ctx.saved = {}
@@ -167,6 +177,12 @@ CAU = {"vi": "nhập xuất tồn kho tháng 8/2026 TMS",
 NHAP_TON = {"vi": ("Nhập kho", "Tồn cuối kỳ"), "en": ("Received to warehouse", "Closing stock"),
             "ko": ("창고 입고", "기말 재고")}
 
+# Period frame per locale, from the exact words of CAU[lg] (prompt rule:
+# time frames copy words from the question, never numbers).
+KY = {"vi": fs.named("tháng 8/2026", month="tháng 8", year="2026"),
+      "en": fs.named("August 2026", month="August", year="2026"),
+      "ko": fs.named("2026\ub144 8\uc6d4", month="8\uc6d4", year="2026")}
+
 logging.disable(logging.CRITICAL)
 install()
 _goc_planner = appmod.planner
@@ -175,7 +191,12 @@ try:
     appmod.planner = PlannerGia
 
     # B1: cau chat nhap xuat ton -> nhan
-    _ROWS["v"] = VIEWS.get("supply.inout_api") or []
+    # E633: the probe's real stock-movement table is supply.inout_dw
+    # (_view_inout_dw -> _inout_table, the same API columns as
+    # _view_inout_api). supply.inout_api runs view="stock" (E312: the report
+    # is picked from fixed_params.view only), so its rows are stock rows
+    # with no grToWH / closingQty and cannot carry the B1 expectation.
+    _ROWS["v"] = VIEWS.get("supply.inout_dw") or []
     check("B1a probe co bang nhap xuat ton (grToWH / closingQty)",
           any("grToWH" in r and "closingQty" in r for r in _ROWS["v"]), _ROWS["v"][:1])
     for lg in LG:
@@ -225,6 +246,17 @@ try:
         pr = b.get("planner_result")
         check("B8 %s bang rong -> 200, column_labels rong" % lg,
               code == 200 and (not isinstance(pr, dict) or pr.get("column_labels") in ({}, None)), (code, pr))
+
+    # B9: reverse case — a frameless ticket still asks the period back and
+    # carries no column_labels (the old B1 behaviour, now pinned).
+    _ROWS["v"] = VIEWS.get("supply.inout_dw") or []
+    code, b = hoi(client, CAU["vi"], "b109-khong-ky-vi", "vi", khung=False)
+    pr = b.get("planner_result") or {}
+    check("B9 vi frameless ticket -> clarify period, no column_labels",
+          code == 200 and (b.get("intent") or {}).get("intent") == "clarify"
+          and (b.get("intent") or {}).get("source") == "period"
+          and pr.get("column_labels") is None and not (pr.get("data") or []),
+          (code, b.get("intent"), pr.get("column_labels")))
 finally:
     appmod.planner = _goc_planner
     restore()
