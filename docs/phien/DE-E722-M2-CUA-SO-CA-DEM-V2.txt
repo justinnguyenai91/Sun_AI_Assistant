@@ -1,0 +1,20 @@
+KHOAN-E722-M2-CUA-SO-CA-DEM (V2, M2, TEST-ONLY, GS E726; tiep V1 cua ban 4bfdff5 — S2 da xep vao goc nay)
+
+S2 CHAM V1: code DAT theo E722(2) (prepost 17 bo goc 1b758603: 15 y het; e722 0/11; dot bien S2 tra 'end > window_end' -> e722 5/11 do). Chi 2 do moi = dung 2 ky vong ban da neu trong CAN-S2. GS E726 DONG Y doi DUNG 2 ky vong do.
+
+VIEC (chi 2 cho, khong dong nao khac):
+1. Backend/tests/test_45_acceptance.py:167-169 'frame ending after next 06:00 is ambiguous, not trimmed' (L1 22:00 -> 06:15 D+1) -> doi thanh: status ok, shift L1, start 22:00, end = gio that theo resolve (ghi gia tri tu tay theo lich, khong goi code de lay ky vong — quy uoc dau file :19-21). Cap nhat dong docstring dau file neu no noi 'ending after 06:00 ambiguous'.
+2. Backend/tests/test_e719_noi_day_luat_c.py:120-125 (a2) '20:00-08:00 stays ambiguous (window law)' -> status ok, khung [20:00, 08:00) hoac dung bien _counting_bounds (ghi gia tri + ly do).
+3. Comment tai MOI cho doi, can cu (GS E726): H59 docs/kho-du-lieu-MES.md (khung ca lay tu LICH dang ky; ca dem vat dem thuoc ngay lam viec cua gio BAT DAU; dong 'GS E726' moi them) + E703 (K1 hom sau bat dau = max(config, gio ket thuc ca truoc) nen khong chong) + E722(2).
+4. GIU NGUYEN: test_45_acceptance:164-166 'frame starting before 06:00 is ambiguous' va moi ky vong khac cung khoi.
+5. Doi chung: test_45_acceptance 85/85, test_e719 11/11, test_e722_cua_so_ca_dem 0/11 + bo V1 da liet ke. Dot bien: tra 'end > window_end' trong shift_frame -> ca 2 cho moi doi DO; khoi phuc.
+
+CAM: KHONG cham Backend/app/** (code da xong V1).
+FILE SO HUU: Backend/tests/test_45_acceptance.py (CHI :167-169 + docstring lien quan), Backend/tests/test_e719_noi_day_luat_c.py (CHI (a2) :120-125).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
