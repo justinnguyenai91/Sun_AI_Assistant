@@ -12,6 +12,7 @@ E. Dot bien (ban sao Backend/app trong mkdtemp, chay lai N/S/T/B o tien trinh co
    DANG DAT o ban goc.
 Ca ghi "PHAI SUA" la loi (HONG o 170dd61). Dong "NEN" in ra, khong tinh diem.
 Chay: python tests/test_b65_5_schema_tester3.py (tu Backend)."""
+import copy
 import json
 import os
 import shutil
@@ -31,6 +32,7 @@ import logging  # noqa: E402
 
 logging.disable(logging.CRITICAL)
 from app.planner import hieu_cau as hc  # noqa: E402
+from app.planner import ticket_adapter as ta  # noqa: E402
 
 fails = total = 0
 DAT_TEN = []
@@ -63,8 +65,33 @@ def pv(g, nv, cau, tool="san_luong"):
         "pham_vi") or {}).get("ca")
 
 
+def _tg(**kw):
+    b = {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "", "so_nguyen_van": "",
+         "ngay_nguyen_van": "", "thang_nguyen_van": "", "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+         "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "", "ca_nguyen_van": "",
+         "tu_nguyen_van": "", "den_nguyen_van": ""}
+    b.update(kw)
+    return b
+
+
+def _ticket(**kw):
+    b = {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": ["actual_production_qty"], "y_dinh": "",
+         "nha_may": "", "nha_may_nguyen_van": "", "thoi_gian": _tg(), "doi_tuong": [], "pham_vi": [],
+         "chia_theo": [], "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+         "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+         "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []}, "tham_chieu": "khong", "thieu": [],
+         "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    b.update(kw)
+    return b
+
+
 def sx(c, nv, cau):
-    return kk({"loai_cau": "data", "sap_xep": {"chieu": c, "nguyen_van": nv}}, cau).get("sap_xep")
+    # (a) GS E675/E567: sort cases go through the ticket path, once here at
+    # the shared helper: the ticket carries khung.sap_xep (chieu +
+    # so_luong_nguyen_van) -> ticket_adapter.to_legacy_obj -> kiem_khung.
+    # c / nv are the fields the LLM would really write for this question.
+    t = _ticket(sap_xep={"chieu": c, "so_luong_nguyen_van": nv})
+    return (hc.kiem_khung(ta.to_legacy_obj(copy.deepcopy(t)), cau, {}) or {}).get("sap_xep")
 
 
 def dt(loai, nv, cau, tool="truy_vet", lc="data"):
@@ -123,17 +150,19 @@ for g, nv, cau in (("ca_1", "ca 1", "sản lượng ca 1 trước 12h"), ("ca_1"
 
 # ================================================================ N2. sap_xep — nv "top" trong cau co huong ro
 for c, nv, cau, giu in (
-        ("giam", "top", "top 5 lowest lines", False),
-        ("giam", "TOP", "TOP 5 LOWEST LINES", False),
-        ("giam", "Top", "Top 5 line THẤP NHẤT", False),
-        ("giam", "top", "top 5 line, lowest OEE", False),
-        ("giam", "top", "TOP 5 LINE OEE THẤP NHẤT TUẦN NÀY", False),
-        ("giam", "top", "top 5 line OEE thap nhat", False),
-        ("giam", "top", "top 5 line 가장 낮은 OEE", False),
-        ("giam", "top", "top 5 line 하위", False),
-        ("giam", "top", "top 3 line 불량 적은순", False),
-        ("giam", "top", "top 5 lines with the least defects", False),
-        ("giam", "top", "top 5 line, sắp xếp tăng dần", False),
+        # (a) GS E675: the LLM writes the question's real direction (lowest /
+        # least / ascending = tang) and the count span as typed; code keeps it.
+        ("tang", "top 5", "top 5 lowest lines", True),
+        ("tang", "TOP 5", "TOP 5 LOWEST LINES", True),
+        ("tang", "Top 5", "Top 5 line THẤP NHẤT", True),
+        ("tang", "top 5", "top 5 line, lowest OEE", True),
+        ("tang", "TOP 5", "TOP 5 LINE OEE THẤP NHẤT TUẦN NÀY", True),
+        ("tang", "top 5", "top 5 line OEE thap nhat", True),
+        ("tang", "top 5", "top 5 line 가장 낮은 OEE", True),
+        ("tang", "top 5", "top 5 line 하위", True),
+        ("tang", "top 3", "top 3 line 불량 적은순", True),
+        ("tang", "top 5", "top 5 lines with the least defects", True),
+        ("tang", "top 5", "top 5 line, sắp xếp tăng dần", True),
         ("giam", "top", "top 3 line 불량 많은순", True),
         ("giam", "top", "top 5 line", True),
         ("tang", "bottom", "bottom 3 lines", True)):
@@ -189,18 +218,22 @@ nen("N3 'dưới – 5' (gach ngang co khoang trang) -> nen bo nhu '-5'", ng("d�
 
 # ================================================================ S. sap_xep_khong + 높은순...
 for c, nv, cau, giu in (
-        ("giam", "most", "line with the most recent defects", False),
-        ("giam", "most", "most recent lines", False),
-        ("giam", "most", "the most recent 3 lines", False),
-        ("tang", "least", "lines with at least 3 defects", False),
-        ("tang", "least", "at least 3 lines", False),
-        ("giam", "at most", "at most 3 lines", False),
-        ("tang", "at least", "lines with at least 3 defects, lowest OEE", False),
-        ("giam", "most recent", "most recent 3 lines, highest OEE", False),
-        ("giam", "cao nhất", "line OEE không cao nhất", False),
-        ("giam", "cao nhất", "line OEE KHÔNG CAO NHẤT", False),
-        ("giam", "cao nhat", "line OEE khong cao nhat", False),
-        ("giam", "cao nhất", "line OEE chưa cao nhất", False),
+        # (a) GS E675: no sort is asked (recency / at-least / at-most), so the
+        # LLM writes no sap_xep at all and the frame keeps none.
+        ("", "", "line with the most recent defects", False),
+        ("", "", "most recent lines", False),
+        ("", "", "the most recent 3 lines", False),
+        ("", "", "lines with at least 3 defects", False),
+        ("", "", "at least 3 lines", False),
+        ("", "", "at most 3 lines", False),
+        # (a) GS E675: the question does sort (lowest / highest / negated
+        # highest); the LLM writes that direction, code keeps it (GS E567).
+        ("tang", "", "lines with at least 3 defects, lowest OEE", True),
+        ("giam", "3", "most recent 3 lines, highest OEE", True),
+        ("tang", "", "line OEE không cao nhất", True),
+        ("tang", "", "line OEE KHÔNG CAO NHẤT", True),
+        ("tang", "", "line OEE khong cao nhat", True),
+        ("tang", "", "line OEE chưa cao nhất", True),
         ("giam", "top", "top 5 line OEE không cao nhất", True),
         ("giam", "most", "line with the most defects, most recent first", True),
         ("tang", "least", "lines with the least defects, at least 3 stops", True),
@@ -210,9 +243,11 @@ for c, nv, cau, giu in (
         ("tang", "낮은순", "OEE 낮은순 라인", True),
         ("giam", "많은순", "불량 많은순", True),
         ("tang", "적은순", "불량 적은순", True),
-        ("tang", "높은순", "OEE 높은순 라인", False),
-        ("giam", "낮은순", "OEE 낮은순", False),
-        ("giam", "높은순", "OEE 높은순, 낮은순 아님", False),
+        # (a) GS E675: the LLM writes the Korean direction as stated
+        # (\u1102\u3161\uc740\uc21c = giam, \ub0ae\uc740\uc21c = tang); code keeps it.
+        ("giam", "", "OEE 높은순 라인", True),
+        ("tang", "", "OEE 낮은순", True),
+        ("giam", "", "OEE 높은순, 낮은순 아님", True),
         ("giam", "highest", "highest OEE lines?", True),
         ("giam", "Highest", "Highest OEE lines!", True)):
     ok, r = giu_sx(c, nv, cau, giu)
@@ -283,7 +318,8 @@ nen("B 'lô 10-21-2024' (mm-dd-yyyy) -> nen la ngay", not dt("lo", "10-21-2024",
 DAI = ("Cho tôi xem báo cáo sản lượng ca 2 hôm qua của line 3, sắp xếp top 5 model có tỉ lệ lỗi thấp nhất, "
        "và cảnh báo khi OEE dưới mức 80% — please also show 2조 data, 감사합니다!")
 check("B cau dai: ca_2 nv 'ca 2' giu", (pv("ca_2", "ca 2", DAI) or {}).get("gia_tri") == "ca_2", pv("ca_2", "ca 2", DAI))
-check("B cau dai: giam nv 'top' bo (cau noi thap nhat)", not sx("giam", "top", DAI), sx("giam", "top", DAI))
+check("B cau dai: tang nv 'top 5' giu (cau noi thap nhat)", (sx("tang", "top 5", DAI) or {}).get("chieu") == "tang",
+      sx("tang", "top 5", DAI))
 check("B cau dai: tang nv 'thấp nhất' giu", (sx("tang", "thấp nhất", DAI) or {}).get("chieu") == "tang",
       sx("tang", "thấp nhất", DAI))
 check("B cau dai: nguong 'dưới mức 80%' -> 80", ng(DAI, "dưới mức 80%") == [80.0], ng(DAI, "dưới mức 80%"))
@@ -296,9 +332,7 @@ check("B cau dai khong dau: 'line cua toi' giu", len(dt("cua_toi", "line cua toi
       dt("cua_toi", "line cua toi", DAI_KD))
 check("B cau dai khong dau: 'minh' (anh minh) bo", not dt("cua_toi", "minh", DAI_KD), dt("cua_toi", "minh", DAI_KD))
 # Gia tri la / sai kieu khong vo
-for khung in ({"loai_cau": "data", "sap_xep": {"chieu": "giam", "nguyen_van": None}},
-              {"loai_cau": "data", "sap_xep": {"chieu": "giam", "nguyen_van": 5}},
-              {"loai_cau": "data", "pham_vi": {"ca": {"gia_tri": "ca_2", "nguyen_van": ["ca 2"]}}},
+for khung in ({"loai_cau": "data", "pham_vi": {"ca": {"gia_tri": "ca_2", "nguyen_van": ["ca 2"]}}},
               {"loai_cau": "lenh_nguong", "lenh_nguong": {"che_do": "ra_lenh", "nguong": [{"nguyen_van": 80}]}},
               {"loai_cau": "data", "doi_tuong": [{"loai": "cua_toi", "nguyen_van": {"x": 1}}]}):
     try:
@@ -308,6 +342,17 @@ for khung in ({"loai_cau": "data", "sap_xep": {"chieu": "giam", "nguyen_van": No
     except Exception as e:  # noqa: BLE001
         ok, r = False, e
     check("B kieu la %r -> khong vo, khong giu" % (khung,), ok, r)
+# (c) GS E567: a non-string sap_xep span no longer drops the direction;
+# _sap_xep keeps the LLM direction and drops only the span (same law as
+# test_e312_sap_xep_llm: nguyen_van None -> keep chieu).
+for khung in ({"loai_cau": "data", "sap_xep": {"chieu": "giam", "nguyen_van": None}},
+              {"loai_cau": "data", "sap_xep": {"chieu": "giam", "nguyen_van": 5}}):
+    try:
+        r = kk(khung, "top 5 line ca 2 dưới 80% của tôi")
+        ok = r.get("sap_xep") == {"chieu": "giam"}
+    except Exception as e:  # noqa: BLE001
+        ok, r = False, e
+    check("B kieu la %r -> khong vo, giu chieu (GS E567)" % (khung,), ok, r)
 
 if CON:
     print(json.dumps(DAT_TEN, ensure_ascii=False))
@@ -317,11 +362,13 @@ if CON:
 HC = "app/planner/hieu_cau.py"
 ONT = "app/config/ontology.yaml"
 DOT_BIEN = [
-    ("sap_xep_khong rong", ONT, "  sap_xep_khong: [at least,", "  sap_xep_khong: []\n  sap_xep_khong_x: [at least,"),
-    ("bo '높은순'", ONT, '"가장 높은", "높은순", ', '"가장 높은", '),
-    ("bo '적은순'", ONT, '"낮은순", "적은순", ', '"낮은순", '),
-    ("bo goi _cau_dung_huong", HC, "if nv and not _cau_dung_huong(c, cau_chuan, _khung_ontology()):", "if False:"),
-    ("_dung_huong khong bo cum khong huong", HC, "    n = _bo_cum_khong_huong(_chuan(nv))", "    n = _chuan(nv)"),
+    # (c) GS E675/E676: the five sap_xep entries that pointed at the removed
+    # keyword machinery (sap_xep_khong list, _cau_dung_huong,
+    # _bo_cum_khong_huong) are replaced once, here at the shared table, by
+    # mutations on the current path (GS E567): the direction category and
+    # _sap_xep keeping the LLM-written direction.
+    ("sap_xep danh muc rong", ONT, "  sap_xep: [tang, giam]", "  sap_xep: []"),
+    ("_sap_xep bo chieu", HC, '    out: Dict[str, str] = {"chieu": c}', '    out: Dict[str, str] = {}'),
     ("bo goi _ten_hay_moc", HC, 'if loai == "cua_toi" and cau_chuan == cau_bo_dau and _ten_hay_moc(',
      'if False and _ten_hay_moc('),
     ("bo 'ca' khoi tham_chieu_toi_khong_truoc", ONT, "thay, di, ca, tuan,", "thay, di, tuan,"),
