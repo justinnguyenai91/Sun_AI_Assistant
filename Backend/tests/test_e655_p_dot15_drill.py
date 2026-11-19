@@ -9,7 +9,7 @@ combines with the opening rule of R3.3 ("Fill `chia_theo` only when the user
 asks to split ...") instead of contradicting it (GS E657). No line or error
 code is named; every 20-char segment of the rule greps to 0 in Backend/tests.
 
-The rule costs 141 chars, paid back by 13 trims in the parameters section
+The rule costs 141 chars plus one sentence separator (142 in total), paid back by 14 trims in the parameters section
 (net 0: system 24022, parameters 3984, sentence_kind 3180 -- the dot-14
 lengths). Each trim keeps its meaning, removes no example, and repeats none
 of the D1-D9 / c6 trims.
@@ -107,6 +107,7 @@ _TRIMS = [
     ("only when the user typed it", "only when typed"),
     ("only when the user asks for a calculation",
      "only when asked for a calculation"),
+    ("using a `phep_tinh.loai` name", "with a `phep_tinh.loai` name"),
     ("copy the period phrase into `thoi_gian`",
      "copy the period phrase to `thoi_gian`"),
     ("only what it leaves unidentified", "only what stays unidentified"),

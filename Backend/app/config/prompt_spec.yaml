@@ -85,7 +85,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"
-        text: "Fill `chia_theo` only when the user asks to split, rank or compare by it, using allowed dimensions. Fill `y_dinh` with the user's intent; fill `sap_xep` only when asked to sort or rank. In a follow-up asking for more detail, keep the previous `chia_theo` and append the new child dimension: detail by `symptom` for each `line` keeps `line` and adds `symptom`. When the user asks to measure something new, fill `y_dinh` with do_moi. Fill `chia_theo` with the dimension named with 'tung', 'moi', 'each' or '마다'. Fill `sap_xep.so_luong_nguyen_van` with the count named, or 'nhung' for several without a number. Fill `dims_mode` with how the new dimension relates to the previous split: 'add' when it details the previous split, 'replace' when it takes its place, '' when unchanged. For example, asking for the symptom of each line is 'add'. A question asking how many times something stopped asks for a count, not minutes: 'may dung bao nhieu lan' is a count. In a question asking which one is most, the scope is one of symptom, cause, line or shift: 'trieu chung nao gay dung may nhieu nhat' scopes to symptom."
+        text: "Fill `chia_theo` only when the user asks to split, rank or compare by it, using allowed dimensions. Fill `y_dinh` with the user's intent; fill `sap_xep` only when asked to sort or rank. In a follow-up asking for more detail, keep the previous `chia_theo` and append the new child dimension: detail by `symptom` for each `line` keeps `line` and adds `symptom`. After a grouped table, per-group detail is a request to split further: keep previous dimensions, add the next finer one, and keep the metric. When the user asks to measure something new, fill `y_dinh` with do_moi. Fill `chia_theo` with the dimension named with 'tung', 'moi', 'each' or '마다'. Fill `sap_xep.so_luong_nguyen_van` with the count named, or 'nhung' for several without a number. Fill `dims_mode` with how the new dimension relates to the previous split: 'add' when it details the previous split, 'replace' when it takes its place, '' when unchanged. For example, asking for the symptom of each line is 'add'. A question asking how many times something stopped asks for a count, not minutes: 'may dung bao nhieu lan' is a count. In a question asking which one is most, the scope is one of symptom, cause, line or shift: 'trieu chung nao gay dung may nhieu nhat' scopes to symptom."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
@@ -101,7 +101,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.6
         source: "CLAUDE.md luật 5"
-        text: "Fill `phep_tinh` only when asked for a calculation, using a `phep_tinh.loai` name. Fill the target (`phep_tinh.muc_tieu_nguyen_van`) only when typed. When the user refuses a calculation, fill no calculation field."
+        text: "Fill `phep_tinh` only when asked for a calculation, with a `phep_tinh.loai` name. Fill the target (`phep_tinh.muc_tieu_nguyen_van`) only when typed. When the user refuses a calculation, fill no calculation field."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
