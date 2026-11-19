@@ -1,0 +1,24 @@
+KHOAN-E669-M3-HOISAU-HOI-LAI (M3; GS E669, hang A, VONG CODE — CHAN CONG dot 10, sua tien, KHONG lui f3382603). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: vong E667 cua ban: test_e312_ts_hoisau_ticket con 4/21 do — ca 6 'unresolved line name', ca 8 'factory mismatch', ca 8 'other machine named', ca 10 'bct-LO05-B150 shape'. Gay ra tu f3382603 (KHOAN-E628 R+D, tool_selector._llm_hoi_sau_plan ~:4204): 'elif lines:' -> moi plan khong co line giai duoc deu KHONG hoi lai. Prod 5a134879 khong co loi nay.
+NGHIA (GS E669 DA DUYET — KHONG hoi lai, KHONG doi):
+- H64 (docs/kho-du-lieu-MES.md dong 146) CHI ap khi phieu KHONG neu line/may: co ky -> ca nha may, khong hoi (ca 3 — GIU).
+- Phieu NEU line nhung ten khong giai duoc (ca 6) -> hoi lai line + goi y (E201, dung co che goi y/line_options san co).
+- May/line neu ra thuoc nha may khac nha may cua plan (ca 8 factory mismatch) -> hoi lai.
+- Khong ky (thoi_gian.kieu khong_co / khong from-to) (ca 10) -> hoi lai ky (luat cung 6 CLAUDE.md: thieu du kien thi hoi lai). Ca 8 'other machine named' -> theo ky vong test hien co.
+- Dieu kien hoi lai CHI lay tu PHIEU (khung.doi_tuong, thoi_gian) va KET QUA giai ten (_hoi_sau_lines_from_ticket / catalogue) — KHONG doc cau tho (E312, user_input khong duoc dung de quyet).
+GS E633: chi sua dung file trong FILE SO HUU. KHONG doi ky vong test_e312_ts_hoisau_ticket (ky vong hien tai la DUNG).
+TRUOC KHI SUA: docstring f3382603 noi 'app.py settles the line before the service, asking back there' — DOC app.py cho do (file:dong) va ghi trong XONG: luong that co hoi lai ca 6/8/10 o tang sau khong. Du app.py co hoi, van sua o _llm_hoi_sau_plan theo GS E669 (ky vong plan-level la luat); neu sua lam app.py hoi 2 lan -> CAN-S2, khong sua app.py.
+CHONG FILE: M1 (shift_frame.py, test_e659, test_e668_shift_ended.py), M2 (dem_serial_service.py, test_e667_station_weights.py), M4 (nhom bisect, khong cham tool_selector). Ban KHONG sua app.py, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = d10m-2 05ccd813 + patch E667 cua ban (M3-TICHHOP 932773e8) + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay test_e312_ts_hoisau_ticket (4/21) + DOI CHUNG tren goc, ghi so truoc.
+2. Sua _llm_hoi_sau_plan (+ ham no goi, trong tool_selector.py) toi thieu theo NGHIA; comment tieng Anh dan H64 dong 146 + E201 + GS E669.
+3. test_e312_ts_hoisau_ticket 0/21 KHONG doi file. Test moi Backend/tests/test_e669_hoisau_ask_back.py: phieu bia vi/en/ko cho 4 nhanh (khong neu line + co ky -> khong hoi; neu line la -> missing line + goi y; may nha may khac -> hoi lai; khong ky -> hoi lai ky) + 1 ca nhieu line giai duoc (line_options, giu). Dot bien: (a) tra lai 'elif lines:' -> ca 6/8 DO; (b) bo nhanh khong ky -> ca 10 DO; khoi phuc DAT.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_1b_ask_back_unclear 0/114, test_g2_kind_by_context 0/170, test_b108_rerun 0/41, test_e312_semres*, test_go_intent_factory_guard 0/9, test_dinh_tuyen_chung, test_b53b1_ngu_canh, test_hoi_sau* (moi bo hoi_sau hien co: ls tests | grep -i hoi_sau; GS E670: BO cac bo co ten trong tests/retired.txt, vd test_hoi_sau_chat — khong tinh so bo da nghi). Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/planner/tool_selector.py (chi _llm_hoi_sau_plan + ham no goi), Backend/tests/test_e669_hoisau_ask_back.py (moi).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: cho sua (file:dong); bang 4 ca truoc/sau; app.py co hoi o tang sau khong (file:dong); doi chung truoc/sau; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
