@@ -155,7 +155,8 @@ def _day_flag(by_date, rows, day, explicit):
     return None
 
 
-def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_has_calendar=None):
+def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_has_calendar=None,
+                     next_day_k1_start=None):
     """Counting bounds of one frame under the reading-assignment law.
 
     The frame counts readings in [its start, the next shift's start) on
@@ -173,7 +174,16 @@ def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_
         after its own date; the day after that looks back only one day
         and no longer reaches it.
     When a neighbouring day was never loaded (flag unknown), the frame
-    keeps its own segment bounds — nothing is invented."""
+    keeps its own segment bounds — nothing is invented.
+
+    Law C (GS E715): when the next day has a K1 frame (the caller passes
+    its start as next_day_k1_start; None means no K1, the default and the
+    old behaviour), the last known shift stops at its own segment end
+    instead of stretching over the K1 window, so the tail is not counted
+    twice. The cap is min(the bound above, the frame's own end); a frame
+    whose own end is unknown (open end) keeps the bound above. When a
+    later shift exists the frame is not the last one and the next shift's
+    start stays the bound, K1 or not."""
     day = frame["date"]
     start, end = frame["start"], frame["end"]
     day_frames = by_date.get(day) or []
@@ -185,11 +195,15 @@ def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_
         end = min(later)
     elif _day_flag(by_date, rows, day + timedelta(days=1), next_day_has_calendar) is False:
         end = datetime.combine(day + timedelta(days=2), time(0, 0))
+    if not later and _as_datetime(next_day_k1_start) is not None and frame["end"] is not None:
+        # Law C (GS E715): the next day has a K1 frame, so this last shift
+        # stops at its own end instead of stretching over the K1 window.
+        end = min(end, frame["end"])
     return start, end
 
 
 def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id=None, process_id=None,
-                        prev_day_has_calendar=None, next_day_has_calendar=None):
+                        prev_day_has_calendar=None, next_day_has_calendar=None, next_day_k1_start=None):
     """Resolve one shift frame from calendar rows.
 
     selector: {"kind": "code", "value": "<shift code>"} |
@@ -240,11 +254,12 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
         selected = matches[0]
     else:
         return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-    start, end = _counting_bounds(by_date, rows, selected, prev_day_has_calendar, next_day_has_calendar)
+    start, end = _counting_bounds(by_date, rows, selected, prev_day_has_calendar, next_day_has_calendar,
+                                  next_day_k1_start=next_day_k1_start)
     return {"status": STATUS_OK, "shift": selected["shift"], "start": start, "end": end}
 
 
-def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
+def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None, next_day_k1_start=None):
     """Assign one reading time to its shift (owner law, 31/10).
 
     The reading belongs to the nearest shift of the same line whose
@@ -272,7 +287,7 @@ def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
         if not today_frames:
             return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None, "work_date": None}
         chosen = today_frames[0]
-    start, end = _counting_bounds(by_date, rows, chosen)
+    start, end = _counting_bounds(by_date, rows, chosen, next_day_k1_start=next_day_k1_start)
     return {"status": STATUS_OK, "shift": chosen["shift"], "start": start, "end": end,
             "work_date": chosen["date"].isoformat()}
 
