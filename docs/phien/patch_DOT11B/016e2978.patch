@@ -1,0 +1,43 @@
+From 016e297836775afca7613aa9aa4eff3cb4821d7f Mon Sep 17 00:00:00 2001
+From: cau noi <cn@local>
+Date: Tue, 17 Nov 2026 20:32:19 +0000
+Subject: [PATCH] M4: cut group_by sentence from loi/dung_may/nhap_kho
+ contracts (GS E516, -248 chars)
+
+---
+ Backend/app/config/tools.yaml | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Backend/app/config/tools.yaml b/Backend/app/config/tools.yaml
+index 3371e523..cf1b868d 100644
+--- a/Backend/app/config/tools.yaml
++++ b/Backend/app/config/tools.yaml
+@@ -63,7 +63,7 @@ tools:
+     entity: defect
+     metrics: [defect_count, defect_percent, defect_ppm, scrap_qty, yield_rate, total_loss_qty]
+     desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
+-    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
++    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead."
+     group_by: [symptom, line, model, month, date, shift]
+ 
+   - name: oee
+@@ -77,14 +77,14 @@ tools:
+     entity: loss_time
+     metrics: [loss_minutes, downtime_hours]
+     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
+-    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
++    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead."
+     group_by: [equipment, line, shift, month, process]
+ 
+   - name: nhap_kho
+     entity: goods_receipt
+     metrics: [plan_qty, unreceived_docs]
+     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
+-    contract: "It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock. The group_by splits the quantities by material, partner, partner_type, month, date or status."
++    contract: "It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock."
+     group_by: [material, partner, partner_type, month, date, status]
+ 
+   - name: xuat_kho
+-- 
+2.43.0
+

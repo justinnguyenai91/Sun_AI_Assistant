@@ -1,0 +1,183 @@
+From 21824134b6e29ee511513bc28ae41048f5b42f68 Mon Sep 17 00:00:00 2001
+From: M3 <m3@muse.local>
+Date: Wed, 18 Nov 2026 15:49:04 +0000
+Subject: [PATCH] KHOAN-E312-NOI-DAY-DOT12-V1: wire follow-up dims add merge
+ into reconcile_with_text; add loss_count metric to ontology
+
+(cherry picked from commit 28d7c579e27df9595c17912101d6f143d9bd682b)
+---
+ Backend/app/config/ontology.yaml         |  13 +++
+ Backend/app/planner/tool_selector.py     |  10 ++-
+ Backend/tests/test_e312_noi_day_dot12.py | 108 +++++++++++++++++++++++
+ 3 files changed, 130 insertions(+), 1 deletion(-)
+ create mode 100644 Backend/tests/test_e312_noi_day_dot12.py
+
+diff --git a/Backend/app/config/ontology.yaml b/Backend/app/config/ontology.yaml
+index b87c1c4e..5e6fc397 100644
+--- a/Backend/app/config/ontology.yaml
++++ b/Backend/app/config/ontology.yaml
+@@ -1100,6 +1100,19 @@ metrics:
+     entity: loss_time
+     missing_as_zero: true
+ 
++  # Number of stoppage events, from the loss_count column of dung_may.
++  loss_count:
++    canonical: loss_count
++    synonyms:
++      - stop count
++      - number of stops
++      - số lần dừng
++      - so lan dung
++    unit: count
++    rollup: count
++    entity: loss_time
++    missing_as_zero: true
++
+   # -----------------------------
+   # Downtime & Loss Metrics
+   # -----------------------------
+diff --git a/Backend/app/planner/tool_selector.py b/Backend/app/planner/tool_selector.py
+index ee1407b6..1d413fcc 100644
+--- a/Backend/app/planner/tool_selector.py
++++ b/Backend/app/planner/tool_selector.py
+@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
+ from app.yaml_chat import nap_chat
+ 
+ from . import time_expressions
++from .follow_up_dims import merge_follow_up_dims, read_dims_mode
+ from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+ from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
+ 
+@@ -2974,7 +2975,14 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
+     # default_dimensions only fills a plan that carries none.
+     _req_gb = [str(x).strip() for x in (args.get("group_by") or []) if str(x).strip()] \
+         if isinstance(args.get("group_by"), list) else ([str(args.get("group_by")).strip()] if args.get("group_by") else [])
+-    gb = _req_gb or default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
++    # E312 dot 12 (GS E603): a follow-up whose frame states dims_mode
++    # 'add' merges the screen dimensions (last_gb) with the requested
++    # ones; every other turn keeps the line below unchanged. The mode
++    # comes from the frame only, never from the question text.
++    if follow_up and read_dims_mode(_khung) == "add":
++        gb = merge_follow_up_dims(_req_gb, last_gb, allowed, "add")
++    else:
++        gb = _req_gb or default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
+     if gb:
+         args["group_by"] = gb[:2]
+     else:
+diff --git a/Backend/tests/test_e312_noi_day_dot12.py b/Backend/tests/test_e312_noi_day_dot12.py
+new file mode 100644
+index 00000000..1c6dea33
+--- /dev/null
++++ b/Backend/tests/test_e312_noi_day_dot12.py
+@@ -0,0 +1,108 @@
++# -*- coding: utf-8 -*-
++"""E312 dot 12 (GS E603): the follow-up dims merge is wired into
++reconcile_with_text.
++
++Every case runs the real path: a hand-written ticket ->
++ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung (the validated
++frame) -> tool_selector.reconcile_with_text with the previous table's
++dimensions in ctx.last_group_by. Sentences are hand-written follow-up
++phrasings in vi / en / ko, none copied from any other test.
++
++The dims_mode field rides the validated frame dict (the
++follow_up_dims contract: read_dims_mode reads it from the frame);
++kiem_khung validates the rest of the frame and does not invent the
++mode, so each case attaches the ticket's stated mode to the cleaned
++frame before reconciling.
++
++Expectations come from the brief: follow_up + 'add' -> screen dims
++first, then the requested ones ([line, symptom]); 'replace' or no
++mode -> exactly as the root (requested dims only); 'add' without a
++follow-up -> exactly as the root.
++
++Run: python tests/test_e312_noi_day_dot12.py (from Backend).
++Last line "DAT - 0 loi / N ca".
++"""
++import io
++import os
++import sys
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++BACKEND = os.path.abspath(os.path.join(HERE, ".."))
++sys.path.insert(0, BACKEND)
++sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
++os.environ.update({"DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "REDIS_ENABLED": "false"})
++
++from app.planner import ticket_adapter as ta  # noqa: E402
++from app.planner import tool_selector as ts  # noqa: E402
++from app.planner.hieu_cau import kiem_khung  # noqa: E402
++
++FAILS = []
++TOTAL = [0]
++
++
++def check(name, got, want):
++    TOTAL[0] += 1
++    if got != want:
++        FAILS.append("%s: got %r want %r" % (name, got, want))
++
++
++def run_case(sentence, follow_up, mode, requested, last_gb):
++    """One turn through the real frame path; returns the plan group_by."""
++    ticket = {"loai_cau": "du_lieu", "cong_cu": "loi", "chi_so": ["defect_count"]}
++    if requested:
++        ticket["chia_theo"] = list(requested)
++    if follow_up:
++        ticket["tham_chieu"] = "cau_truoc"
++    obj = ta.to_legacy_obj(ticket)
++    frame = kiem_khung(obj, sentence, {})
++    if frame is None:
++        return None, None
++    if mode is not None:
++        frame["dims_mode"] = mode
++    plan = {"kind": "data", "tool": "loi", "entity": "defect",
++            "args": dict(frame.get("args") or {}), "khung": frame}
++    out = ts.reconcile_with_text(plan, sentence, {"last_group_by": list(last_gb)})
++    return frame, (out.get("args") or {}).get("group_by")
++
++
++VI_ADD = "the con theo trieu chung nua thi sao"
++VI_ADD2 = "vay chia them theo trieu chung di"
++EN_ADD = "and also split by symptom please"
++EN_PLAIN = "show the same table grouped by symptom too"
++KO_ADD = "\uc99d\uc0c1\ubcc4\ub85c\ub3c4 \ubcf4\uc5ec\uc918"
++KO_PLAIN = "\uc99d\uc0c1\ubcc4\ub85c\ub3c4 \ub098\ub220\uc918"
++
++CASES = [
++    # name, sentence, follow_up, mode, requested, last_gb, want
++    ("add-vi", VI_ADD, True, "add", ["symptom"], ["line"], ["line", "symptom"]),
++    ("add-en", EN_ADD, True, "add", ["symptom"], ["line"], ["line", "symptom"]),
++    ("add-ko", KO_ADD, True, "add", ["symptom"], ["line"], ["line", "symptom"]),
++    ("add-screen-full", VI_ADD2, True, "add", ["symptom"], ["line", "model"], ["line", "model"]),
++    ("add-no-request", EN_PLAIN, True, "add", [], ["line"], ["line"]),
++    ("replace-vi", VI_ADD, True, "replace", ["symptom"], ["line"], ["symptom"]),
++    ("no-mode-vi", VI_ADD2, True, None, ["symptom"], ["line"], ["symptom"]),
++    ("empty-mode-en", EN_ADD, True, "", ["symptom"], ["line"], ["symptom"]),
++    ("add-not-followup-vi", VI_ADD, False, "add", ["symptom"], ["line"], ["symptom"]),
++    ("add-not-followup-ko", KO_PLAIN, False, "add", ["symptom"], ["line"], ["symptom"]),
++]
++for name, sentence, follow_up, mode, requested, last_gb, want in CASES:
++    frame, got = run_case(sentence, follow_up, mode, requested, last_gb)
++    check(name + "-frame", frame is not None, True)
++    if frame is not None:
++        check(name + "-followup-flag", frame.get("tham_chieu_cau_truoc") is True, follow_up)
++        if requested:
++            check(name + "-frame-gb", (frame.get("args") or {}).get("group_by"), requested)
++    check(name, got, want)
++
++# --- wiring guard: the merge is gated on follow_up + mode 'add' --------
++with open(os.path.join(BACKEND, "app", "planner", "tool_selector.py"), encoding="utf-8") as fh:
++    _src = fh.read()
++check("src-gated-merge", 'follow_up and read_dims_mode(_khung) == "add"' in _src, True)
++check("src-merge-call", "merge_follow_up_dims(_req_gb, last_gb, allowed" in _src, True)
++
++if FAILS:
++    print("HONG - %d loi / %d ca" % (len(FAILS), TOTAL[0]))
++    for fail in FAILS:
++        print("  SAI: " + fail)
++else:
++    print("DAT - 0 loi / %d ca" % TOTAL[0])
+-- 
+2.43.0
+
