@@ -1297,24 +1297,24 @@ def _span_pm(span: Any) -> bool:
     -> 20:00, '9 pm' -> 21:00, a Korean PM prefix + 9 -> 21:00). The day
     part is read from the ticket's own hour field only, never from the
     question text (the _gio_khung no-re-read rule stays)."""
-    gio = _parse_gio(span)
-    if gio is None:
+    hour = _parse_gio(span)
+    if hour is None:
         return False
-    so = _ints(span)
-    return bool(so) and so[0] < 12 and int(gio[:2]) == so[0] + 12
+    nums = _ints(span)
+    return bool(nums) and nums[0] < 12 and int(hour[:2]) == nums[0] + 12
 
 
-def _span_tran(span: Any) -> Optional[str]:
+def _span_bare_hour(span: Any) -> Optional[str]:
     """The span's bare-hour reading ('HH:MM') when the span itself carries
     no day-part word at all: the shared parser reads its first hour at its
     face value (raw < 12, minutes kept). A span carrying any readable
     day-part word (the same config words _parse_gio reads, before or after
     the hour) is not bare, and an unreadable span is not bare either."""
-    gio = _parse_gio(span)
-    if gio is None:
+    hour = _parse_gio(span)
+    if hour is None:
         return None
-    so = _ints(span)
-    if not so or so[0] >= 12 or int(gio[:2]) != so[0]:
+    nums = _ints(span)
+    if not nums or nums[0] >= 12 or int(hour[:2]) != nums[0]:
         return None
     cfg = _cau_hinh_gio()
     words: List[str] = []
@@ -1323,10 +1323,10 @@ def _span_tran(span: Any) -> Optional[str]:
             words.extend(str(x).strip().lower() for x in (vals or []) if str(x).strip())
     if words and _cac_khop(_van_ban(span), words):
         return None
-    return gio
+    return hour
 
 
-def _span_pm_hau(span: Any) -> bool:
+def _span_pm_suffix(span: Any) -> bool:
     """True when the span's PM day-part is a suffix (the word sits after
     the hour core: '7h toi', '6 pm'), as opposed to a prefix before the
     hour (the Korean PM words). Detection reuses the shared parser's own
@@ -1347,7 +1347,7 @@ def _span_pm_hau(span: Any) -> bool:
     return bool(words and _cac_khop(t[end:], words))
 
 
-def _keo_buoi_chung(gio_tu: str, gio_den: str, span_tu: Any, span_den: Any, cum: Any) -> Tuple[str, str]:
+def _share_day_part(start_hour: str, end_hour: str, start_span: Any, end_span: Any, phrase: Any) -> Tuple[str, str]:
     """Shared day-part at range level (owner Q16, kho-du-lieu-MES.md): an
     intraday hour range whose one end carries an afternoon / evening
     day-part ('chieu nay', 'this evening', a Korean PM word) reads a bare
@@ -1364,17 +1364,17 @@ def _keo_buoi_chung(gio_tu: str, gio_den: str, span_tu: Any, span_den: Any, cum:
     copied day-part, not a stated one: the bare end is not shifted and
     the old ask-back stands. A suffix day-part the phrase itself places
     on the start hour ('7h toi den 9h') is stated, so the end shares it."""
-    if _span_pm(span_den) and _span_tran(span_tu) == gio_tu:
-        cand = "%02d:%s" % (int(gio_tu[:2]) + 12, gio_tu[3:])
-        if cand <= gio_den:
-            return cand, gio_den
-    elif _span_pm(span_tu) and _span_tran(span_den) == gio_den:
-        s, t = _van_ban(span_tu), _van_ban(cum)
-        if _span_pm_hau(span_tu) and s and s in t:
-            cand = "%02d:%s" % (int(gio_den[:2]) + 12, gio_den[3:])
-            if gio_tu <= cand:
-                return gio_tu, cand
-    return gio_tu, gio_den
+    if _span_pm(end_span) and _span_bare_hour(start_span) == start_hour:
+        cand = "%02d:%s" % (int(start_hour[:2]) + 12, start_hour[3:])
+        if cand <= end_hour:
+            return cand, end_hour
+    elif _span_pm(start_span) and _span_bare_hour(end_span) == end_hour:
+        s, t = _van_ban(start_span), _van_ban(phrase)
+        if _span_pm_suffix(start_span) and s and s in t:
+            cand = "%02d:%s" % (int(end_hour[:2]) + 12, end_hour[3:])
+            if start_hour <= cand:
+                return start_hour, cand
+    return start_hour, end_hour
 
 
 def _tien_to_buoi(t: str, pos: int) -> int:
@@ -1801,7 +1801,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             # Owner Q16 shared day-part at range level: one end's own field
             # carries the day-part, the bare other end takes it (+12h) when
             # the shifted range still starts at or before its end.
-            gio_tu, gio_den = _keo_buoi_chung(gio_tu, gio_den,
+            gio_tu, gio_den = _share_day_part(gio_tu, gio_den,
                                               tg.get("gio_bat_dau_nguyen_van"),
                                               tg.get("gio_ket_thuc_nguyen_van"),
                                               tg.get("nguyen_van"))
