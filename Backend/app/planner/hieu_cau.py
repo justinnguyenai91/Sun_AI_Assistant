@@ -2578,7 +2578,11 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
 # frame with no vi_tri at all — the adapter only emits fields the kind
 # owns, and ngay_ten owns no vi_tri — so the verbatim itself is the
 # only today pointer left: a missing/empty vi_tri normalizes only when
-# the frame's own nguyen_van, accents stripped, is exactly 'hom nay'.
+# the frame's own nguyen_van, accents stripped, is exactly one entry of
+# the shared relative-day table (thoi_gian_ghep.yaml ngay_tuong_doi.nay,
+# read through the existing kieu_thoi_gian loader, no second yaml read).
+# The match is whole-phrase equality on both folded sides, never a
+# substring, so words outside that table never normalize.
 def _normalize_bare_named_day_today(tg: Any) -> Any:
     if not isinstance(tg, dict) or tg.get("kieu") != "ngay_ten":
         return tg
@@ -2587,7 +2591,13 @@ def _normalize_bare_named_day_today(tg: Any) -> Any:
         return tg
     if _vi_tri in (None, ""):
         _nv = tg.get("nguyen_van")
-        if not isinstance(_nv, str) or _bo_dau(_nv.strip().lower()) != "hom nay":
+        if not isinstance(_nv, str) or not _nv.strip():
+            return tg
+        from . import kieu_thoi_gian as _kt
+
+        _nay = (_kt._cau_hinh_gio().get("ngay_tuong_doi") or {}).get("nay") or []
+        _folded = {_bo_dau(str(_w).strip().lower()) for _w in _nay if str(_w).strip()}
+        if _bo_dau(_nv.strip().lower()) not in _folded:
             return tg
     for key, value in tg.items():
         if key in ("kieu", "nguyen_van", "vi_tri"):
