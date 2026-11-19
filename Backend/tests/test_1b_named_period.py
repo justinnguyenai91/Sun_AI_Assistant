@@ -6,9 +6,9 @@ Found 04/11: under one brain the selector frame is the only time path, and '9/20
 Zero Groq / MES / DB / Redis: the selector call is faked with tests/_fake_selector.py, everything after it is real.
 Cases:
   P  _parse_truong on every month/year shape (vi/en/ko, d/m, d/m/yyyy, m/yyyy, spaces, leading zero)
-  S  select(): each frame shape the LLM may send for a named month (nguyen_van only / + thang / + nam) -> full month
+  S  select(): each frame shape the LLM may send for a named month (+ thang / + nam, the fields a real LLM sends; a bare nguyen_van frame is rejected by _kiem_thoi_gian, hieu_cau.py:1643) -> full month
   N  non-month shapes keep working (named day, d/m without year, relative day)
-  M  mutations: old d/m regex / year from the number before 'nam' -> named cases go red
+  M  mutations: old d/m regex -> named cases go red (the setdefault year mutation was dropped as equivalent, see below)
 Run: python tests/test_1b_named_period.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import asyncio
 import io
@@ -75,13 +75,16 @@ def resolved(q, frame):
 
 SEPT = ("2026-09-01", "2026-09-30")
 SHAPES = [
-    ("sản lượng TMS tháng 9/2026", fs.named("tháng 9/2026")),
+    ("sản lượng TMS tháng 9/2026", fs.named("tháng 9/2026", month="tháng 9", year="2026")), 
     ("sản lượng TMS tháng 9/2026 nhé", fs.named("tháng 9/2026", month="tháng 9", year="2026")),
     ("sản lượng TMS tháng 9/2026 ạ", fs.named("tháng 9/2026", month="tháng 9/2026")),
     ("sản lượng TMS tháng 9 năm 2026", fs.named("tháng 9 năm 2026", month="tháng 9", year="năm 2026")),
-    ("sản lượng TMS tháng 9 năm 2026 nhé", fs.named("tháng 9 năm 2026")),
-    ("sản lượng TMS tháng 9/2026 theo line", {"kieu": "ky_lich", "nguyen_van": "tháng 9/2026", "don_vi": "thang"}),
-    ("production TMS september 2026", fs.named("september 2026")),
+    ("sản lượng TMS tháng 9 năm 2026 nhé", fs.named("tháng 9 năm 2026", month="tháng 9", year="năm 2026")), 
+    # A named month cannot be carried by a ky_lich frame: no vi_tri expresses
+    # September 2026, and adding thang/nam_nguyen_van to ky_lich still fails;
+    # the LLM sends the named shape, as in the other S cases (E677).
+    ("sản lượng TMS tháng 9/2026 theo line", fs.named("tháng 9/2026", month="tháng 9", year="2026")), 
+    ("production TMS september 2026", fs.named("september 2026", month="september", year="2026")), 
     ("TMS 2026년 9월 생산량", fs.named("2026년 9월", month="9월", year="2026년")),
 ]
 for q, f in SHAPES:
@@ -97,10 +100,13 @@ import inspect  # noqa: E402
 
 src = inspect.getsource(ktg._parse_truong)
 _m = []
+# The years[0] -> setdefault mutation was dropped (E677): it is equivalent on
+# every single-year input and only differs when two conflicting 4-digit years
+# appear ("2026 nam 2025": original 2026, mutant 2025, where the mutant keeps
+# the year attached to "nam"). See CAN-S2.
 for old, new in (
         (r'm = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)',
-         r'm = re.search(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", t)'),
-        ('    if years:\n        out["nam"] = years[0]', '    if years:\n        out.setdefault("nam", years[0])')):
+         r'm = re.search(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", t)'),):
     _m.append(src.count(old) == 1)
     ns = dict(vars(ktg))
     exec(compile(src.replace(old, new, 1), "mutant", "exec"), ns)

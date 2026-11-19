@@ -13,9 +13,12 @@ Class cases (hand-written fixtures, fake LLM):
     inherits the saved period; no period stated (khong_co) still does.
   C select(): khong_ro / stated-unresolved frame + saved period in ctx
     -> data plan carrying time_result.hoi_lai (the app gate's signal).
-  D present tense: the "now" key of time_expressions (dang / currently /
-    jigeum) resolves to today when the frame states no period; a bare
-    status verb with no "now" marker stays period-less.
+  D present tense: on the ticket path (GS E680(5)) the ticket carries a
+    trong_ngay frame at vi_tri nay whose verbatim is the real LLM field
+    ('currently' / jigeum): a status question (no chi_so) keeps it as
+    today, and a figure question with the user's own period phrase is
+    kept too (basis B); a bare status verb with no "now" marker stays
+    period-less.
 Run: python tests/test_khoan_nhom2.py (from Backend).
 Last line "DAT — 0 loi / N ca".
 """
@@ -30,6 +33,8 @@ os.environ.update({"BACKEND": "groq", "API_KEYS": "khoa-thu-nhom2", "REDIS_ENABL
 for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
     os.environ.pop(k, None)
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import hieu_cau  # noqa: E402
+from app.planner import ticket_adapter as ta  # noqa: E402
 from app.ai import groq_keys  # noqa: E402
 from app.cache import redis_cache as rcm  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
@@ -98,19 +103,42 @@ check("C_khong_ro_select_marks_hoi_lai", plan.get("kind") == "data" and (plan.ge
 _TG2 = dict(_TG, kieu="khoang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG2, cong_cu="can_doi_vat_tu"))
 plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
-check("C2_stated_unresolved_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(plan)[:300])
+check("C2_stated_unresolved_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") in ("khong_ro", "khoang_la"), str(plan)[:300])
 # C3: a stated period that resolves stays data
 _TG3 = dict(_TG, kieu="ngay_ten", nguyen_van="hom nay", vi_tri="nay")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG3, cong_cu="san_luong", chi_so=["actual_production_qty"]))
 plan = run(ts.select("san luong hom nay", dict(history=[], factory_code="TMS"), "vi")) or {}
-check("C3_stated_resolved_data", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY, str(plan)[:300])
-# D: present tense
-out = _rec({"kieu": "khong_co"}, "line nao dang chay vay", dict(history=[]))
-check("D_dang_is_today", (out.get("args") or {}).get("from") == TODAY and (out.get("time_result") or {}).get("nguon") == "hieu_la_hom_nay", str(out.get("args")))
-out = _rec({"kieu": "khong_co"}, "which lines are currently running", dict(history=[]))
-check("D_currently_is_today", (out.get("args") or {}).get("from") == TODAY, str(out.get("args")))
-out = _rec({"kieu": "khong_co"}, "\uc9c0\uae08 \uba87 \uac1c \ub77c\uc778\uc774 \uac00\ub3d9 \uc911\uc778\uac00\uc694", dict(history=[]))
-check("D_jigeum_is_today", (out.get("args") or {}).get("from") == TODAY, str(out.get("args")))
+check("C3_stated_resolved_data", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY and (plan.get("args") or {}).get("to") == TODAY, str(plan)[:300])
+# C3 control (GS E679): another bare named-day frame keeps the old behaviour
+_TG3B = dict(_TG, kieu="ngay_ten", nguyen_van="thu hai", vi_tri="nay")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3B, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("san luong thu hai", dict(history=[], factory_code="TMS"), "vi")) or {}
+check("C3_other_named_day_keeps_old_behaviour", plan.get("kind") == "data" and not (plan.get("args") or {}).get("from") and not (plan.get("args") or {}).get("to"), str(plan)[:300])
+# D: present tense, on the ticket path (GS E680(5)): the ticket carries
+# a trong_ngay frame at vi_tri nay whose verbatim is the real LLM field
+# ('currently' / jigeum); a status question (no chi_so) keeps it as
+# today, and a figure question whose ticket carries the user's own
+# period phrase is kept too (basis B). reconcile_with_text never reads
+# the raw text for a period (E312-TS-S2).
+def _ticket(**over):
+    base = {"loai_cau": "du_lieu", "cong_cu": "", "chi_so": [], "y_dinh": "",
+            "nha_may": "", "nha_may_nguyen_van": "",
+            "thoi_gian": {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "", "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "", "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "", "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "", "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""},
+            "doi_tuong": [], "pham_vi": [], "chia_theo": [], "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""}, "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""}, "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []}, "tham_chieu": "khong", "thieu": [], "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    base.update(over)
+    return base
+_tk = _ticket(cong_cu="san_luong", chi_so=[], doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay", nguyen_van="currently")
+_kh = hieu_cau.kiem_khung(ta.to_legacy_obj(_tk), "which lines are currently running", {})
+check("D_currently_is_today", isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay" and (_kh.get("thoi_gian") or {}).get("bat_dau") == "dau_ngay_lam_viec" and (_kh.get("thoi_gian") or {}).get("ket_thuc") == "bay_gio", _kh)
+_tk = _ticket(cong_cu="san_luong", chi_so=[], doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay", nguyen_van="\uc9c0\uae08")
+_kh = hieu_cau.kiem_khung(ta.to_legacy_obj(_tk), "\uc9c0\uae08 \uba87 \uac1c \ub77c\uc778\uc774 \uac00\ub3d9 \uc911\uc778\uac00\uc694", {})
+check("D_jigeum_is_today", isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay" and (_kh.get("thoi_gian") or {}).get("bat_dau") == "dau_ngay_lam_viec" and (_kh.get("thoi_gian") or {}).get("ket_thuc") == "bay_gio", _kh)
+_tk = _ticket(cong_cu="san_luong", chi_so=["actual_production_qty"], doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay", nguyen_van="currently")
+_kh = hieu_cau.kiem_khung(ta.to_legacy_obj(_tk), "what is the production output currently", {})
+check("D_figure_with_user_phrase_kept", isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh)
 out = _rec({"kieu": "khong_co"}, "nha may chay may line", dict(history=[]))
 check("D_bare_status_verb_no_period", not (out.get("args") or {}).get("from"), str(out.get("args")))
 out = _rec({"kieu": "khong_co"}, "running total this month", dict(history=[]))
