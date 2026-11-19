@@ -45,6 +45,34 @@ def _tokens(text):
     return [t for t in re.findall(r"[^\W_]+", normalize(text), flags=re.UNICODE) if t not in _GENERIC]
 
 
+def _selector_tokens(text):
+    """Number / single-letter tokens of a phrase (GS E666 (2), E672).
+
+    A pure-digit token, or one Latin letter, only selects inside a group
+    already matched by name words; it never names a station on its own.
+    Generic words are NOT dropped here: a letter such as ``A`` in
+    ``Core pressing A`` is a selector even though ``a`` is a generic word
+    for matching. A single non-Latin character (one Korean syllable) is a
+    word, not a letter selector, so only ASCII letters count."""
+    return [t for t in re.findall(r"[^\W_]+", normalize(text), flags=re.UNICODE)
+            if t.isdigit() or (len(t) == 1 and t.isascii() and t.isalpha())]
+
+
+def _name_tokens(node):
+    """Tokens of a node's name and aliases (GS E672: the number must be
+    in the name / alias of the node, never in its code)."""
+    out = set()
+    for value in [node.get("name")] + list(node.get("aliases") or []):
+        out.update(re.findall(r"[^\W_]+", normalize(value), flags=re.UNICODE))
+    return out
+
+
+def _node_has_selectors(node, selectors):
+    """True when every selector token occurs in the node's name / alias."""
+    toks = _name_tokens(node)
+    return all(s in toks for s in selectors)
+
+
 def _canon_type(node_type):
     """Canonical KG type spelling: B (mo_hinh_mien kg.ten_loai_kg) calls a
     machine ``equipment`` in the KG while the level spelling (ontology
@@ -168,7 +196,20 @@ def _text_matches(graph, text):
     # test 1" must not also pull in "Air leak test 2" through the shared word.
     top = scored[0][0]
     tier = 100 if top >= 100 else 50 if top >= 50 else 40
-    return _dedup([node for score, node in scored if score >= tier])
+    matched = _dedup([node for score, node in scored if score >= tier])
+    # GS E672: a number / single letter only selects inside the group the
+    # name words already matched. When exactly the nodes carrying it stay,
+    # a number in one name singles that node out ("air leak test 1" ->
+    # "Air leak test M/C 1"); when no node of the group carries it, the
+    # whole group is kept so resolve() can yield it (ambiguous) instead of
+    # letting the number invent a single ("may plasma 1" -> the one
+    # "Plasma cleaning M/C" node, whose name holds no "1").
+    selectors = _selector_tokens(text)
+    if selectors:
+        picked = [node for node in matched if _node_has_selectors(node, selectors)]
+        if picked:
+            return _dedup(picked)
+    return matched
 
 
 def _dedup(nodes):
@@ -258,11 +299,38 @@ def resolve(index, text, node_code=None, line_code=None, only_machine=False):
         matches = _exact_matches(graph, query)
     if not matches and text:
         matches = _text_matches(graph, text)
+    # GS E672: the number rule also covers an exact (compact-substring)
+    # match, where _text_matches never ran: a selector the matched group
+    # does not carry must not create or keep a single. A match by code, or
+    # a full name that is the query itself, is exact by definition, so the
+    # rule skips it; a code is resolved through node_code, not through text.
+    # Yield value: "ambiguous" with the whole matched group. giai_may
+    # (dem_serial_service, KG loop) takes only status "single", so an
+    # ambiguous result falls through to the catalogue branch, which lists
+    # the group (many) instead of guessing one machine.
+    number_mismatch = False
+    if not node_code and text and matches:
+        selectors = _selector_tokens(text)
+        if selectors:
+            query_norm = normalize(query)
+            exact = any(str(n.get("code") or "").strip().upper() == query.strip().upper()
+                        or any(normalize(name) == query_norm for name in _names(n))
+                        for n in matches)
+            if not exact:
+                picked = [n for n in matches if _node_has_selectors(n, selectors)]
+                if picked:
+                    matches = picked
+                else:
+                    number_mismatch = True
     if line_code and len(matches) > 1:
         narrowed = [n for n in matches if str(n.get("code") or "").upper() == str(line_code).upper()
                      or (graph.line_ancestor(n) is not None and str(graph.line_ancestor(n).get("code") or "").upper() == str(line_code).upper())]
         if narrowed:
             matches = narrowed
+    if number_mismatch and matches:
+        pruned = _prune_descendants(graph, matches)
+        return {"status": "ambiguous", "nodes": pruned, "stations": stations_of(index, pruned),
+                "equipment": equipment_of(index, pruned), "suggestions": [], "parent": None, "query": query}
     if only_machine:
         machines = [n for n in matches if _ntype(n) == EQUIPMENT]
         if machines:
