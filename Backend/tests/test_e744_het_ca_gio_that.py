@@ -313,6 +313,76 @@ check("(l) 21:00 -> het_ca with an empty entry -> HoiLai het_ca_la",
       la_hoi_lai(r, "het_ca_la"), r)
 
 
+# --------------------------------------------------------------- E750 cut
+# GS E750: _cut_open_period cuts at the current WORKING day (H59 06:00 ->
+# 06:00), and a period carrying resolved hours whose end is at or before
+# 06:00 on the day after the working day is kept whole. Expectations are
+# hand-written from the ticket; the clock is pinned through gio_vn.
+from app.planner import tool_selector as TS  # noqa: E402
+from app.planner.domain_registry import get_registry as _get_reg  # noqa: E402
+
+_REG = _get_reg()
+_PLAN_SX = {"entity": "production"}
+
+
+def _cut(period, plan=None):
+    return TS._cut_open_period(dict(period), plan or _PLAN_SX, None, _REG)
+
+
+_REAL_BAY = gio_vn.bay_gio
+try:
+    # (E750-a) Night K2 whose fake calendar ends 06:00 D+1: the resolved
+    # mark (real doi_moc path) is D 20:00 -> D+1 06:00.
+    NA = [seg("CA01", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
+          seg("CA01", "D001002", "SHIFT 2", D1, "00:30", D1, "06:00", D)]
+    entryNA = lich_ca.doan_tu_api(NA, D)
+    mark = KT.doi_moc(ca_frame(2, "truoc"), D1, at(D1, 10), "san_xuat", lich={D: entryNA})
+    check("(E750-a) precondition: resolved night mark is D 20:00 -> D+1 06:00",
+          isinstance(mark, dict) and (mark["from"], mark["to"], mark.get("gio_tu"), mark.get("gio_den"))
+          == (D.isoformat(), D1.isoformat(), "20:00", "06:00"), mark)
+    _per_a = {"from": mark["from"], "to": mark["to"], "gio_tu": mark["gio_tu"], "gio_den": mark["gio_den"]}
+    for _day, _hh, _mm in ((D, 23, 0), (D1, 2, 0), (D1, 5, 59)):
+        gio_vn.bay_gio = lambda now=None, _d=_day, _h=_hh, _m=_mm: at(_d, _h, _m)
+        _out = _cut(_per_a)
+        check("(E750-a) night frame ending 06:00 D+1 kept at %s %02d:%02d" % (_day, _hh, _mm),
+              (_out.get("from"), _out.get("to"), _out.get("gio_tu"), _out.get("gio_den"))
+              == (D.isoformat(), D1.isoformat(), "20:00", "06:00"), _out)
+    # (E750-b) No-hour open period (this month): cut to the working day.
+    _per_b = {"from": "2026-10-01", "to": "2026-10-31"}
+    gio_vn.bay_gio = lambda now=None: at(D, 10)
+    _out = _cut(_per_b)
+    check("(E750-b) this month at 10:00 D -> to = D", _out.get("to") == D.isoformat(), _out)
+    gio_vn.bay_gio = lambda now=None: at(D1, 2)
+    _out = _cut(_per_b)
+    check("(E750-b) this month at 02:00 D+1 -> to = D (working day), not D+1",
+          _out.get("to") == D.isoformat(), _out)
+    # (E750-c) A range ending on calendar today D+1, asked at 02:00 D+1:
+    # it must not hand out the whole calendar day D+1; it cuts to D.
+    gio_vn.bay_gio = lambda now=None: at(D1, 2)
+    _out = _cut({"from": "2026-10-15", "to": D1.isoformat()})
+    check("(E750-c) range to calendar today at 02:00 D+1 -> to = D, not D+1",
+          _out.get("to") == D.isoformat(), _out)
+    # (E750-d) Hours carried but the end is AFTER 06:00 D+1 of the current
+    # working day (the real K2 of section (a): 20:00 -> 08:00 D+1): the
+    # old cut still applies, to the working day.
+    _per_d = {"from": D.isoformat(), "to": D1.isoformat(), "gio_tu": "20:00", "gio_den": "08:00"}
+    gio_vn.bay_gio = lambda now=None: at(D, 23)
+    _out = _cut(_per_d)
+    check("(E750-d) frame ending 08:00 D+1 at 23:00 D -> cut to D",
+          (_out.get("from"), _out.get("to")) == (D.isoformat(), D.isoformat()), _out)
+    gio_vn.bay_gio = lambda now=None: at(D1, 2)
+    _out = _cut(_per_d)
+    check("(E750-d) frame ending 08:00 D+1 at 02:00 D+1 -> cut to D",
+          (_out.get("from"), _out.get("to")) == (D.isoformat(), D.isoformat()), _out)
+    # (E750-e) Planned figures are never cut (cat_ky_mo off), hours or not.
+    gio_vn.bay_gio = lambda now=None: at(D1, 2)
+    _out = _cut(_per_b, {"entity": "production_schedule"})
+    check("(E750-e) planned figures keep the full month at 02:00 D+1",
+          _out.get("to") == "2026-10-31", _out)
+finally:
+    gio_vn.bay_gio = _REAL_BAY
+
+
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
 sys.exit(1 if FAILS else 0)
 
