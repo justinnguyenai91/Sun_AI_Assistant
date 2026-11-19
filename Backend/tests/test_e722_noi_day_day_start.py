@@ -32,6 +32,15 @@ suite is date-independent, the pattern of test_45_g3_shift_gate):
     calendar, is NOT attached to the night shift; with no factory
     configuration it still attaches (old behaviour);
 (e) factory_day_start is called exactly once per turn / per trace.
+(i) V2: the same wiring through the real POST /analyze handler (the
+    ca_chua_tach branch of _analyze_impl, which hands svc + token to
+    the gate): a fake selector plan, a fake calendar loader (D-1
+    20:00 -> 06:00, D no calendar) and a fake config service -> the
+    applied tool_plan shift_frame ends 06:00 D, and the service
+    received the asker's token (the mesToken of the request context);
+(j) get_oee_service raising inside the handler: the handler still
+    answers (HTTP 200) and the frame keeps the old behaviour
+    (ends 00:00 D+1).
 
 Run: python3 tests/test_e722_noi_day_day_start.py (from Backend).
 No network, no real MES, no LLM, no DB.
@@ -248,6 +257,202 @@ step = (out.get("steps") or [{}])[0].get("shift") or {}
 check("(d) trace via dw_reader, no configuration: 07:00 D still attaches to the night shift (old behaviour)",
       out.get("status") == "ok" and step.get("status") == "ok" and step.get("shift") == "SHIFT 2"
       and [w["worker_code"] for w in step.get("workers") or []] == ["W1"], out)
+
+# ------------------------------------------------ handler path (i) + (j)
+# V2: the gate wiring itself (the ca_chua_tach branch of _analyze_impl
+# hands svc=_svc_gate, token=_mes_user_token to the async resolver),
+# exercised through the real POST /analyze handler. The selector LLM
+# call is faked with tests/_fake_selector.py (the fake plan enters the
+# ca_chua_tach branch); everything after it is real. This snapshot has
+# no app/ai/groq_keys.py, so a stub module is installed in sys.modules
+# first (the pattern of test_411a_screen_tool_flag.py). The ticket's
+# 'ca dem hom qua' is pinned with the explicit work date of (a)-(e), as
+# in V1 (CAN-S2 V1 (3): date pinning OK).
+import types  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+_groq_stub = types.ModuleType("app.ai.groq_keys")
+_groq_stub.GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+_groq_stub.PROVIDER_COUNTS = {}
+_groq_stub.has_keys = lambda: True
+
+
+async def _no_llm_e722(payload, timeout=None, *a, **k):
+    raise RuntimeError("e722 handler: only the selector call is faked")
+
+
+def _no_llm_sync_e722(*a, **k):
+    raise RuntimeError("e722 handler: only the selector call is faked")
+
+
+_groq_stub.chat_async = _no_llm_e722
+_groq_stub.chat_sync = _no_llm_sync_e722
+_groq_stub.soonest_wait = lambda: 0.0
+_groq_stub.status = lambda: {}
+_groq_stub.keys_overview = lambda: []
+sys.modules["app.ai.groq_keys"] = _groq_stub
+
+import _fake_selector as _fs_e722  # noqa: E402
+from _goi_analyze import goi_analyze as _goi_e722  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import history as _hist_e722  # noqa: E402
+from app.adapters import mes_gateway as _gw_e722  # noqa: E402
+from app.ai import llm_router as _lr_e722  # noqa: E402
+from app.ai import synthesis as _syn_e722  # noqa: E402
+from app.planner import turn_record as _tr_e722  # noqa: E402
+
+_TICKET_E722 = _fs_e722.data(
+    "san_luong", {"factory": "TMS"},
+    period=_fs_e722.named("ng\u00e0y 18/11/2026", day="ng\u00e0y 18", month="11", year="2026"))
+_fs_e722.install(lambda q: _TICKET_E722)
+
+TOK_E722 = "tok-e722-handler"
+
+
+class GateSvc:
+    """Fake MES service for the handler gate: records routing + token."""
+
+    def __init__(self, hour="06:00"):
+        self.hour = hour
+        self.calls = 0
+        self.tokens = []
+        self.routings = []
+
+    async def factory_start_hour(self, routing, token=None):
+        self.calls += 1
+        self.tokens.append(token)
+        self.routings.append(routing)
+        return self.hour
+
+
+class HandlerCtx:
+    saved = {}
+
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return dict(HandlerCtx.saved)
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+    async def recent_turns(self, *a, **kw):
+        return []
+
+
+async def _mes_fake_e722(method, url, **kw):
+    return _gw_e722.CachedResponse(
+        200, json.dumps({"data": {"content": [], "totalPages": 1, "totalElements": 0}}))
+
+
+async def _analysis_fake_e722(**kw):
+    return "fake analysis"
+
+
+async def _record_fake_e722(*a, **kw):
+    return None
+
+
+async def _prior_fake_e722(session_id, token):
+    return False
+
+
+async def _loader_fake_e722(factory, line, work_date):
+    return list(BY_DATE.get(str(work_date)[:10], []))
+
+
+APPLIED_E722 = []
+_real_apply_e722 = appmod.apply_shift_frame_to_tool_plan
+
+
+def _capture_apply_e722(tool_plan, resolution):
+    ok = _real_apply_e722(tool_plan, resolution)
+    APPLIED_E722.append({"ok": ok,
+                         "frame": dict((tool_plan or {}).get("shift_frame") or {}),
+                         "status": (resolution or {}).get("status")})
+    return ok
+
+
+def _ask_handler_e722(session_id):
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    r = _goi_e722(client, "/analyze",
+                  json={"input": Q_NIGHT,
+                        "context": {"locale": "vi", "factoryCode": "TMS",
+                                    "mesToken": TOK_E722, "session_id": session_id}},
+                  headers={"Authorization": "Bearer " + ENV["API_KEYS"]})
+    return r.status_code
+
+_real_handler_e722 = {"ctx": appmod.context_manager, "loader": appmod.load_shift_calendar_rows_async,
+                      "apply": appmod.apply_shift_frame_to_tool_plan, "get_svc": oee_service.get_oee_service,
+                      "req": _gw_e722.request, "analysis": _syn_e722.generate_analysis,
+                      "route": _lr_e722.route_llm, "record": _hist_e722.record_exchange,
+                      "prior": _tr_e722.has_prior_table}
+try:
+    appmod.context_manager = HandlerCtx()
+    appmod.load_shift_calendar_rows_async = _loader_fake_e722
+    appmod.apply_shift_frame_to_tool_plan = _capture_apply_e722
+    _gw_e722.request = _mes_fake_e722
+    _syn_e722.generate_analysis = _analysis_fake_e722
+    _lr_e722.route_llm = lambda *a, **k: "FAKE REPLY"
+    _hist_e722.record_exchange = _record_fake_e722
+    _tr_e722.has_prior_table = _prior_fake_e722
+
+    # (i) config service reachable: the handler hands it the asker's
+    # token and the applied frame stops at the day start 06:00 D.
+    svc_i = GateSvc()
+    oee_service.get_oee_service = lambda: svc_i
+    APPLIED_E722.clear()
+    code_i = _ask_handler_e722("e722-h-i")
+    check("(i) handler POST /analyze with a config service: HTTP 200", code_i == 200, code_i)
+    check("(i) handler: the gate read the config exactly once, with the asker's mesToken",
+          svc_i.calls == 1 and svc_i.tokens == [TOK_E722], (svc_i.calls, svc_i.tokens))
+    _fr_i = (APPLIED_E722[0].get("frame") or {}) if APPLIED_E722 else {}
+    check("(i) handler: applied tool_plan shift_frame is [20:00 D-1, 06:00 D), not 00:00 D+1",
+          len(APPLIED_E722) == 1 and APPLIED_E722[0].get("ok") is True
+          and _fr_i.get("shift") == "SHIFT 2" and _fr_i.get("start") == "2026-11-18T20:00:00"
+          and _fr_i.get("end") == "2026-11-19T06:00:00", APPLIED_E722)
+
+    # (j) get_oee_service itself fails: the handler still answers and
+    # the frame keeps the old behaviour.
+    _getter_calls_j = [0]
+
+    def _boom_getter_j():
+        _getter_calls_j[0] += 1
+        raise RuntimeError("fake get_oee_service failure")
+
+    oee_service.get_oee_service = _boom_getter_j
+    APPLIED_E722.clear()
+    code_j = _ask_handler_e722("e722-h-j")
+    check("(j) handler POST /analyze, get_oee_service raises: HTTP 200", code_j == 200, code_j)
+    _fr_j = (APPLIED_E722[0].get("frame") or {}) if APPLIED_E722 else {}
+    check("(j) handler: frame keeps the old behaviour (ends 00:00 D+1)",
+          len(APPLIED_E722) == 1 and APPLIED_E722[0].get("ok") is True
+          and _fr_j.get("end") == "2026-11-20T00:00:00", APPLIED_E722)
+    check("(j) handler: the service getter was tried once and no config was read",
+          _getter_calls_j[0] == 1, _getter_calls_j[0])
+finally:
+    appmod.context_manager = _real_handler_e722["ctx"]
+    appmod.load_shift_calendar_rows_async = _real_handler_e722["loader"]
+    appmod.apply_shift_frame_to_tool_plan = _real_handler_e722["apply"]
+    oee_service.get_oee_service = _real_handler_e722["get_svc"]
+    _gw_e722.request = _real_handler_e722["req"]
+    _syn_e722.generate_analysis = _real_handler_e722["analysis"]
+    _lr_e722.route_llm = _real_handler_e722["route"]
+    _hist_e722.record_exchange = _real_handler_e722["record"]
+    _tr_e722.has_prior_table = _real_handler_e722["prior"]
+    sys.modules.pop("app.ai.groq_keys", None)
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
 sys.exit(1 if FAILS else 0)
