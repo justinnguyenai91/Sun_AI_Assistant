@@ -71,7 +71,12 @@ try:
         if t["name"] not in ("san_luong", "tra_kho", "scan_count"):
             chk("luot quet chi o 3 tool: %s" % t["name"], "LUOT QUET" not in (t.get("desc") or ""))
         else:
-            chk("luot quet o tool dung: %s" % t["name"], t["name"] != "scan_count" or "LUOT QUET" in (t.get("desc") or ""))
+            # GS E699 (a): candidate d10m-5 (prompt fingerprint 4011b08d89e0) rewrote the
+            # scan_count desc to "SCAN COUNT tai MOT nut: ..." plus an English contract that
+            # still states the scan counts at one named node; scan questions are rule-routed
+            # (scan_count_triggers), not desc-routed. The marker word follows the new desc;
+            # every other tool is still forbidden from carrying scan wording above.
+            chk("luot quet o tool dung: %s" % t["name"], t["name"] != "scan_count" or "SCAN COUNT" in (t.get("desc") or ""))
 finally:
     with_flag(old)
 
