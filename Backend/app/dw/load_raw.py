@@ -11,7 +11,7 @@ nap lai, khong can --force. NAP LAI (--force hoac chu ky lech) thay ca DB raw ->
 `mes_core` nam trong DB do: phai chay `python -m app.dw.build_core` ngay sau.
 
 Chi nap bang loi (CORE_TABLES, muc 2 docs/kho-du-lieu-MES.md), chi giu dong cua nha may song
-(TMS -> FAC01, DJVN -> DJVN1), giu DW_KEEP ban moi nhat moi nguon (mac dinh 2, chu SP 16/10).
+(TMS -> FAC01, DJVN -> DJVN1), giu DW_KEEP ban moi nhat moi nguon (default 1, owner 19/11 GS E641: the older copy is dropped only after the new one loaded OK).
 Truoc moi pg_restore kiem cho trong (DW_DISK_PATH, mac dinh "/"): can file x DW_FREE_HE_SO (2.5) + DW_FREE_DU_GB (5)
 GB; thieu -> nguon `loi` "thieu cho trong: con X GB, can Y GB", khong nap, khong xoa gi.
 
@@ -155,8 +155,9 @@ STDERR_KEEP = 4000
 LOCK_NAME = "load_raw.lock"
 # Nap TMS that mat ~1 gio; khoa gia hon 6 gio chac chan do tien trinh da chet de lai
 LOCK_STALE_SECS = 6 * 3600
-# So ban raw giu moi nguon (chu SP 16/10: 2 thay 3 — o / cua 113 con ~43 GB, moi ban ~8 GB/nha may)
-DEFAULT_KEEP = 2
+# Raw copies kept per source. Owner 19/11 (GS E641): 1. rotate() runs after the loads, so a source whose new
+# copy failed to load still has its previous copy (pick_drop only drops a copy older than a loaded one).
+DEFAULT_KEEP = 1
 # Kiem cho trong truoc pg_restore (chu SP 16/10): pg_restore + loc + ANALYZE tren DB `_loading` trong khi DB cu van con
 # -> can xap xi HE_SO lan file backup, cong DU GB de / khong day han (container khac tren 113 dung chung o)
 FREE_HE_SO = 2.5
