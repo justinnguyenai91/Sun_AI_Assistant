@@ -1,0 +1,18 @@
+KHOAN-E722-M4-KHOANH-OEE-LINE (M4, KHOANH CHI DOC, tiep KHOANH-B93-10 cua M1)
+
+BOI CANH: test_b93_tester oee_vi_ok/keyerr/valerr u/s (6 ca): vang 02cfdfa template_id 'oee.line', hien tai 'oee.default'. Luat H64 (GS-QUYET-0411:17,24) + E172 (test_b93b.py:191 oee.default -> oee.line): OEE khong nhom phai chia theo line. M1 khoanh: PLANS test_b93_tester.py:229 chi_so [oee] khong group_by; tools.yaml:58-63; default_dimensions tool_selector.py:135-162 + reconcile ~2977 them [line]; query_builder.py:136-146 [line] -> oee.line, None -> oee.default; decision_engine.py:432-446 _period_unit_group_by tra None. Ket luan M1 (U): mat chieu line o buoc decision. Chua ai trace that.
+
+VIEC (CHI DOC, khong sua/commit):
+1. Chay 1 ca oee_vi_ok_u tren goc (cay day du) va trace group_by qua: default_dimensions -> reconcile -> decision (decision.group_by) -> QueryBuilder (template_id). Probe trong /tmp cua ban, khong sua repo.
+2. Chi ra DUNG MOT cho [line] bi mat (file:dong) + commit/E-code lam doi.
+3. Kiem san luong (sl_vi_ok, prod.achievement.line) co di cung duong ma khong mat -> vi sao OEE khac.
+4. Phan loai U/T/K; de xuat vong sua MOT cho (file); cho sua o hieu_cau.py (M1) / shift_frame (M3) -> ghi ro.
+
+FILE SO HUU: khong (chi XONG.txt).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
