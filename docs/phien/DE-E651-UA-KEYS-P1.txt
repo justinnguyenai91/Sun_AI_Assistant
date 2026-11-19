@@ -1,0 +1,17 @@
+KHOAN-E651-UA-KEYS-P1 (M3; GS E651 muc 3) — cau kiem _ua_keys_sql (Backend/app/dw/build_core.py ~:4974, nguoi goi ~:5029) cua job dem buoc 5 (build_core --check, han 120 s) qua han, lam job HONG 17/11 + 18/11. Khoanh M1 18/11 (KHOAN-UA-KEYS-KHOANH-V1-L2, file docs/phien/UA-KEYS-REWRITE.py co trong goc): P1 = FULL JOIN theo id + so tung cot vo huong (IS DISTINCT FROM), khong so ca dong composite ROW(...); 12 ca gia giong tung byte. S2 DO (EXPLAIN ANALYZE, READ ONLY, role sun_dw, ban sao raw 17/11): DJVN cu 93,4 s -> P1 12,9 s; TMS cu > 400 s (bi huy) -> P1 56,6 s. CHON P1 (chinh xac, khong md5); P2 KHONG dung. Khong nang han, khong index/extension. 0$. Khong DO/LLM/MES, khong DB that.
+GS E633 (bat buoc): vong nay DUOC sua Backend/app/dw/build_core.py (chi _ua_keys_sql) + test. Can sua file khac -> DUNG, ghi CAN-S2 file:dong TRUOC khi sua.
+CHONG FILE: khong — M1 (tool_selector.py + test_ts_mhm_loader), M2 (test_muse_c35_t1_e2e), M4 (chi test CT-1911-02/03). Ban KHONG sua dw_reader.py, mes_api_adapter.py, job_dem.py, load_raw.py, app/planner/*, app.py, ticket_adapter.py (GS E627).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = TICHHOP lan + brief + UA-KEYS-REWRITE.py).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Thay than _ua_keys_sql bang P1 (_ua_keys_sql_p1 trong docs/phien/UA-KEYS-REWRITE.py). GIU ten ham, chu ky, docstring y nghia, dinh dang dau ra (dong dau n|core|raw, dong mau 'a|'/'b|') — nguoi goi khong doi. Khong doi READER_TIMEOUT / CHECK_STATEMENT_TIMEOUT.
+2. Backend/tests/test_build_core.py :570-575 doc hang so trong __code__ cua _ua_keys_sql: neu do VI CHUOI SQL DOI (khong phai ket qua) -> E300 commit RIENG ghi 'P1 rewrite, output identical (S2 do 18/11)'; KHONG doi ky vong ket qua.
+3. Test moi Backend/tests/test_ua_keys_p1.py KHONG can DB: (a) dau ra P1 = cu tren 12 ca khoanh (mo phong Python tung buoc hoac so cau truc SQL: cung cot hien thi, IS DISTINCT FROM tren du 10 cot, cung LIMIT mau); (b) khong con composite ROW(...) so ca dong; (c) MATERIALIZED chi chua dong lech. +1 dong run_all.py.
+4. Dot bien: bo IS DISTINCT FROM 1 cot -> ca lech cot do do; bo loc j -> ca MATERIALIZED do; khoi phuc.
+DOI CHUNG (goc vs patch, ghi so): test_build_core_*.py khong can docker (can docker -> ghi 'S2 chay'), test _bai56_viet_ngoai_le (khoa ('app/dw/build_core.py','_ua_keys_sql') giu), test_pr_prompt_build. S2 chay test_build_core.py (docker fixture) + doi chieu that cu vs P1 tren ban sao raw (byte) ngoai 18:30-20:30 UTC.
+FILE SO HUU: Backend/app/dw/build_core.py, Backend/tests/test_build_core.py (chi E300 :570-575 neu can), Backend/tests/test_ua_keys_p1.py, Backend/tests/run_all.py (+1 dong).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2000: file:dong truoc/sau; E300 (neu co); test moi; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
