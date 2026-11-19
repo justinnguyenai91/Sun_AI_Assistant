@@ -144,7 +144,7 @@ def luu_tin_cu(sid, user, conv_loc, content, response_json):
 
 # ================================================================== gia
 HOM_NAY = TE.today_vn().isoformat()
-DEM = {"groq_khac": 0, "mes": 0, "route": 0}
+DEM = {"groq_khac": 0, "mes": 0, "route": 0, "planner": 0}
 CAU_HINH = {"plan": None, "chon_429": False, "llm": "Xin chào, mình là Sun.", "planner": "rows", "rows": None,
             "tom_tat_hong": False}
 
@@ -298,7 +298,7 @@ def hoi(cau, loc, plan=None, nha_may="TMS", llm="Xin chào, mình là Sun.", pla
     sid = "hoat-%d" % _SO[0]
     user = user or "u%d@hoat" % _SO[0]
     CAU_HINH.update(plan=plan, llm=llm, planner=planner, chon_429=chon_429, tom_tat_hong=tom_tat_hong)
-    DEM.update(mes=0, route=0)
+    DEM.update(mes=0, route=0, planner=0)
     FC.store.clear()
     ctx = {"locale": loc, "session_id": sid, "userId": user}
     if nha_may:
@@ -349,6 +349,7 @@ class PlannerMoRong:
 
     @staticmethod
     async def execute(request):
+        DEM["planner"] += 1
         kieu = CAU_HINH["planner"]
         if kieu == "mes_hong":
             raise mes_gateway.loi_khong_doc_duoc("http://127.0.0.1:1/api/x?token=BIMAT", "GET", 200)
@@ -366,10 +367,24 @@ MAU_1 = {"vi": "Đã lấy 1 dòng dữ liệu.", "en": "Fetched 1 rows of data.
 MAU_0 = {"vi": "Không có dòng dữ liệu nào cho câu hỏi này.", "en": "No data rows for this question.",
          "ko": "이 질문에 해당하는 데이터 행이 없습니다."}
 ROW1 = [{"lineCode": "L9", "totalActualQty": 7}]
+# E637: the old plan below (SL_T, kept only for the T5 reverse case) is a legacy
+# plan with no khung: kiem_khung returns None for it, so /analyze asks the
+# period back and the planner (fake MES) is never called. The fake LLM answer
+# must instead be a REAL ticket with a stated period IN THE QUESTION, the
+# plan_ton_ky9 pattern: _check_time_frame drops a bare "hom nay/today" ngay_ten
+# but keeps a named month, so the stated period is September in each locale.
 SL_T = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
-CAU = {"vi": "sản lượng hôm nay theo line ở TMS", "en": "show me the output today by line at TMS",
-       "ko": "오늘 TMS 라인별 생산량을 보여 주세요", "fr": "show me the output today by line at TMS",
-       "ja": "show me the output today by line at TMS"}
+KY = {"vi": "tháng 9", "en": "September", "ko": "9\uc6d4", "fr": "September", "ja": "September"}
+CAU = {"vi": "sản lượng tháng 9 theo line ở TMS", "en": "show me the output in September by line at TMS",
+       "ko": "9\uc6d4 TMS \ub77c\uc778\ubcc4 \uc0dd\uc0b0\ub7c9\uc744 \ubcf4\uc5ec4 \uc8fc\uc138\uc694", "fr": "show me the output in September by line at TMS",
+       "ja": "show me the output in September by line at TMS"}
+
+
+def ticket_that(loc):
+    """Real ticket for one locale: san_luong + the stated September period."""
+    ky = KY[loc]
+    return {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": [],
+            "thoi_gian": {"kieu": "ngay_ten", "nguyen_van": ky, "thang_nguyen_van": ky}}
 
 # ---- T1 e2e: cau chat -> /analyze -> cau toi thieu, 1 dong (HOA viet 3 dong), 3 ngon
 _lap_that, _ct_that = KTL.lap_payload, KTL.cau_toi_thieu
@@ -382,12 +397,12 @@ def _lap_hong(payload):
 KTL.lap_payload = _lap_hong
 try:
     for loc in ("vi", "en", "ko"):
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, tom_tat_hong=True, llm="", planner="rows")
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), tom_tat_hong=True, llm="", planner="rows")
         # planner "rows" dung ROWS_MAC_DINH; ep 1 dong qua CAU_HINH["rows"]
         CAU_HINH["rows"] = ROW1
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, tom_tat_hong=True, llm="", planner="rows")
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), tom_tat_hong=True, llm="", planner="rows")
         CAU_HINH["rows"] = ROW1
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, tom_tat_hong=True, llm="", planner="rows")
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), tom_tat_hong=True, llm="", planner="rows")
         bl = j.get("blocks")
         check("T1 e2e 1 dong [%s]: 200" % loc, ma == 200, ma)
         check("T1 e2e 1 dong [%s]: chu = %r" % (loc, MAU_1[loc]), fe_chi_text(bl) == MAU_1[loc], fe_chi_text(bl))
@@ -395,7 +410,7 @@ try:
     CAU_HINH["rows"] = None
     # ---- T2 0 dong: planner tra rong
     for loc in ("vi", "en", "ko"):
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, tom_tat_hong=True, llm="", planner="rong")
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), tom_tat_hong=True, llm="", planner="rong")
         t = fe_chi_text(j.get("blocks"))
         check("T2 e2e 0 dong [%s]: 200 va co chu" % loc, ma == 200 and bool(t.strip()), (ma, t))
         check("T2 e2e 0 dong [%s]: khong noi 'da lay N dong' sai (N>0)" % loc,
@@ -403,7 +418,7 @@ try:
     # ---- T3 ngon la (fr, ja) -> luat C24L: en
     for loc in ("fr", "ja"):
         CAU_HINH["rows"] = ROW1
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, tom_tat_hong=True, llm="", planner="rows")
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), tom_tat_hong=True, llm="", planner="rows")
         t = fe_chi_text(j.get("blocks"))
         check("T3 e2e ngon la [%s] -> cau toi thieu tieng Anh" % loc, ma == 200 and t == MAU_1["en"], t)
     CAU_HINH["rows"] = None
@@ -428,8 +443,9 @@ for loc, mong in ((None, "vi"), (123, "vi"), ("ko_KR", "ko"), ("EN-us", "en")):
 for kieu, mong_ma in (("mes_hong", ERR.MES_DU_LIEU_HONG), ("mes_500", ERR.MES_HTTP_ERROR),
                       ("loi", ERR.MES_UNREACHABLE), ("mes_599", ERR.MES_HTTP_ERROR)):
     for loc in ("vi", "en", "ko"):
-        ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, planner=kieu)
+        ma, j, sid, u = hoi(CAU[loc], loc, plan=ticket_that(loc), planner=kieu)
         check("T5 %s [%s]: 200 va error=%s" % (kieu, loc, mong_ma), ma == 200 and j.get("error") == mong_ma, (ma, j.get("error")))
+        check("T5 %s [%s]: planner (MES gia) duoc goi dung 1 lan" % (kieu, loc), DEM["planner"] == 1, DEM["planner"])
         lm = RE.loi_mes(j)
         check("T5 %s [%s]: bo cham run_eval.loi_mes nhan ra loi MES" % (kieu, loc), lm is not None and lm["error"] == mong_ma, lm)
         raw = json.dumps(j, ensure_ascii=False)
@@ -441,6 +457,13 @@ for kieu, mong_ma in (("mes_hong", ERR.MES_DU_LIEU_HONG), ("mes_500", ERR.MES_HT
         if kieu == "mes_hong":
             pl = RE.phan_loai_thieu(j, [], [])
             check("T5 du lieu hong KHONG bi coi la missing 599", pl["missing"] is False and pl["mes_loi"] is not None, pl)
+
+# ---- T5 nguoc: phieu khong ky (ke hoach cu SL_T, khong khung) -> hoi lai ky, KHONG goi MES, error None
+for loc in ("vi", "en", "ko"):
+    ma, j, sid, u = hoi(CAU[loc], loc, plan=SL_T, planner="mes_500")
+    check("T5 nguoc khong ky [%s]: 200, hoi lai ky" % loc, ma == 200 and j.get("needs_period") is True, (ma, j.get("needs_period")))
+    check("T5 nguoc khong ky [%s]: khong goi MES" % loc, DEM["planner"] == 0, DEM["planner"])
+    check("T5 nguoc khong ky [%s]: error None" % loc, j.get("error") is None, j.get("error"))
 
 # ---- T6 moi ma `error` app.py co the tra voi tien to mes_ thuoc tap chung HOAC la loi token / cau hinh da biet
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
