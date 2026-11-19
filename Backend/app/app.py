@@ -4254,7 +4254,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _kind_e4 = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
                     if _has_table_e4 and _kind_e4 in ("data", "about_result"):
                         from app.cache.redis_cache import cache as _rc_e4
-                        from app.cache.redis_cache import SESSION_TTL as _ttl_e4
                         _rows_e4 = None
                         _age_e4 = None
                         try:
@@ -4264,11 +4263,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         except Exception:  # noqa: BLE001 - unreadable table -> no E4 decision
                             _rows_e4 = None
                         try:
-                            _cli_e4 = _rc_e4.redis_client
-                            if _cli_e4 is not None:
-                                _ttl_left = await _cli_e4.ttl("session:%s:last_result" % session_id)
-                                if isinstance(_ttl_left, int) and 0 <= _ttl_left <= _ttl_e4:
-                                    _age_e4 = _ttl_e4 - _ttl_left
+                            _age_e4 = await _rc_e4.get_last_result_age(session_id)
                         except Exception:  # noqa: BLE001 - no age marker -> open periods do not flip
                             _age_e4 = None
                         _cols_e4 = list(_rows_e4[0].keys()) if isinstance(_rows_e4, list) and _rows_e4 \

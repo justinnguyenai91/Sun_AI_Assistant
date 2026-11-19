@@ -1,0 +1,26 @@
+KHOAN-E742-M1-E721-NOI-DOC-SPAN (M1, KHOANH hang A — CHI DOC + 1 test tai hien + 1 file docs; GS E742; tiep E721 cua ban)
+
+BOI CANH: E721 (code ban, AP M1-TICHHOP) — kiem span chi o planner/hieu_cau.py (_e721_decide_frame :2457): truong co *_nguyen_van khong qua kiem span -> bo DUNG truong; bo lam khung rong hon -> khong_ro (Q19 docs/kho-du-lieu-MES.md). CAU HOI: sau quyet dinh do, con noi nao khac DOC LAI thoi_gian.*_nguyen_van / cum_ky_nguyen_van / cau tho va quyet KHAC hieu_cau (vd lay lai truong da bo, tu suy gio/ngay tu chuoi, hoac hoi lai/khong hoi lai trai Q19)?
+S2 git grep 'nguyen_van' Backend/app tren goc (ngoai hieu_cau.py): kieu_thoi_gian.py 62, ticket_adapter.py 61, select_schema.py 11, app.py 8 (:358, :486-495 cum_ky, :1978-1984, :2482, :3187, :5966), node_resolver.py 8, prompt_build.py 8, context_manager.py 7, ask_back_reply.py 4, future_period.py 4, cho_bo_sung.py 2, node_filters.py 2, thoi_gian_ghep.yaml 2, dem_serial_service.py :1211 (gio_*_nguyen_van), multi_metric.py 1. Danh muc doi tuong (danh_muc_service, station_scope, scan_count) KHONG thuoc vong nay (khong phai thoi gian).
+
+VIEC (CHI DOC code san pham):
+1. Lap bang MOI cho doc span thoi gian ngoai hieu_cau (file:dong | doc truong nao | chay TRUOC hay SAU _e721_decide_frame (dan chuoi goi file:dong) | khi E721 da bo truong do thi cho nay lam gi). Phan loai:
+   K1 = nhat quan (chi doc khung da qua E721, hoac chi de hien thi / prompt).
+   K2 = doc lai truong E721 da bo hoac suy lai tu cau tho -> quyet khac Q19 (loi nguoi dung thay: khung rong hon, gio/ngay bia, hoac im lang thay vi khong_ro).
+   K3 = khong chac.
+2. Moi K2: ca tai hien qua DUONG THAT (cau/khung -> ham that, khong goi LLM/mang; khung gia nhu test_e721) trong test moi Backend/tests/test_e742_e721_noi_doc_span.py, ky vong = HANH VI HIEN TAI (test XANH tren goc, nhu E733), comment 'E742 K2: <file:dong> — dung theo Q19 phai la ...'. Toi da 10 ca, moi ca 1 file:dong.
+3. NGOAI PHAM VI (M3 E736 dang doc): kieu_thoi_gian._doi_ca (:1844-1856) va _het_ca_gio (:1676) voi ca vuot moc — chi ghi 1 dong 'thuoc E736', khong lap ca.
+4. Neu tim duoc 0 K2: ghi bang + 'khong co cho doc lai', van nop test rong co 1 ca doi chung K1 tieu bieu.
+5. Doi chung (truoc|sau): test_e721*, test_hieu_cau_thoi_gian, test_kiem_khung_thoi_gian_chap_nhan, test_kieu_thoi_gian, test_thoi_gian_ghep giu nguyen.
+
+CAM: KHONG sua Backend/app/**, tests khac, prompt/tools.yaml/ontology/yaml.
+FILE SO HUU: Backend/tests/test_e742_e721_noi_doc_span.py (moi), docs/phien/E742-NOI-DOC-SPAN.md (moi, bang muc 1).
+CHONG FILE: M2 (test e312 station/hoisau), M3 (lich_ca, dem_serial _shift_rows_by_line, test_e730/e733/e736), M4 (test_32s_v3a_probe, sau do oee_service execute()).
+TIEN: 0$ (khong DO/LLM/MES that).
+XONG.txt them: so cho K1/K2/K3; moi K2 file:dong + ca test + dung theo Q19 phai ra gi.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

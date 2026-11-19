@@ -1,0 +1,27 @@
+KHOAN-E721-M1-KHUNG-TRUONG-LA (M1, code + test, dot 12, GS E721 chot luat; tiep KHOANH E717 cua ban: H1/H2/H3/H4)
+
+LUAT E721 (docs/kho-du-lieu-MES.md Q19 — doc nguyen van truoc): KHONG BAO GIO am tham noi rong ky so voi cau nguoi dung.
+- Truong trong khung co nguyen_van KHONG qua kiem span -> bo DUNG truong do.
+- Khung con lai giu NEU van cung do chi tiet (moi truong con lai co span rieng; vd bo nhan thu khi da co ngay).
+- Bo truong lam khung RONG hon (mat ngay -> ca thang, mat gio -> ca ngay) -> KHONG giu khung rong; hoi lai khong_ro dung cho thieu (kem cum nguyen van con lai).
+- ngay_ten khong giai duoc -> khong_ro MOI ca, khong phu thuoc co ky ke thua. 'loi ngay 21/10 thang truoc' KHONG duoc ra ca thang 10.
+- Thay SUA-V3 (drop-field giu khung) va E631-B (reject ca khung) o diem nay.
+
+VIEC:
+1. H3/H4 — MOT cho trong hieu_cau.py: cac duong ban da khoanh: drop-field SUA-V3 (:1421-1440), reject E631-B (:1476-1532), _khong_ro_giu_lai bo hoi lai khi chi foreign_verbatim (:2422-2429), ngoai le ky ke thua E610 (:2444-2477), reconcile doc ky tu text (:2388-2390). Gom quyet dinh 'bo truong / giu khung / khong_ro' ve MOT ham theo luat tren (so do chi tiet theo cau truc truong con lai, KHONG doc cau tho, KHONG regex moi tren cau). Duong cu thua -> bo, khong de hai luat song song. Liet ke file:dong truoc khi sua.
+2. H1 — test_hieu_cau_thoi_gian: chup lai pin prompt byte/sha theo bytes hien tai (prompt doi co chu y, ban da dan tool_selector.py:406-460, :616-637), cong thuc cache key them '|thoi_gian' nhu _khoa_cache (B65-5). Moi pin moi ghi comment ly do.
+3. H2 — 2 check 'bong': dem khoi thoi_gian theo CAU TRUC (khong dem chuoi), bo check 'dai hon goc' (mau thuan 1B.5). Ghi ly do.
+4. Doi ky vong 10 dong H3/H4 trong test_hieu_cau_thoi_gian theo E721 (comment 'E721'), khong sua ca ngoai 10 dong do + H1/H2.
+5. Test moi Backend/tests/test_e721_khung_truong_la.py (khung gia qua duong that kiem_khung/_check_time_frame -> doi_moc): (a) ngay hop le + nhan thu la -> bo nhan, giu ngay, ky = ngay do; (b) ngay la, con thang -> KHONG ra ca thang, khong_ro; (c) gio la, con ngay -> KHONG ra ca ngay, khong_ro; (d) ky_lich + ca_nguyen_van la -> theo do chi tiet; (e) ngay_ten khong giai duoc, KHONG co ky ke thua -> khong_ro; (f) nhu (e) CO ky ke thua -> van khong_ro; (g) 'loi ngay 21/10 thang truoc' (vi) + en + ko (Hangul \u) -> khong bao gio ca thang 10; (h) khung hop le day du -> khong doi (doi chung).
+6. Doi chung (truoc|sau, so tung dong SAI moi): test_hieu_cau_thoi_gian (15 -> 0 muc tieu), test_kiem_khung_thoi_gian_chap_nhan, test_rv_32_G2*, test_b66_noi*, test_thoi_gian_chung, test_k6_c1_keep_unclear, test_e312_ts_s1, test_ticket_adapter, test_b93b, test_e138c0 (neu co). Bo nao tang SAI -> giai thich tung dong theo E721 hoac sua code, khong giau.
+7. Dot bien: tra lai duong drop-field cu -> (b)(c) do; bo ngoai le E610 cu khong ve -> (f) van DAT; khoi phuc.
+
+CAM: KHONG cham tool_selector.py code (chi doc), context_manager.py (M4), shift_frame.py / app.py / truy_vet_serial.py (M3), dem_serial_service.py, prompt/tools.yaml/ontology (doi prompt can GS E41).
+FILE SO HUU: Backend/app/planner/hieu_cau.py, Backend/tests/test_hieu_cau_thoi_gian.py, Backend/tests/test_e721_khung_truong_la.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

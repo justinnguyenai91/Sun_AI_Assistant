@@ -1,0 +1,24 @@
+KHOAN-E721-M1-KHUNG-TRUONG-LA vong 3 (M1, TEST-ONLY, dot 12, GS E732(2))
+
+BOI CANH: V2 cua ban (935194e) S2 cham CODE DAT. GS E732 DONG Y doi 99 ky vong cu 'BO thoi_gian' mau thuan E721 trong 4 bo chap nhan. Goc nay = goc V2 + patch V2 cua ban + docs/kho-du-lieu-MES.md co muc Q19 (doc nguyen van Q19 truoc — vong truoc goc thieu, loi S2).
+So S2 do lai tren goc nay (khop XONG V2): test_kiem_khung_thoi_gian_chap_nhan 82/2244, test_rv_32_G2 3/10, test_rv_32_G2v2 9/23, test_k6_c1_keep_unclear 5/34. S2 phan loai: 82/82 chap_nhan = ky vong 'BO thoi_gian' nay ra khong_ro (0 ca giu khung rong hon).
+
+VIEC:
+1. Doi DUNG 99 ky vong do theo E721 (Q19), khong ca nao khac. Moi dong doi co comment 'E721' + loai:
+   (a) span bia (nguyen_van/ngay_/gio_/thang_nguyen_van khong qua kiem span, bo truong lam khung rong hon) -> khong_ro hoi lai (kem cum nguyen van con lai neu code tra);
+   (b) bo truong la, khung con lai CUNG do chi tiet -> giu khung con lai (vd RV2 ky_lich 'thang truoc' + ca la -> giu 'thang truoc').
+   Ca chap_nhan sinh tu YAML dot bien (khoi C, tests/du_lieu/cau_kieu_thoi_gian.yaml): doi ky vong o khoi kiem trong test .py (nhanh dot bien '*_nguyen_van bia'), KHONG sua file YAML (bo cau dung chung).
+2. KHONG noi long: ca nao ma khung con lai RONG hon (mat ngay -> ca thang, mat gio -> ca ngay) ma code dang giu -> KHONG doi ky vong, ghi CAN-S2 (la loi code).
+3. Doi chung (truoc|sau): 4 bo tren -> 0; test_hieu_cau_thoi_gian 0/24, test_e721_khung_truong_la 0/10, test_thoi_gian_chung, test_e312_ts_s1, test_b66_noi* giu 0.
+4. Dot bien: tra 1 nhanh khong_ro -> bo trong _e721_decide_frame -> it nhat 1 ca (a) moi doi o MOI bo do lai; khoi phuc.
+
+CAM: KHONG cham Backend/app/** (code V2 da DAT), tests/du_lieu/*.yaml, prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_kiem_khung_thoi_gian_chap_nhan.py, Backend/tests/test_rv_32_G2.py, Backend/tests/test_rv_32_G2v2.py, Backend/tests/test_k6_c1_keep_unclear.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+XONG.txt them: BANG DEM THEO LOAI (bo | (a) | (b)) + LIET KE DU moi ca (b) (ten ca, khung truoc -> khung giu).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

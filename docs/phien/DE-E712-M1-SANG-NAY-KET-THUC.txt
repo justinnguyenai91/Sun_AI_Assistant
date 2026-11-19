@@ -1,0 +1,21 @@
+KHOAN-E712-M1-SANG-NAY-KET-THUC (M1, vong sua code d10m-7, GS E710/E711(3); noi tiep KHOANH E709 CA1 = A)
+
+LOI (KHOANH E709 CA1 cua ban, S2 xac nhan): phieu LLM thoi_gian {"kieu":"trong_ngay","nguyen_van":"sáng nay","vi_tri":"nay", gio rong}. ticket_adapter.py:464-468 chay _morning_start (319-349) truoc _day_span_default (388-423): _morning_start dat bat_dau=dau_ca nhung KHONG dat ket_thuc; _day_span_default thoat (412-413) vi bat_dau da co; hieu_cau._kiem_thoi_gian (:1625) can du 2 moc -> khung None -> args khong from/to -> hoi lai. Prod (doc cau tho bu) tra so.
+
+LUAT (GS E710): 'sáng nay' giai TU PHIEU trong_ngay (nguyen_van tu phieu LLM la hop le, kiem span nhu hien co); khong doc raw_query, khong regex cau tho (E312).
+
+VIEC:
+1. Sua tan goc o ticket_adapter: khi _morning_start dat bat_dau=dau_ca cho buoi sang cua ngay 'nay' va ket_thuc rong -> ket_thuc = bay_gio (cung gia tri ma test_31a:91-94 / test_ticket_adapter.py:338-369 dang ghim cho ca da co ket_thuc=bay_gio). Buoi sang cua ngay KHAC 'nay' (hom qua sang, 12/10 sang): KHONG tu dat bay_gio — giu hanh vi hien tai va ghi trong XONG ban ket qua that (khung/hoi lai) cho 2 ca do.
+2. Test moi Backend/tests/test_e712_sang_nay_ket_thuc.py (cau tu viet vi/en/ko, phieu gia dung hinh to_legacy_obj -> kiem_khung): (a) vi 'sản lượng nhà máy TMS sáng nay' -> khung tu dau_ca toi bay_gio, args co from/to; (b) en 'output this morning', ko '오늘 아침 생산량' (viet \u) cung ket qua; (c) phieu da co ket_thuc=bay_gio -> khong doi; (d) 'sáng hôm qua' -> nhu goc (ghi so); (e) phieu buoi sang co gio ro 08:00-10:00 -> giu gio ro.
+3. Doi chung GIU: test_31a*, test_ticket_adapter, test_hieu_cau_thoi_gian, test_e312_ts_s1, test_e312_ts_s2, test_e312_khong_ro_cum_ky, test_k6_c1*, test_e201_5b_ask_back_period, test_b99_serial_tu_sang (6 = goc), test_e703_k1_chong_ca_dem. Bo nao doi ky vong -> DUNG, CAN-S2 kem dong SAI.
+4. Dot bien: bo dong dat ket_thuc -> (a)(b) do; khoi phuc.
+
+CAM: KHONG cham app/adapters/dem_serial_service.py, app/ai/lich_ca.py (M3 dang giu), shift_frame.py, tool_selector.py. CA2 (LO05) KHONG lam o vong nay: S2 thay nguyen nhan khac KHOANH (dang trinh GS), se giao rieng.
+FILE SO HUU: Backend/app/planner/ticket_adapter.py, Backend/tests/test_e712_sang_nay_ket_thuc.py.
+TIEN: 0$ (khong DO/LLM/MES that; S2 DO lai sau).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

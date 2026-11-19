@@ -7,6 +7,8 @@ thi phai BO ca thoi_gian, phan con lai giu nguyen. RV4: che do bat + module tang
 dong doi_moc(thoi_gian, hom_nay, bay_gio, loai_so) trong test_kieu_thoi_gian_chap_nhan.py cua repo:
 loai_so thuoc {san_xuat, kho, mua_hang, ke_hoach}, tra dict {from, to} hoac HoiLai khi tham so khong hop le)
 thi cau 'sang gio' phai co moc ngay hom nay, khong duoc roi ve duong cu (duong cu khong doc duoc cum nay).
+E721 (GS E721, Q19) supersedes the drop-the-whole-frame rule for RV1-RV3: RV1 asks back
+(khong_ro), RV2/RV3 keep the remaining frame at the same detail.
 """
 import copy
 import io
@@ -54,22 +56,46 @@ def phai_bo(ten, cau, tg, cum=None):
         check(ten + ": BO thoi_gian", "thoi_gian" not in r, r.get("thoi_gian"))
 
 
+def phai_khong_ro(ten, cau, tg, cum=None, mong=None):
+    # E721 (a): a bad span asks back as khong_ro (mong holds the exact frame).
+    r = kk(cau, tg, cum)
+    check(ten + ": khung van con", r is not None, r)
+    if r is not None:
+        check(ten + ": khong_ro (E721 a)", r.get("thoi_gian") == mong, r.get("thoi_gian"))
+
+
+def phai_giu_khung(ten, cau, tg, cum=None, mong=None):
+    # E721 (b): the foreign verbatim field is dropped and the remaining frame
+    # is kept at the same detail (mong holds the exact remaining frame).
+    r = kk(cau, tg, cum)
+    check(ten + ": khung van con", r is not None, r)
+    if r is not None:
+        check(ten + ": GIU khung con lai (E721 b)", r.get("thoi_gian") == mong, r.get("thoi_gian"))
+
+
 def ky(nv):
     return {"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "thang", "vi_tri": "truoc"}
 
 
 # RV1: ky_lich khong co truong 'ngay'; khung con ngay_ten gan vao day la truong ngoai tap.
-phai_bo("RV1 ky_lich + ngay=ngay_ten", "loi ngay 21/10 thang truoc",
-         dict(ky("thang truoc"), ngay={"kieu": "ngay_ten", "nguyen_van": "ngay 21/10",
-                                       "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}), "thang truoc")
-# RV2: ky_lich khong co truong 'ca_nguyen_van' (truong cua kieu ca). Cau that: hoi loi ca 2 cua thang truoc;
-# giu lai thi tang 2 doc theo ky_lich (ca thang) va lam mat pham vi ca 2.
-phai_bo("RV2 ky_lich + ca_nguyen_van", "loi ca 2 thang truoc",
-         dict(ky("thang truoc"), ca_nguyen_van="ca 2"), "thang truoc")
+# E721 (a): Q19 forbids answering the whole month for 'loi ngay 21/10 thang truoc';
+# dropping the day sub-frame would widen the period, so the frame asks back.
+phai_khong_ro("RV1 ky_lich + ngay=ngay_ten", "loi ngay 21/10 thang truoc",
+              dict(ky("thang truoc"), ngay={"kieu": "ngay_ten", "nguyen_van": "ngay 21/10",
+                                            "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}),
+              "thang truoc", {"kieu": "khong_ro", "nguyen_van": "thang truoc"})
+# RV2: ky_lich khong co truong 'ca_nguyen_van' (truong cua kieu ca).
+# E721 (b): the foreign verbatim field is dropped and the remaining month frame
+# is kept at the same detail (no kind reads such a span as a period value).
+phai_giu_khung("RV2 ky_lich + ca_nguyen_van", "loi ca 2 thang truoc",
+               dict(ky("thang truoc"), ca_nguyen_van="ca 2"), "thang truoc", ky("thang truoc"))
 # RV3: gan_day khong co truong 'ca_nguyen_van'.
-phai_bo("RV3 gan_day + ca_nguyen_van", "loi ca 2 3 ngay gan day",
-         {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay",
-          "so_nguyen_van": "3 ngay", "ca_nguyen_van": "ca 2"}, "3 ngay gan day")
+# E721 (b): drop the foreign verbatim field, keep the remaining day-range frame.
+phai_giu_khung("RV3 gan_day + ca_nguyen_van", "loi ca 2 3 ngay gan day",
+               {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay",
+                "so_nguyen_van": "3 ngay", "ca_nguyen_van": "ca 2"}, "3 ngay gan day",
+               {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay",
+                "so_nguyen_van": "3 ngay"})
 
 # Cac khung hop le van phai giu (de ban sua khong chua bang cach bo het).
 for ten, cau, tg, cum in [

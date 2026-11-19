@@ -1,0 +1,23 @@
+KHOAN-E738-M1-PHIEU-DO-KHONG-RO (M1, GS E738(2)/E732(3); CHI DOC + 1 file docs; 0$). Khong DO/LLM/MES that, khong DB, khong docker. KHONG sua Backend/*.
+
+BOI CANH (GS E732(3)): tu E721 (code ban, da AP M1-TICHHOP) khung thoi gian co span bia -> Sun HOI LAI (khong_ro) thay vi im lang noi rong. Rui ro: LLM that hay lech nguyen_van (dau, viet tat, khoang trang, chu Han) -> Sun hoi lai nhieu hon. Truoc deploy dot 12 BAT BUOC DO nham: dem ty le khong_ro do kiem span tren ung vien vs prod; tang > 2 cau / 20 -> chan.
+
+SOAN PHIEU (CHUA CHAY), file moi docs/phien/DO-DOT12-KHONG-RO.md:
+1. ~20 cau thoi gian TU VIET MOI, kieu chat that nha may (ngan, go nhanh): vi CO DAU day du (>= 10), en (>= 4), ko (>= 4, chu Han trong file .md duoc phep). Phu deu cac kieu: gio ('tu 8h sang toi gio', '9h-11h hom qua'), ngay ten ('ngay 21/10', '21 thang 10'), khoang ('tu 1/11 den 15/11'), ca ('ca 2 hom qua', 'ca dem nay'), 'tu X toi gio', ky lich ('thang truoc', 'tuan nay'), gan day ('3 ngay gan day'); moi cau gan 1 chi so (san luong / loi / dung may / dem serial) va 1 line/may gia (khong ten nguoi, khong chu chat that).
+   Them >= 5 cau co bien dang de lech span: viet tat ('8h' / '8 giờ' / '08:00'), thieu dau, khoang trang thua, so viet chu, en 'from 8am till now'.
+2. Moi cau 1 dong bang: ma | cau | kieu | KY VONG theo E721 (docs/kho-du-lieu-MES.md Q19 — doc nguyen van): khung hop le (kieu + gia tri) HOAC khong_ro (ly do: span bia / ngay_ten khong giai duoc) | rui ro lech span (cao/thap + vi sao).
+3. Tu kiem KHONG trung / gan trung: so tung cau voi Backend/tests/du_lieu/cau_kieu_thoi_gian.yaml, Backend/tests/du_lieu/*.yaml, Backend/tests/test_*thoi_gian*.py, test_kiem_khung_thoi_gian_chap_nhan.py (difflib.SequenceMatcher ratio, bo dau + lower) — ghi cot 'max ratio + nguon'; ratio >= 0.8 -> viet lai. (fixture_duyet / bien_the / kho_cht o ~/giam_sat ban khong doc duoc — S2 va GS kiem lai, khong thu.)
+4. Cach do + uoc tien: moi cau chay 2 lan (ung vien, prod) = 2 luot qua selector (1 goi LLM/luot, KD=0 khong khoi dong). Ghi cong thuc: so luot x token vao/ra uoc x gia Claude Haiku prod (0.10$/M vao, 0.50$/M ra; ~15k token vao/goi -> ~0.0015-0.002$/goi). Tong <= 0.05$ (tran GS); vuot -> giam so cau, ghi ro.
+5. Tieu chi: dem cau ra khong_ro DO kiem span (khong tinh khong_ro dung ky vong); ung vien - prod > 2/20 -> CHAN (sua kiem span: chuan hoa dau/khoang trang, KHONG noi luat E721).
+Dong dau file: 'Soan tai goc <hash>, <ngay>, chua chay'.
+
+FILE SO HUU: docs/phien/DO-DOT12-KHONG-RO.md (moi). Khong file nao khac.
+CHONG FILE: M2, M3, M4.
+TIEN: 0$ (soan, khong chay).
+XONG.txt <= 1200: so cau theo ngon ngu/kieu, so cau bien dang, max ratio trung, tong luot + $ uoc.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
