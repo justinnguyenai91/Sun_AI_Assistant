@@ -180,6 +180,31 @@ def _dedup(nodes):
     return out
 
 
+def _line_code_score(query_code, line_code):
+    """Similarity of two line codes, or 0.0.
+
+    A line code is a fixed-length identifier, so a near code is one
+    single-character substitution in a code of the SAME length
+    (``CA02`` vs ``CA01``: one digit differs, difflib 0.75, below
+    the 0.8 near-name threshold for stations / machines, which must
+    not move). A code that gains or loses a character (``CA011``,
+    ``XCA01``) may be a different line, so it scores 0 here; a
+    shorter code (``A1B``) likewise. The score is 1 - 1/len, i.e.
+    0.75 for a 4-character code, so a line suggestion always sorts
+    after a station / machine suggestion (>= 0.8) in ``suggest``.
+    """
+    q = "".join(ch for ch in normalize(query_code) if ch.isalnum())
+    c = "".join(ch for ch in normalize(line_code) if ch.isalnum())
+    if len(q) < 4 or len(q) != len(c):
+        return 0.0
+    diffs = sum(1 for a, b in zip(q, c) if a != b)
+    if diffs == 0:
+        return 1.0
+    if diffs == 1:
+        return 1.0 - 1.0 / len(q)
+    return 0.0
+
+
 def suggest(index, query, limit=3):
     """Near names in the KG for a query with no exact match (token similarity)."""
     graph, qtoks = _Graph(index), _tokens(query)
@@ -203,6 +228,22 @@ def suggest(index, query, limit=3):
             best = max(best, difflib.SequenceMatcher(None, normalize(query), normalize(name)).ratio())
         if best >= 0.8:
             scored.append((best, node))
+    # Line codes, from the KG index only (code + name + aliases of a
+    # line node, compared by _line_code_score above). Fail open: a KG
+    # with no line node, or an unreadable line entry, keeps the
+    # station / machine suggestions as they were, never raises.
+    try:
+        for node in graph.nodes:
+            if _ntype(node) != LINE:
+                continue
+            best = 0.0
+            for name in _names(node):
+                for qtok in qtoks:
+                    best = max(best, _line_code_score(qtok, name))
+            if best >= 0.75:
+                scored.append((best, node))
+    except Exception:
+        pass
     scored.sort(key=lambda item: (-item[0], describe(item[1])))
     return [node for _, node in scored[:limit]]
 
