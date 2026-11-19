@@ -141,6 +141,7 @@ Chi tiết chấm ngưỡng — chủ sản phẩm 16/10/2026 (H47–H53 duyệt
   - **Nhiều line (chủ SP 02/11 21:0x duyệt):** mỗi line đếm từ đầu ca đang chạy của chính line đó (line ca 05:00 tính từ 05:00, line ca 06:00 tính từ 06:00); tổng nhà máy = tổng các line; câu trả lời nêu các giờ đầu ca khác nhau.
   - **Không có lịch (chủ SP 02/11 21:0x):** line không có lịch, cả nhà máy không có lịch, hoặc đoạn lịch có giờ bắt đầu = giờ kết thúc → mặc định **SHIFT 1 bắt đầu từ giờ Factory Configuration**, cả ngày sản xuất là ca 1 (SHIFT 1; trong lời chủ SP "K1" = ca 1, "K2" = ca 2 — nhập bằng giọng nói, chủ SP xác nhận 02/11): "sản xuất 6 giờ tối vẫn coi là K1, 10 giờ tối vẫn coi là K1". Giờ lấy từ MES API `/factory-configuration/search`, mã `ST00000001` "Factory Start Hour of Day" (đo 02/11: TMS `06:00:00`, DJVN `06:00:00`, remark "1 Day start from D 06:00 ~ D+1 05:59") — không đặt cứng 06:00 trong code.
 - **Ngày làm việc (H59):** một ngày làm việc = **06:00 hôm nay → 06:00 hôm sau** (24 giờ), theo **Factory Configuration** (giá trị `0600`, đặt một lần khi triển khai, ít đổi; TMS và DJVN hiện chung 0600). Ca đêm vắt qua nửa đêm là bình thường và vẫn thuộc ngày làm việc bắt đầu lúc 06:00. Luật "khung giờ chỉ trong một ngày" hiểu theo ngày làm việc này cho câu hỏi ca.
+  - **GS E726 (20/11/2026):** ca vượt mốc 06:00 D+1 (vd lịch ca đêm 20:00 → 08:00) giữ giờ thật từ lịch, không hỏi lại, không cắt 06:00 (thuộc ngày làm việc của giờ bắt đầu; K1 hôm sau bắt đầu = max(config, giờ kết thúc ca trước) theo E703 nên không chồng). Ca bắt đầu trước 06:00 vẫn hỏi lại. **Chờ chủ SP xem lại.**
 - **Kỳ kế hoạch không ghi năm (H60=a):** câu kế hoạch / đơn hàng / dự báo / mục tiêu / lịch giao nói "tháng 11", "ngày 25/10" không ghi năm → **kỳ gần tới nhất** (vd hỏi 15/10/2026 → 11/2026, 25/10/2026). Câu sản lượng/lỗi/OEE giữ luật cũ (kỳ gần nhất đã qua). **Chủ SP 08/11: áp cả cho lịch bảo trì** (mục "Chat thật — chủ SP 08/11").
 - **Kỳ đang mở theo loại số (H67, chủ SP 18/10):** "tuần này / tháng này / quý này / năm nay": số **thực tế** (sản lượng, lỗi, OEE, dừng, tồn, nhập/xuất) → **cắt tại hôm nay**; số **kế hoạch đã lên** (kế hoạch sản xuất, shipping plan, đơn hàng, dự báo, mục tiêu) → **lấy đủ kỳ** (tuần thứ Hai..Chủ Nhật, đủ tháng/quý/năm). Câu **so thực tế với kế hoạch** (% đạt kế hoạch) → cả hai cắt tại hôm nay để so cùng khoảng; được ghi thêm kế hoạch cả kỳ để tham khảo.
 - **Sửa lại, thiếu đối tượng, so kỳ liền, góp ý kèm câu mới (H63–H66 = a, 18/10):** câu "sửa lại" ("ý tôi là tháng 8") → tuyến data, chạy lại câu trước với chỗ sửa; câu có kỳ mà không nêu line/model/máy → trả cả nhà máy, chia theo line; "tháng 9 so với tháng 8" (hai kỳ liền, có "so với") → **hai số riêng** để so, không gộp như luật "và"; câu vừa góp ý vừa hỏi số mới → ghi góp ý **và** trả số mới.
@@ -192,6 +193,8 @@ Chi tiết chấm ngưỡng — chủ sản phẩm 16/10/2026 (H47–H53 duyệt
 - **Hướng dẫn thao tác MES (C1):** chưa có hướng dẫn → nói thật, gợi ý câu số liệu gần nhất; được nêu tên + mã màn hình thật nếu danh mục màn hình có màn khớp, không kể bước. Không bao giờ bịa menu/màn/bước. Sau này dùng tài liệu hướng dẫn MES (7.4).
 - **"Mua hàng và nhập hàng" (C2):** mặc định nhập mua, kèm một dòng tổng mọi phiếu nhập; luôn in phạm vi lọc.
 - **"Line nào năng suất nhất" (C3):** xếp theo năng suất/giờ (sản lượng thực tế / giờ làm theo lịch), kèm sản lượng và % đạt kế hoạch; **phải nói rõ thước đo gì, vì sao, số chi tiết**; người dùng đưa thước đo/công thức khác thì tính lại theo đó.
+- **"Chi tiết" sau bảng lỗi theo line — chủ SP 19/11/2026 ('okie bạn làm đi', qua GS E639, CT-1911-02/03):** sau bảng số lỗi theo line, câu "chi tiết từng line" / "lỗi chi tiết ấy" = **THÊM CHIỀU** (line × loại lỗi), **giữ chỉ số số lỗi**, tổng mỗi line khớp bảng trước; **không đổi chỉ số** (không chuyển sang tỷ lệ lỗi). Sửa qua phiếu (thêm chiều vào group_by có sẵn), không đọc câu thô (E312).
+- **"Chạy lại câu trước" = cùng plan thực thi — GS E638 (CT-1911-01):** lượt mang nhãn chạy lại phải ra cùng chỉ số, cùng bảng với lượt trước; phiếu không nêu chỉ số thì không được tự nâng chỉ số mặc định khác (vd `defect_percent`).
 - **"Đang xài model nào" (C4):** "Sun là trợ lý dữ liệu MES của Dongjin, dùng mô hình ngôn ngữ AI"; không nêu nhà cung cấp hay tên model.
 
 ### Chat thật — chủ SP 08/11/2026 (giám sát E56 mục 2)
@@ -418,6 +421,18 @@ Nguyên văn chủ SP kèm hệ quả GS ghi. Không diễn giải rộng hơn l
 - Câu trả lời ghi "tính đến HH:MM" (en "as of HH:MM", ko tương đương).
 - Bỏ câu hỏi lại kỳ cho TỒN.
 - Ứng viên hàng A cho vòng Muse kế tiếp.
+
+#### Q19. Trường lạ trong khung thời gian: không bao giờ âm thầm nới rộng kỳ (GS E721 19/11 ~23:5x, GS tự quyết)
+
+**Nguyên văn (qua GS E721):** "truong trong khung co nguyen_van KHONG qua kiem span -> bo DUNG truong do; khung con lai giu NEU van cung do chi tiet (moi truong con lai co span rieng, vd bo nhan thu khi da co ngay); neu bo truong lam khung RONG hon (mat ngay -> ca thang, mat gio -> ca ngay) -> KHONG giu khung rong, hoi lai khong_ro dung cho thieu (neu cum nguyen van con lai). H4 ngay_ten khong giai duoc -> khong_ro MOI ca (khong phu thuoc co ky ke thua); 'loi ngay 21/10 thang truoc' khong duoc ra ca thang 10. Thay the SUA-V3 va E631-B o diem nay."
+
+**Luật:**
+- Nguyên tắc: không bao giờ âm thầm nới rộng kỳ so với câu người dùng. Trả số sai mà không báo còn tệ hơn hỏi lại (quy tắc 6 + số liệu từ dữ liệu).
+- Trường nào trong khung có nguyên văn không qua kiểm span thì bỏ đúng trường đó.
+- Khung còn lại được giữ nếu vẫn cùng độ chi tiết, tức mọi trường còn lại có span riêng. Ví dụ: bỏ nhãn thứ khi đã có ngày.
+- Nếu bỏ trường làm khung rộng hơn (mất ngày thành cả tháng, mất giờ thành cả ngày) thì không giữ khung rộng. Hỏi lại `khong_ro` đúng chỗ thiếu, kèm cụm nguyên văn còn lại.
+- `ngay_ten` không giải được thì `khong_ro` trong mọi trường hợp, không phụ thuộc có kỳ kế thừa hay không. "lỗi ngày 21/10 tháng trước" không được ra cả tháng 10.
+- Luật này thay SUA-V3 (bỏ trường, giữ khung) và E631-B (bỏ cả khung) ở điểm này. Việc: vòng M1 code + test đợt 12.
 
 ### Cảnh báo sáng: "sự cố thật" khác "bất thường" — chủ sản phẩm (B12b, H22)
 - Cột `su_co_that` trong bảng chấm cảnh báo sáng chỉ nói sự việc có diễn ra thật hay không. "Bất thường" là khái niệm khác: sản lượng bất thường **vẫn cảnh báo**, ghi loại "bất thường số liệu" kèm ghi chú luật 07/10. Không bỏ chỉ số sản lượng khỏi cảnh báo chỉ vì các dòng đó bị đánh "không" ở cột `su_co_that`.
