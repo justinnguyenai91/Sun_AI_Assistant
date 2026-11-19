@@ -878,7 +878,6 @@ _GENERIC_OBJECT_WORD_RE = re.compile(
 _GENERIC_OBJECT_WORD_KO = tuple("".join(map(chr, w)) for w in (
     (0xD55C,), (0xC5B4, 0xB290), (0xADF8,), (0xB300,)))
 
-_MO_HINH_MIEN_PATH = Path(__file__).resolve().parents[1] / "config" / "mo_hinh_mien.yaml"
 _TYPE_PHRASES_CACHE_KEY = None
 _TYPE_PHRASES_CACHE: Tuple[Tuple[str, ...], ...] = ()
 
@@ -903,16 +902,20 @@ def _generic_object_type_phrases():
     The source is hieu_cau._object_type_phrases, called once per frame
     kind in ontology khung.doi_tuong_loai (the same mapping that function
     reads): the ontology maps the kind to a domain-model type, whose
-    vi/en/ko names live in mo_hinh_mien ten_loai. No type word is listed
+    vi/en/ko names live in the domain-model type table. No type word is listed
     here, so the set can only change with the config. A type word the
     config does not hold (old 'node'/'nodes', and Korean gigye) is
     therefore NOT re-added here; see CAN-S2.
-    The result is cached by the stamps of both config files and by the
-    identity of the shared function, so a config change or a replaced
-    function is picked up, while the loader calls are not repeated for
-    every phrase (about 0.4s uncached for all kinds). An unreadable
-    source yields no phrases: a bare type word is then treated as a
-    name, which is the observable failure the shared-source test guards.
+    The result is cached by the stamp of ontology.yaml (already read
+    here) and by the identity of the shared function, so an ontology
+    change or a replaced function is picked up, while the loader calls
+    are not repeated for every phrase (about 0.25s uncached for all
+    kinds). A domain-model name change inside one long-lived process
+    is picked up only on restart: the shared source exposes no
+    freshness stamp for that file, so this file cannot watch it
+    without touching it (see CAN-S2). An unreadable source yields no
+    phrases: a bare type word is then treated as a name, which is the
+    observable failure the shared-source test guards.
     """
     global _TYPE_PHRASES_CACHE_KEY, _TYPE_PHRASES_CACHE
     try:
@@ -920,10 +923,8 @@ def _generic_object_type_phrases():
     except Exception:  # noqa: BLE001 - no shared source -> no type phrases
         return ()
     try:
-        stamp = (
-            _ONTOLOGY.stat().st_mtime_ns, _ONTOLOGY.stat().st_size,
-            _MO_HINH_MIEN_PATH.stat().st_mtime_ns, _MO_HINH_MIEN_PATH.stat().st_size,
-        )
+        _st = _ONTOLOGY.stat()
+        stamp = (_st.st_mtime_ns, _st.st_size)
     except OSError:
         stamp = None
     key = (stamp, id(_shared_phrases))
@@ -3731,7 +3732,7 @@ def _line_bare_code(word):
     parts, one Latin and one Hangul, and the Hangul part must be a single-
     word line type name from the same source RESOLVE-SUA-V2 uses for type
     names (hieu_cau._object_type_phrases: ontology doi_tuong_loai maps the
-    kind to the domain type, whose names live in mo_hinh_mien ten_loai)."""
+    kind to the domain type, whose names live in the domain-model type table)."""
     parts = _split_latin_hangul(word)
     if len(parts) != 2:
         return None
