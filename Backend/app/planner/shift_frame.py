@@ -155,7 +155,8 @@ def _day_flag(by_date, rows, day, explicit):
     return None
 
 
-def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_has_calendar=None):
+def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_has_calendar=None,
+                     next_day_k1_start=None):
     """Counting bounds of one frame under the reading-assignment law.
 
     The frame counts readings in [its start, the next shift's start) on
@@ -173,7 +174,16 @@ def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_
         after its own date; the day after that looks back only one day
         and no longer reaches it.
     When a neighbouring day was never loaded (flag unknown), the frame
-    keeps its own segment bounds — nothing is invented."""
+    keeps its own segment bounds — nothing is invented.
+
+    Law C (GS E715): when the next day has a K1 frame (the caller passes
+    its start as next_day_k1_start; None means no K1, the default and the
+    old behaviour), the last known shift stops at its own segment end
+    instead of stretching over the K1 window, so the tail is not counted
+    twice. The cap is min(the bound above, the frame's own end); a frame
+    whose own end is unknown (open end) keeps the bound above. When a
+    later shift exists the frame is not the last one and the next shift's
+    start stays the bound, K1 or not."""
     day = frame["date"]
     start, end = frame["start"], frame["end"]
     day_frames = by_date.get(day) or []
@@ -185,11 +195,15 @@ def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_
         end = min(later)
     elif _day_flag(by_date, rows, day + timedelta(days=1), next_day_has_calendar) is False:
         end = datetime.combine(day + timedelta(days=2), time(0, 0))
+    if not later and _as_datetime(next_day_k1_start) is not None and frame["end"] is not None:
+        # Law C (GS E715): the next day has a K1 frame, so this last shift
+        # stops at its own end instead of stretching over the K1 window.
+        end = min(end, frame["end"])
     return start, end
 
 
 def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id=None, process_id=None,
-                        prev_day_has_calendar=None, next_day_has_calendar=None):
+                        prev_day_has_calendar=None, next_day_has_calendar=None, next_day_k1_start=None):
     """Resolve one shift frame from calendar rows.
 
     selector: {"kind": "code", "value": "<shift code>"} |
@@ -240,11 +254,12 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
         selected = matches[0]
     else:
         return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-    start, end = _counting_bounds(by_date, rows, selected, prev_day_has_calendar, next_day_has_calendar)
+    start, end = _counting_bounds(by_date, rows, selected, prev_day_has_calendar, next_day_has_calendar,
+                                  next_day_k1_start=next_day_k1_start)
     return {"status": STATUS_OK, "shift": selected["shift"], "start": start, "end": end}
 
 
-def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
+def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None, next_day_k1_start=None):
     """Assign one reading time to its shift (owner law, 31/10).
 
     The reading belongs to the nearest shift of the same line whose
@@ -272,7 +287,7 @@ def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
         if not today_frames:
             return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None, "work_date": None}
         chosen = today_frames[0]
-    start, end = _counting_bounds(by_date, rows, chosen)
+    start, end = _counting_bounds(by_date, rows, chosen, next_day_k1_start=next_day_k1_start)
     return {"status": STATUS_OK, "shift": chosen["shift"], "start": start, "end": end,
             "work_date": chosen["date"].isoformat()}
 
@@ -312,11 +327,104 @@ def _scope_rows(rows, factory):
                  or r.get("factory_code") == factory)]
 
 
-def _k1_result(day_start, day, now, source):
+def _last_shift_end(rows, prev_day, line_id=None):
+    """End of the last shift of `prev_day` in one scope (GS E703): the
+    frame with the latest start that day, at its own segment end. Scope
+    order is line -> factory: a named line's own rows win, factory-level
+    rows are its fallback; with no line named, factory-level rows win
+    over the pooled rows. None when the scope has no frame that day --
+    in particular a last shift whose calendar end is missing builds no
+    frame here (_collect_frames needs a start/end pair), so the caller
+    keeps the configured hour (GS E694)."""
+    if not rows:
+        return None
+
+    def _end(scope_rows):
+        frames = _collect_frames(scope_rows).get(prev_day) or []
+        return frames[-1]["end"] if frames else None
+
+    if line_id:
+        end = _end([r for r in rows if isinstance(r, dict) and r.get("line_id") == line_id])
+        if end is not None:
+            return end
+        return _end([r for r in rows if _is_factory_row(r)])
+    end = _end([r for r in rows if _is_factory_row(r)])
+    if end is not None:
+        return end
+    return _end([r for r in rows if isinstance(r, dict)])
+
+
+def k1_frame_start(day_start, day, now, rows=None, line_id=None):
+    """The one K1 start (GS E703): the production-day start hour from
+    the factory configuration, pushed later when the last shift of the
+    previous calendar day in the same scope (line -> factory) ended
+    after it, so a K1 window never re-counts the tail of yesterday's
+    night shift (a 20:00-08:00 shift makes the next no-calendar day
+    count from 08:00, not from 06:00). A previous day with no calendar,
+    or whose last shift ended at or before the configured hour, keeps
+    the configured hour. `now` before the configured start belongs to
+    the previous production day, whose own previous day supplies the
+    shift end. Every K1 caller resolves its start here. Returns a naive
+    datetime."""
+    hour = day_start[0] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
+    hour = str(hour or "").strip()
+    try:
+        hh, mm = int(hour[:2]), int(hour[3:5])
+        if not (0 <= hh < 24 and 0 <= mm < 60):
+            raise ValueError
+    except (ValueError, TypeError):
+        hh, mm = 6, 0
+    start = datetime(day.year, day.month, day.day, hh, mm)
+    if now < start:
+        start -= timedelta(days=1)
+    prev_end = _last_shift_end(rows, start.date() - timedelta(days=1), line_id)
+    if prev_end is not None and prev_end > start:
+        start = prev_end
+    return start
+
+
+def law_c_k1_start(day_start, rows, frame_day, *, next_day_has_calendar=None,
+                   factory_code=None, line_id=None, process_id=None):
+    """Law C wiring (GS E719): the K1 start of the day after `frame_day`,
+    or None when law C does not apply there.
+
+    Law C applies only when the day after `frame_day` has NO calendar
+    (the caller's explicit flag wins; otherwise the rows decide, the
+    _day_flag rule) and a Factory Configuration day start was actually
+    read: `day_start` must be the (hour, source) pair whose source is
+    factory_config, the same pair dem_serial_service.current_shift_start
+    receives from factory_day_start. No factory configuration (None, or
+    a default-sourced pair) -> None, and the caller passes no K1, so the
+    owner law of 31/10 keeps its bounds. The start itself comes from
+    k1_frame_start for the next day (the E703 max rule applies: the last
+    shift of `frame_day` ending after the configured hour pushes the K1
+    start to that end); it is evaluated at the end of the next day, a
+    moment at or after any configured start, so the result never rolls
+    back to the previous production day. Exported for the production
+    callers of resolve_shift_frame / shift_at (the app shift gate and
+    the serial trace) so this decision lives once, here, next to
+    _counting_bounds."""
+    if not (isinstance(day_start, (list, tuple)) and len(day_start) == 2
+            and day_start[1] == SOURCE_FACTORY_CONFIG):
+        return None
+    base = _as_date(frame_day)
+    if base is None:
+        return None
+    nxt = base + timedelta(days=1)
+    by_date = _collect_frames(rows, factory_code, line_id, process_id)
+    if _day_flag(by_date, rows, nxt, next_day_has_calendar) is not False:
+        return None
+    return k1_frame_start(day_start, nxt, datetime.combine(nxt, time(23, 59)),
+                          rows=rows, line_id=line_id)
+
+
+def _k1_result(day_start, day, now, source, rows=None, line_id=None):
     """K1 frame (owner law 02/11): one SHIFT 1 for the whole production day,
-    starting at the production-day start hour. `source` is loi_lich for a
-    failed calendar read, else the day_start source (factory_config) or
-    mac_dinh. At 02:00 the day started yesterday at the same hour."""
+    starting at the production-day start hour (GS E703: or at the end of
+    yesterday's last shift in the same scope, when that is later -- see
+    k1_frame_start). `source` is loi_lich for a failed calendar read,
+    else the day_start source (factory_config) or mac_dinh. At 02:00 the
+    day started yesterday at the same hour."""
     hour, src = (day_start if isinstance(day_start, (list, tuple)) and len(day_start) == 2
                  else (None, None))
     hour = str(hour or "").strip()
@@ -330,11 +438,24 @@ def _k1_result(day_start, day, now, source):
         src = SOURCE_DEFAULT
     if source is not None:
         src = source
-    start = datetime(day.year, day.month, day.day, hh, mm)
-    if now < start:
-        start -= timedelta(days=1)
+    start = k1_frame_start(day_start, day, now, rows=rows, line_id=line_id)
     return {"start": start, "end": start + timedelta(days=1), "segment_end": start + timedelta(days=1),
             "name": SHIFT_1_NAME, "source": src, "level": "k1", "per_line": {}, "factory": None}
+
+
+def _day_start_moment(day_start, day):
+    """The production-day start of `day` as a datetime: the day_start hour
+    passed in (factory configuration), else DEFAULT_DAY_START. Parsed the
+    same way as _k1_result; an unreadable hour falls back to the default."""
+    hour = day_start[0] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
+    hour = str(hour or "").strip()
+    try:
+        hh, mm = int(hour[:2]), int(hour[3:5])
+        if not (0 <= hh < 24 and 0 <= mm < 60):
+            raise ValueError
+    except (ValueError, TypeError):
+        hh, mm = 6, 0
+    return datetime(day.year, day.month, day.day, hh, mm)
 
 
 def _raw_frame(by_date, shift, day):
@@ -371,7 +492,7 @@ def _open_start(rows, moment, resolved_start):
 
 
 
-def _resolve_scope(rows, day, moment, mode):
+def _resolve_scope(rows, day, moment, mode, day_start=None):
     """One scope's frame (one line's rows, or the factory-level rows) as
     {start, end, segment_end, name}, or None. mode 'current' assigns the
     reading time with shift_at; mode 'first' takes the day's first shift
@@ -391,22 +512,42 @@ def _resolve_scope(rows, day, moment, mode):
             return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                     "name": opened.get("shift") or ""}
         return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
+    by_date = _collect_frames(rows)
+    today_has_calendar = bool(by_date.get(day) or [])
     resolved = shift_at(rows, moment)
     if resolved.get("status") != "ok" or resolved.get("start") is None:
         opened = _open_start(rows, moment, None)
         if opened is None:
             return None
+        if opened["fixed_start_at"].date() < day and not today_has_calendar \
+                and moment >= _day_start_moment(day_start, day):
+            # GS E694 choice C: an open-ended shift of the previous day has
+            # no calendar end, so it stops at today's day start; past that,
+            # today has no calendar and the caller falls back to K1.
+            return None
         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                 "name": opened.get("shift") or ""}
-    by_date = _collect_frames(rows)
     frame = _raw_frame(by_date, resolved["shift"], _as_date(resolved.get("work_date")))
     if frame is None:
         return None
     start, end, seg_end = _frame_bounds(by_date, rows, frame)
     opened = _open_start(rows, moment, resolved["start"])
     if opened is not None:
+        if opened["fixed_start_at"].date() < day and not today_has_calendar \
+                and moment >= _day_start_moment(day_start, day):
+            return None
         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                 "name": opened.get("shift") or ""}
+    if frame["date"] < day and not today_has_calendar:
+        # GS E694 choice C: the last shift of the previous day ends at its
+        # own calendar end (its fixed_end_at), not at a next shift's start --
+        # there is no next shift when today has no calendar. Once that end
+        # has passed, no shift of this scope is running today: return None
+        # so current_shift_frame falls back to today's K1 frame.
+        counting_end = seg_end if seg_end is not None else _day_start_moment(day_start, day)
+        if moment >= counting_end:
+            return None
+        end = counting_end
     return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
 
 
@@ -474,13 +615,13 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
         return _k1_result(day_start, work_day, moment, SOURCE_CALENDAR_ERROR)
     scoped = _scope_rows(rows, factory)
     factory_rows = [r for r in scoped if _is_factory_row(r)]
-    factory_frame = _resolve_scope(factory_rows, work_day, moment, mode)
+    factory_frame = _resolve_scope(factory_rows, work_day, moment, mode, day_start=day_start)
     if factory_frame is not None:
         factory_frame["level"] = "factory"
     per_line = {}
     for line in sorted({r.get("line_id") for r in scoped if not _is_factory_row(r)}, key=str):
         scope = [r for r in scoped if r.get("line_id") == line]
-        frame = _resolve_scope(scope, work_day, moment, mode)
+        frame = _resolve_scope(scope, work_day, moment, mode, day_start=day_start)
         if frame is None and factory_frame is not None:
             frame = dict(factory_frame)
         elif frame is not None:
@@ -498,4 +639,4 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
                 "source": SOURCE_CALENDAR, "level": "factory", "per_line": {},
                 "factory": factory_frame}
     src = day_start[1] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
-    return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT)
+    return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT, rows=scoped)

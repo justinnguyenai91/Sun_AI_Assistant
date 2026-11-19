@@ -1,0 +1,17 @@
+KHOAN-E708-M3-E693-CHOT-E703 (M3, vong noi tiep E703 da duyet, CHI TEST, dot 11)
+
+MUC TIEU: test_e693_ca_ngay_khong_lich con 4 chot cua luat E693 cu (K1 ngay khong lich bat dau 06:00 ca khi hom truoc co ca dem 20:00-08:00). GS E703 da thay luat: K1 bat dau max(gio Factory Configuration, gio ket thuc ca dem hom truoc) = 08:00. Vong K1 cua ban (KHOAN-E703-M3-K1-CHONG-CA-DEM, DAT) da AP; 4 chot nay la phan CAN-S2-1 ban da neu.
+
+VIEC:
+1. Sua DUNG 4 ky vong '19/11 08:00|09:00|15:00|20:30 at/after the night shift end 08:00: K1 of 19/11' trong Backend/tests/test_e693_ca_ngay_khong_lich.py: start 06:00 -> 08:00. Moi chot ghi chu 1 dong '# GS E703: K1 starts at the previous night shift end (replaces E693 06:00)'. Khong doi chot nao khac, khong doi ten ca.
+2. Khong sua code app/. Khong them test moi.
+3. Bang chung: test_e693_ca_ngay_khong_lich CO LOI 4/28 -> DAT 0/28; test_e703_k1_chong_ca_dem, test_e201_shift_frame, test_32s_current_shift giu DAT. Dot bien: tam dat lai 06:00 cho 1 chot -> do 1 -> khoi phuc.
+
+FILE SO HUU: Backend/tests/test_e693_ca_ngay_khong_lich.py (chi file nay).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

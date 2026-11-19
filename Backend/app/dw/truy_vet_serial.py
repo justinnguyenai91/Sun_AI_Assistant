@@ -122,7 +122,7 @@ def sql_po_count(v=V):
 
 
 # ----------------------------------------------------------------------------- shift + workers (one shared function, GS E166)
-def shift_and_workers(cal_rows, wf_rows, moment, *, line_id=None, process_id=None):
+def shift_and_workers(cal_rows, wf_rows, moment, *, line_id=None, process_id=None, day_start=None):
     """Attach one moment (VN time) to its shift and to the workers assigned to that shift.
 
     cal_rows: fact_work_calendar rows as dicts (the shift_frame keys: factory_code, line_id,
@@ -133,8 +133,28 @@ def shift_and_workers(cal_rows, wf_rows, moment, *, line_id=None, process_id=Non
     {status, shift, work_date, workers, worker_status}:
     worker_status = 'ok' | 'none' (no assignment row for that process x day) |
     'code_mismatch' (assignments exist for that process x day but under another shift code —
-    two shift-code systems) | 'no_calendar' (no shift calendar -> name neither shift nor workers)."""
-    r = shift_frame.shift_at(cal_rows, moment, line_id=line_id)
+    two shift-code systems) | 'no_calendar' (no shift calendar -> name neither shift nor workers).
+
+    Law C (GS E719): when the caller also read the Factory Configuration day start
+    (`day_start`, the (hour, source) pair of dem_serial_service.factory_day_start), the K1
+    start of a neighbouring no-calendar day is passed to shift_at, and a moment at or after
+    the capped counting end is no longer attached to the previous shift: it falls in the
+    next day's K1 frame, which this module does not name, so it reports 'no_calendar' like
+    a moment with no calendar at all. Without `day_start` the owner law of 31/10 is unchanged."""
+    k1_next = None
+    when = _dt(moment)
+    if when is not None and when.tzinfo is not None:
+        when = when.replace(tzinfo=None)
+    if day_start is not None and when is not None:
+        for frame_day in (when.date() - datetime.timedelta(days=1), when.date()):
+            k1_next = shift_frame.law_c_k1_start(day_start, cal_rows, frame_day, line_id=line_id)
+            if k1_next is not None:
+                break
+    r = shift_frame.shift_at(cal_rows, moment, line_id=line_id, next_day_k1_start=k1_next)
+    if (k1_next is not None and when is not None and r["status"] == shift_frame.STATUS_OK
+            and r["end"] is not None and when >= r["end"]):
+        return {"status": shift_frame.STATUS_NO_CALENDAR, "shift": None, "work_date": None,
+                "workers": [], "worker_status": "no_calendar"}
     out = {"status": r["status"], "shift": r["shift"], "work_date": r["work_date"],
            "workers": [], "worker_status": None}
     if r["status"] != shift_frame.STATUS_OK or not r["shift"] or not r["work_date"]:
@@ -169,7 +189,7 @@ def _dt(v):
     return None
 
 
-def serial_chain(factory, run, ma, v=V):
+def serial_chain(factory, run, ma, v=V, day_start=None):
     """One serial -> its production chain. Returns a dict:
     {status: 'ok' | 'not_found' | 'unsupported', factory, serial_no, code_kind: 'serial_no',
      header: {line_code, line_id, po_code, model_code, lot_no, lot_seq, po_count, lot_mismatch},
@@ -238,7 +258,7 @@ def serial_chain(factory, run, ma, v=V):
                                                max(days)])] if proc_ids else []
     for s in scans:
         shift_info = shift_and_workers(cal_rows, wf_rows, s["scan_time_vn"], line_id=chain_line_id,
-                         process_id=s["process_id"])
+                         process_id=s["process_id"], day_start=day_start)
         out["steps"].append({"scan_time_vn": s["scan_time_vn"], "workstation_id": s["workstation_id"],
                             "workstation_code": s["workstation_code"], "process_id": s["process_id"],
                             "process_code": s["process_code"], "line_code": s["line_code"],

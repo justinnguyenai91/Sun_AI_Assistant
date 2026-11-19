@@ -270,15 +270,55 @@ def _calendar_entries(lich: Any) -> List[Dict[str, Any]]:
     return []
 
 
+def _ngay_dang_ky(entry: Any) -> Optional[date]:
+    """Registered workday of a calendar entry (`ngay_sx` from doan_tu_api),
+    or None when the entry carries none."""
+    v = entry.get("ngay_sx") if isinstance(entry, dict) else None
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return _ngay(v)
+
+
 def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     """Warehouse-style shift rows per line, built from calendar entries that
     were already read: `doan` segments carry absolute start/end datetimes;
     when no segment exists, `dau_ca_ngay_lich` starts are chained (each
     shift ends where the next one on the same line starts). Datetimes are
-    naive Vietnam time, the shape shift_frame works in. Nothing is fetched."""
+    naive Vietnam time, the shape shift_frame works in. Nothing is fetched.
+    GS E711: `doan` is clipped to the 06:00 production-day window, so a
+    night shift crossing it keeps a clipped end (or no segment at all);
+    the real calendar end carried separately in `ket_ca_ngay_lich`
+    (lich_ca.ket_ca_ngay_lich, matched by line + shift name + start)
+    restores that end on the row. It only ever extends an end, never
+    shortens one, and a shift with no known real end keeps the old
+    chained / open-ended shape.
+
+    A row belongs to the registered workday of its entry (H59: a shift
+    belongs to the workday it was registered for, E728/E730), not to the
+    calendar day its segment start happens to fall on: a night shift
+    registered on day D whose second segment starts after midnight still
+    builds one row dated D. An entry without a registered day keeps the
+    old behaviour (the segment start's calendar day)."""
+    real_ends: Dict[Any, Any] = {}
+    for entry in entries:
+        ket = entry.get("ket_ca_ngay_lich") if isinstance(entry, dict) else None
+        for x in ket if isinstance(ket, list) else []:
+            if not isinstance(x, dict):
+                continue
+            bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+            if not (isinstance(bd, datetime) and isinstance(kt, datetime)):
+                continue
+            bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
+            ktv = (kt.astimezone(VN) if kt.tzinfo is not None else kt).replace(tzinfo=None)
+            if ktv > bdv:
+                real_ends[(str(x.get("line") or ""),
+                           str(x.get("ten_ca") or x.get("ca") or ""), bdv)] = ktv
     groups: Dict[Any, Dict[str, Any]] = {}
     for entry in entries:
         doan = entry.get("doan") if isinstance(entry, dict) else None
+        reg = _ngay_dang_ky(entry)
         for x in doan if isinstance(doan, list) else []:
             if not isinstance(x, dict):
                 continue
@@ -289,8 +329,9 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             ktv = kt.astimezone(VN) if kt.tzinfo is not None else kt
             line = str(x.get("line") or "")
             name = str(x.get("ten_ca") or x.get("ca") or "")
-            g = groups.setdefault((line, name, bdv.date()),
-                                  {"line_id": line, "date": bdv.date().isoformat(), "shift": name, "starts": [], "ends": []})
+            d = reg if reg is not None else bdv.date()
+            g = groups.setdefault((line, name, d),
+                                  {"line_id": line, "date": d.isoformat(), "shift": name, "starts": [], "ends": []})
             g["starts"].append(bdv.replace(tzinfo=None))
             g["ends"].append(ktv.replace(tzinfo=None))
     by_line: Dict[str, List[Dict[str, Any]]] = {}
@@ -298,15 +339,29 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
         by_line.setdefault(g["line_id"], []).append(
             {"line_id": g["line_id"], "date": g["date"], "shift": g["shift"],
              "fixed_start_at": min(g["starts"]), "fixed_end_at": max(g["ends"]), "excluded": False})
+    # GS E711: restore the real end on rows whose `doan` end was clipped
+    # at the 06:00 production-day boundary (only ever extends).
+    for rows in by_line.values():
+        for r in rows:
+            real_end = real_ends.get((r["line_id"], r["shift"], r["fixed_start_at"]))
+            if real_end is not None and real_end > r["fixed_end_at"]:
+                r["fixed_end_at"] = real_end
     starts: Dict[str, List[Any]] = {}
     for entry in entries:
         dau = entry.get("dau_ca_ngay_lich") if isinstance(entry, dict) else None
+        # Same registered-day rule as the `doan` branch above: a calendar-day
+        # shift start after midnight (e.g. 00:30 on D+1) still belongs to the
+        # workday its entry was registered for; without one, keep the old
+        # behaviour (the start's own calendar day).
+        reg = _ngay_dang_ky(entry)
         for x in dau if isinstance(dau, list) else []:
             if not isinstance(x, dict) or not isinstance(x.get("bat_dau"), datetime):
                 continue
             bd = x["bat_dau"]
             bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
-            starts.setdefault(str(x.get("line") or ""), []).append((bdv, str(x.get("ten_ca") or x.get("ca") or "")))
+            starts.setdefault(str(x.get("line") or ""), []).append(
+                (bdv, str(x.get("ten_ca") or x.get("ca") or ""),
+                 reg if reg is not None else bdv.date()))
     # Merge: `doan` is clipped to the 06:00 production-day window, so a shift
     # starting before it (for example 05:00) survives only in dau_ca_ngay_lich.
     # Add every calendar-day shift start the doan rows of that line lack,
@@ -315,23 +370,32 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
         ds.sort(key=lambda z: z[0])
         rows = list(by_line.get(line) or [])
         known = {r["fixed_start_at"] for r in rows}
-        all_starts = sorted(known | {bdv for bdv, _ in ds})
-        for bdv, name in ds:
+        all_starts = sorted(known | {bdv for bdv, _, _ in ds})
+        for bdv, name, d in ds:
             if bdv in known:
+                continue
+            # GS E711: a start with a known real end (a night shift whose
+            # segments were all clipped out of `doan`) is a closed row at
+            # that end, not a chained or open-ended one.
+            real_end = real_ends.get((line, name, bdv))
+            if real_end is not None and real_end > bdv:
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": real_end, "excluded": False})
+                known.add(bdv)
                 continue
             later = [s for s in all_starts if s > bdv]
             # No later start on this line: the shift end is unknown. The start
             # is kept as an open-ended row (fixed_end_at None, no guessed shift
             # length); shift_frame ignores it, current_shift_start resolves it.
             if not later:
-                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": None, "excluded": False,
                              "open_end": True})
                 known.add(bdv)
                 continue
             end = later[0]
             if end > bdv:
-                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": end, "excluded": False})
                 known.add(bdv)
         if rows:
@@ -420,15 +484,23 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
     return out
 
 
-def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> Dict[str, Any]:
+def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]], rows: Any = None) -> Dict[str, Any]:
     """K1 frame (owner law 02/11): a line/factory with no usable calendar is
     one single SHIFT 1 for the whole production day, starting at the
     production-day start hour. At 22:00 -> [06:00, 22:00); at 02:00 ->
-    [06:00 of the previous day, 02:00)."""
+    [06:00 of the previous day, 02:00). The start itself is resolved by
+    planner.shift_frame.k1_frame_start -- the one K1 law (GS E703): when
+    `rows` (the already-read warehouse-style calendar rows) show the
+    last shift of the previous day in this line's scope ending after
+    the configured hour, the frame starts at that end instead, so the
+    night shift's tail is not counted twice. rows=None (no calendar in
+    hand) keeps the configured hour."""
     hhmm, source = day_start if day_start else (default_day_start(), SOURCE_DEFAULT)
-    start = datetime(bg.year, bg.month, bg.day, int(hhmm[:2]), int(hhmm[3:5]), tzinfo=VN)
-    if bg < start:
-        start -= timedelta(days=1)
+    from app.planner import shift_frame as _sf
+
+    start = _sf.k1_frame_start(day_start if day_start else (hhmm, source), bg.date(),
+                               bg.replace(tzinfo=None), rows=rows,
+                               line_id=line or None).replace(tzinfo=VN)
     return {"line": line, "gio_tu": start.strftime("%H:%M"), "gio_den": bg.strftime("%H:%M"),
             "nguon": SOURCE_FACTORY_CONFIG if source == SOURCE_FACTORY_CONFIG else SOURCE_DEFAULT,
             "ten_ca": SHIFT_1_NAME, "chua_vao_ca": False, "ngay": start.date(),
@@ -475,7 +547,7 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             for line in sorted(by_line):
                 f = frame["factory"] if line == "" else frame["per_line"].get(line)
                 if f is None:
-                    per_line.append(_k1_frame(line, bg, day_start))
+                    per_line.append(_k1_frame(line, bg, day_start, rows=rows))
                     continue
                 start = f["start"].replace(tzinfo=VN)
                 end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None

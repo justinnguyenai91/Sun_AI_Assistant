@@ -365,12 +365,15 @@ check("E co_khung_giai_san", D.co_khung_giai_san({"bat_dau": "dau_ca"}) and not 
 # ---------------------------------------------------------------- G. ngay LICH (khong cua so ngay SX 06:00) — tai hien
 from app.ai import lich_ca  # noqa: E402
 
-# G1 ca 1 bat dau 05:00 VN (truoc 06:00): doan_tu_api bo doan nay (cua so ngay SX) -> dau_ca_ngay_lich phai giu
+# G1 ca 1 bat dau 05:00 VN (truoc 06:00): E736 (B) doan_tu_api giu doan 05:00 theo workDate -> dau_ca_ngay_lich van giu
 L05 = [seg("CA01", "D001001", "SHIFT 1", "05:00", "13:00"), seg("CA01", "D001002", "SHIFT 2", "13:00", "21:00"),
        seg("CA01", "D001003", "SHIFT 3", "21:00", "05:00")]
 l05 = lich_ca.doan_tu_api(L05, HOM_NAY)
-check("G1 doan_tu_api giu hanh vi cu: 'doan' khong co SHIFT 1 05:00 (cua so ngay SX)",
-      [x["ten_ca"] for x in l05["doan"]] == ["SHIFT 2", "SHIFT 3"], [x["ten_ca"] for x in l05["doan"]])
+check("G1 doan_tu_api E736 (B): 'doan' CO SHIFT 1 05:00 (gio that, tu -60)",
+      [x["ten_ca"] for x in l05["doan"]] == ["SHIFT 1", "SHIFT 2", "SHIFT 3"]
+      and (l05["doan"][0]["tu"], l05["doan"][0]["den"]) == (-60.0, 420.0)
+      and l05["doan"][0]["bat_dau"].astimezone(VN) == datetime(2026, 10, 21, 5, 0, tzinfo=VN),
+      [(x["ten_ca"], x["tu"], x["den"]) for x in l05["doan"]])
 check("G1 dau_ca_ngay_lich co SHIFT 1 05:00",
       sorted((x["ten_ca"], x["bat_dau"].astimezone(VN).strftime("%H:%M")) for x in l05["dau_ca_ngay_lich"])
       == [("SHIFT 1", "05:00"), ("SHIFT 2", "13:00"), ("SHIFT 3", "21:00")], l05["dau_ca_ngay_lich"])

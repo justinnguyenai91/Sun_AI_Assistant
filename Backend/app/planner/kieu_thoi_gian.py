@@ -1673,6 +1673,64 @@ def _lich_ngay(lich: Any, ngay: date) -> Any:
     return {"doan": [], "dau_ca_ngay_lich": []}
 
 
+def _chuoi_ca(doan: Any, moc: Any, line: Any, ca: Any, ten_ca: Any,
+              bat_dau: datetime) -> Optional[Tuple[datetime, datetime]]:
+    # GS E744: the linked chain of ONE shift inside ONE calendar entry (the
+    # entry is already keyed by its registered workDate). Segments of the
+    # same shift (same line + shift code/name) link when the next segment
+    # starts exactly where the chain currently ends, or at the end of a rest
+    # period recorded on a segment of the chain when the chain ends at that
+    # rest's start. Returns (start, end) in VN time of the segment starting
+    # at bat_dau extended through its chain, or None when no segment of
+    # that shift starts there. Real times only: no fixed hour is inferred.
+    if not isinstance(doan, list):
+        return None
+    moc_v = moc.astimezone(VN) if isinstance(moc, datetime) and moc.tzinfo is not None else None
+    segs = []
+    for x in doan:
+        if not isinstance(x, dict):
+            continue
+        bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+        if not (isinstance(bd, datetime) and bd.tzinfo is not None
+                and isinstance(kt, datetime) and kt.tzinfo is not None):
+            continue
+        nghi = x.get("nghi")
+        rest = None
+        if moc_v is not None and isinstance(nghi, (list, tuple)) and len(nghi) == 2 \
+                and all(isinstance(v, (int, float)) for v in nghi):
+            rest = (moc_v + timedelta(minutes=float(nghi[0])),
+                    moc_v + timedelta(minutes=float(nghi[1])))
+        segs.append({"bd": bd.astimezone(VN), "kt": kt.astimezone(VN),
+                     "line": x.get("line"), "ca": x.get("ca"),
+                     "ten_ca": x.get("ten_ca"), "rest": rest})
+    start = None
+    for s in segs:
+        if s["line"] == line and s["ca"] == ca and s["ten_ca"] == ten_ca and s["bd"] == bat_dau:
+            start = s
+            break
+    if start is None:
+        return None
+    used = {id(start)}
+    chain = [start]
+    end = start["kt"]
+    while True:
+        nxt = None
+        for s in segs:
+            if id(s) in used or s["line"] != line or s["ca"] != ca or s["ten_ca"] != ten_ca:
+                continue
+            linked = s["bd"] == end or any(
+                c["rest"] is not None and c["rest"][0] == end and c["rest"][1] == s["bd"]
+                for c in chain)
+            if linked and (nxt is None or s["bd"] < nxt["bd"]):
+                nxt = s
+        if nxt is None:
+            return bat_dau, end
+        used.add(id(nxt))
+        chain.append(nxt)
+        if nxt["kt"] > end:
+            end = nxt["kt"]
+
+
 def _het_ca_gio(lich_entry: Any, ngay: date, gio_tu: str) -> Optional[Tuple[str, date]]:
     doan = lich_entry.get("doan") if isinstance(lich_entry, dict) else None
     if not isinstance(doan, list):
@@ -1684,7 +1742,13 @@ def _het_ca_gio(lich_entry: Any, ngay: date, gio_tu: str) -> Optional[Tuple[str,
         kt = x.get("ket_thuc")
         if isinstance(bd, datetime) and bd.tzinfo is not None and bd.astimezone(VN).date() == ngay and bd.astimezone(VN).strftime("%H:%M") == gio_tu:
             if isinstance(kt, datetime) and kt.tzinfo is not None:
-                kv = kt.astimezone(VN)
+                # GS E744: the shift end is the end of the LAST segment of
+                # the chain of this shift in this workDate entry (the real
+                # end, possibly on the next calendar day), not the end of
+                # the single segment that starts at gio_tu.
+                chain = _chuoi_ca(doan, lich_entry.get("moc"), x.get("line"),
+                                  x.get("ca"), x.get("ten_ca"), bd.astimezone(VN))
+                kv = chain[1] if chain is not None else kt.astimezone(VN)
                 return kv.strftime("%H:%M"), kv.date()
     return None
 
@@ -1853,18 +1917,29 @@ def _doi_ca(tg: Dict[str, Any], ngay: date, lich_entry: Any, bay_gio: datetime) 
         if not (isinstance(bd, datetime) and bd.tzinfo is not None and isinstance(kt, datetime) and kt.tzinfo is not None):
             continue
         bdv, ktv = bd.astimezone(VN), kt.astimezone(VN)
-        if bdv.date() != ngay:
-            continue
+        # GS E744: candidates are the segments of this entry, which is
+        # already keyed by its registered workDate, so there is NO extra
+        # calendar-day filter on the segment start: the after-midnight
+        # segment of a night shift starts on the next calendar day yet
+        # belongs to this workDate and must stay a candidate.
         ung_vien = set(_ints(x.get("ten_ca")))
         ma = str(x.get("ca") or "")
         so_cuoi = re.search(r"(\d+)\s*$", ma)
         if so_cuoi:
             ung_vien.add(int(so_cuoi.group(1)) % 1000)
         if so_ca in ung_vien:
-            ung.append((bdv, ktv))
+            ung.append((bdv, ktv, x))
     if not ung:
         raise HoiLai("ca_la")
-    bat_dt, ket_dt = min(ung, key=lambda z: z[0])
+    # Selection unchanged: the earliest-starting candidate names the shift
+    # instance (with several lines under one shift name, that line's chain
+    # is used; chains never merge across lines). GS E744: the end is the
+    # end of that instance's linked chain, not the first segment's end.
+    bat_dt, _ket0, _seg0 = min(ung, key=lambda z: z[0])
+    chain = _chuoi_ca([z[2] for z in ung],
+                      lich_entry.get("moc") if isinstance(lich_entry, dict) else None,
+                      _seg0.get("line"), _seg0.get("ca"), _seg0.get("ten_ca"), bat_dt)
+    ket_dt = chain[1] if chain is not None else _ket0
     if bg < bat_dt:
         raise HoiLai("chua_vao_ca")
     ket_hieu = min(ket_dt, bg)

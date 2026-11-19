@@ -1,0 +1,22 @@
+KHOAN-E715-M3-LUAT-C-TEN-CA (M3, code + test, dot 11, GS E715(3) hang A, GS E717 DAT; goc co lich_ca E711 + K1; test_45_v5:101 luat chu SP 31/10 KHONG doi)
+
+BOI CANH: E703 (vong K1 cua ban) dat K1 ngay khong lich bat dau max(Factory Configuration, ket thuc ca dem truoc). Khung theo TEN/thu tu ca (shift_frame.resolve_shift_frame -> _counting_bounds) chua theo: ca cuoi ngay D-1 khi ngay D khong lich co can tren = 00:00 D+1 (luat chu SP 31/10, test_45_v5:101 ghim). Vi du: lich D-1 SHIFT 2 20:00 -> 08:00 D, ngay D khong lich, K1 D bat dau 08:00. Hoi 'ca dem hom qua' dem [20:00 D-1, 00:00 D+1) trong khi 'ca 1 hom nay' (K1) dem [08:00 D, ...) -> doan 08:00 D tro di bi dem 2 lan.
+
+LUAT C (P E699, GS E715): ca cuoi ngay truoc dung tai gio ket thuc cua CHINH NO khi ngay sau co khung K1 (ngay khong lich nhung co Factory Configuration). LUAT CHU SP 31/10 GIU NGUYEN khi ngay sau KHONG co gi (khong lich, khong K1): ca cuoi van keo toi 00:00 hai ngay sau (test_45_v5:101 khong doi).
+
+VIEC:
+1. Liet ke noi goi resolve_shift_frame / _counting_bounds / shift_at va nguon du lieu K1 (k1_frame_start, file:dong). Chon cach truyen 'ngay sau co K1 bat dau luc X' vao _counting_bounds (tham so moi mac dinh None = hanh vi cu) — KHONG doc cau tho, KHONG doi chu ky cac ham dang dung ngoai shift_frame tru khi chi them tham so tuy chon.
+2. Can tren ca cuoi khi ngay sau co K1 = min(can cu, gio ket thuc that cua ca). Neu gio ket thuc that khong co (open_end) -> giu can cu, ghi chu.
+3. Test moi Backend/tests/test_e715_luat_c_ten_ca.py (du lieu gia): (a) D-1 ca dem 20:00-08:00, D khong lich + K1 08:00: 'ca dem hom qua' = [20:00 D-1, 08:00 D); (b) cung lich, D khong lich + KHONG K1 -> can 00:00 D+1 nhu luat 31/10; (c) D co lich -> khong doi (can = dau ca ke tiep); (d) ca cuoi ket thuc 23:00 (khong vuot ngay) + D K1 06:00 -> [.., 23:00); (e) 'ca dem hom qua' va K1 hom nay khong chong (tong 2 khung = khong trung phut); (f) thu tu ca (ordinal) va ma ca (code) cung ket qua (a).
+4. Doi chung GIU: test_45_v5_shift_assignment (dac biet :101, :106), test_e703_k1_chong_ca_dem, test_e693_ca_ngay_khong_lich, test_e711_lich_ca_ca_dem, test_e201_shift_frame, test_32s_current_shift, test_shift_single_source, test_moc_noi_tai_chung, test_b99_serial_tu_sang (6 SAI = goc). Bo nao doi ky vong (nhat la test_45_v5) -> DUNG, CAN-S2 kem dong SAI (luat chu SP, khong tu doi).
+5. Dot bien: bo tham so K1 -> (a)(e) do, (b) van DAT; khoi phuc.
+
+CAM: KHONG cham tool_selector.py, context_manager.py (M4), ticket_adapter.py, hieu_cau.py, prompt/tools.yaml.
+FILE SO HUU: Backend/app/planner/shift_frame.py, Backend/app/adapters/dem_serial_service.py (chi cho truyen K1 vao resolve_shift_frame neu can), Backend/tests/test_e715_luat_c_ten_ca.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

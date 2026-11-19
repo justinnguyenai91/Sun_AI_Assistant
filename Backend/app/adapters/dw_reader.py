@@ -1014,9 +1014,23 @@ async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
             with lock:
                 pending.discard(fut)
 
+    # E722: read the Factory Configuration day start once for the trace
+    # (law C), through the same MES service the rest of the app uses. This
+    # reader has no service or token of its own: any failure to obtain one
+    # (or to read the configuration) leaves day_start as None, which is
+    # the old behaviour, and no new MES call path is added beyond
+    # dem_serial_service.factory_day_start itself.
+    _day_start_tv = None
+    try:
+        from app.adapters import dem_serial_service as _dss_tv
+        from app.adapters.oee_service import get_oee_service as _get_svc_tv
+
+        _day_start_tv = await _dss_tv.factory_day_start(_get_svc_tv(), factory_goc)
+    except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
+        _day_start_tv = None
     async with _ket_noi() as conn:
         try:
-            out = await asyncio.to_thread(tvse.serial_chain, factory_goc, run, ma)
+            out = await asyncio.to_thread(tvse.serial_chain, factory_goc, run, ma, day_start=_day_start_tv)
         except (tv.TruyVetError, tvse.TruyVetSerialError) as e:
             raise DwUnavailable("truy_vet_serial: %s" % _scrub(str(e))) from None
         finally:

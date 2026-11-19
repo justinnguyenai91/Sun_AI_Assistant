@@ -1,0 +1,23 @@
+KHOAN-E711-M3-LICH-CA-CA-DEM (M3, code + test, dot 11, GS E711(2) hang A, GS E712 DAT; goc co K1 9c7cb605 + E708 pins, k1_frame_start la diem noi)
+
+BOI CANH (CAN-S2-2 cua ban o vong E703, S2 xac nhan): lich_ca.doan_tu_api (app/ai/lich_ca.py) dung 'doan' trong NGAY SX 06:00-06:00; ca dem 20:00-08:00 vuot moc 06:00 nen bi cat khoi 'doan' (chi con moc bat dau trong dau_ca_ngay_lich). dem_serial_service._shift_rows_by_line dung dong ca dem thanh open_end (khong gio ket thuc) -> duong dem_serial truc tiep (giai_khung current_shift -> lich_hom_nay):
+ (i) 07:30 ngay D: dang trong ca dem bat dau 20:00 D-1 nhung roi ve K1 (lo co tu E694, probe cua ban: BY_LINE SHIFT 2 fixed_end_at=None);
+ (ii) 09:00 ngay D khong lich: k1_frame_start (E703) khong thay moc ket thuc 08:00 -> K1 tu 06:00, dem trung 06:00-08:00 ma E703 da cam.
+
+LUAT (da quyet, khong doi): ca dung gio that tu API (startDateTime/endDateTime) ke ca khi vuot moc ngay SX (E694); K1 ngay khong lich bat dau max(Factory Configuration, ket thuc ca dem truoc) (E703). Ngay SX 06:00 cua 'doan' (OEE/san luong ngay) GIU NGUYEN cho cac noi goi khac.
+
+VIEC:
+1. Liet ke moi noi goi doan_tu_api / dau_ca_ngay_lich / _shift_rows_by_line va khoa ho doc (file:dong). Chon cach mang GIO KET THUC THAT cua ca vuot moc toi duong dem_serial (vd khoa rieng nhu dau_ca_ngay_lich, hoac _shift_rows_by_line doc endDateTime that) ma KHONG doi 'doan'/'phut' cua ngay SX. Neu cach duy nhat phai doi 'doan' -> DUNG, CAN-S2.
+2. Test moi Backend/tests/test_e711_lich_ca_ca_dem.py (du lieu gia): (a) 07:30 D, ca dem 20:00 D-1 -> 08:00 D: current_shift = ca dem, bat dau 20:00 D-1; (b) 09:00 D khong lich D + ca dem D-1 -> duong dem_serial truc tiep K1 tu 08:00 (cung so voi shift_frame E703); (c) ca dem ket thuc 05:00 (khong vuot moc) -> khong doi; (d) doan/phut ngay SX cua D-1 giu nguyen (so phut nhu goc); (e) API thieu endDateTime -> open_end nhu cu (E694).
+3. Doi chung GIU: test_e703_k1_chong_ca_dem, test_e693_ca_ngay_khong_lich, test_e201_shift_frame, test_32s_current_shift, test_dem_serial_detail_hien_thi, test_e312_dem_serial_ticket, test_b99_serial_tu_sang (6 SAI = goc), test_45_v5_shift_assignment, cac test lich_ca/oee hien co (grep 'lich_ca'). Bo doi chung nao doi ky vong -> DUNG, CAN-S2 kem dong SAI (E704).
+4. Dot bien: bo phan mang gio ket thuc that -> (a)(b) do; khoi phuc.
+
+CAM (GS E711): KHONG cham app/planner/hieu_cau.py, tool_selector.py, ticket_adapter.py, ngu canh/ke thua (vong sua d10m-7 cua M1).
+FILE SO HUU: Backend/app/ai/lich_ca.py, Backend/app/adapters/dem_serial_service.py (chi _shift_rows_by_line / current_shift_start / lich_hom_nay), Backend/tests/test_e711_lich_ca_ca_dem.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

@@ -327,7 +327,7 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
                                  f["end"].replace(tzinfo=VN) if f["end"] is not None else now,
                                  f["name"])
                             for ln, f in _frame["per_line"].items()}
-            _k1 = dss._k1_frame("", now, _day_start or await dss.factory_day_start(svc, routing, token))
+            _k1 = dss._k1_frame("", now, _day_start or await dss.factory_day_start(svc, routing, token), rows=_rows)
             line_default = (_k1["bat_dau_dt"], _k1["ket_thuc_dt"], dss.SHIFT_1_NAME)
             frame_source = _frame["source"]
             frame_cur = _frame
