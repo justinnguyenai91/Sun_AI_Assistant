@@ -1,0 +1,23 @@
+KHOAN-E672-M4-KG-KY-LUAT-SO (M4; GS E672 (2), hang A, VONG CODE) — KG khop tram cung ky luat so cua E666 (2). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+NGUON: vong E667 (M2, AP M2-TICHHOP b3498cf75d88) sua khop tram o danh muc (dem_serial_service._station_*). CAN-S2 (2) cua M2: giai_may goi KG TRUOC danh muc; kg_station_resolver._text_matches (Backend/app/planner/kg_station_resolver.py ~:140) khop token-subset / substring va BO QUA SO -> 'may plasma 1' -> single 'Plasma cleaning M/C' trong khi danh muc (test_e666) tra many {Plasma cleaning M/C} de hoi lai. Production khong toi duoc nhanh many cua danh muc.
+HUONG (GS E672 (2) DA DUYET — KHONG hoi lai, KHONG doi):
+- So tran (chu so / chu cai le) trong cum CHI de chon trong nhom da khop bang tu (ten); KG khong duoc dung so de tao/giu single khi so do KHONG co trong ten/nhan cua node.
+- So co trong ten dung 1 node cua nhom -> single node do (vd 'air leak test 1' -> Air leak test M/C 1).
+- So khong co trong ten node nao cua nhom -> KHONG tra single: nhuong danh muc / hoi lai (many). Cach nhuong: theo hop dong san co cua resolve() (ambiguous / not_found / suggest) — DOC giai_may (dem_serial_service ~:1110-1170) de chon gia tri tra ve lam giai_may roi ve nhanh danh muc; ghi file:dong trong XONG.
+- Khong co so -> giu hanh vi KG hien tai.
+GS E312: chi doc cum doi_tuong cua phieu (da co), KHONG doc cau tho. GS E633: chi sua dung file trong FILE SO HUU; sua _text_matches + cho goi trong resolve(), comment tieng Anh dan GS E666 (2) + E672.
+TIEU CHI XONG: moi cum that trong test_e666_station_match_spec di qua giai_may (KG TRUOC, roi danh muc) ra DUNG ky vong cua test_e666 (one/many/none + goi y). Test moi Backend/tests/test_e672_kg_number_rule.py: fake index tu nhan test_e666 (chi nhan danh muc, KHONG cau that ngoai test_e666) + giai_may voi KG gia: 'may plasma 1' -> many; 'airleak test 1' -> one; '1 may' -> none; cum khong so -> nhu cu. vi/en/ko: 1 cum moi ngon ngu. Dot bien: bo nhanh 'so khong co trong ten' -> 'may plasma 1' lai ra single -> DO; khoi phuc DAT.
+CHONG FILE: M1 (production_intraday.py, dem_serial_service.py, test_e671_no_shift_caller.py), M2 (test_e663_station_phrase_scan.py), M3 (cho nhom). Ban KHONG sua dem_serial_service.py (cua M1 vong nay — neu bat buoc phai doi giai_may -> CAN-S2, dung), tool_selector.py, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M2-TICHHOP b3498cf75d88 (khop tram E667) + M4 test (P5CHO) + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Chay test_e666, test_e667 + DOI CHUNG tren goc, ghi so truoc. Mo phong giai_may (KG gia + danh muc) tren 19 cum that test_e666: ghi bang cum | KG | ket qua cuoi TRUOC.
+2. Sua theo HUONG. Bang cum | KG | ket qua cuoi SAU.
+3. Test moi + dot bien nhu TIEU CHI.
+DOI CHUNG (ghi so truoc/sau, phai GIU): test_kg_station_resolver, test_kg_station_resolver_real, test_kg_station_loi_dung, test_31c_station_not_found, test_31e_station_in_choice, test_e201_station_suggest, test_e312_station_from_ticket (22/32 do san), test_e312_dem_serial_ticket, test_e666_station_match_spec 0/50, test_e667_station_weights 0/62, test_dem1_generic_object 0/76, test_4203_cum_ten 0/28. Bo nao doi so -> tung ca + ly do; ca chu SP duyet DO -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/planner/kg_station_resolver.py (chi _text_matches + cho goi trong resolve), Backend/tests/test_e672_kg_number_rule.py (moi).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: cho sua (file:dong); bang 19 cum truoc/sau (KG | cuoi); giai_may nhan gia tri tra ve nao (file:dong); doi chung truoc/sau; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
