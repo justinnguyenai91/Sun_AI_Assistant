@@ -2949,6 +2949,39 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         window = _time_window_for_frame(tg, moc_bat, today) if today is not None else None
         if window:
             args["time_window"] = window
+    # KHOAN-E751-M2-SERIAL-E681-V1 (GS E751(3)+(4), hand-applied V1+V2):
+    # a resolved period whose detail is "time_window" (doi_moc's latest
+    # branch: the quoted phrase really holds an explicit hour window,
+    # kieu_thoi_gian.py:2261-2265) carries gio_tu/gio_den that no other
+    # branch copies: _time_window_for_frame only builds windows for
+    # trong_ngay/ca frames. For dem_serial only, carry those resolved
+    # hours into args["time_window"] in the V1 shape, so the shared time
+    # layer (thoi_gian_ghep.khung_tu_args) reads the window and the
+    # E159-B1 day-so-far fallback stays off. The hours come from the
+    # resolved period (time_result), never from the raw text. Other
+    # tools keep their args byte-identical: no key is added for them,
+    # and a window an earlier branch already wrote is never overwritten.
+    if (str(plan.get("tool") or "") == "dem_serial"
+            and "time_window" not in args
+            and isinstance(time_result, dict)
+            and not time_result.get("hoi_lai")
+            and time_result.get("do_chi_tiet") == "time_window"
+            and isinstance(time_result.get("gio_tu"), str)
+            and isinstance(time_result.get("gio_den"), str)
+            and time_result.get("gio_tu") and time_result.get("gio_den")
+            and args.get("from") and args.get("to")):
+        _phrase = ""
+        if isinstance(tg, dict) and isinstance(tg.get("nguyen_van"), str):
+            _phrase = tg["nguyen_van"]
+        if not _phrase and isinstance(time_result.get("nguyen_van"), str):
+            _phrase = time_result["nguyen_van"]
+        if not _phrase and isinstance(time_result.get("phrase"), str):
+            _phrase = time_result["phrase"]
+        args["time_window"] = {"start": "%sT%s+07:00" % (str(args["from"])[:10], time_result["gio_tu"]),
+                               "end": "%sT%s+07:00" % (str(args["to"])[:10], time_result["gio_den"]),
+                               "day": str(args["from"])[:10],
+                               "detail": "time_window",
+                               "phrase": _phrase}
 
     # 1B gate F: the period resolved into args above (moc_bat / text period) is
     # mirrored into the turn frame when the frame carries no thoi_gian verdict

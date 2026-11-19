@@ -124,6 +124,48 @@ _last = date(_today.year, _today.month, calendar.monthrange(_today.year, _today.
 check("select_nhu_cau_period", (out.get("args") or {}).get("from") == _today.isoformat()
       and (out.get("args") or {}).get("to") == _last.isoformat()
       and not (out.get("time_result") or {}).get("hoi_lai"), str(out.get("args")) + " " + str(out.get("time_result")))
+# real ticket path (GS E690): the whole chain in one case -- a ticket built
+# by tests/_ticket.py, answered through _fake_selector, then the real
+# tool_selector.select (adapter -> kiem_khung -> kieu_thoi_gian). No frame
+# is placed by hand. Expected period: today .. this month's last day.
+import asyncio as _asyncio  # noqa: E402
+import _ticket as _tk  # noqa: E402
+import _fake_selector as _fs  # noqa: E402
+def _run(coro):
+    return _asyncio.new_event_loop().run_until_complete(coro)
+def _khoang_tf(nv, tu, den):
+    return _tk.time_frame(kieu="khoang", nguyen_van=nv, tu_nguyen_van=tu, den_nguyen_van=den)
+_TODAY = gio_vn.hom_nay()
+_LAST = date(_TODAY.year, _TODAY.month, calendar.monthrange(_TODAY.year, _TODAY.month)[1])
+_CASES = {
+    "doi chieu nhu cau tu gio toi cuoi thang": _tk.ticket(
+        tool="nhu_cau", tf=_khoang_tf("tu gio toi cuoi thang", "tu gio", "cuoi thang")),
+    "material demand from now to the end of the month": _tk.ticket(
+        tool="nhu_cau", tf=_khoang_tf("from now to the end of the month", "now", "the end of the month")),
+    "doi chieu vat tu tu gio toi cuoi thang": _tk.ticket(
+        tool="can_doi_vat_tu", tf=_khoang_tf("tu gio toi cuoi thang", "tu gio", "cuoi thang")),
+    "doi chieu nhu cau tu XYZ toi cuoi thang": _tk.ticket(
+        tool="nhu_cau", tf=_khoang_tf("tu XYZ toi cuoi thang", "XYZ", "cuoi thang")),
+}
+_fs.install(lambda q: _CASES.get(q))
+def _sel(q, lang="vi"):
+    # fresh context: the can_doi case must NOT inherit a saved period (C2)
+    return _run(ts.select(q, {"history": [], "factory_code": "FAC01"}, lang)) or {}
+_p = _sel("doi chieu nhu cau tu gio toi cuoi thang")
+check("path_vi_nhu_cau", (_p.get("args") or {}).get("from") == _TODAY.isoformat()
+      and (_p.get("args") or {}).get("to") == _LAST.isoformat()
+      and not (_p.get("time_result") or {}).get("hoi_lai"), str(_p.get("args")) + " " + str(_p.get("time_result")))
+_p = _sel("material demand from now to the end of the month", "en")
+check("path_en_nhu_cau", (_p.get("args") or {}).get("from") == _TODAY.isoformat()
+      and (_p.get("args") or {}).get("to") == _LAST.isoformat()
+      and not (_p.get("time_result") or {}).get("hoi_lai"), str(_p.get("args")) + " " + str(_p.get("time_result")))
+_p = _sel("doi chieu vat tu tu gio toi cuoi thang")
+check("path_vi_can_doi_no_inherit", (_p.get("args") or {}).get("from") == _TODAY.isoformat()
+      and (_p.get("args") or {}).get("to") == _LAST.isoformat()
+      and not (_p.get("time_result") or {}).get("hoi_lai"), str(_p.get("args")) + " " + str(_p.get("time_result")))
+_p = _sel("doi chieu nhu cau tu XYZ toi cuoi thang")
+check("path_strange_start_khoang_la", (_p.get("time_result") or {}).get("hoi_lai") == "khoang_la"
+      and not (_p.get("args") or {}).get("from"), str(_p.get("time_result")))
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT - 0 loi / %d ca" % n) if not fails else ("HONG - %d loi / %d ca" % (fails, n)))
 sys.exit(1 if fails else 0)
