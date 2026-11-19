@@ -486,7 +486,15 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
 
     doi_moc already cuts the frame path; a period inherited from the saved context
     is cut by the same rule, same table (ontology cat_ky_mo):
-    planned figures keep the full period, unknown kinds are left as read."""
+    planned figures keep the full period, unknown kinds are left as read.
+
+    GS E750: "today" here is the current WORKING day (H59: 06:00 -> 06:00 next
+    calendar day), not the calendar day: before 06:00 VN the working day is
+    still yesterday. A period that carries resolved hours (gio_tu/gio_den of
+    the resolved mark, never the raw question text) and whose end point is at
+    or before 06:00 on the day after the current working day is a finished
+    shift/hour frame inside that working day, so it is kept whole; any other
+    open period is still cut, to the working day. No shift name is read."""
     loai_so = _loai_so_tang2(plan, tool, reg)
     if loai_so is None:
         return period
@@ -494,11 +502,20 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
         from .kieu_thoi_gian import _loai_info
         if not _loai_info(loai_so).get("cat_ky_mo"):
             return period
-        today = gio_vn.hom_nay().isoformat()
+        now = gio_vn.bay_gio()
+        work_day = now.date()
+        if (now.hour, now.minute) < (6, 0):
+            work_day = date.fromordinal(work_day.toordinal() - 1)
+        today = work_day.isoformat()
     except Exception:
         return period
     frm, to = str(period.get("from") or "")[:10], str(period.get("to") or "")[:10]
     if frm and to and frm <= today < to:
+        gio_den = str(period.get("gio_den") or "")[:5]
+        if gio_den:
+            limit = date.fromordinal(work_day.toordinal() + 1).isoformat()
+            if (to, gio_den) <= (limit, "06:00"):
+                return period
         return dict(period, to=today)
     return period
 
@@ -2866,7 +2883,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                                  and (not time_result.get("hoi_lai") or time_result.get("hoi_lai") == "tuong_lai")
                                  and not time_result.get("loi")) else None
     if _tr_period is not None and not _dm_no_period:
-        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10]}, plan, tool, reg)
+        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10], **{k: str(_tr_period[k])[:5] for k in ("gio_tu", "gio_den") if _tr_period.get(k)}}, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (_cut["from"], _cut["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         time_expressions.safe_log_text(str(_tr_period.get("nguyen_van") or _tr_period.get("phrase") or "")),
