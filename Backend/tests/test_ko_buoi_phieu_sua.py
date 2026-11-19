@@ -409,5 +409,5 @@ check("SUA3 yesterday window hours", (_out.get("time_result") or {}).get("gio_tu
 check("SUA3 yesterday no hoi_lai", not ((_out.get("time_result") or {}).get("hoi_lai")), _out.get("time_result"))
 check("SUA3 yesterday frame kept", isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay", (_kh or {}).get("thoi_gian"))
 
-print("DAT %d/%d" % (total - fails, total) if fails == 0 else "HONG %d/%d" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "CO LOI — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
