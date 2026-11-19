@@ -73,9 +73,16 @@ for text in ("", "unrelated words", "why did defects on line ZZ99 model QQ1 rise
 a = (p0 or {}).get("args") or {}
 check("2 model item -> model 10109-CA0", a.get("model") == "10109-CA0", str(a))
 
-# 3. No line on the ticket and none in context -> ask back for the line.
+# 3. No line on the ticket and none in context, but the ticket states a
+#    period -> H64 (docs/kho-du-lieu-MES.md line 146): a question with a
+#    period naming no line/model/machine is answered for the whole factory
+#    split by line, with NO ask-back. After f3382603 the ticket plan carries
+#    no 'missing' here; the factory and the period are kept, no line chosen.
 p = rule(ticket(chi_so=["defect_count"], tg=SEP_2026), "why did defects rise?")
-check("3 no line -> missing [line]", p and p.get("missing") == ["line"] and "line" not in (p.get("args") or {}), str(p))
+a = (p or {}).get("args") or {}
+check("3 no line + period -> H64 whole factory, no missing", p and not p.get("missing")
+      and "line" not in a and a.get("factory") == "FAC01"
+      and (a.get("from"), a.get("to")) == ("2026-09-01", "2026-09-30"), str(p))
 
 # 4. Two line items -> ask back with both as options, no line chosen.
 p = rule(ticket(items=(("line", "FC01"), ("line", "FC02")), chi_so=["defect_count"]), "why?")
@@ -87,6 +94,9 @@ p = rule(ticket(items=(("line", "3"),), chi_so=["defect_count"]), "why?")
 check("5 line item '3' -> line 3", (p.get("args") or {}).get("line") == "3" and not p.get("missing"), str(p))
 
 # 6. A line name phrase the catalogue cannot resolve names no line.
+#    CAN-S2 (GS E667): the user DID name a line, so H64 does not apply and the
+#    ask-back expectation is kept even though the current plan returns the
+#    whole factory; if that is an app bug it is S2/GS to settle, not this test.
 p = rule(ticket(items=(("line", "rotor a"),), chi_so=["defect_count"]), "why?")
 check("6 unresolved line name -> missing [line]", p and p.get("missing") == ["line"], str(p))
 
@@ -103,8 +113,12 @@ ctx = {"doi_tuong_top": TOP, "last_time_from": "2026-07-01", "last_time_to": "20
 p = rule(ticket(items=(("may", "TMS-022-0001"),), chi_so=["downtime_hours"], factory="TMS"), "why?", ctx)
 check("8 top machine named -> line MO01", (p.get("args") or {}).get("line") == "MO01" and not p.get("missing"), str(p))
 p = rule(ticket(items=(("may", "TMS-022-0001"),), chi_so=["downtime_hours"], factory="FAC01"), "why?", ctx)
+# CAN-S2 (GS E667): factory mismatch is not an H64 case (the named machine's
+# line belongs to another factory) -> the ask-back expectation is kept.
 check("8 factory mismatch -> missing [line]", p and p.get("missing") == ["line"], str(p))
 p = rule(ticket(items=(("may", "TMS-024-0001"),), chi_so=["downtime_hours"], factory="TMS"), "why?", ctx)
+# CAN-S2: a machine IS named (not the screen's top machine); H64 does not say
+# whether this is a no-line case -> the ask-back expectation is kept.
 check("8 other machine named -> missing [line]", p and p.get("missing") == ["line"], str(p))
 
 # 9. Context lines: a single filtered line is used; two are asked back.
@@ -117,6 +131,8 @@ check("9 two ctx lines -> missing + options", p and p.get("missing") == ["line"]
 # 10. Real-case shape bct-LO05-B150 (recorded for S2 kho_ab): the ticket
 #     carried defect_count, no object and no period. The ticket-first plan
 #     keeps the defect chi_so and now asks back for the line.
+#     CAN-S2: this shape states NO period, so the H64 clause (which is about
+#     a question with a period) does not cover it -> expectation kept.
 p = rule({"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {},
           "khung": {"chi_so": ["defect_count"], "doi_tuong": [], "thoi_gian": {"kieu": "khong_co"}}},
          "", {})
