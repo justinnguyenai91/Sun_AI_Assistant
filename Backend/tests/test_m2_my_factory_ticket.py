@@ -115,7 +115,13 @@ def _ticket_for(q):
         return None
     if "sản lượng" not in q and "production quantity" not in q:
         return None
-    tf = tk.named_day("tháng 9/2026", month="tháng 9", year="2026")
+    # E674 (a): the month frame must be in the question's own language, or
+    # kiem_khung drops it (nguyen_van is not a substring of the question)
+    # and the app asks back for the period -- that was the English case.
+    if "production quantity" in q:
+        tf = tk.named_day("September 2026", month="September", year="2026")
+    else:
+        tf = tk.named_day("tháng 9/2026", month="tháng 9", year="2026")
     factory = "DJVN" if " DJVN" in q else ("TMS" if " TMS" in q else "")
     return tk.ticket("san_luong", factory=factory, tf=tf)
 
