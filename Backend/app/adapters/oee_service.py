@@ -1459,18 +1459,15 @@ class OeeService:
         gb = plan.get("group_by")
         dims = [gb] if isinstance(gb, str) else [str(x) for x in (gb or [])]
         dims = ["process" if d == "processType" else d for d in dims]
-        # Machine vs line view: group-by parsing only sees text after the first
-        # "theo", so also look at the original wording ("loss time máy ...").
-        raw = str(plan.get("raw_query") or "").lower()
-        raw_wo_factory = re.sub(r"nh[àa]\s*m[áa]y", " ", raw)  # drop "nhà máy" (= factory)
-        mentions_machine = bool(re.search(r"(m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])", raw_wo_factory))
-        if view in ("loss_line", "loss_machine"):
-            if mentions_machine or "equipment" in dims:
-                view = "loss_machine"
-            else:
-                view = "loss_line"
-                if "line" not in dims and "process" not in dims:
-                    dims = ["line"] + dims
+        # E740: the loss view comes from the ticket only
+        # (fixed_params.view). The question text is never read here
+        # (E312 / V5 / E554: one ticket decides the loss kind).
+        # A loss_line ticket still gains a "line" dim when dims name
+        # neither a line nor a process; that comes from the ticket
+        # view, not from the wording.
+        if view == "loss_line":
+            if "line" not in dims and "process" not in dims:
+                dims = ["line"] + dims
         data = None
         if view in ("loss_line", "loss_machine") and filters.get("from") and filters.get("to"):
             # B09d3: thang lich da dong -> kho (0 luot MES lay du lieu); khong du dieu kien -> API nhu cu.
