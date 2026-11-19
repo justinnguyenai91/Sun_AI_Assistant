@@ -9,9 +9,9 @@ not from the product code: R4.4 sits right after R4.2 in history_askback,
 English, source GS E249 (2); R4.2 is unchanged verbatim; the edited
 acknowledgement sentence in R2.10 keeps plain thanks as chao_hoi and routes
 a go-ahead confirmation after a data turn to R4.4; the legacy prompt keeps
-hash bb1f7eb8...; describe_turn is unchanged; removing the new rule and
+hash 2ea28cb3...; describe_turn is unchanged; removing the new rule and
 restoring the old sentence reproduces the base spec prompt byte-for-byte
-(len 20399, sha256 c0d4acc5...).
+(len 23646, sha256 29146961...). E699 re-based the base to the approved dot-10 prompt (GS E41, fingerprint 4011b08d89e0); the legacy hash is re-pinned to the scan-count build (818baa0/e28c98e, GS E69).
 
 Khoanh vung (A) on this base, by driving the real turn_record.build() and
 describe_turn(): an ask-back for a missing period and an ask-back choosing
@@ -56,9 +56,14 @@ def check(name, cond, extra=""):
         print("DUNG", name)
 
 
-BASE_SPEC_LEN = 20399
-BASE_SPEC_SHA256 = "c0d4acc53874f36536a06539b778a0c55cbfe709e748d163b568bf7d1d2de8f8"
-LEGACY_HASH = "bb1f7eb8957a321d2e2e656a90601d79c247e564ffc9869f2117342c7a5bf774"
+# E699 re-base (GS E676): the V4 base (20399 / c0d4acc5...) predates the approved
+# dot-10 prompt (GS E41, fingerprint 4011b08d89e0); the revert prompt is now
+# 23646 chars (sha 29146961...). The legacy hash is re-pinned to the scan-count
+# build (818baa0/e28c98e, GS E69): the new scan_count entry and the shortened
+# dem_serial desc in tools.yaml flow into the legacy prompt.
+BASE_SPEC_LEN = 23646
+BASE_SPEC_SHA256 = "29146961d0e1f26dddc16ab8378197e742f095c9e7de74962982b815bf450988"
+LEGACY_HASH = "2ea28cb317e4e2b7bc8eb6cfee914764eca8c54e1e1a552642475e68157d5002"
 R44_TEXT = ("A brief confirmation to go ahead, with no new subject, only when the "
             "immediately preceding turn is a data turn: `du_lieu` with that turn's "
             "tool, factory, period and group_by. If the immediately preceding turn "
@@ -120,7 +125,7 @@ for _sec in rev.get("sections") or []:
             if str(_r.get("id")) == "R2.10":
                 _r["text"] = str(_r.get("text")).replace(NEW_ACK, OLD_ACK)
 base_prompt = pb.build_system_prompt(spec_doc=rev)
-check("revert: prompt length back to base 20399", len(base_prompt) == BASE_SPEC_LEN,
+check("revert: prompt length back to base 23646", len(base_prompt) == BASE_SPEC_LEN,
       str(len(base_prompt)))
 check("revert: prompt hash back to base",
       hashlib.sha256(base_prompt.encode("utf-8")).hexdigest() == BASE_SPEC_SHA256)
@@ -148,7 +153,7 @@ print("history_askback: %d / %d (over by %d); sentence_kind: %d / %d (over by %d
 saved = os.environ.pop("PROMPT_BUILD", None)
 try:
     legacy = ts._build_messages("san luong hom qua", {}, "vi")
-    check("legacy system prompt keeps hash bb1f7eb8...",
+    check("legacy system prompt keeps hash 2ea28cb3...",
           hashlib.sha256(legacy[0]["content"].encode("utf-8")).hexdigest() == LEGACY_HASH)
     os.environ["PROMPT_BUILD"] = "spec"
     spec_msgs = ts._build_messages("san luong hom qua", {}, "vi")

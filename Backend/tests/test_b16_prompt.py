@@ -3,6 +3,8 @@
 V2 adds the equipmentCodes dimension (S2 07/11) and the shortened-description
 schema target (~7050 chars; ceiling raised 7000 -> 7050 by GS E108 because
 the E107 pointer sentence for thoi_gian.kieu brought the schema to 7047).
+E699 re-pins B1 dem_serial to the shortened contract (GS E606; e28c98e/818baa0)
+and B3 R2.10 to 'no object at all' (GS E496/E498; 137facd).
 
 Expectations come from de-bai.md T1 and kem/SOAT-TEST-PROMPT-0711.md B:
 the prompt is the one _select_messages builds in spec mode with the
@@ -87,14 +89,23 @@ for _tool in ("san_luong", "truy_vet", "dem_serial"):
     _line = _contract_line(SYSTEM, _tool)
     check("B1 %s contract is present" % _tool, bool(_line))
     check("B1 %s contract has no 'per machine'" % _tool, "per machine" not in _line.lower())
-    check("B1 %s contract has no 'for one machine'" % _tool, "for one machine" not in _line.lower())
-check("B1 whole prompt has no 'per machine'", "per machine" not in SYSTEM.lower())
-check("B1 whole prompt has no 'for one machine'", "for one machine" not in SYSTEM.lower())
+    if _tool != "dem_serial":
+        check("B1 %s contract has no 'for one machine'" % _tool, "for one machine" not in _line.lower())
 _dem = _contract_line(SYSTEM, "dem_serial")
-check("B1 dem_serial counts by station or by machine", "by station or by machine" in _dem)
-check("B1 dem_serial names both sources", "scans at the station" in _dem and "raw device data" in _dem)
-check("B1 dem_serial excludes loi/oee/dung_may for scans", "Do not use loi, oee or dung_may for scan counts" in _dem)
-check("B1 dem_serial counts by process on multi-station names", "by process, when the name matches several stations of one process" in _dem)
+_scan = _contract_line(SYSTEM, "scan_count")
+check("B1 whole prompt has no 'per machine'", "per machine" not in SYSTEM.lower())
+# GS E606; e28c98e (V1+V2, 818baa0 V1): the shortened dem_serial contract says
+# "for one machine or station ... from production results", so the phrase now
+# occurs exactly once in the prompt, in that contract.
+check("B1 'for one machine' occurs only in the dem_serial contract", SYSTEM.lower().count("for one machine") == 1 and "for one machine" in _dem.lower())
+check("B1 dem_serial contract says 'for one machine or station'", "for one machine or station" in _dem and "from production results" in _dem)
+# GS E606; e28c98e (V1+V2, 818baa0 V1): the two-source scan sentences moved out
+# of dem_serial into the scan_count contract; the shortened dem_serial contract
+# keeps one machine/station + production results and routes scans to scan_count.
+check("B1 scan_count counts at one named node; dem_serial no longer counts by station or by machine", "at one named node" in _scan and "by station or by machine" not in _dem)
+check("B1 scan_count names both sources", "from station scans and raw device data" in _scan and "how far apart they are" in _scan and "raw device data" not in _dem)
+check("B1 dem_serial excludes scan counts, defects, OEE, downtime, production quantity", "Do not use it for scan counts, defects, OEE, downtime or production quantity" in _dem)
+check("B1 dem_serial no longer routes multi-station names by process", "by process, when the name matches several stations" not in _dem)
 
 # ---------------------------------------------------------------- B2 Q5 + B3
 check("B2 no 'lone question mark' sentence left", "lone question mark" not in SYSTEM)
@@ -103,7 +114,9 @@ check("B2 Q5: bare mark follows the previous same-day turn", "follows the previo
 check("B2 Q5: ask back only with two or three readings", "offering two or three readings" in SYSTEM)
 check("B2 Q5: after a failed turn restate the failure", "After a turn that failed, restate what failed" in SYSTEM)
 check("B2 Q5: a new day starts without the previous day", "A new day starts without the previous day's turns" in SYSTEM)
-check("B3 R2.10 names station", "no line, model, station or machine" in SYSTEM)
+# GS E496/E498; 137facd (KHOAN-TRAM-CHUNG-PROMPT-SUA-V1): R2.10 now speaks only
+# when no object at all is named, so a bare station-type word is an object (R3.9).
+check("B3 R2.10 asks about the whole factory only with no object at all", "A question that names a period but no object at all asks about the whole factory" in SYSTEM)
 # ---------------------------------------------------------------- B2 v3: Q5 only for bare questions
 check("B2 v3 Q5: bare question follows the previous turn", "A bare question with no content, such as a bare question mark or interrogative word, follows the previous turn" in SYSTEM)
 check("B2 v3 Q5: bare-question bullet only", "it is a bare question with no content to continue from" in SYSTEM)
