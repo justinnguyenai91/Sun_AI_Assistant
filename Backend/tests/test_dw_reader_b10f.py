@@ -21,6 +21,7 @@ Chay:  python tests/test_dw_reader_b10f.py   (tu thu muc Backend). Khong goi Gro
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+import _ticket as tk  # noqa: E402  # E674 (a): fake selector answers with a ticket, not a legacy plan
 import asyncio
 import inspect
 import io
@@ -133,8 +134,11 @@ class Groq:
         text = json.dumps(payload.get("messages") or [], ensure_ascii=False)
         if "ton_kho" not in text:
             raise RuntimeError("b10f: chi gia lap lot chon cong cu")
-        obj = {"kind": "data", "tool": "ton_kho", "args": {"from": "2026-08-01", "to": "2026-08-31"}}
-        return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+        # E674 (a): the question carries 'thang 8/2026', so a real selector
+        # fills khung.thoi_gian with it; the ticket runs the real path
+        # (ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung).
+        obj = tk.ticket("ton_kho", tf=tk.named_day("tháng 8/2026", month="tháng 8", year="2026"))
+        return {"choices": [{"message": {"content": json.dumps(obj, ensure_ascii=False)}}]}
 
 
 class Ctx:
