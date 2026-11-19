@@ -1,0 +1,19 @@
+KHOAN-E722-M3-NOI-DAY-DAY-START (V2, M3, TEST-ONLY, tiep V1 cua ban: 64d8e22 + 05ad33f — S2 da xep vao goc nay)
+
+S2 CHAM V1: code dung (app.py :1233-1292, :4717-4729; dw_reader :1017-1033; truy_vet_serial), prepost 18 bo goc 895a7bda: 0 do moi, truy_vet_chat 1/125 = goc, b99_serial_tu_sang 6/111 = goc. Dot bien S2: bo day_start= o dw_reader -> e722 1/14 (tot). NHUNG bo 'svc=_svc_gate, token=_mes_user_token' tai lenh goi handler app.py:4729 -> e722 VAN DAT 0/14: test (a) goi thang appmod.resolve_shift_for_question_async (test :123/:132), khong qua cong ca_chua_tach trong _analyze_impl. Day noi chinh cua vong khong co test giu.
+
+VIEC (chi file test):
+1. Them ca (i) qua duong that handler: POST /analyze (TestClient, mau test_45_g3_shift_gate.py / test_b93_tester.py goi_analyze) cau 'ca dem hom qua' voi plan gia di vao nhanh ca_chua_tach; monkeypatch app.adapters.oee_service.get_oee_service -> svc gia (factory_start_hour tra '06:00'), loader lich gia (D-1 20:00-06:00, D khong lich). Ky vong: tool_plan['shift_frame'] (hoac khung ghi lai) end = 06:00 D, khong phai 00:00 D+1; svc gia nhan token = token nguoi hoi (mesToken trong context).
+2. Ca (j): get_oee_service nem loi -> handler van tra loi, khung = hanh vi cu (00:00 D+1), http 200.
+3. Dot bien BAT BUOC ghi vao XONG: bo 'svc=_svc_gate, token=_mes_user_token' o app.py:4729 -> (i) DO; doi token=None -> kiem token trong (i) DO; khoi phuc.
+4. Doi chung: e722 cu 0/14 giu; e719, 45_g3_shift_gate, 45_acceptance, e201_shift_frame.
+5. CAN-S2 V1 tra loi: (1) get_oee_service trong dw_reader: OK, khong mo rong sang truy_vet_service.py; (2) bat moi loi -> None/mac dinh: OK (factory_day_start tu tra gio mac dinh khi MES loi, nhu production_intraday:295); (3) ghim ngay: OK.
+
+CAM: KHONG doi code san pham (app/**). FILE SO HUU: Backend/tests/test_e722_noi_day_day_start.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
