@@ -161,12 +161,20 @@ f = resolve(CAL_A, {"kind": "ordinal", "value": "x"})
 check("non-numeric ordinal -> ambiguous", f["status"] == "ambiguous")
 f = resolve(CAL_A, {"kind": "something_else"})
 check("unknown selector kind -> ambiguous", f["status"] == "ambiguous")
+# SP 02/11 H59 dong 141 + GS E728: a frame registered for date D starting
+# before 06:00 D belongs to D and is valid at its real start, not ambiguous.
 early = [row("E1", "2026-11-03 05:45", "2026-11-03 13:00")]
 f = resolve(early, {"kind": "code", "value": "E1"})
-check("frame starting before 06:00 is ambiguous, not trimmed", f["status"] == "ambiguous" and f["start"] is None)
+check("frame starting before 06:00 is ok at its real start 05:45", f["status"] == "ok" and f["shift"] == "E1" and f["start"] == datetime(2026, 11, 3, 5, 45) and f["end"] == datetime(2026, 11, 3, 13, 0))
+# GS E726: a frame ending after next 06:00 keeps its real calendar end.
+# H59: the frame comes from the registered calendar and the night shift
+# belongs to the workday of its start; E722(2): only the start must lie
+# in [06:00, next 06:00), the end is never trimmed to 06:00. E703: the
+# next day's K1 starts at max(config, this shift's end), so no overlap.
 late = [row("L1", "2026-11-03 22:00", "2026-11-04 06:15")]
 f = resolve(late, {"kind": "code", "value": "L1"})
-check("frame ending after next 06:00 is ambiguous, not trimmed", f["status"] == "ambiguous" and f["start"] is None)
+check("frame ending after next 06:00 keeps its real end 06:15",
+      f["status"] == "ok" and f["shift"] == "L1" and f["start"] == datetime(2026, 11, 3, 22, 0) and f["end"] == datetime(2026, 11, 4, 6, 15))
 
 # ---- Invariant: numbers count only inside [start, end), never the whole day ----
 # Hand-counted production instants around the A2 frame (14:30-22:30).

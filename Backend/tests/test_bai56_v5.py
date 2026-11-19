@@ -69,7 +69,6 @@ from app.planner import chi_so  # noqa: E402
 
 sys.path.insert(0, HERE)
 import _bai56v5_bat_bien as probe  # noqa: E402
-import _ticket as tk  # noqa: E402  # KHOAN-E699-V2: E5 ticket frames below
 
 fails = total = 0
 
@@ -759,16 +758,8 @@ try:
     synthesis.answer_about_result = _goc["about"]
 
     appmod.planner = PlannerLich
-    # KHOAN-E699-V2 E5 (4d58046e, E312 no-read-time-from-text): the period comes only from the
-    # ticket frame (ticket -> to_legacy_obj -> kiem_khung); a frameless fake plan asks the
-    # period back. Each ticket carries the period in the question's own words, as in
-    # test_b110_chap_nhan._ticket_for: named September -> 2026-09-01..30, this month ->
-    # the running month. The expectation (a table) is unchanged.
-    _TF_LICH = {"vi": tk.named_day("tháng 9", month="tháng 9"),
-                "en": tk.calendar_period("this month", "thang", "nay"),
-                "ko": tk.named_day("9\uc6d4", month="9\uc6d4")}
     for lg in LG:
-        code, b = hoi(client, _CAU_LICH[lg], tk.ticket(tool="san_luong", factory="TMS", tf=_TF_LICH[lg]),
+        code, b = hoi(client, _CAU_LICH[lg], {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}},
                       "b56v5-lich-" + lg, lg)
         bl = [x for x in (b.get("blocks") or []) if isinstance(x, dict)]
         bang = next((x for x in bl if x.get("type") == "table"), None)

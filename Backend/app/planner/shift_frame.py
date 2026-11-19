@@ -9,8 +9,13 @@ Rules (docs/kho-du-lieu-MES.md H59/H69/M6, BACKLOG B70):
   - The frame comes from the registered calendar only. Fixed shift hours are
     never invented here: day/night is derived from the frame found in the
     calendar itself (night = crosses midnight or starts at/after 18:00 that day).
-  - A workday runs 06:00 -> 06:00. A frame outside that window is ambiguous,
-    never trimmed.
+  - A shift belongs to the workday of its registered calendar date
+    (SP 02/11 H59 'Nhieu line', GS E728): a frame registered for date D
+    starting before 06:00 D is valid at its real start, never trimmed.
+    A frame ending after 06:00 D+1 keeps its real calendar end
+    (GS E722(2)/E694), never trimmed to 06:00. A frame of D starting
+    outside [00:00 D, 06:00 D+1) contradicts its registered date and is
+    ambiguous, never trimmed.
   - Excluded rows do not build a frame. Rows flagged invalid still do
     (owner law, 31/10): an invalid segment is still a shift segment — its
     start still opens the shift; invalid only drops its minutes from
@@ -218,14 +223,22 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
     day = _as_date(work_date)
     if day is None or not isinstance(selector, dict):
         return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-    window_start = datetime.combine(day, WORKDAY_START)
-    window_end = window_start + timedelta(days=1)
+    day_start = datetime.combine(day, time(0, 0))
+    safety_end = datetime.combine(day + timedelta(days=1), WORKDAY_START)
     by_date = _collect_frames(rows, factory_code, line_id, process_id)
     frames = by_date.get(day) or []
     if not frames:
         return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
     for frame in frames:
-        if frame["end"] <= frame["start"] or frame["start"] < window_start or frame["end"] > window_end:
+        # SP 02/11 H59 'Nhieu line' (GS E728): the shift belongs to the
+        # workday of its registered calendar date (frame["date"]), not to
+        # the 06:00 window, so a frame of D starting before 06:00 D is
+        # valid at its real start. The safety bound [00:00 D, 06:00 D+1)
+        # only rejects a frame whose start contradicts its registered
+        # date. GS E722(2)/E694: an end past 06:00 D+1 keeps the real
+        # calendar end (never trimmed to 06:00); a broken frame
+        # (end <= start) stays ambiguous.
+        if frame["end"] <= frame["start"] or frame["start"] < day_start or frame["start"] >= safety_end:
             return {"status": STATUS_AMBIGUOUS, "shift": frame["shift"], "start": None, "end": None}
     kind = selector.get("kind")
     selected = None

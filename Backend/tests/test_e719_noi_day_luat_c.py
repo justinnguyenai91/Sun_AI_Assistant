@@ -15,12 +15,12 @@ no calendar, compute the K1 start through shift_frame.law_c_k1_start
 configuration -> nothing is passed and the owner law of 31/10 stands.
 
 (a) goes through the app function with a window-legal night calendar
-(20:00 -> 06:00): resolve_shift_frame returns ambiguous for a frame
-ending after the 06:00 workday window (owner law, already recorded as
-E715 CAN-S2 (1)), so the ticket's 20:00 -> 08:00 calendar is pinned as
-ambiguous through the resolver in (a2), and its counting frame
-[20:00 D-1, 08:00 D) is exercised for real through the serial trace
-in (d), whose caller assigns readings through shift_at.
+(20:00 -> 06:00). GS E726 (E722(2)): a frame ending after the 06:00
+workday window keeps its real calendar end -- only the start must lie
+in the window -- so the ticket's 20:00 -> 08:00 calendar resolves ok
+in (a2) with counting frame [20:00 D-1, 08:00 D), and the same frame
+is exercised for real through the serial trace in (d), whose caller
+assigns readings through shift_at.
 (e) Neither wired function reads question text (the app function
 receives a selector and a work date, the trace receives a moment), so
 this ticket has no en/ko text surface and no language case applies.
@@ -117,12 +117,16 @@ r = resolve_app(CAL_APP_NEXT, next_day_has_calendar=True)
 check("(c) app night frame, next day has calendar, no pair: end is next shift start 06:00 D",
       r["status"] == "ok" and r["frame"]["end"] == "2026-11-19T06:00:00", r)
 
-# (a2) The ticket's 20:00 -> 08:00 calendar through the resolver stays
-# ambiguous (06:00 workday window law, E715 CAN-S2 (1)); law C does not
-# widen the window. Its counting frame is proven in (d).
+# (a2) The ticket's 20:00 -> 08:00 calendar through the resolver is ok
+# (GS E726, E722(2)): H59 takes the frame from the registered calendar
+# and the night shift belongs to the workday of its start, so the end
+# past next 06:00 keeps the real 08:00 end; E703 puts the next day's K1
+# start at max(config 06:00, this shift's 08:00 end), so Law C caps the
+# counting frame at that real end 08:00 D instead of stretching it.
 r = resolve_app(CAL_APP_2008, next_day_has_calendar=False, day_start=CFG)
-check("(a2) app 20:00-08:00 calendar stays ambiguous through resolve (window law)",
-      r["status"] == "ambiguous" and r["frame"] is None, r)
+check("(a2) app 20:00-08:00 calendar resolves ok with frame [20:00, 08:00)",
+      r["status"] == "ok" and r["frame"] is not None and r["frame"]["shift"] == "SHIFT 2"
+      and r["frame"]["start"] == "2026-11-18T20:00:00" and r["frame"]["end"] == "2026-11-19T08:00:00", r)
 
 
 # ------------------------------------------------------- serial trace

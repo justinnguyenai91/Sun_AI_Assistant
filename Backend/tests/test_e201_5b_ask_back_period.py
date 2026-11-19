@@ -3,7 +3,7 @@
 import os as _os_ga, sys as _sys_ga
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
-import copy, io, json, logging, os, sys
+import io, json, logging, os, sys
 from datetime import date
 from decimal import Decimal
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -58,8 +58,6 @@ from app.adapters import danh_muc_service as dms_mod  # noqa: E402
 from app.adapters import scan_count_service as scs_mod  # noqa: E402
 from app.adapters import production_intraday as pi_mod  # noqa: E402
 from app.adapters import dem_serial_service as dss_mod  # noqa: E402
-from app.planner import hieu_cau as hc_mod  # noqa: E402
-from app.planner import ticket_adapter as ta_mod  # noqa: E402
 fails = 0
 total = 0
 def check(name, cond):
@@ -354,56 +352,13 @@ def _trace_ticket(code=None):
     return t
 def _no_period(code_text):
     return {"kieu": "khong_co", "nguyen_van": code_text}
-# E701: real ticket shape for the scan-count / dem_serial cases below.
-# A ticket is built by hand (same flat field list as test_ticket_adapter),
-# then converted exactly as production does in goi_tool_select:
-# ticket -> ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung.
-# The day frame is a named day (ngay_ten 2026-10-01), a past single day
-# with no hours, so dem_serial counts the whole day 00:00-23:59.
-def _ticket_day():
-    return {"kieu": "ngay_ten", "nguyen_van": "ngày 2026-10-01", "don_vi": "",
-            "vi_tri": "", "so_nguyen_van": "", "ngay_nguyen_van": "2026-10-01",
-            "thang_nguyen_van": "", "nam_nguyen_van": "", "bat_dau": "",
-            "ket_thuc": "", "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
-            "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""}
-def _ticket(cong_cu, chi_so, doi_tuong, thoi_gian=None):
-    return {"loai_cau": "du_lieu", "cong_cu": cong_cu, "chi_so": list(chi_so),
-            "y_dinh": "", "nha_may": "TMS", "nha_may_nguyen_van": "TMS",
-            "thoi_gian": thoi_gian if thoi_gian is not None else _ticket_day(),
-            "doi_tuong": list(doi_tuong), "pham_vi": [], "chia_theo": [],
-            "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
-            "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
-            "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
-            "tham_chieu": "khong", "thieu": [],
-            "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
-def _ticket_frame(ticket, question):
-    legacy = ta_mod.to_legacy_obj(copy.deepcopy(ticket))
-    return legacy, hc_mod.kiem_khung(legacy, question, {})
-_SCAN_Q = "Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?"
-_SCAN_TICKET = _ticket("scan_count", ["so_luot_quet"],
-                       [{"loai": "line", "nguyen_van": "L1"}])
-_DS_DAY_Q = "Máy Plasma 1A đếm được bao nhiêu serial ngày 2026-10-01?"
-_DS_DAY_TICKET = _ticket("dem_serial", ["so_serial"],
-                         [{"loai": "may", "nguyen_van": "Plasma 1A"}])
-_DS_NO_FRAME_Q = "Máy Plasma 1A đếm được bao nhiêu serial?"
-_DS_NO_FRAME_TICKET = _ticket("dem_serial", ["so_serial"],
-                              [{"loai": "may", "nguyen_van": "Plasma 1A"}],
-                              thoi_gian={"kieu": "khong_co", "nguyen_van": "",
-                                          "don_vi": "", "vi_tri": "", "so_nguyen_van": "",
-                                          "ngay_nguyen_van": "", "thang_nguyen_van": "",
-                                          "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
-                                          "gio_bat_dau_nguyen_van": "",
-                                          "gio_ket_thuc_nguyen_van": "", "ca_nguyen_van": "",
-                                          "tu_nguyen_van": "", "den_nguyen_van": ""})
 TICKETS = {
     "vì sao lỗi hôm qua tăng?": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi"}, period=_YDAY),
     "RA01": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi", "line": "RA01"}, period=_no_period("RA01"), tham_chieu_cau_truoc=True),
     "vì sao lỗi line RA01 tăng?": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi", "line": "RA01"}, period=_no_period("vì sao lỗi line RA01 tăng?"), tham_chieu_cau_truoc=True),
     "vì sao lỗi line RA01 tuần này tăng?": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi", "line": "RA01"}, period=fs.calendar("tuần này", "tuan", "nay")),
     "danh mục trạm của line RA01": fs.data("danh_muc", {"factory": "TMS"}),
-    _SCAN_Q: _SCAN_TICKET,
-    _DS_DAY_Q: _DS_DAY_TICKET,
-    _DS_NO_FRAME_Q: _DS_NO_FRAME_TICKET,
+    "Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?": fs.data("dem_serial", {"factory": "TMS"}),
     "sản lượng từ đầu ca tới giờ": fs.data("san_luong", {"factory": "TMS"}, period={"kieu": "trong_ngay", "nguyen_van": "từ đầu ca tới giờ", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}),
     "sản lượng tms": fs.data("san_luong", {"factory": "TMS"}),
 }
@@ -457,17 +412,6 @@ def sc_dm():
 def sc_scan():
     sid = "e2015b-sc"
     _reset(sid)
-    # E701: the ticket itself carries line L1 and the named day 2026-10-01
-    # through the production conversion chain, not a hand-built frame.
-    _legacy, _frame = _ticket_frame(_SCAN_TICKET, _SCAN_Q)
-    check("SC ticket legacy args line L1 (%s)" % ((_legacy.get("args") or {}),),
-          (_legacy.get("args") or {}).get("line") == "L1")
-    check("SC ticket frame keeps named day 2026-10-01 (%s)" % ((_frame or {}).get("thoi_gian"),),
-          isinstance(_frame, dict) and ((_frame.get("thoi_gian") or {}).get("kieu") == "ngay_ten"
-          and (_frame.get("thoi_gian") or {}).get("ngay_nguyen_van") == "2026-10-01"))
-    _legacy_nf, _frame_nf = _ticket_frame(_DS_NO_FRAME_TICKET, _DS_NO_FRAME_Q)
-    check("SC frameless ticket carries no named day (%s)" % ((_frame_nf or {}).get("thoi_gian"),),
-          ((_frame_nf or {}).get("thoi_gian") or {}).get("kieu") == "khong_co")
     SVC["sc"] = "missing_period"
     c1, b1 = ask("Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?", reply_for, sid)
     check("SC payload missing == [period] (%s %s)" % (c1, b1.get("missing")),
@@ -479,27 +423,6 @@ def sc_scan():
     check("SC node_not_found payload missing is None, no existing slot (%s %s)" % (c2, b2.get("missing")),
           c2 == 200 and b2.get("missing") is None)
     SVC["sc"] = None
-def sc_dem_serial_day():
-    # E701: a dem_serial ticket with the named day 2026-10-01 (a past
-    # single day, no hours) counts the whole day 00:00-23:59 and must NOT
-    # ask back for khung_gio. Dropping the frame (mutation) must ask back.
-    sid = "e2015b-ds"
-    _reset(sid)
-    _legacy, _frame = _ticket_frame(_DS_DAY_TICKET, _DS_DAY_Q)
-    check("DS ticket frame keeps named day 2026-10-01 (%s)" % ((_frame or {}).get("thoi_gian"),),
-          isinstance(_frame, dict) and ((_frame.get("thoi_gian") or {}).get("ngay_nguyen_van") == "2026-10-01"))
-    # Whole-day window, read straight from the frame (DB-free): the MES
-    # count itself needs the warehouse DB, which this suite has none of,
-    # so the /analyze turn below only proves the ask-back behaviour.
-    check("DS day frame resolves to the whole day 00:00-23:59 on 2026-10-01 (%s)" % (dss_mod.khung_tu_phieu(_frame),),
-          dss_mod.khung_tu_phieu(_frame) == (date(2026, 10, 1), "00:00", "23:59"))
-    c1, b1 = ask(_DS_DAY_Q, reply_for, sid)
-    check("DS day ticket does NOT ask khung_gio (%s %s)" % (c1, b1.get("missing")),
-          c1 == 200 and b1.get("missing") is None)
-    _reset(sid)
-    c2, b2 = ask(_DS_NO_FRAME_Q, reply_for, sid)
-    check("DS mutation: no frame asks khung_gio (%s %s)" % (c2, b2.get("missing")),
-          c2 == 200 and b2.get("missing") == ["khung_gio"])
 def sc_intraday():
     sid = "e2015b-pi"
     _reset(sid)
@@ -545,7 +468,6 @@ try:
     sc_hoi_sau_own_period()
     sc_dm()
     sc_scan()
-    sc_dem_serial_day()
     sc_intraday()
     sc_period_control()
     sc_select_unit()

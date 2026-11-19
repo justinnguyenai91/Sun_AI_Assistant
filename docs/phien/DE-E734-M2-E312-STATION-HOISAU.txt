@@ -1,0 +1,26 @@
+KHOAN-E734-M2-E312-STATION-HOISAU (M2, TEST-ONLY hang B, lam sach tang 1 dot 11, GS E734)
+
+DO SAN (S2 do tren d10m-7 abac2f4f, cung do tren goc nay): test_e312_station_from_ticket 10 SAI / 32 ca; test_e312_ts_hoisau_ticket 5 SAI / 21 ca. Mau dong SAI:
+- station: "absent field + raw 'lỗi của máy airleak hôm qua' -> None, loader 0" nhung code tra {'kind': 'scope', 'status': 'grouped', nodes WS-AIRLEAK-1 ...}; "frame malformed {'doi_tuong': 'EOLE'} -> None" nhung code tra clarify suggest.
+- hoisau: "3 no line -> missing [line]" / "6 unresolved line name" / "8 factory mismatch" / "8 other machine named" / "10 bct-LO05-B150 shape" nhung code tra kind data tool hoi_sau khong missing [line].
+
+VIEC (moi dong SAI, ca 15):
+1. Phan loai T / U / K, dan chung git log -S / git blame (commit + ngay) cho ca code va dong test:
+   T = test cu: hanh vi doi CO CHU Y sau khi test viet (dan commit + quyet dinh GS/chu SP trong docs/kho-du-lieu-MES.md hoac docs/phien/GS-QUYET-0411.md) -> sua ky vong, comment 'E734 T: <commit/quyet dinh>'.
+   U = loi nguoi dung thay (code sai so voi quyet dinh) -> KHONG sua code, KHONG doi ky vong; ghi CAN-S2 file:dong + repro (cau / khung -> ket qua sai -> ket qua dung theo quyet dinh nao).
+   K = khong chac (khong tim duoc quyet dinh) -> giu nguyen, ghi CAN-S2.
+2. Khong noi long so sanh chung cho ca ngoai 15 dong; khong xoa ca.
+3. Station: test in 'DAT' ca khi co loi (test_e312_station_from_ticket.py:204, S2 ghi 19/11) -> sua cho in HONG khi fails > 0.
+4. Dot bien: voi 1 ca T moi nhom, tra lai hanh vi cu trong ban sao /tmp (KHONG commit) -> ca do SAI; ghi lenh.
+5. Doi chung (truoc|sau): 2 bo tren; test_e312_scan_from_ticket, test_e312_ts_s1, test_e312_ts_s2, test_e312_askback_generic giu nguyen.
+
+CAM: KHONG sua Backend/app/** (code san pham), tests/_*.py dung chung, prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_e312_station_from_ticket.py, Backend/tests/test_e312_ts_hoisau_ticket.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+XONG.txt them: bang 15 dong (ca | T/U/K | dan chung commit/quyet dinh | sua gi).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)

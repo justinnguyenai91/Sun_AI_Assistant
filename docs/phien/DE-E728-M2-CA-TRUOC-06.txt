@@ -1,0 +1,32 @@
+KHOAN-E728-M2-CA-TRUOC-06 (M2, code + test, GS E728; tiep cum shift_frame E722(2) da AP 5f05a8de)
+
+LOI NGUOI DUNG THAY: line co ca bat dau 05:00 (dang ky ngay D tren lich) hoi theo ten/thu tu -> resolve_shift_frame tra 'ambiguous' -> Sun hoi lai du lich da ro. Nguyen nhan: shift_frame.py:235 `frame["start"] < window_start` voi window_start = 06:00 D (WORKDAY_START :30).
+
+LUAT (chu SP 02/11 21:0x, docs/kho-du-lieu-MES.md H59 muc 'Nhieu line' dong 141: 'line ca 05:00 tinh tu 05:00, line ca 06:00 tinh tu 06:00'; GS E728): ca thuoc ngay lam viec theo NGAY DANG KY tren dong lich (truong `date` cua dong — _collect_frames :102-140 da nhom frame theo truong nay), KHONG theo cua so 06:00. Giu ambiguous cho lich hong (end <= start) va >1 frame khop 'day'/'night' (:248-249).
+
+VIEC:
+1. resolve_shift_frame (:205-259): frame co date = D (ngay dang ky) bat dau truoc 06:00 D -> hop le, gio that (khong ambiguous, khong cat). Bien an toan de xuat: frame cua D phai bat dau trong [00:00 D, 06:00 D+1); bat dau truoc 00:00 D hoac tu 06:00 D+1 -> ambiguous (lich mau thuan). Comment dan chu SP 02/11 H59 + E728. Khong doi WORKDAY_START, khong doi chu ky ham, khong tham so moi.
+2. Dong lich KHONG co truong ngay: _collect_frames da bo qua (:116-118) -> giu nguyen. Neu thay duong nao dua dong co `date` SUY tu gio bat dau (khong phai ngay dang ky) -> ghi CAN-S2, KHONG sua (S2 da thay: dem_serial_service.py:313 date = bdv.date(), lich_ca.doan_tu_api loc theo workDate — ngoai FILE SO HUU).
+3. _counting_bounds (:158-203): khong doi luat; kiem bang test rang ca 05:00 la ca dau ngay -> dem tu 05:00 (H59), ca sau bat dau dung gio cua no.
+4. Khong doc cau tho, khong regex moi, khong gio co dinh moi.
+5. Test moi Backend/tests/test_e728_ca_truoc_06.py (lich gia, qua resolve_shift_frame va duong that _resolve_scope/current_shift_frame):
+   (a) line A date D: K1 05:00-13:00, K2 13:00-21:00; selector code K1 / ordinal 1 -> ok, start 05:00 D;
+   (b) cung lich, ordinal 2 -> K2 ok, K1 bien tren = 13:00;
+   (c) 2 line: A ca 05:00, B ca 06:00 cung ngay D -> moi line ra gio cua chinh no (H59 'Nhieu line');
+   (d) frame date D bat dau 23:00 D-1 -> van ambiguous; frame date D bat dau 06:00 D+1 -> ambiguous;
+   (e) end <= start -> ambiguous; (f) hai frame 'day' -> ambiguous;
+   (g) doi chung: lich 06:00/18:00 va ca dem 20:00-08:00 (E722(2)) khong doi;
+   (h) current_shift_frame / mode 'first' voi lich (a) -> khong con None vi ambiguous.
+6. test_45_acceptance.py :164-166 'frame starting before 06:00 is ambiguous, not trimmed' (E1 05:45-13:00) -> CHI doi ky vong thanh ok, start 05:45, gio that; comment dan chu SP 02/11 H59 dong 141 + E728. Khong dong nao khac.
+7. Doi chung (truoc|sau): test_45_acceptance, test_e722_cua_so_ca_dem, test_e719_noi_day_luat_c, test_e711_lich_ca_ca_dem, test_45_v5_shift_assignment, test_45_shift_frame, test_45_g2_shift_calendar, test_45_g3_shift_gate, test_e201_shift_frame, test_e693_ca_ngay_khong_lich, test_e703_k1_chong_ca_dem, test_e715_luat_c_ten_ca, test_shift_single_source, test_32s_current_shift, test_bai59_chap_nhan. Bo nao do vi ghim luat cu 'truoc 06:00 -> ambiguous' -> GHI CAN-S2 voi file:dong, KHONG sua.
+8. Dot bien: tra `frame["start"] < window_start` -> (a)(c)(h) + test_45:166 do; bo bien an toan -> (d) do; khoi phuc.
+
+CAM: KHONG cham app.py, dem_serial_service.py, lich_ca.py, dw_reader.py, truy_vet_serial.py, hieu_cau.py (M1), tools.yaml (M3), test_b93_tester.py/_khung_chung.py (M4), prompt/ontology.
+FILE SO HUU: Backend/app/planner/shift_frame.py, Backend/tests/test_e728_ca_truoc_06.py, Backend/tests/test_45_acceptance.py (CHI :164-166).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
