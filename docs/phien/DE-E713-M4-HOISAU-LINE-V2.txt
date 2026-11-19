@@ -1,0 +1,22 @@
+KHOAN-E713-M4-HOISAU-LINE-LUOT-TRUOC vong 2 (M4, follow-up cung de E713 da duyet; chan deploy d10m-7)
+
+S2 CHAM V1 = SUA (2 diem, phan con lai DAT: 0 do moi o 11 bo, dot bien (b) S2 lam lai -> 1/6 do):
+1. (a) CHUA TAN GOC: GS E713(a) = sua MOT cho o NOI GHI/DOC line_codes trong NGU CANH. V1 chuan hoa trong tool_selector._prev_turn_line_codes, chi 1 trong 3 noi doc ctx line_codes; 2 noi khac van tach chuoi thanh ky tu (CAN-S2 muc 4 cua ban): tool_selector.py ~3226 (raw_ctx_lines trong hoi_sau_plan cu) va ~3551 (_reason_about_table). Can sua tai NGUON ngu canh trong context_manager.py (file so huu), noi dict ngu canh duoc dung tu DB/cache: :583 va :677 ("line_codes": ctx.line_codes or []), va duong cache neu co doc lai line_codes (kiem :230-245, :652-653). Chuoi don -> [chuoi]; list/tuple -> list; khac -> []. Mot helper, goi o moi noi dung dict ngu canh. Sau do _prev_turn_line_codes KHONG con nhanh isinstance(str) rieng (bo trung lap) — giu phan (b) (chi luot ngay truoc la data turn).
+2. Test co Hangul tho: tests/test_e713_hoisau_line_luot_truoc.py dong cau ko ("...?") -> viet \u (quy tac de: Hangul trong .py viet \u).
+
+VIEC:
+- Liet ke file:dong moi noi doc/dung ctx line_codes (context_manager + tool_selector + app.py chi doc, KHONG sua app.py). Chon NOI DUNG DICT NGU CANH lam mot cho chuan hoa.
+- Them ca test: (vii) ctx tu context_manager voi line_codes = "LINE01" (chuoi trong DB/cache) -> dict ngu canh co ["LINE01"]; (viii) hoi_sau_plan cu (~3226) va _reason_about_table (~3551) nhan ["LINE01"], khong ['L','I',...] — qua dict ngu canh that, khong tu dung list.
+- Dot bien: bo helper o context_manager -> (vii)(viii) do; bo (b) -> (iv) do; khoi phuc.
+- Doi chung GIU nhu V1: test_e312_ts_hoisau_ticket (5/21 = goc, cung ca 3,6,8x2,10), test_e312_hoisau_missing_chiso, test_e312_askback_generic, test_e312_ts_s1, test_e201_5b_ask_back_period, test_b99_serial_tu_sang (6 = goc), test_hoi_sau 0/202, test_e201_ask_back_context 0/23, test_b93b 0/2326; them bo test nao co ten context_manager/context (ls tests | grep -i context) — truoc|sau.
+
+CAM: KHONG cham app/planner/ticket_adapter.py (M1), app/adapters/dem_serial_service.py, app/ai/lich_ca.py, shift_frame.py (M3), app.py, prompt/tools.yaml. Can cham ngoai so huu -> DUNG, CAN-S2.
+FILE SO HUU: Backend/app/planner/tool_selector.py, Backend/app/planner/context_manager.py, Backend/tests/test_e713_hoisau_line_luot_truoc.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+GOC = goc V1 + patch V1 cua ban (da co san trong cay).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
