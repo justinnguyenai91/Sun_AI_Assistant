@@ -133,7 +133,7 @@ try:
         "work_station": (["trạm"], ["workstation", "station"], ["작업장", "스테이션"]),
         # E699 (GS E507; GS E646): doc 2.2 re-matched 19/11 with ko "\uAE30\uACC4" added
         # for equipment_id (yaml has it since 73c4e4d2); the hand copy follows the doc.
-        "equipment_id": (["máy", "thiết bị"], ["machine", "equipment"], ["설비", "장비", "기계"]),
+        "equipment_id": (["máy", "thiết bị"], ["machine", "equipment"], ["\uc124\ube44", "\uc7a5\ube44", "\uae30\uacc4"]),
         "equipment_group": (["nhóm máy"], ["equipment group"], ["설비그룹"]),
         # chu SP chot 24/10 (MHM-P2b1): en/ko "type / 설비코드" -> "equipment model / 설비모델" (tai lieu 2.2 sua cung ngay)
         "equipment_code": (["loại máy"], ["equipment model"], ["설비모델"]),
