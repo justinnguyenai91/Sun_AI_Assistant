@@ -799,6 +799,15 @@ try:
                             # on the old side (same pattern as the h_ko_def "**Defects**" mapping below);
                             # the rerun note and every other word are still compared exactly.
                             vb = vb.replace("**Production**", "**\uc0dd\uc0b0\ub7c9**", 1)
+                            if i == 1:
+                                # GS E699 V2 (b): the follow-up "which line is highest?" is a B53b2
+                                # ChiRaTop case — the new build answers deterministically from the
+                                # rows (chi_ra_top.tra_loi; ticket-frame contract per GS E156) and
+                                # never calls the LLM comment, whose probe stub returns "nhan xet gia"
+                                # on the 16eff9e side. Map only that stub comment sentence on the old
+                                # side to the deterministic sentence; the table and every other word
+                                # are still compared exactly.
+                                vb = vb.replace("nhan xet gia", "\uc2e4\uc81c \uc0dd\uc0b0\ub7c9\uc774 \uac00\uc7a5 \ub192\uc740 line\uc740 L2: 92\uc785\ub2c8\ub2e4.")
                         if ten == "h_ko_def_ok" and b:
                             # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
                             # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), nhan khoi dau Defects, ngu canh luu defect;
