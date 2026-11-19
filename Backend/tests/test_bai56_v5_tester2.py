@@ -335,6 +335,47 @@ async def _about_none(*a, **k):
     return None
 
 
+_TG_LICH = {
+    "vi": {"kieu": "ngay_ten", "nguyen_van": "tháng 10", "thang_nguyen_van": "tháng 10"},
+    "en": {"kieu": "ky_lich", "nguyen_van": "this month", "don_vi": "thang", "vi_tri": "nay"},
+    "ko": {"kieu": "ngay_ten", "nguyen_van": "10월", "thang_nguyen_van": "10월"},
+}
+
+
+def _khung_that(tool, tg, text):
+    """KHOAN-E674 (GS E312/E554): old-shape frame for a fake legacy LLM plan.
+    Same real path as test_phep_tinh_noi._khung_that: the period comes from
+    ticket_adapter.to_legacy_obj on an LLM-shaped ticket, validated by
+    hieu_cau.kiem_khung on that legacy obj. The ticket's thoi_gian
+    nguyen_van is in the question's own language. No hand-written thoi_gian.
+    The raw adapter frame is carried (not the validated frame):
+    hieu_cau._kiem_khung reads a legacy plan's period only when its khung
+    carries loai_cau, and select() then validates it with kiem_khung.
+    The loai_cau tag is the validated frame's own kind.
+    The ticket's flat period fields are hoisted back onto thoi_gian: the
+    adapter folds them into a nested moc, but the ticket schema carries
+    them flat, and the fake-Groq round trip (to_ticket) copies only flat
+    str fields -- without thang_nguyen_van the adapter cannot rebuild
+    the moc and doi_moc answers HoiLai('moc_la')."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ticket = {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": ["x"],
+               "thoi_gian": copy.deepcopy(tg)}
+    _legacy = _ta.to_legacy_obj(_ticket)
+    _frame = _kk(_legacy, text, {})
+    if not _frame:
+        raise AssertionError("E674: ticket frame does not validate: %r" % (tg,))
+    _khung = dict(_legacy.get("khung") or {})
+    _khung["loai_cau"] = _frame["kind"]
+    _tg = _khung.get("thoi_gian") if isinstance(_khung.get("thoi_gian"), dict) else {}
+    for _f in ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
+               "thang_nguyen_van", "nam_nguyen_van", "bat_dau", "ket_thuc",
+               "tu_nguyen_van", "den_nguyen_van"):
+        if isinstance(tg.get(_f), str) and tg[_f]:
+            _tg[_f] = tg[_f]
+    return _khung
+
+
 install()
 _goc = {"about": synthesis.answer_about_result, "planner": appmod.planner}
 try:
@@ -368,7 +409,8 @@ try:
                  "en": {"planned_start": "Planned start", "po_plan_qty": "Plan", "po_progress_percent": "Progress %"},
                  "ko": {"planned_start": "계획 시작", "po_plan_qty": "계획", "po_progress_percent": "진척률 %"}}
     for lg in LG:
-        code, b = hoi(client, _CAU["lich"][lg], {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}},
+        code, b = hoi(client, _CAU["lich"][lg], {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+                       "khung": _khung_that("san_luong", _TG_LICH[lg], _CAU["lich"][lg])},
                       "b56v5t2-lich-" + lg, lg)
         bl = [x for x in (b.get("blocks") or []) if isinstance(x, dict)]
         bang = next((x for x in bl if x.get("type") == "table"), None)
