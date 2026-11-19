@@ -126,8 +126,6 @@ async def _groq_cam(*a, **kw):
     raise RuntimeError("b111: khong duoc goi Groq")
 
 
-async def _intent_gia(query):
-    return {"intent": "statistic", "source": "b111"}
 
 
 async def _rong_async(**kw):
@@ -166,7 +164,6 @@ _PLANS = {
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _groq_cam
 fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
-appmod.intent_parser.parse = _intent_gia
 synthesis.generate_analysis = _phan_tich_gia
 appmod.context_manager = _Ctx()
 history.record_exchange = _rong_async

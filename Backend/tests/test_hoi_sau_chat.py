@@ -183,8 +183,6 @@ class Ctx:
         return None
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b11b2"}
 
 
 async def fake_record(**kw):
@@ -220,7 +218,7 @@ CAP = LogCap()
 REAL = {
     "request": mes_gateway.request, "snapshot_date": dw_reader.snapshot_date, "hoi_sau": dw_reader.hoi_sau,
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
-    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
 }
 
@@ -232,7 +230,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -248,7 +245,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
@@ -542,13 +538,28 @@ try:
     check("10 model 10109-CA0 (%s)" % (p or {}).get("args"), p and p["args"].get("model") == "10109-CA0")
     check("10 'tang' khong bi coi la NG (phieu khong phai hoi_sau -> khong ke hoach hoi_sau)",
           ts._rule_tool_params({"kind": "data", "tool": "san_luong", "args": {}}, "vì sao sản lượng tăng", {}) is None)
+    # E300 GS H64: line ask-back moved to app.py B11b2 - a bad line code
+    # never enters args['line']; the planner sets no missing here, app.py
+    # asks back when args.line stays empty (app.py ~5817).
     for bad in ("FC\ud80001", "\x00FC01", "FC\x0001"):
         p = ts._rule_tool_params(_hs10((("line", bad),), ["defect_count"]), "vì sao lỗi line " + bad, {})
         check("10 line hong %r -> thieu line (khong nhan ma la)" % bad,
-              p is not None and p.get("missing") == ["line"])
+              p is not None and p.get("tool") == "hoi_sau"
+              and not str((p.get("args") or {}).get("line") or "").strip()
+              and not any(bad in str(x) for x in (p.get("line_options") or [])))
     p = ts._rule_tool_params(_hs10((), ["defect_count"]), "vì sao lỗi tăng",
                              {"line_codes": ["\x00FC01", "FC\ud800"]})
-    check("10 line ngu canh co NUL / surrogate -> bo, hoi lai", p and p.get("missing") == ["line"])
+    check("10 line ngu canh co NUL / surrogate -> bo, hoi lai",
+          p is not None and p.get("tool") == "hoi_sau"
+          and not str((p.get("args") or {}).get("line") or "").strip()
+          and not any(b in str(x) for b in ("\x00FC01", "FC\ud800")
+                      for x in (p.get("line_options") or [])))
+    # Reverse: two valid lines in context still ask back at the planner.
+    p = ts._rule_tool_params(_hs10((), ["defect_count"]), "vì sao lỗi tăng",
+                             {"line_codes": ["FC01", "FC02"]})
+    check("10 two valid lines in context -> ask back with 2 options",
+          p is not None and p.get("missing") == ["line"]
+          and p.get("line_options") == ["FC01", "FC02"])
     for long_q in ("vì sao " + "line " * 400, "a" * 2000, "line" + " " * 1996 + "x", "vì sao lỗi " + "1" * 1990,
                    "model" + "-" * 1995, "vì sao lỗi line " + "\xa0" * 1984):
         t0 = time.monotonic()

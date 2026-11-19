@@ -84,6 +84,14 @@ from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: 
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to a fixed daytime hour so night runs (01:30-05:00 VN)
+# see the same "sang gio" window as daytime runs.
+_REAL_BAY_GIO_C4 = gio_vn.bay_gio
+_REAL_HOM_NAY_C4 = gio_vn.hom_nay
+_FIXED_NOW_C4 = _REAL_BAY_GIO_C4().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_C4 = _FIXED_NOW_C4.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_C4 if now is None else _REAL_BAY_GIO_C4(now)
+gio_vn.hom_nay = lambda now=None: _FIXED_DAY_C4 if now is None else _REAL_HOM_NAY_C4(now)
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import thuc_the  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
@@ -284,10 +292,6 @@ async def fake_request(method, url, **kw):
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "c4"}
-
-
 async def fake_none(*a, **kw):
     return None
 
@@ -316,7 +320,7 @@ def install():
     svc = get_oee_service()
     REAL.update({"get": RC.get, "set": RC.set, "delete": RC.delete,
                  "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
-                 "parse": appmod.intent_parser.parse, "ctx": appmod.context_manager,
+                 "ctx": appmod.context_manager,
                  "record": history.record_exchange, "route": llm_router.route_llm,
                  "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
                  "fetch": svc._fetch_all, "cong_doan": dss._cong_doan,
@@ -325,7 +329,6 @@ def install():
     fs.install(_reply_for)
     groq_keys.has_keys = lambda: True
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx
@@ -346,7 +349,6 @@ def restore():
     RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

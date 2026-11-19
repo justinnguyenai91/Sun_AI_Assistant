@@ -339,10 +339,8 @@ class Ctx:
     async def merge_context_with_request(self, sid, request): return request
     async def extract_and_save_context(self, *a, **kw): return None
 async def fnone(*a, **kw): return None
-async def fintent(q): return {"intent": "statistic", "source": "s1t2"}
 async def fana(**kw): return "nhan xet gia"
 async def fabout(*a, **kw): return "tra loi gia"
-appmod.intent_parser.parse = fintent
 appmod.context_manager = Ctx()
 history.record_exchange = fnone
 llm_router.route_llm = lambda *a, **kw: "TRA LOI GIA"

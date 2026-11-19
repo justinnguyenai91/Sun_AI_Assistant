@@ -1,0 +1,17 @@
+KHOAN-E628-D10M-SUA-HOI-LAI2 (M2) vong tiep — S2 cham V1: A + R + D DUNG (1b 0/114, g2 0/170, 7 bo doi chung y het goc). CON 1 cho: tests/test_hoi_sau_chat.py goc 65 -> patch 69 loi; 4 ca MOI do vi con ghim missing == ['line'] o tang planner (cung xung dot H64 nhu ca R):
+ SAI 10 line hong 'FC\ud80001' / 'FC\x0001' / '\x00FC01' -> thieu line (khong nhan ma la)   (test_hoi_sau_chat.py:543-546)
+ SAI 10 line ngu canh co NUL / surrogate -> bo, hoi lai   (:547-549)
+Nghia can giu: ma line hong KHONG BAO GIO vao args['line']; cau hoi lai line do app.py B11b2 (app.py ~5817: args.line rong -> hoi_sau_thieu_line) lam, khong phai missing cua planner. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M4 (hieu_cau.py + test kiem_khung/rv_32/b66) va M3 (kieu_thoi_gian.py, test_gan_day_lich) dang chay. Ban chi sua tests/test_hoi_sau_chat.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = V1 cua ban tren b86bde81).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. E300 (GS H64 + E631) cho 4 ca tren: ky vong moi = p khong None, p['tool'] == 'hoi_sau', 'line' khong co trong p['args'] (hoac rong), va khong co line_options chua ma hong. Ghi chu 'E300 GS H64: line ask-back moved to app.py B11b2'.
+2. Them 1 ca nguoc: 2 line hop le trong ngu canh -> van missing ['line'] + line_options (nghia >1 line giu).
+3. Dot bien: cho ma hong lot vao args['line'] (vd bo loc ma trong _hoi_sau_lines_from_ticket hoac tuong duong) -> 4 ca do lai. Ghi ten ham + dong.
+4. Kiem: test_hoi_sau_chat chi con 65 loi CU (cung ten SAI nhu goc b86bde81 — liet ke so sanh), test_1b_ask_back_unclear 0/114, test_g2_kind_by_context 0/170, test_hoi_sau 0/202, test_hoi_sau_dw 0/96.
+FILE SO HUU: Backend/tests/test_hoi_sau_chat.py.
+XONG.txt <= 1000: truoc/sau, dot bien, doi chung.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

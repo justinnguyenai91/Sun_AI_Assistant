@@ -135,8 +135,6 @@ def con():
         "OEE by line yesterday": mp.plan("oee", per=mp.cal("yesterday", "ngay", "truoc"), gb="line"),
     }
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b102b"}
 
     async def _none(**kw):
         return None
@@ -150,7 +148,6 @@ def con():
     groq_keys.chat_async = _cam
     if os.environ["TOOL_SCHEMA_ENABLED"] == "true":
         fs.install(lambda q: PLANS.get(q))
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _none

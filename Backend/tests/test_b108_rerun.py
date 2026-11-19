@@ -172,8 +172,6 @@ async def fake_request(method, url, **kw):
     if "productionOrder" in str(url):
         return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": MES_ROWS[0], "totalElements": len(MES_ROWS[0])}))
     return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": []}))
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b108"}
 async def fake_none(*a, **kw):
     return None
 async def fake_analysis(**kw):
@@ -183,14 +181,12 @@ def fake_route(messages, *a, **kw):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
- "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
- "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,  "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
  "analysis": synthesis.generate_analysis, "request": mes_gateway.request}
 def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx  # turn_record.save() reads the module-global reference
@@ -204,7 +200,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
@@ -217,21 +212,58 @@ def restore():
         else:
             os.environ[k] = v
 client = TestClient(appmod.app, raise_server_exceptions=False)
-P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
 def llm_sl_line(q):
-    """The plan a correct LLM returns for 'san luong line BAxx [thang N[/YYYY]] [DJVN]': factory, line and period are read
-    from the question text it was given. Rerun / correction turns pass the merged question text here, i.e. the plan the
-    real LLM returns from its history window; the selector itself is always asked the verbatim typed question."""
+    """The real ticket a correct LLM returns for 'san luong line BAxx [thang N[/YYYY]] [DJVN]'.
+
+    E312: the period comes ONLY from the words of CAU HOI (the verbatim typed question,
+    never the merged/history text), so a correction naming only 'thang 9' carries no year
+    and doi_moc defaults it to the current year. The object filter is the opposite side
+    of the same rule: _ONE_BRAIN_RULES tells the selector to keep the factory and filters
+    of the table on screen, so a period-only correction keeps the line from the HISTORY
+    window (the frame drops it as unanchored to CAU HOI, the topic fill restores it, and
+    _build_args trusts the ticket, so args.line reaches the filter). The ticket goes through
+    the real path (ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung); no frameless
+    legacy plan is ever faked. The fake selector calls this with the typed question, so
+    a rerun/correction turn's ticket is built from what the user typed this turn plus the
+    HISTORY window of the prompt it was asked with."""
     import re
-    args = {"group_by": ["line"]}
+    ticket = {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": ["actual_production_qty"], "chia_theo": ["line"]}
     if "DJVN" in q:
-        args["factory"] = "DJVN"
+        ticket["nha_may"] = "DJVN"
     codes = re.findall(r"\bBA\d\d\b", q)
     if codes:
-        args["line"] = codes[-1]
+        ticket["doi_tuong"] = [{"nguyen_van": codes[-1], "loai": "line"}]
     m = re.search(r"tháng (\d+)(?:/(\d{4}))?", q)
-    per = fs.named(m.group(0), month="tháng " + m.group(1), **({"year": m.group(2)} if m.group(2) else {})) if m else None
-    return fs.data("san_luong", args, period=per, chi_so=["actual_production_qty"])
+    if m:
+        tg = {"kieu": "ngay_ten", "nguyen_van": m.group(0), "thang_nguyen_van": "tháng " + m.group(1)}
+        if m.group(2):
+            tg["nam_nguyen_van"] = m.group(2)
+        ticket["thoi_gian"] = tg
+    if "thoi_gian" in ticket and "doi_tuong" not in ticket and "nha_may" not in ticket:
+        # A period-only fragment ('khong, thang 9') says nothing on its own: it refers to
+        # the previous question, so the ticket flags tham_chieu and the frame inherits the
+        # object (line BA01) from the session data topic. Without the flag _scope_follow_up
+        # never fires for a ticket carrying chi_so.
+        ticket["tham_chieu"] = "cau_truoc"
+        # Keep the line filter from the HISTORY window of the selector prompt this fake
+        # was just asked with (Groq.asked[-1]): the real LLM resolves a follow-up from
+        # that window and keeps the filters of the table on screen (_ONE_BRAIN_RULES),
+        # while the period above comes only from CAU HOI. The last line code in the
+        # window is the most recent one; without it the MES query runs factory-wide (S4).
+        hist = ""
+        try:
+            asked = Groq.asked[-1] if Groq.asked else ""
+            if "HISTORY (oldest first):" in asked:
+                hist = asked.split("HISTORY (oldest first):", 1)[-1].split("SUMMARY_OLDER:", 1)[0]
+        except Exception:  # noqa: BLE001 - no history window -> no filter to keep
+            hist = ""
+        codes = re.findall(r"\bBA\d\d\b", hist)
+        if codes:
+            ticket["doi_tuong"] = [{"nguyen_van": codes[-1], "loai": "line"}]
+    return ticket
+# The fake plan for a san_luong/line turn is the ticket builder above: the fake selector
+# calls it with the verbatim typed question, exactly like a real LLM answering that turn.
+P_SL_LINE = llm_sl_line
 
 def _ghep(args):
     """Merged plan a real LLM returns from its history window: only the
@@ -319,7 +351,7 @@ def sc_correct():
     check("S2 correct factory keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
     _reset(sid)
     ask(q, llm_sl_line, sid)
-    code, b = ask("không, tháng 9", llm_sl_line("sản lượng line BA01 tháng 9/2026"), sid)
+    code, b = ask("không, tháng 9", llm_sl_line, sid)
     check("S3 (a) correct selector asked exactly 'khong, thang 9' (%s)" % _cau_hoi(), _cau_hoi() == "không, tháng 9")
     check("S3 (b) correct selector history holds the corrected question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
     check("S3 (c) correct period -> September (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-09")

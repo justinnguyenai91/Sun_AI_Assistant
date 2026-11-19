@@ -129,8 +129,7 @@ def main():
     from fastapi.testclient import TestClient
 
     real = {"req": mes_gateway.request, "has_keys": groq_keys.has_keys,
-            "chat_async": groq_keys.chat_async, "parse": appmod.intent_parser.parse,
-            "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager,
+            "chat_async": groq_keys.chat_async,             "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager,
             "record": history.record_exchange, "route": llm_router.route_llm,
             "data_phase": appmod.planner._data_phase, "doc": cn.doc}
     real_dp = real["data_phase"]
@@ -142,8 +141,6 @@ def main():
     async def chat_async(payload, timeout):
         raise RuntimeError("m2-myfac: Groq must not be called")
 
-    async def intent(q):
-        return {"intent": "statistic", "source": "m2-myfac"}
 
     async def analysis(**kw):
         return "nhan xet gia"
@@ -183,7 +180,6 @@ def main():
         groq_keys.has_keys = lambda: True
         groq_keys.chat_async = chat_async
         fs.install(_ticket_for)
-        appmod.intent_parser.parse = intent
         synthesis.generate_analysis = analysis
         appmod.context_manager = Ctx()
         history.record_exchange = record
@@ -235,7 +231,6 @@ def main():
         mes_gateway.request = real["req"]
         groq_keys.has_keys = real["has_keys"]
         groq_keys.chat_async = real["chat_async"]
-        appmod.intent_parser.parse = real["parse"]
         synthesis.generate_analysis = real["analysis"]
         appmod.context_manager = real["ctx"]
         history.record_exchange = real["record"]

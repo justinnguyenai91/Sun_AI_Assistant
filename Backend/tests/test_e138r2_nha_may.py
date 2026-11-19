@@ -124,8 +124,6 @@ class Mes:
 MES = Mes()
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "e138r2"}
 
 
 async def fake_record(**kw):
@@ -163,7 +161,7 @@ def _svc(name):
     return _run
 
 
-REAL = {"intent": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+REAL = {"analysis": synthesis.generate_analysis,
         "ctx": appmod.context_manager, "record": history.record_exchange,
         "route": llm_router.route_llm, "select": tool_selector.select,
         "prior": turn_record.has_prior_table, "data_phase": appmod.planner._data_phase,
@@ -178,7 +176,6 @@ async def spy_data_phase(execution_plan):
 
 
 def install():
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -196,7 +193,6 @@ def install():
 
 def restore():
     mes_gateway.request = REAL["req"]
-    appmod.intent_parser.parse = REAL["intent"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

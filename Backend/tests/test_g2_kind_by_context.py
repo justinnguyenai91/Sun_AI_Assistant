@@ -60,6 +60,19 @@ def run(coro):
     return asyncio.new_event_loop().run_until_complete(coro)
 
 
+def _khung_that(tool, tg, text, chi_so=None, chia_theo=None):
+    """KHOAN-E628 (E300): the real frame -- ticket_adapter.to_legacy_obj on an
+    LLM-shaped ticket, then hieu_cau.kiem_khung on that legacy obj (as in
+    test_ton_khong_ky._khung_that and test_1b_ask_back_unclear)."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ticket = {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": list(chi_so or []), "thoi_gian": tg}
+    if chia_theo:
+        _ticket["chia_theo"] = list(chia_theo)
+    obj = _ta.to_legacy_obj(_ticket)
+    return _kk(obj, text, {}) or {}
+
+
 class FakeCache:
     def __init__(self):
         self.store = {}
@@ -278,14 +291,22 @@ check("R_en_one_line_from_context", _r.get("tool") == "hoi_sau" and _r["args"].g
       and not _r.get("missing"), str(_r))
 _r = ts._reason_about_table({"kind": "about_result"}, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
 check("R_no_reason_word_kept", _r == {"kind": "about_result"}, str(_r))
-# LLM picked hoi_sau, the rule parser finds nothing: no missing line, chi_so from the defect table on screen
+# LLM picked hoi_sau, the rule parser finds no line: no missing line, chi_so from the ticket frame
+# KHOAN-E628: the scripted plans carried no frame, so chi_so came from
+# left-over turn state; each plan now carries a real frame (E312).
 _HS = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {"factory": "FAC01"}}
-_r = ts._rule_tool_params(_HS, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
+_r = ts._rule_tool_params(dict(_HS, khung=_khung_that("hoi_sau", {"kieu": "khong_co"},
+                                                    "lý do Chồng dây nhiều thế ?", ["defect_count"])),
+                           "lý do Chồng dây nhiều thế ?", {"history": TURNS})
 check("R_llm_hoi_sau_no_ask_chi_so_from_table", _r.get("tool") == "hoi_sau" and not _r.get("missing")
       and _r["args"].get("chi_so") == "loi" and _r["args"].get("factory") == "FAC01", str(_r))
-_r = ts._rule_tool_params(dict(_HS, missing=["line"]), "lý do dừng máy nhiều thế", {"history": []})
+_r = ts._rule_tool_params(dict(_HS, missing=["line"],
+                               khung=_khung_that("hoi_sau", {"kieu": "khong_co"},
+                                                  "lý do dừng máy nhiều thế", ["loss_minutes"])),
+                           "lý do dừng máy nhiều thế", {"history": []})
 check("R_llm_hoi_sau_chi_so_from_question", not _r.get("missing") and _r["args"].get("chi_so") == "dung", str(_r))
-_r = ts._rule_tool_params(_HS, "lý do là gì", {"history": []})
+_r = ts._rule_tool_params(dict(_HS, khung=_khung_that("hoi_sau", {"kieu": "khong_co"}, "lý do là gì", [])),
+                           "lý do là gì", {"history": []})
 check("R_llm_hoi_sau_unknown_chi_so_left_out", not _r.get("missing") and "chi_so" not in _r["args"], str(_r))
 _r = ts._reason_about_table(_AR, "vì sao thấp vậy", {"history": TURNS[:3]})
 check("R_production_table_kept", _r == _AR, str(_r))

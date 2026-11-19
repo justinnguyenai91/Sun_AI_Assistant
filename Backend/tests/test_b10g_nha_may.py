@@ -293,8 +293,6 @@ def _ticket_for(q):
     return tk.ticket(tool, factory=TICKET_FACTORY, tf=period, group_by=["line"])
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "b10g"}
 
 
 async def fake_record(**kw):
@@ -327,8 +325,7 @@ class LogCap(logging.Handler):
 
 CAP = LogCap()
 PLANS = []
-REAL = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "parse": appmod.intent_parser.parse,
-        "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
+REAL = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,         "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
         "route": llm_router.route_llm, "data_phase": appmod.planner._data_phase}
 
 
@@ -341,7 +338,6 @@ def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     fs.install(_ticket_for)  # E158: the selector answers with a ticket, never with a legacy plan
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -355,7 +351,6 @@ def restore():
     mes_gateway.request = REAL_REQ
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

@@ -35,6 +35,15 @@ from app.adapters import dem_serial_service as dss  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to 10:00 on the current VN day so this file does
+# not depend on the machine time: before 06:00 the morning shift frame is
+# not open yet and L1/L2 take a different branch.
+_REAL_BAY_GIO_31B = gio_vn.bay_gio
+_REAL_HOM_NAY_31B = gio_vn.hom_nay
+_FIXED_NOW_31B = _REAL_BAY_GIO_31B().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_31B = _FIXED_NOW_31B.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_31B if now is None else _REAL_BAY_GIO_31B(now)
+gio_vn.hom_nay = lambda now=None: _FIXED_DAY_31B if now is None else _REAL_HOM_NAY_31B(now)
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner import context_manager as cm_mod  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
@@ -192,8 +201,6 @@ async def fake_request(method, url, **kw):
     if "productionOrder" in str(url):
         return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": MES_ROWS[0], "totalElements": len(MES_ROWS[0])}))
     return mes_gateway.CachedResponse(MES_STATUS[0], json.dumps({"data": []}))
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "31b"}
 async def fake_none(*a, **kw):
     return None
 async def fake_analysis(**kw):
@@ -213,15 +220,13 @@ async def _fake_process(fac_api, ma_may):
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
- "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
- "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,  "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
  "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
  "machines": tt.nap_danh_muc_may, "rights": tt.nha_may_co_quyen, "process": dss._cong_doan}
 def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     _ctx = Ctx()
     appmod.context_manager = _ctx
     cm_mod.context_manager = _ctx
@@ -238,7 +243,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
     cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

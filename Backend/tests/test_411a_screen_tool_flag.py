@@ -277,14 +277,12 @@ class Mes:
 
 
 MES = Mes()
-REAL_APP = {"intent": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+REAL_APP = {"analysis": synthesis.generate_analysis,
             "ctx": appmod.context_manager, "record": history.record_exchange,
             "route": llm_router.route_llm, "select": ts.select,
             "prior": turn_record.has_prior_table, "req": mes_gateway.request}
 
 
-async def fake_intent(query):
-    return {"intent": "data", "source": "411a"}
 
 
 async def fake_record(**kw):
@@ -314,7 +312,6 @@ async def fake_prior(session_id, token):
 
 try:
     set_flag("1")
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -339,7 +336,6 @@ try:
           and MES.urls == [], MES.urls)
 finally:
     mes_gateway.request = REAL_APP["req"]
-    appmod.intent_parser.parse = REAL_APP["intent"]
     synthesis.generate_analysis = REAL_APP["analysis"]
     appmod.context_manager = REAL_APP["ctx"]
     history.record_exchange = REAL_APP["record"]

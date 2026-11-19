@@ -148,8 +148,6 @@ def _chay():
     async def _cam(*a, **k):
         raise RuntimeError("s3: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "s3"}
 
     async def _rong(**kw):
         return None
@@ -182,7 +180,6 @@ def _chay():
 
     fs.install(_selector_reply)  # 1B gate F (E158): phieu selector; LLM khac van _cam (nem loi)
     ts.ENABLED = True
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _rong

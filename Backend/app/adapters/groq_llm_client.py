@@ -1,5 +1,5 @@
-"""Client cho intent parser dung Groq — cung giao dien `complete(prompt)` voi
-llama_client / ollama_client, de intent_pipeline chi doi mot dong.
+"""Groq client — same `complete(prompt)` interface as
+llama_client / ollama_client.
 
 Buoc nay chi chay khi luat khong bat duoc cau (rat hiem): dung model nho.
 """

@@ -381,10 +381,8 @@ check("app.py ten goi: thu tu args.factory > context, khong doc cau tho (phien d
 # ============================================================ 12. vong 4: ghi chu hai ten cung khoa phai DUNG voi bo loc that
 # Ghi chu noi "so la toan nha may/toan line X" -> bo loc cuoi cung (sau resolver + _merge_ten_goi + DecisionEngine)
 # khong duoc con line nao khac X. Resolver tu doc "line CA01" / "line rotor" tu cau nen co the van loc mot line.
-import asyncio  # noqa: E402
 import logging  # noqa: E402
 
-from app.intent.llm_intent_parser import LLMIntentParser  # noqa: E402
 from app.planner import scope_filters as _sf  # noqa: E402
 from app.planner.decision_engine import DecisionEngine  # noqa: E402
 from app.planner import tool_selector as _ts  # noqa: E402
@@ -393,7 +391,6 @@ _kfc = _sf.known_factory_codes
 _sf.known_factory_codes = lambda: {"FAC01", "DJVN1", "TMS", "DJVN"}
 logging.disable(logging.CRITICAL)
 try:
-    _ip = LLMIntentParser(enable_llm=False)
     for q, fac in [("so sánh sản lượng line rotor a và line stator a tháng 8/2026", "TMS"),
                    ("so sánh sản lượng line CA01 và line motor tháng 8/2026", "TMS"),
                    ("so sánh sản lượng line CA01 và line rotor a tháng 8/2026", "TMS"),
@@ -401,7 +398,7 @@ try:
                    ("so sánh sản lượng máy STA01-010 và máy magnet bonding số 16 tháng 8/2026", "TMS"),
                    ("sản lượng line rotor a, máy STA01-010 và máy magnet bonding số 16 tháng 8/2026", "TMS")]:
         r = tim(q, fac)
-        req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)),
+        req = {"user_input": q, "original_input": q, "intent": {},
                "context": {"factoryCode": fac}}
         # E312: Planner no longer recomputes the set key; pass it like app.py.
         req["_ten_goi_bo"] = dict(r.get("bo") or {})
@@ -440,7 +437,7 @@ try:
     def _ke_hoach(q, fac, mode="app", bo_gia=None):
         data_notes.begin()
         r = tim(q, fac)
-        req = {"user_input": q, "original_input": q, "intent": asyncio.run(_ip.parse(q)), "context": {"factoryCode": fac}}
+        req = {"user_input": q, "original_input": q, "intent": {}, "context": {"factoryCode": fac}}
         if r["filters"]:
             req["_ten_goi"] = dict(r["filters"])
         # E312: Planner no longer recomputes the set key from the sentence, so even

@@ -354,8 +354,6 @@ def main(chon):
             print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b102: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b102"}
 
     async def _rong(**kw):
         return None
@@ -367,7 +365,6 @@ def main(chon):
     groq_keys.chat_async = _cam
     if ONE_BRAIN:
         fs.install(lambda q: _tp.to_ticket(CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q)))
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
     appmod.context_manager = ctxm

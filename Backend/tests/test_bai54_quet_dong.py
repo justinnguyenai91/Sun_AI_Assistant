@@ -23,7 +23,17 @@ Chay: cd Backend && ../.venv/bin/python tests/test_bai54_quet_dong.py
 """
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.dirname(_os_ga.path.abspath(__file__))))
 from _goi_analyze import goi_analyze  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+# E624: pin the VN clock to a fixed daytime hour so night runs (01:30-05:00 VN)
+# take the same code paths as daytime runs (read-site count differs otherwise).
+_REAL_BAY_GIO_B54 = gio_vn.bay_gio
+_REAL_HOM_NAY_B54 = gio_vn.hom_nay
+_FIXED_NOW_B54 = _REAL_BAY_GIO_B54().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_DAY_B54 = _FIXED_NOW_B54.date()
+gio_vn.bay_gio = lambda now=None: _FIXED_NOW_B54 if now is None else _REAL_BAY_GIO_B54(now)
+gio_vn.hom_nay = lambda now=None: _FIXED_DAY_B54 if now is None else _REAL_HOM_NAY_B54(now)
 import json
 import os
 import shutil
@@ -756,8 +766,6 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         raise RuntimeError("b54qd: khong Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b54qd"}
 
     async def _none(**kw):
         return None
@@ -808,7 +816,6 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             return mp.plan(OPTS["cong_cu"], "TMS", OPTS["thoi_gian"], nm="TMS")
         return JOB_PLANS.get(q)
     fs.install(_reply_for)
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _none

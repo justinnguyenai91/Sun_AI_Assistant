@@ -224,8 +224,6 @@ def probe(backend, chon, che_do):
     async def _cam(*a, **k):
         raise RuntimeError("b93bt: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b93bt"}
 
     async def _rong(**kw):
         return None
@@ -238,7 +236,6 @@ def probe(backend, chon, che_do):
     _fs, _PLANS = _lam_plans()  # import sau khi backend da len sys.path (fs tu import app)
     _fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
     tool_selector.ENABLED = True
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm

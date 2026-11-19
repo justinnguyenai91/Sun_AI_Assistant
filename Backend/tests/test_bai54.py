@@ -128,8 +128,6 @@ async def _cam(payload, timeout):
     raise RuntimeError("bai54: khong Groq")
 
 
-async def _intent(query):
-    return {"intent": "statistic", "source": "bai54"}
 
 
 async def _none(**kw):
@@ -167,7 +165,6 @@ _fs54.install(lambda q: {
     "total loss quantity by line TMS yesterday": _tk54.ticket(
         "loi", metrics=["total_loss_qty"], factory="TMS", tf=_tk54.yesterday("yesterday"), group_by=["line"]),
 }.get(q))
-appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
 history.record_exchange = _none

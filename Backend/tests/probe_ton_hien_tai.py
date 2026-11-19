@@ -175,8 +175,6 @@ def main():
 
     async def _cam(*a, **k):
         raise RuntimeError("probe ton: khong duoc goi Groq")
-    async def _intent(query):
-        return {"intent": "statistic", "source": "probe-ton"}
     async def _rong(**kw):
         return None
     async def _pt(**kw):
@@ -185,7 +183,6 @@ def main():
     groq_keys.chat_async = _cam
     CUR = [""]
     fs.install(lambda q: _tp.to_ticket(CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q)))
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
     appmod.context_manager = ctxm

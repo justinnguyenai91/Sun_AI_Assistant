@@ -1,0 +1,16 @@
+KHOAN-E637-HOA-E470FFF-D10M (M4) — tests/test_hoa_e470fff_tester.py: prod 5a134879 DAT 0/94, ung vien d10m HONG 38/94. Toan bo nhom T5 (MES loi that x vi/en/ko): 'T5 mes_500 [vi]: 200 va error=mes_http_error =>> (200, None)', 'T5 mes_hong [ko]: 200 va error=mes_du_lieu_hong =>> (200, None)', 'T5 loi [vi]: error=mes_unreachable', 'bo cham run_eval.loi_mes nhan ra loi MES', 'T5 599 proxy -> co missing ... {missing False}'. error None = MES khong duoc goi. Nghi cung goc b49/b98/b109 (E312): test dua ky bang ke hoach cu (args from/to, khong khung) -> _validate bo ky -> hoi lai ky -> khong goi MES -> khong co loi MES. Chan deploy. 0$. Khong DO/LLM/MES that.
+GS E633 (bat buoc): ban CHI sua file test tren. Can sua code ngoai file test -> DUNG, ghi CAN-S2 file:dong + ca toi thieu TRUOC khi sua; S2 xep tuan tu.
+CHONG FILE: khong — M1 (rerun.py + test_ct1911_01), M2 (test_b49, test_b49_tester), M3 (kieu_thoi_gian.py + test_buoi_chung_khoang). Ban KHONG sua Backend/app/** (GS E633), ticket_adapter.py (GS E627), yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M4-TICHHOP = GIO-TRON + KHUNG-D10M cua ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Probe 1 ca T5 moi loai loi (500/599/hong/unreachable): in phieu/args/khung/_needs_period_question va MES gia co duoc goi khong. Xac nhan (a) E312/E300 (test dua ke hoach cu khong khung) hay (b) code mat nghia (phieu CO khung van khong goi MES / nuot loi MES -> 200 error None) -> (b) thi CAN-S2, khong sua code.
+2. (a): sua test sang phieu that co khung thoi_gian (cach test_b109_nhan_cot / b98 phieu_hq / test_ton_khong_ky._khung_that), di duong that ticket_adapter.to_legacy_obj -> kiem_khung. Ky vong NGHIA giu: moi loai loi MES -> error dung ma (mes_http_error / mes_du_lieu_hong / mes_unreachable), bo cham run_eval.loi_mes nhan ra, 599 proxy -> missing True. Khong doi check(); E300 neu buoc doi, ghi so GS.
+3. Lop dau vao: moi loai loi x vi/en/ko; them 1 ca nguoc: phieu khong ky -> hoi lai ky, KHONG goi MES, error None.
+4. Dot bien: tra ve ke hoach cu -> do lai dung nhom T5; MES gia tra 200 thay vi 500 -> ca 500 do. Khoi phuc.
+DOI CHUNG (phai giu): test_b66_noi_tester 0/37, test_b49 (khong tang), test_ton_khong_ky 0/44, test_c4_ask_back_e2e 0/19, test_e312_semres_app 0/14, test_1b3_one_turn 0/26, test_kiem_khung_thoi_gian_chap_nhan 0/2244, test_dinh_tuyen_chung 0.
+FILE SO HUU: Backend/tests/test_hoa_e470fff_tester.py.
+XONG.txt <= 1200: a/b, truoc/sau, dot bien, doi chung, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

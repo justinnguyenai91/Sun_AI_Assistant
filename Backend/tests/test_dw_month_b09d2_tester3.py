@@ -6,7 +6,7 @@ ranh chu cai + tach camelCase). Khong Groq / MES / kho that: dung lai bo gia tes
   (2) tu chua "tact" ma khong phai tact: contact, intact, tactic, tactile, CONTACT-01; "tac" (tac nghen) tieng Viet
   (3) raw_query None / so / bool / bytes / list / dict / dict vong -> khong nem loi
   (4) duong day du qua adapter (H.run): cau tact -> API, cau thuong / contact -> kho
-  (5) planner that (schema LLM + semantic): cach viet khac -> API; cau thuong -> kho
+  (5) planner that (schema LLM): cach viet khac -> kho (B09d4b); cau thuong -> kho
   (6) filters co CONTACT: cung duong voi ma thuong (kho); modelId (tham so pham vi) van -> API
   (7) GHI NHAN (vat, khong tinh loi): cach viet regex chua bat — in ra de theo doi
 
@@ -105,10 +105,13 @@ def case_planner():
         r = H.run(p, snap=SNAP)
         # B09d4b (doi co chu dich): kho co tu / mau tact -> cau tact thang dong doc kho
         check("(5) schema '%s' -> kho (B09d4b): %s" % (q, T2.po_path(r)), T2.po_path(r) == "kho")
-        ep = T2._decide_semantic(q + " TMS")
+        # E300 (E637): _decide_semantic retired with the deleted resolver (see tester2);
+        # the schema path is the only live planner path, so the TMS-suffixed question
+        # goes through it too and must still reach the warehouse (B09d4b).
+        ep = T2._decide_schema(q + " TMS", ["line"])
         tid = ep.get("template_id") if ep.get("template_id") in maa.DW_PO_TEMPLATES else "prod.stat.month.line"
         r = H.run(T2._as_dw_plan(ep, tid, "line"), snap=SNAP)
-        check("(5) semantic '%s' (tid=%s) -> kho (B09d4b): %s" % (q, ep.get("template_id"), T2.po_path(r)),
+        check("(5) schema TMS '%s' (tid=%s) -> kho (B09d4b): %s" % (q, ep.get("template_id"), T2.po_path(r)),
               T2.po_path(r) == "kho")
     for q in ("sản lượng theo line tháng 8/2026", "kế hoạch và thực tế theo line tháng 8/2026",
               "production by line in August 2026"):

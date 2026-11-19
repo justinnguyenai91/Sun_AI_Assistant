@@ -182,19 +182,21 @@ class Ctx:
         return None
 
     async def merge_context_with_request(self, session_id, request):
+        if KHO_ERR["exc"] is not None:
+            raise KHO_ERR["exc"]
         return request
 
     async def extract_and_save_context(self, *a, **kw):
         return None
 
 
-INTENT_ERR = {"exc": None}
-
-
-async def fake_intent(query):
-    if INTENT_ERR["exc"] is not None:
-        raise INTENT_ERR["exc"]
-    return {"intent": "statistic", "source": "t54s"}
+# E554: intent parser removed; the turn is driven by the selector ticket
+# (Groq.chat_async answers the one tool_select call with the ton_kho plan).
+# A secret-carrying failure is injected at merge_context_with_request (the
+# step right after the selector ticket, where intent used to be parsed; the
+# warehouse read would swallow it via _read_dw fallback), so it still
+# escapes _analyze_impl into the /analyze error handler.
+KHO_ERR = {"exc": None}
 
 
 async def fake_record(**kw):
@@ -211,7 +213,7 @@ REAL = {
     "AsyncClient": mes_gateway.httpx.AsyncClient, "closed_period": dw_reader.closed_period,
     "stock_month": dw_reader.stock_month,
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange,
 }
 
@@ -222,7 +224,6 @@ def install():
     dw_reader.stock_month = Kho.stock_month
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -235,7 +236,6 @@ def restore():
     dw_reader.stock_month = REAL["stock_month"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
@@ -298,11 +298,11 @@ def _err_msg(kind):
 
 def case_error_branches():
     for kind, want in (("500", 500), ("503", 503), ("504", 504)):
-        INTENT_ERR["exc"] = _err_msg(kind)
+        KHO_ERR["exc"] = _err_msg(kind)
         try:
             code, body, txt, log = ask("t54s-loi-" + kind)
         finally:
-            INTENT_ERR["exc"] = None
+            KHO_ERR["exc"] = None
         check("(k) %s: HTTP dung nhanh (%s)" % (kind, code), code == want)
         lk = leaks(txt)
         check("(k) %s: body khong lo bi mat %r | %r" % (kind, lk, str(body.get("detail"))[:200]), not lk)

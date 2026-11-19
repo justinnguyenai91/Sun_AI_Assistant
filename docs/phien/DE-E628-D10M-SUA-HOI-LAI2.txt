@@ -1,0 +1,21 @@
+KHOAN-E628-D10M-SUA-HOI-LAI2 (M2) — S2 cham vong SUA-HOI-LAI-V1 cua ban: SUA 1 phan. Goc that cua 8 ca g2 E/F/H (serial ra clarify topic) KHONG phai luat metric: commit da duyet e35878f (KHOAN-G2-M2-DO-SUA-V1, GS E516, chinh ban lam 18/11: scan_count metrics [so_luot_quet]) bi SOT khoi ung vien dot 10 -> tools.yaml d10m van [so_serial, so_luot_quet]. S2 da dua e35878f vao goc nay (cherry-pick 7b8529f7): g2 con 3/170 (chi 3 ca R), scan_count DAT. Vay _metric_exclusive la VA, bo. Giu phan dung cua ban. 0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M3 (GAN-DAY: test_gan_day_lich, test_k6_c2_recent_scope, test_k6_c1_keep_unclear + code 'gan day') va M4 (hieu_cau.py) dang chay. Ban chi sua tool_selector.py (_llm_hoi_sau_plan) + 2 test cua ban; KHONG sua hieu_cau.py, ticket_adapter.py (GS E627), Backend/app/config/*.yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = d10m 511f4739 + e35878f).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+GIU (S2 cham DAT, lam lai y nguyen tren goc nay):
+- A: test_1b_ask_back_unclear J-cases tren khung phieu that (chia_theo line), ky vong giu.
+- R: _llm_hoi_sau_plan: 0 line giai duoc -> KHONG missing (H64, nhu prod 5a134879: app.py B11b2 hoi lai line); >1 line van missing ['line'] + line_options. Test g2 R1/R2/R3 khung that.
+- D: test 1b D doi ky vong khong missing (H64) + khung that (E300).
+BO: _metric_exclusive va 2 cho goi no trong tool_selector.py (_unique_metrics_tool, _validate) — tra ve nguyen ban d10m.
+VIEC:
+1. Ap lai A, R, D; KHONG co _metric_exclusive. Diff tool_selector.py chi con khuc _llm_hoi_sau_plan.
+2. Kiem: test_1b_ask_back_unclear 0/114; test_g2_kind_by_context 0/170; test_scan_count_llm_tool DAT.
+3. Dot bien: R ve 'else: missing' -> 3 ca R do; bo chia_theo -> 5 ca J do.
+4. CAN-S2 cu cua ban: (1) da xu ly (e35878f vao goc); (2) e624 file + (4) tang 1: S2 chay; (3) g2 170 vs 171: ghi ca nao prod co ma d10m khong (1 dong).
+DOI CHUNG (phai giu): e201_5 0/13, 1b4 0/26, dinh_tuyen_chung, b65_4d 0/80, ton_khong_ky 0/44, test_scan_count_llm_tool.
+FILE SO HUU: Backend/app/planner/tool_selector.py (chi _llm_hoi_sau_plan), tests/test_1b_ask_back_unclear.py, tests/test_g2_kind_by_context.py.
+Commit tach: A | R+D.
+XONG.txt <= 1200: diff tool_selector (so dong), truoc/sau, dot bien, doi chung, g2 170/171, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

@@ -12,6 +12,7 @@ B. Hai noi goi dung CUNG bo: chan_so.cau_mau = dau cau + dong_nhan_dinh (moi don
    + dong_nhan_dinh + dong "AI tam khong kha dung".
 C. /analyze that (khung test_dinh_tuyen_chung): phien da dat nguong OEE 95% (H7383), LLM chet -> cau du phong co dong
    "theo nguong anh dat (≥ 95%)" + xep hang, ko bang tieng Han; KIEM_SO_CHAN=1 + LLM viet so la -> cau mau cung dong.
+   E633: phieu that co khung thoi_gian (phieu_hq); phieu cu khong khung van hoi lai ky (ca nguoc).
 D. Dot bien (ban sao Backend trong mkdtemp) — moi dot bien phai lam bo nay do.
 Chay tu Backend: python tests/test_b49.py. B49_CON=1 -> chi A-C (dung cho dot bien), khong de quy.
 """
@@ -215,10 +216,10 @@ async def planner_gia(request):
 SID = [0]
 
 
-def hoi(client, cau, lg, saved):
+def hoi(client, cau, lg, saved, phieu=None):
     SID[0] += 1
     sid = "b49-%d" % SID[0]
-    Groq.plan = {"kind": "data", "tool": "oee", "entity": "oee", "args": {"factory": "TMS", "from": HQ, "to": HQ}}
+    Groq.plan = phieu if phieu is not None else phieu_hq(lg)
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     Ctx.saved = dict(saved)
@@ -237,6 +238,20 @@ DAT_OEE = {"vi": "theo ngưỡng anh đặt (≥ 95%): 2 dòng đạt, 1 dòng k
            "ko": "설정하신 기준(≥ 95%) 대비: 달성 2행, 미달 1행"}
 XH_OEE = {"vi": "OEE cao nhất: BA00", "en": "OEE highest: BA00", "ko": "OEE 최고: BA00"}
 SAVED = {"nguong_gia_dinh": {"oee": {"min": 95}}}
+
+# E633 (E300/E312): the fake LLM returns a real ticket whose thoi_gian names
+# yesterday in the question's own language (like test_b98_synthesis.phieu_hq).
+# A scripted old plan carries no frame, so _validate drops its args.from/to
+# and the app asks the period back; the period must come from the ticket.
+TG_HQ = {"vi": "hôm qua", "en": "yesterday", "ko": "\uc5b4\uc81c"}
+
+
+def phieu_hq(locale):
+    return {"loai_cau": "du_lieu", "cong_cu": "oee", "chi_so": ["oee"],
+            "thoi_gian": {"kieu": "ky_lich", "nguyen_van": TG_HQ[locale],
+                          "don_vi": "ngay", "vi_tri": "truoc"}}
+
+
 _goc = (groq_keys.chat_async, synthesis.generate_analysis, appmod.planner, gio_vn.bay_gio)
 install()
 try:
@@ -264,6 +279,11 @@ try:
             check("C %s cau mau: CUNG dong dat theo nguong anh dat" % lg, DAT_OEE[lg] in txt, txt)
     finally:
         os.environ.pop("KIEM_SO_CHAN", None)
+    # E633 nguoc: phieu cu (args from/to, khong khung) -> _validate bo ky -> van hoi lai ky.
+    _cu = {"kind": "data", "tool": "oee", "entity": "oee", "args": {"factory": "TMS", "from": HQ, "to": HQ}}
+    _code, _b = hoi(client, CAU["vi"], "vi", SAVED, _cu)
+    check("C nguoc phieu cu khong khung -> van hoi lai ky", _code == 200
+          and "Bạn muốn xem số liệu của khoảng thời gian nào?" in str(_b.get("chat_text") or ""), (_code, _b))
 finally:
     groq_keys.chat_async, synthesis.generate_analysis, appmod.planner, gio_vn.bay_gio = _goc
     restore()

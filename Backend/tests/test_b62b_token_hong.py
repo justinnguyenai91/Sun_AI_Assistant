@@ -127,8 +127,6 @@ def _chay_chinh():
     async def _cam(*a, **k):
         raise RuntimeError("b62b: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b62b"}
 
     async def _rong(**kw):
         return None
@@ -138,7 +136,6 @@ def _chay_chinh():
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
     history.record_exchange = _rong

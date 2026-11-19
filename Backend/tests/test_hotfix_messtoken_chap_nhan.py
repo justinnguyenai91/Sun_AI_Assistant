@@ -127,8 +127,6 @@ async def _groq_ghi(*a, **kw):
     raise RuntimeError("hotfix: khong duoc goi Groq")
 
 
-async def _intent_gia(query):
-    return {"intent": "statistic", "source": "hotfix"}
 
 
 async def _record_gia(*a, **kw):
@@ -147,7 +145,6 @@ def _route_gia(*a, **kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _groq_ghi
-appmod.intent_parser.parse = _intent_gia
 synthesis.generate_analysis = _phan_tich_gia
 appmod.context_manager = _Ctx()
 history.record_exchange = _record_gia

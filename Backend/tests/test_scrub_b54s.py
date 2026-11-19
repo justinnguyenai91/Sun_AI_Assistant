@@ -220,19 +220,20 @@ class Ctx:
         return None
 
     async def merge_context_with_request(self, session_id, request):
+        if KHO_ERR["msg"]:
+            raise RuntimeError(KHO_ERR["msg"])
         return request
 
     async def extract_and_save_context(self, *a, **kw):
         return None
 
 
-INTENT_ERR = {"msg": None}
-
-
-async def fake_intent(query):
-    if INTENT_ERR["msg"]:
-        raise RuntimeError(INTENT_ERR["msg"])
-    return {"intent": "statistic", "source": "b54s"}
+# E554: intent parser removed; the turn is driven by the selector ticket
+# (Groq.chat_async answers the one tool_select call with the ton_kho plan).
+# A secret-carrying failure is injected at merge_context_with_request (the
+# step right after the selector ticket, where intent used to be parsed), so
+# it still escapes _analyze_impl into the /analyze error handler.
+KHO_ERR = {"msg": None}
 
 
 async def fake_record(**kw):
@@ -249,7 +250,7 @@ REAL = {
     "AsyncClient": mes_gateway.httpx.AsyncClient, "closed_period": dw_reader.closed_period,
     "stock_month": dw_reader.stock_month,
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-    "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+    "analysis": synthesis.generate_analysis,
     "ctx": appmod.context_manager, "record": history.record_exchange,
     "scrub": appmod._scrub_response,
 }
@@ -261,7 +262,6 @@ def install():
     dw_reader.stock_month = Kho.stock_month
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -274,7 +274,6 @@ def restore():
     dw_reader.stock_month = REAL["stock_month"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
@@ -359,11 +358,11 @@ def case_truncated():
 
 
 def case_error():
-    INTENT_ERR["msg"] = "GET %s?mesToken=%s that bai; Authorization: Bearer %s" % (INTERNAL_URL, USER_TOK, SVC_TOK)
+    KHO_ERR["msg"] = "GET %s?mesToken=%s that bai; Authorization: Bearer %s" % (INTERNAL_URL, USER_TOK, SVC_TOK)
     try:
         code, body, src, txt = ask(USER_TOK, "b54s-loi")
     finally:
-        INTENT_ERR["msg"] = None
+        KHO_ERR["msg"] = None
     check("(e) loi: HTTP 500 (%s)" % code, code == 500)
     check("(e) loi: body co error (%s)" % body.get("error"), body.get("error") == "internal_error")
     check("(e) loi: body khong mang token nguoi hoi / dich vu", USER_TOK not in txt and SVC_TOK not in txt)
@@ -540,11 +539,11 @@ class _Cap(logging.Handler):
 def _analyze_error_log():
     cap = _Cap()
     appmod.logger.addHandler(cap)
-    INTENT_ERR["msg"] = "GET %s?mesToken=%s that bai; Authorization: Bearer %s" % (INTERNAL_URL, USER_TOK, SVC_TOK)
+    KHO_ERR["msg"] = "GET %s?mesToken=%s that bai; Authorization: Bearer %s" % (INTERNAL_URL, USER_TOK, SVC_TOK)
     try:
         code, body, src, txt = ask(USER_TOK, "b54s-log")
     finally:
-        INTENT_ERR["msg"] = None
+        KHO_ERR["msg"] = None
         appmod.logger.removeHandler(cap)
     return code, "\n".join(cap.lines)
 
@@ -654,12 +653,12 @@ def case_more_secrets():
         # Dau-cuoi: loi mang cac khoa nay -> body va log deu khong co
         cap = _Cap()
         appmod.logger.addHandler(cap)
-        INTENT_ERR["msg"] = "loi %s | %s | %s | postgresql://sun_reader:%s@sun_dw | pw=%s | raw=%s" % (
+        KHO_ERR["msg"] = "loi %s | %s | %s | postgresql://sun_reader:%s@sun_dw | pw=%s | raw=%s" % (
             adm, k2, API_KEY, dpw, ENV["DW_READER_PASSWORD"], dpw_raw)
         try:
             code, body, src, txt = ask(USER_TOK, "b54s-khoa-he-thong")
         finally:
-            INTENT_ERR["msg"] = None
+            KHO_ERR["msg"] = None
             appmod.logger.removeHandler(cap)
         log = "\n".join(cap.lines)
         for name, v in (("ADMIN_API_KEY", adm), ("API_KEYS[1]", k2), ("API_KEYS[0]", API_KEY),
@@ -780,11 +779,11 @@ def case_warn_logs():
 def case_rid_in_log():
     cap = _Cap()
     appmod.logger.addHandler(cap)
-    INTENT_ERR["msg"] = "GET %s?token=%s that bai" % (INTERNAL_URL, USER_TOK)
+    KHO_ERR["msg"] = "GET %s?token=%s that bai" % (INTERNAL_URL, USER_TOK)
     try:
         code, body, src, txt = ask(USER_TOK, "b54s-y-rid", {"x-request-id": "mes-rid\r\nGIA DONG LOG"})
     finally:
-        INTENT_ERR["msg"] = None
+        KHO_ERR["msg"] = None
         appmod.logger.removeHandler(cap)
     head = [ln for ln in "\n".join(cap.lines).split("\n") if "ERROR in /analyze" in ln]
     rid = body.get("request_id")

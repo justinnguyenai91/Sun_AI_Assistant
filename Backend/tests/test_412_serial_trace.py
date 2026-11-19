@@ -409,8 +409,6 @@ async def fake_chat_async(payload, timeout=None, *a, **k):
     raise RuntimeError("412: the serial trace must not call the LLM beyond the selector")
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "412"}
 
 
 async def fake_analysis(**kw):
@@ -467,7 +465,7 @@ def selector_reply(q):
 REAL = {"request": mes_gateway.request, "snapshot_date": dw_reader.snapshot_date,
         "serial": dw_reader.truy_vet_serial, "has_keys": groq_keys.has_keys,
         "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED,
-        "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+        "analysis": synthesis.generate_analysis,
         "ctx": appmod.context_manager, "record": history.record_exchange,
         "route": llm_router.route_llm}
 
@@ -480,7 +478,6 @@ def install():
     groq_keys.chat_async = fake_chat_async
     fs.install(selector_reply)
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_record
@@ -495,7 +492,6 @@ def restore():
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

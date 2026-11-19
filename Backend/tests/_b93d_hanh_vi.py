@@ -180,8 +180,6 @@ def main():
     async def _cam(*a, **k):
         raise RuntimeError("b93d: khong duoc goi Groq")
 
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b93d"}
 
     LS = []
 
@@ -209,7 +207,6 @@ def main():
     groq_keys.chat_async = _cam
     fs.install(_reply)  # after the Groq stub: it wraps chat_async
     ts.ENABLED = True
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm

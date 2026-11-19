@@ -157,8 +157,6 @@ async def groq_cam(payload, timeout):
     raise RuntimeError("p2a: hoi sau khong duoc goi LLM")
 
 
-async def fake_intent(query):
-    return {"intent": "statistic", "source": "p2a"}
 
 
 async def fake_none(**kw):
@@ -180,7 +178,7 @@ async def hoi_sau_dem(*a, **kw):
 
 REAL = {"request": mes_gateway.request, "snap": dw_reader.snapshot_date, "kn": dw_reader._ket_noi,
         "hs": dw_reader.hoi_sau, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
-        "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse, "analysis": synthesis.generate_analysis,
+        "ENABLED": ts.ENABLED, "analysis": synthesis.generate_analysis,
         "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm}
 
 try:
@@ -196,7 +194,6 @@ try:
                                  period=fs.named("tháng 9/2026", month="tháng 9", year="2026"),
                                  chi_so=["defect_count"]) if "line FC01" in q else None)
     ts.ENABLED = True
-    appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
     history.record_exchange = fake_none
@@ -275,7 +272,6 @@ finally:
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
     ts.ENABLED = REAL["ENABLED"]
-    appmod.intent_parser.parse = REAL["parse"]
     synthesis.generate_analysis = REAL["analysis"]
     appmod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]

@@ -540,8 +540,6 @@ async def _groq_cam(payload, timeout):
     raise RuntimeError("b62: khong duoc goi Groq")
 
 
-async def _intent_gia(query):
-    return {"intent": "statistic", "source": "b62"}
 
 
 async def _rong_async(**kw):
@@ -561,8 +559,7 @@ async def _exec_spy(req):
     return await _exec_goc(req)
 
 
-_GOC7 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "parse": appmod.intent_parser.parse,
-         "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
+_GOC7 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,          "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
          "route": llm_router.route_llm}
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _groq_cam
@@ -578,7 +575,6 @@ def _range(tu, den):
 _PLANS = {CAU: mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS")}
 fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
 ts.ENABLED = True
-appmod.intent_parser.parse = _intent_gia
 synthesis.generate_analysis = _phan_tich_gia
 appmod.context_manager = _Ctx()
 history.record_exchange = _rong_async
@@ -770,7 +766,6 @@ finally:
 
 groq_keys.has_keys = _GOC7["has_keys"]
 groq_keys.chat_async = _GOC7["chat_async"]
-appmod.intent_parser.parse = _GOC7["parse"]
 synthesis.generate_analysis = _GOC7["analysis"]
 appmod.context_manager = _GOC7["ctx"]
 history.record_exchange = _GOC7["record"]

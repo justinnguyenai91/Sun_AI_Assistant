@@ -270,8 +270,6 @@ def _chay_chinh():
                 print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
             raise RuntimeError("b62dt: khong duoc goi Groq")
 
-        async def _intent(query):
-            return {"intent": "statistic", "source": "b62dt"}
 
         async def _rong(**kw):
             return None
@@ -311,7 +309,6 @@ def _chay_chinh():
             return None
 
         fs.install(_plan_for)
-        appmod.intent_parser.parse = _intent
         synthesis.generate_analysis = _pt
         appmod.context_manager = _Ctx()
         history.record_exchange = _rong

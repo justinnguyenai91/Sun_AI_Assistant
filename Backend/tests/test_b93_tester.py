@@ -230,8 +230,6 @@ def probe(backend, chon):
         Q["sl"]["vi"]: _p("san_luong", "TMS", _nm("tháng 9/2026"), nm="TMS"),
     }
 
-    async def _intent(q):
-        return {"intent": "statistic", "source": "b93t"}
 
     async def _rong(**kw):
         return None
@@ -246,7 +244,6 @@ def probe(backend, chon):
     groq_keys.chat_async = _cam
     if ONE_BRAIN:
         fs.install(lambda q: PLANS.get(q))
-    appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm
