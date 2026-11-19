@@ -140,8 +140,15 @@ finally:
     dss._cong_doan = _goc_cd
 
 # (e) args plumbing: hieu_cau keeps the keys, _validate passes them only to a tool declaring them
-_sach = hieu_cau._args({"list": "line", "parent": "LA02"}, set(), set())
+# d0616685 (KHOAN-PARENT-SPAN-SUA-V1, E138-R3 law 5, GS E501): parent is kept only when it
+# is a span of the user's question, as written there; the real path always passes the
+# question (tool_selector -> kiem_khung -> _args), so the check goes through kiem_yeu_cau.
+_sach = hieu_cau.kiem_yeu_cau({"kind": "data", "args": {"list": "line", "parent": "LA02"}},
+                              "các line thuộc LA02", None)["args"]
 check("e: hieu_cau keeps list+parent", _sach.get("list") == "line" and _sach.get("parent") == "LA02", _sach)
+_sach = hieu_cau.kiem_yeu_cau({"kind": "data", "args": {"list": "line", "parent": "LA02"}},
+                              "liệt kê các line", None)["args"]
+check("e: hieu_cau drops a parent the question never names", "parent" not in _sach, _sach)
 _sach = hieu_cau._args({"list": "ca"}, set(), set())
 check("e: hieu_cau drops a bad list value", "list" not in _sach, _sach)
 _khung0 = {"doi_tuong": [], "chi_so": []}
