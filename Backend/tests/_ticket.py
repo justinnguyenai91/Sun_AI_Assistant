@@ -93,7 +93,12 @@ def selector_reply(q):
     if "lỗi theo line" in q:
         return ticket("loi", metrics=["defect_count"], factory=fc, tf=yd, group_by=["line"])
     if "tồn kho" in q:
-        return ticket("ton_kho", factory=fc, tf=today())
+        # GS E680(5) / owner E430: stock with no period is CURRENT stock and the real LLM does not
+        # invent a period, so a today frame is set only when the question states a period word
+        # (copied verbatim); otherwise the ticket carries no time frame.
+        word = next((w for w in ("hôm nay", "hom nay", "hiện tại", "hien tai", "today", "current",
+                                 "오늘", "현재") if w in q), "")
+        return ticket("ton_kho", factory=fc, tf=today(word) if word else None)
     if "nhập kho" in q:
         return ticket("nhap_kho", factory=fc, tf=yd)
     if "dừng máy" in q:
