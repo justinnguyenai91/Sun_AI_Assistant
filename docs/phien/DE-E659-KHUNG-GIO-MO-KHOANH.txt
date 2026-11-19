@@ -1,0 +1,17 @@
+KHOAN-E659-KHUNG-GIO-MO-KHOANH (M1; GS E659 (2), hang A) — VONG KHOANH: CHI test moi + bao cao, KHONG sua code. Ho cau KHUNG GIO MO (khung mo tu moc den 'bay gio'), ra soat 19/11: 'from this morning to now', 'tu dau ca toi gio', '7h toi den gio' (chi dung dung cac dang nay + bien the vi/en/ko tu viet; KHONG chat that — E54). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+GS E633 (bat buoc): vong nay CHI viet file test moi + XONG.txt. KHONG sua Backend/app/**, yaml, prompt, test cu. Thay can sua -> de xuat trong XONG.txt (file:dong + ly do).
+CHONG FILE: khong — M2 (test moi tram), M3 (tests/_groq_keys_fallback.py + 4 test doi chung), M4 (prompt_spec.yaml/prompt_build.py). Ban KHONG sua ticket_adapter.py (GS E627), kieu_thoi_gian.py, tool_selector.py, hieu_cau.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = ung vien d10m-2 cuoi 05ccd813 + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+VIEC:
+1. Test moi Backend/tests/test_e659_khung_gio_mo_khoanh.py: moi cau x vi/en/ko, phieu GIA (thoi_gian nguyen van nhu LLM se dien) qua ticket_adapter.to_legacy_obj -> kiem_khung (cach b108/b109/b98) -> tool_selector (args thoi gian: from/to, khung) -> tham so tool. Ghim dong ho bang co che co san (gio_vn.bay_gio — ghi file:dong mau, nhu KHUNG-GIO-CAP V5); do o 3 moc: 09:00, 15:00, 00:30 VN (ca dau ca: dung lich ca da dang ky).
+2. Bang tang x cau (moi o: gia tri ra o tang do): phieu -> khung -> args -> tham so. Ky vong NGHIA ghi ro moi cau: from = moc noi trong cau (sang nay = dau ngay 06:00 hay 00:00? 'dau ca' = gio bat dau ca hien tai theo lich; '7h' = 07:00 hom nay), to = bay gio; moc o tuong lai -> hoi lai (nhu V7 ca 7 'chua_vao_ca'). Ky vong mo ho -> doc tu code/kho-du-lieu-MES.md, khong doan; khong ro -> ghi CAN-S2. Chi ra TANG DAU TIEN sai (file:dong) cho tung cau DO.
+3. Doi chieu ca DA CO (truoc khi mo ca moi): test_b98_hour_range_spans.py (KHUNG-GIO-CAP V5-V7), test_gan_day_lich.py (GAN-DAY), test_32r_v4.py:364-378 ('Từ 6h sáng tới giờ'), test_e138h2_day_so_far.py, test_thoi_gian_ghep.py. Cau trung goc voi ca da co -> ghi 'trung <file:ca>', KHONG mo ca moi cho no.
+4. Test duoc phep DO (vong khoanh), moi ca DO in tang + file:dong. De xuat sua (neu co): 1 cho duy nhat, file:dong, ca se DO -> DAT, doi chung bi anh huong; sua qua phieu/khung (E312), khong doc cau tho.
+DOI CHUNG (chi chay, ghi so): test_b98_hour_range_spans, test_gan_day_lich 0/43, test_kiem_khung_thoi_gian_chap_nhan 0/2244, test_thoi_gian_chung 0/777, test_e637_1_span_buoi 0/16, test_buoi_chung_khoang 0/10, test_31a_hour_ahead 0/23.
+FILE SO HUU: Backend/tests/test_e659_khung_gio_mo_khoanh.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang tang x cau x moc gio; tang dau tien sai (file:dong); trung goc ca cu; de xuat; doi chung; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
