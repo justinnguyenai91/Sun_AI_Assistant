@@ -31,6 +31,12 @@ of the shift running now, dau_ca the start of today's first shift; examples
 "shift start" chain cases below therefore carry bat_dau current_shift and
 keep a window at 00:30 / 02:00 (20:00 the previous day); the "morning"
 cases keep dau_ca and ask back chua_vao_ca at night.
+E668 (GS E668 (2)): when the asked day is missing from the calendar and the
+previous day's night shift has already ended, current_shift no longer
+borrows it: shift_frame reports khong_co_ca and the engine falls back per
+line to the 06:00 default (nguon mac_dinh), exactly like lich=None — the
+24.5-hour window is gone. A true ask-back needs a caller change (CAN-S2).
+
 
 Roots shared with older suites (no new case opened for the shared root
 itself, only the clocked full-chain measurement is new):
@@ -346,6 +352,23 @@ _engine_case("engine dau_ca no calendar day", _frame("t\u1eeb \u0111\u1ea7u ca t
 _engine_case("engine current_shift no calendar day at night", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
              {"00:30": ("win", PREV, DAY, "20:00", "00:30", "lich"),
               "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich")}, lich=LICH_NO_DAY)
+# E668 (GS E668 (2)): the asked day is missing from the calendar and the
+# previous night shift (20:00-05:00) has already ended at 09:00/15:00/20:30
+# and at 05:01, so there is no running shift: shift_frame reports
+# khong_co_ca and the engine falls back per line to the 06:00 default
+# (nguon mac_dinh), exactly like lich=None — the 24.5-hour PREV window is
+# gone. At 02:00/04:59 the night shift is still running, so PREV 20:00
+# stays. A true ask-back (chua_vao_ca / ca_chua_co_lich) needs a caller
+# change (dem_serial_service.current_shift_start, outside FILE SO HUU):
+# see CAN-S2 in XONG.txt. The with-today-calendar behaviour is unchanged
+# and stays pinned by "engine current_shift" (ENG_SHIFT) above.
+_engine_case("engine current_shift no calendar day ended", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
+             {"09:00": ("win", DAY, DAY, "06:00", "09:00", "mac_dinh"),
+              "15:00": ("win", DAY, DAY, "06:00", "15:00", "mac_dinh"),
+              "20:30": ("win", DAY, DAY, "06:00", "20:30", "mac_dinh"),
+              "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich"),
+              "04:59": ("win", PREV, DAY, "20:00", "04:59", "lich"),
+              "05:01": ("win", PREV, DAY, "06:00", "05:01", "mac_dinh")}, lich=LICH_NO_DAY)
 
 print(("DAT" if fails == 0 else "HONG") + " - %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

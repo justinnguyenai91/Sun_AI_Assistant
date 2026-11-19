@@ -292,6 +292,7 @@ SOURCE_CALENDAR = "lich"
 SOURCE_FACTORY_CONFIG = "factory_config"
 SOURCE_DEFAULT = "mac_dinh"
 SOURCE_CALENDAR_ERROR = "loi_lich"
+SOURCE_NO_SHIFT = "khong_co_ca"
 DEFAULT_DAY_START = "06:00"
 SHIFT_1_NAME = "SHIFT 1"
 
@@ -375,7 +376,9 @@ def _resolve_scope(rows, day, moment, mode):
     """One scope's frame (one line's rows, or the factory-level rows) as
     {start, end, segment_end, name}, or None. mode 'current' assigns the
     reading time with shift_at; mode 'first' takes the day's first shift
-    with resolve_shift_frame (ordinal 1)."""
+    with resolve_shift_frame (ordinal 1). E668: in mode 'current' a
+    previous-day shift whose segment has already ended resolves to None
+    (no shift running now), never to the ended shift."""
     if mode == "first":
         resolved = resolve_shift_frame(rows, work_date=day, selector={"kind": "ordinal", "value": 1})
         if resolved.get("status") != "ok" or resolved.get("shift") is None:
@@ -407,6 +410,23 @@ def _resolve_scope(rows, day, moment, mode):
     if opened is not None:
         return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
                 "name": opened.get("shift") or ""}
+    # E668 (GS E668 (2), owner laws 4.5 + H69): the reading-assignment law
+    # (shift_at) names the nearest shift that started at or before
+    # `moment`, looking back one day — but a *running* shift is different
+    # from an assigned reading. When the resolved shift belongs to the
+    # previous day and its segment has already ended, no shift is running
+    # now and no shift of the asked day has started yet, so this scope
+    # resolves to nothing instead of stretching the previous night's shift
+    # over a 24.5-hour window. A previous-day shift still running at
+    # `moment` (segment end after `moment`) keeps resolving to it, and a
+    # shift of the asked day that already ended keeps its counting frame
+    # (4.5 (4)): only a previous-day resolution can reach this branch,
+    # because a shift of the asked day starting at or before `moment`
+    # would have been picked by shift_at instead.
+    if (_as_date(resolved.get("work_date")) is not None
+            and _as_date(resolved.get("work_date")) < day
+            and frame["end"] is not None and frame["end"] <= moment):
+        return None
     return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
 
 
@@ -454,7 +474,9 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
     failed read; per_line maps each line with a calendar to its frame
     (level 'line', or 'factory' when it falls back to the factory frame);
     factory is the factory-level frame or None. 'het' returns None when
-    no shift resolves (the caller asks back) and per_line is {} there."""
+    no shift resolves (the caller asks back) and per_line is {} there.
+    'khong_co_ca' (E668) when a calendar exists but no shift is running
+    now: start/end/segment_end/name are None and per_line is {} there."""
     moment = _as_datetime(now)
     work_day = _as_date(day)
     if moment is None:
@@ -497,5 +519,18 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
                 "segment_end": factory_frame["segment_end"], "name": factory_frame["name"],
                 "source": SOURCE_CALENDAR, "level": "factory", "per_line": {},
                 "factory": factory_frame}
+    # E668 (GS E668 (2)): in mode 'current' only, a calendar exists for
+    # the asked day or the previous day but no scope has a shift running
+    # now — the previous day's shift has ended and the asked day has
+    # none — so there is no running shift. Report that explicitly
+    # instead of falling back to the K1 default frame: K1 applies only
+    # when neither day has a calendar at all. Mode 'first' keeps the K1
+    # fallback (GS: unchanged). The shape stays the same (callers index
+    # the dict directly), with empty bounds.
+    _by_date = _collect_frames(scoped)
+    if mode == "current" and (_by_date.get(work_day)
+                              or _by_date.get(work_day - timedelta(days=1))):
+        return {"start": None, "end": None, "segment_end": None, "name": None,
+                "source": SOURCE_NO_SHIFT, "level": None, "per_line": {}, "factory": None}
     src = day_start[1] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
     return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT)
