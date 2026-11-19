@@ -22,7 +22,8 @@ Class cases (hand-written fixtures, fake LLM):
 Run: python tests/test_khoan_nhom2.py (from Backend).
 Last line "DAT — 0 loi / N ca".
 """
-import asyncio, io, json, os, sys
+import asyncio, calendar, io, json, os, sys
+from datetime import date
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, BACKEND)
@@ -58,7 +59,9 @@ async def fake_chat(payload, timeout=None):
     return {"choices": [{"message": {"content": json.dumps(reply)}, "finish_reason": "stop"}]}
 groq_keys.chat_async = fake_chat
 groq_keys.has_keys = lambda: True
-TODAY = gio_vn.hom_nay().isoformat()
+_TODAY_D = gio_vn.hom_nay()
+TODAY = _TODAY_D.isoformat()
+MONTH_END = date(_TODAY_D.year, _TODAY_D.month, calendar.monthrange(_TODAY_D.year, _TODAY_D.month)[1]).isoformat()
 SAVED = {"last_time_from": "2026-10-05", "last_time_to": "2026-10-07"}
 # A: factory
 p = ts._validate({"kind": "data", "tool": "san_luong", "args": {}}, {"history": []}, None, "san luong hom nay") or {}
@@ -99,11 +102,11 @@ _FRAME = {"loai_cau": "du_lieu", "cong_cu": "nhu_cau", "chi_so": [], "y_dinh": "
 QUEUE.append(_FRAME)
 plan = run(ts.select("doi chieu nhu cau voi ke hoach tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
 check("C_khong_ro_select_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(plan)[:300])
-# C2: a stated period that never resolves (khoang with unusable bounds)
+# C2: a stated now-to-month-end range resolves to today .. month end (GS E681(2)/E690).
 _TG2 = dict(_TG, kieu="khoang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG2, cong_cu="can_doi_vat_tu"))
 plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
-check("C2_stated_unresolved_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") in ("khong_ro", "khoang_la"), str(plan)[:300])
+check("C2_now_to_month_end_resolves", plan.get("kind") == "data" and plan.get("tool") == "can_doi_vat_tu" and (plan.get("args") or {}).get("from") == TODAY and (plan.get("args") or {}).get("to") == MONTH_END and not (plan.get("time_result") or {}).get("hoi_lai") and "period" not in (plan.get("_inherited") or {}), str(plan)[:300])
 # C3: a stated period that resolves stays data
 _TG3 = dict(_TG, kieu="ngay_ten", nguyen_van="hom nay", vi_tri="nay")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG3, cong_cu="san_luong", chi_so=["actual_production_qty"]))
