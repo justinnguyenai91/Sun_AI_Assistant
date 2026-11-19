@@ -9,8 +9,10 @@ Rules (docs/kho-du-lieu-MES.md H59/H69/M6, BACKLOG B70):
   - The frame comes from the registered calendar only. Fixed shift hours are
     never invented here: day/night is derived from the frame found in the
     calendar itself (night = crosses midnight or starts at/after 18:00 that day).
-  - A workday runs 06:00 -> 06:00. A frame outside that window is ambiguous,
-    never trimmed.
+  - A workday runs 06:00 -> 06:00. A shift belongs to the workday of its
+    start: a frame starting inside the window but ending after the next
+    06:00 keeps its real calendar end (GS E722(2)/E694), never trimmed to
+    06:00. A frame starting outside the window is ambiguous, never trimmed.
   - Excluded rows do not build a frame. Rows flagged invalid still do
     (owner law, 31/10): an invalid segment is still a shift segment — its
     start still opens the shift; invalid only drops its minutes from
@@ -225,7 +227,12 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
     if not frames:
         return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
     for frame in frames:
-        if frame["end"] <= frame["start"] or frame["start"] < window_start or frame["end"] > window_end:
+        # GS E722(2)/E694: the shift belongs to the workday of its start,
+        # so only the start must lie in [window_start, window_end). An end
+        # past window_end keeps the real calendar end (never trimmed to
+        # 06:00); a broken frame (end <= start) or a start outside the
+        # window (another workday) stays ambiguous.
+        if frame["end"] <= frame["start"] or frame["start"] < window_start or frame["start"] >= window_end:
             return {"status": STATUS_AMBIGUOUS, "shift": frame["shift"], "start": None, "end": None}
     kind = selector.get("kind")
     selected = None
