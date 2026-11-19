@@ -3915,10 +3915,102 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
         while True:
             at = frame_joined.find(span_text, start)
             if at < 0:
-                return False
+                break
             if at == 0 or not frame_joined[at - 1].isalnum():
                 return True
             start = at + 1
+        # KHOAN-E637-1-SPAN-BUOI-V1: a span is hour mark + one day-part
+        # word ("7h toi", "7 pm", "7 in the evening", "\uc624\ud6c4 7\uc2dc")
+        # whose day-part the frame text shares with the other hour mark
+        # ("tu 7h den 8h toi nay"): the mark itself is not a contiguous
+        # run in the question, but its hour core and its day-part are both
+        # in the stated frame text. Rescue it only when (i) the hour core
+        # is a substring of the joined frame text with the same safe left
+        # boundary as above ("8h" is not rescued by "18h"), (ii) the
+        # span's day-part word is the LAST day-part word of the frame
+        # text, and (iii) no other day-part word sits between that hour
+        # core and that day-part. Day-part words come only from
+        # the shared time config (kieu_thoi_gian._cau_hinh_gio, keys
+        # hau_to_buoi / hau_to_gio / dau_buoi_truoc_gio / buoi_sang /
+        # buoi_khac / buoi_trua_12 / buoi_khong_doc); no list is typed
+        # here. _stated is untouched, the raw question is never re-read.
+        span_toks = _toks(span)
+        if len(span_toks) < 2:
+            return False
+        try:
+            from .kieu_thoi_gian import _cau_hinh_gio
+
+            _cfg = _cau_hinh_gio()
+        except Exception:  # noqa: BLE001 - no shared config -> no rescue
+            return False
+        _phrases = set()
+        for _key in ("hau_buoi", "hau", "truoc"):
+            _grp = _cfg.get(_key) or {}
+            if isinstance(_grp, dict):
+                for _vals in _grp.values():
+                    for _v in _vals or []:
+                        _pt = _toks(_v)
+                        if _pt:
+                            _phrases.add(_pt)
+        for _key in ("buoi_sang", "buoi_khac", "buoi_trua_12", "buoi_khong_doc"):
+            for _v in _cfg.get(_key) or []:
+                _pt = _toks(_v)
+                if _pt:
+                    _phrases.add(_pt)
+        if not _phrases:
+            return False
+        _phrases = sorted(_phrases, key=len, reverse=True)
+        _occ = []  # (start token, end token, phrase) of day-parts in frame
+        _i = 0
+        while _i < len(frame_toks):
+            _hit = None
+            for _ph in _phrases:
+                if tuple(frame_toks[_i:_i + len(_ph)]) == _ph:
+                    _hit = _ph
+                    break
+            if _hit is not None:
+                _occ.append((_i, _i + len(_hit), _hit))
+                _i += len(_hit)
+            else:
+                _i += 1
+        if not _occ:
+            return False
+        _last = _occ[-1]
+        _last_ph = _last[2]
+        if tuple(span_toks[-len(_last_ph):]) == _last_ph:
+            _core = span_toks[:-len(_last_ph)]
+            _mode = "after"  # day-part after the hour: "7h toi", "7 pm"
+        elif tuple(span_toks[:len(_last_ph)]) == _last_ph:
+            _core = span_toks[len(_last_ph):]
+            _mode = "before"  # day-part before the hour: "\uc624\ud6c4 7\uc2dc"
+        else:
+            return False
+        if not _core:
+            return False
+        _core_text = " ".join(_core)
+        _offs = []
+        _pos = 0
+        for _tok in frame_toks:
+            _offs.append(_pos)
+            _pos += len(_tok) + 1
+        _start = 0
+        while True:
+            _at = frame_joined.find(_core_text, _start)
+            if _at < 0:
+                return False
+            if _at == 0 or not frame_joined[_at - 1].isalnum():
+                _ci = max([_k for _k, _o in enumerate(_offs) if _o <= _at], default=0)
+                _ce = _ci + len(_core)
+                if _mode == "after":
+                    if _ce <= _last[0] and not any(
+                            _s >= _ce and _s < _last[0]
+                            for _s, _e, _p in _occ):
+                        return True
+                elif _ci >= _last[1] and not any(
+                        _s >= _last[1] and _s < _ci
+                        for _s, _e, _p in _occ):
+                    return True
+            _start = _at + 1
 
     bad_times = []
     for _key, _span in (("nguyen_van", tg.get("nguyen_van")),
