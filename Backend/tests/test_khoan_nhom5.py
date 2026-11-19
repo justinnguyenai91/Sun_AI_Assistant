@@ -241,14 +241,14 @@ check("V3 figure today frame (metric, no phrase) is NOT completed",
 _kh = hieu_cau.kiem_khung(
     ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay")),
     "san luong TMS the nao", {})
-check("V3 kiem_khung drops the verbatim-less figure frame (ask-back)",
-      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+check("V3 kiem_khung asks back on the verbatim-less figure frame (GS E680(6))",
+      not isinstance(_kh, dict) or (_kh.get("thoi_gian") or {}).get("kieu") in (None, "", "khong_ro"), _kh)
 _kh = hieu_cau.kiem_khung(
     ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay",
                                 bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio")),
     "san luong TMS the nao", {})
-check("V3 a fully marked figure frame without verbatim still drops",
-      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+check("V3 a fully marked figure frame without verbatim still asks back (GS E680(6))",
+      not isinstance(_kh, dict) or (_kh.get("thoi_gian") or {}).get("kieu") in (None, "", "khong_ro"), _kh)
 _tk_state2 = ticket(cong_cu="san_luong", chi_so=[],
                     doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
 _tk_state2["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay",
@@ -301,8 +301,8 @@ check("V3 continuation today frame is NOT completed (no minted basis)",
       "bat_dau" not in _f, _f)
 _kh = hieu_cau.kiem_khung(
     ta.to_legacy_obj(_tk_cont), "vay thi hien tai thi sao", {})
-check("V3 kiem_khung drops the continuation today frame (ask-back)",
-      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+check("V3 kiem_khung asks back on the continuation today frame (GS E680(6))",
+      not isinstance(_kh, dict) or (_kh.get("thoi_gian") or {}).get("kieu") in (None, "", "khong_ro"), _kh)
 _today_bak = ta._today
 ta._today = lambda: date(2026, 10, 20)
 try:
@@ -323,19 +323,16 @@ check("V3 that moc resolves from the named month's first day to today",
 
 # --- V3 rule 8 (selector text path): the deictic "now" key is the
 # only text-mined basis a continuation turn loses; an explicit period
-# word keeps its own key. The guard itself is pinned as a contract on
-# the selector source (the select() path needs the full app to run).
+# word keeps its own key. The two find() cases below stay (GS E680(8));
+# the selector source guards are removed, see the note after them.
 from app.planner import time_expressions as _te
 check("V3 find() classifies the deictic follow-up wording as key 'now'",
       (_te.find("Vậy thì hiện tại thì sao") or {}).get("key") == "now")
 check("V3 find() classifies an explicit today word as key 'today' (not 'now')",
       (_te.find("còn hôm nay thì sao") or {}).get("key") == "today")
-from pathlib import Path as _Path
-_ts_src = (_Path(__file__).resolve().parents[1] / "app" / "planner" / "tool_selector.py").read_text(encoding="utf-8")
-check("V3 selector drops a 'now' text period for a continuation turn frame",
-      'period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True' in _ts_src)
-check("V3 that drop marks the period unclear (no saved-period inheritance, gate asks)",
-      'time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}' in _ts_src)
+# (c) GS E680(8): the two selector source guards above are REMOVED — the
+# text-reading path they pinned was deleted with approval (E312-TS-S2,
+# GS E312/E554), so the guard strings no longer exist in tool_selector.py.
 
 # --- V3 rule 7 (SR07 shape): an intraday window whose BOTH hours the
 # user named is a complete period on its day — it resolves at any
