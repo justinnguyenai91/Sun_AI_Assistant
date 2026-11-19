@@ -1,0 +1,36 @@
+KHOAN-E664-CA-DO-DRILL (M4; GS E664 (4), hang A, VONG VIET CA: CHI file ca + test kiem file, KHONG sua code/prompt). Muc dich: bo ca DO nham cho drill-down CT-1911-02/03 de S2 chay kho_phat_lai/DO tren ban co dot 11 SAU deploy dot 10; ket qua quyet co can them cau prompt moi khong (GS E664 (1): van tay 9ef4a15e3584 KHONG duyet, R3.3 dot 11 da co luat 'keep the previous chia_theo and append the new child dimension'). 0$, KHONG goi LLM, KHONG MES, khong DB, khong docker.
+NGHIA (chu SP chot, docs/kho-du-lieu-MES.md dong 195 — doc truoc; KHONG hoi lai): sau bang so loi theo line, 'chi tiet tung line' / 'loi chi tiet ay' = THEM CHIEU (line x loai loi), GIU chi so so loi, tong moi line khop bang truoc; KHONG doi chi so (khong chuyen ty le loi). Luat chia nhom theo boi canh: dong 134.
+GS E633: CHI viet file moi trong FILE SO HUU + XONG.txt. KHONG sua Backend/app/**, prompt_spec.yaml, prompt_build.py, test cu.
+CHONG FILE: M1 (tool_selector.py, kieu_thoi_gian.py, dem_serial_service.py, test_e659), M2 (tests/test_e663_station_phrase_scan.py), M3 (tests/test_e664_m3_red_baseline.py).
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+GOC: (S2 dien)
+DINH DANG CA (giong /srv/muse/cau_noi/bien_the/m2_dot14.yaml — S2 dan mau 2 hoi thoai o cuoi de nay; ban KHONG doc /srv/muse): moi luot 1 muc {id, hoi_thoai, thoi_diem_vn, nha_may_phien, [khoi_dong: true o luot dau], cau, ky_vong}. ky_vong CHI dung khoa: loai, cong_cu, nha_may, from, to, group_by, chieu, doi_tuong. Khong co khoa cho chi so -> giu chi so bang cong_cu: loi (KHONG phai ty le) + ghi '# muon: chi_so=[defect_count] giu nhu luot truoc'. Khong bia khoa moi.
+VIEC:
+1. File Backend/tests/test_e664_drill_cases.py (cau noi chi nhan test_*.py): chua bo ca dang chuoi YAML trong 1 hang so + che do CLI '--dump <out.yaml>' ghi ra file yaml (S2 dung). Khong doi so = chay kiem file (muc 2).
+2. Bo ca: >= 12 hoi thoai, moi hoi thoai 2-3 luot, chia deu vi/en/ko, TMS va DJVN, thoi diem tham chieu 2026-11-20 09:30 (+1 phut moi luot), ky mo cat toi hom nay (E580). Khuon:
+ D2 (CT-1911-02): luot 1 khoi_dong 'so loi theo line <ky>' -> {loai: du_lieu, cong_cu: loi, group_by: [line]}; luot 2 'chi tiet tung line' -> group_by: [line, symptom], cung ky, cung nha may.
+ D3 (CT-1911-03): luot 1 nhu D2; luot 2 hoi tiep 1 cau khong lien quan chi so (vd 'line nao nhieu nhat?') hoac lap lai bang; luot 3 'loi chi tiet ay' -> group_by: [line, symptom], giu cong_cu loi, ky cua luot 1.
+ DOI CHUNG (>= 3 hoi thoai): luot 2 nguoi dung NOI RO chia khac ('chia theo model thoi') -> group_by theo nguoi dung (dong 134); luot 2 hoi ty le loi ro rang -> chi so doi theo nguoi dung (ghi '# muon: chi_so=[defect_rate]'); luot 2 hoi 'chi tiet' khi luot 1 KHONG co bang theo line (tong 1 so) -> ghi ky vong theo dong 134/195 hoac '# CAN GS' neu tai lieu khong noi.
+ Cau BIA: tu viet moi, KHONG lay/bien the tu cau test/fixture/bien_the/kho_cht/ca that 4420/4421.
+3. Kiem trong test (khong mang): id duy nhat; moi hoi thoai co dung 1 khoi_dong o luot dau; khoa ky_vong thuoc danh sach cho phep; thoi_diem tang dan trong hoi thoai; from/to khong qua thoi diem; dem vi/en/ko va TMS/DJVN; KHONG TRUNG: moi 'cau' khong co chuoi con 20 ky tu nao trung voi bat ky file Backend/tests/**/*.py, Backend/tests/**/*.json|yaml|txt trong ws (doc file trong ws, bo qua chinh file nay) -> 0 trung; '--dump' ghi yaml doc lai duoc (yaml.safe_load neu co, khong thi tu kiem dong). Dong tom tat 'DAT — N loi / M ca' (gach dai U+2014).
+FILE SO HUU: Backend/tests/test_e664_drill_cases.py.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang khuon | so hoi thoai | vi/en/ko | TMS/DJVN; cac dong '# muon'/'# CAN GS'; ket qua kiem trung 20 ky tu; cach S2 dump; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+MAU DINH DANG (2 luot, chi de xem khoa — KHONG chep cau):
+- id: v_d14_p2_vi_1
+  hoi_thoai: 991407
+  thoi_diem_vn: '2026-11-19 09:36:00'
+  nha_may_phien: DJVN
+  khoi_dong: true
+  cau: <cau luot 1>
+  ky_vong: {loai: du_lieu, cong_cu: loi, nha_may: DJVN, from: '2026-11-18', to: '2026-11-18', group_by: [line]}
+- id: v_d14_p2_vi_2
+  hoi_thoai: 991407
+  thoi_diem_vn: '2026-11-19 09:37:00'
+  nha_may_phien: DJVN
+  cau: <cau luot 2>
+  ky_vong: {loai: ve_ket_qua}
+hoi_thoai cua ban: 992001 tro di.
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
