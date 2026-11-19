@@ -1,0 +1,15 @@
+KHOAN-E676-M3-CHUOI-M1-MUON (M3 vong 2; tiep vong 1 GS E676 DAT, VONG TEST nho). 0$. Khong DO/LLM/MES that, khong DB, khong docker.
+S2 cham vong 1 (prepost goc bfe67b8a8167 + 2 patch, .venv day du): go_fb 1->0, b65_5_schema_tester3 34->0/168; doi chung e312_sap_xep_llm 0/22, e312_decision_engine_fields DAT, e312_ts_s2 0/43, 4203 0/28, b93b 0/521 giu. (b65_5_schema / b65_5_khung_tang1 do = nam trong tests/retired.txt, khong tinh — E670.) NOI DUNG DUNG.
+SUA 2 diem (cau noi TU CHOI AP):
+1. Ca 2 patch co sua TIEN-DO.md (o goc repo) -> cau noi tu choi 'patch dong duong dan khong cho phep: TIEN-DO.md'. Bo moi thay doi TIEN-DO.md khoi lich su: commit cuoi chi duoc dong 2 file FILE SO HUU. Ghi tien do vao XONG.txt, KHONG vao file repo.
+2. test_b65_5_schema_tester3.py: 6 dong ban VIET LAI co Hangul THO (bang N2 ~:91-93: 'top 5 line ... OEE', 'top 5 line ...', 'top 3 line ...'; bang S ~:143-145: 'OEE ... ', 'OEE ...', 'OEE ..., ... '). Dong ban da sua -> doi Hangul sang \u escape, y nghia khong doi. Dong Hangul tho KHONG dong toi giu nguyen.
+GOC: (S2 dien)  (= goc vong 1 + 2 patch vong 1 + brief)
+VIEC: sua lai sao cho goc -> HEAD chi dong 2 file so huu (git diff --stat <goc vong 1 bfe67b8a8167> HEAD chi 2 file test); 1-2 commit; chay lai 2 bo + doi chung -> giu so. Kiem: grep -nP '[\x{AC00}-\x{D7AF}]' tren dong ban them = 0; git diff --name-only <goc> HEAD khong co TIEN-DO.md.
+FILE SO HUU: Backend/tests/test_go_fb_decision_engine.py, Backend/tests/test_b65_5_schema_tester3.py.
+CHONG FILE: M2 (test_b58_tester.py, test_tra_kho_chat.py), M1 (test_bai53_tester.py, test_bai54_v5_tester.py), M4 (test_1b_named_period.py, test_khoan_nhom5.py, test_khoan_nhom2.py). Ban KHONG sua Backend/app/*, ticket_adapter.py (GS E627), prompt (GS E41), run_all.py, retired.txt, TIEN-DO.md.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (S2 kiem tren repo).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 1200: dong da doi (file:dong), danh sach file goc->HEAD, so 2 bo + doi chung, ket qua grep.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
