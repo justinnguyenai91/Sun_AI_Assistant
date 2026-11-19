@@ -113,7 +113,7 @@ SCANS = [
 Q_TODAY = {
     "vi": "Đếm số serial đi qua máy EOLE 1 từ 8 giờ đến 10 giờ hôm nay",
     "en": "How many serials passed machine EOLE 1 from 8:00 to 10:00 today",
-    "ko": "오늘 8시부터 10시까지 EOLE 1 기계를 지나간 시리얼 수",
+    "ko": "\uc624\ub298 8\uc2dc\ubd80\ud130 10\uc2dc\uae4c\uc9c0 EOLE 1 \uae30\uacc4\ub97c \uc9c0\ub098\uac04 \uc2dc\ub9ac\uc5bc \uc218",
 }
 Q_YDAY = {
     "vi": "Đếm số serial đi qua máy EOLE 1 từ 8 giờ đến 10 giờ hôm qua",
@@ -141,7 +141,7 @@ Q_OVERNIGHT = "Đếm số serial đi qua máy EOLE 1 từ 22 giờ hôm qua đ�
 PHRASE = {
     Q_TODAY["vi"]: "từ 8 giờ đến 10 giờ hôm nay",
     Q_TODAY["en"]: "from 8:00 to 10:00 today",
-    Q_TODAY["ko"]: "오늘 8시부터 10시까지",
+    Q_TODAY["ko"]: "\uc624\ub298 8\uc2dc\ubd80\ud130 10\uc2dc\uae4c\uc9c0",
     Q_YDAY["vi"]: "từ 8 giờ đến 10 giờ hôm qua",
     Q_YDAY["en"]: "from 8:00 to 10:00 yesterday",
     Q_DATED["vi"]: "ngày 20/10 từ 13 giờ đến 15 giờ",
