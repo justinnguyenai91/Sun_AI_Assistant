@@ -1,0 +1,26 @@
+KHOAN-E738-M4-32S-V3A-PROBE (M4, TEST-ONLY hang B, lam sach tang 1 dot 11, GS E738(3); nhu E734 cua ban)
+
+DO SAN (S2 do tren d10m-7 abac2f4f, cung do tren goc nay): test_32s_v3a_probe 1 SAI / 17:
+'SAI dem_serial: two distinct but equal services do not share a cache entry -> (('07:00', 'factory_config'), ('07:00', 'factory_config'), 1, 0)'.
+(Cac ca 'failed factory_start_hour retried, not cached' va 'oee failed read retried' DAT.)
+
+VIEC:
+1. Phan loai T / U / K dong SAI nay, dan chung git log -S / git blame + comment code + docs (commit + ngay neu co; lich su squash thi ghi ro nhu E734):
+   T = test cu: cache dem_serial factory_start_hour doi CO CHU Y sau khi test viet (vd khoa cache theo nha may / theo gia tri thay vi theo doi tuong service — dan file:dong + quyet dinh) -> sua ky vong, comment 'E734 T: <commit/quyet dinh>'.
+   U = loi nguoi dung thay (hai service khac nha may / khac token dung chung cache -> sai gio dau ca, ro ri giua nha may) -> KHONG sua code, KHONG doi ky vong; ghi CAN-S2 file:dong + repro.
+   K = khong chac -> giu nguyen, ghi CAN-S2.
+2. Bat buoc tra loi trong XONG: khoa cache hien tai gom nhung gi (file:dong); hai service 'equal' trong test khac nhau o diem nao; neu khac nha may/factory routing ma van dung chung -> U.
+3. Khong noi long so sanh cho ca khac, khong xoa ca, khong nuot loi bang try/except chung.
+4. Dot bien: neu T — tra lai hanh vi cu trong ban sao /tmp (KHONG commit) -> ca do SAI; ghi lenh.
+5. Doi chung (truoc|sau): test_32s_v3a_probe; test_32s_current_shift, test_e730_dem_serial_ngay_dang_ky, test_b99_tester, test_e138h2_dem_serial giu nguyen.
+
+CAM: KHONG sua Backend/app/** (ke ca dem_serial_service.py), tests/_*.py dung chung, prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_32s_v3a_probe.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+XONG.txt them: bang (ca | T/U/K | dan chung | sua gi) + tra loi muc 2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
