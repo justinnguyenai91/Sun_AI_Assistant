@@ -99,8 +99,59 @@ def dung_ngon_ngu(s, lg):
 
 
 def chay_probe(backend):
-    r = subprocess.run([sys.executable, PROBE, backend], capture_output=True, timeout=600, cwd=backend,
-                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    # KHOAN-E705 (GS E705): run the probe from a temp copy whose fixture asks
+    # for the movement report the way the adapter under test selects it.
+    # Post-d6d1c4a5 execute reads fixed_params.view only, so the inout fixture
+    # must use view=inout (template supply.stock_inout.default, 83d6a853);
+    # pre-d6d1c4a5 execute only enters the stock branch on view=stock and
+    # picks the movement report from _stock_inout(raw), so that backend keeps
+    # view=stock. The probe file itself is never changed (test_b109_nhan_cot
+    # shares it) and the comparison frame below stays unchanged.
+    # Pre-d6d1c4a5 _view_stock_dw(dw_rows, factory, raw, scope=None) needs the
+    # raw argument; post-d6d1c4a5 it is _view_stock_dw(dw_rows, factory,
+    # scope=None). "" is a no-op for both (raw unused, scope "" = no scope),
+    # so the same call works on both backends.
+    try:
+        _src = open(PROBE, encoding="utf-8").read()
+    except OSError as _e:
+        return None, str(_e)
+    _cu_in = '"inout_api": ("stock",'
+    _moi_in = '"inout_api": ("inout",'
+    if _src.count(_cu_in) != 1:
+        return None, "inout_api fixture not found in probe"
+    _app = os.path.join(backend, "app", "adapters", "supply_service.py")
+    try:
+        _code = open(_app, encoding="utf-8").read()
+    except OSError:
+        _code = ""
+    if "_stock_inout" not in _code:
+        _src = _src.replace(_cu_in, _moi_in)
+    _cu_dw = 'svc._view_stock_dw(copy.deepcopy(dw_ton), "TMS")'
+    _moi_dw = 'svc._view_stock_dw(copy.deepcopy(dw_ton), "TMS", "")'
+    if _src.count(_cu_dw) != 1:
+        return None, "_view_stock_dw call not found in probe"
+    _src = _src.replace(_cu_dw, _moi_dw)
+    # The inout report is the same stock-movement report in both backends, so
+    # it must be judged with the same entity: the probe picks entity from view
+    # (stock -> "stock", anything else -> "material_coverage"), and the old
+    # run asked for it with view=stock. Keep view=inout under "stock".
+    _cu_en = '"material_coverage" if view != "stock" else "stock"'
+    _moi_en = '"material_coverage" if view not in ("stock", "inout") else "stock"'
+    if _src.count(_cu_en) != 1:
+        return None, "entity rule not found in probe"
+    _src = _src.replace(_cu_en, _moi_en)
+    _tmp = tempfile.NamedTemporaryFile(prefix="bai56v5_probe_", suffix=".py",
+                                      delete=False, mode="w", encoding="utf-8")
+    try:
+        _tmp.write(_src)
+        _tmp.close()
+        r = subprocess.run([sys.executable, _tmp.name, backend], capture_output=True, timeout=600, cwd=backend,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    finally:
+        try:
+            os.unlink(_tmp.name)
+        except OSError:
+            pass
     out = r.stdout.decode("utf-8", "replace")
     i = out.find("KQ=")
     if r.returncode != 0 or i < 0:
@@ -555,9 +606,15 @@ try:
         # nghiem ngat y het.
         # KHOAN-E699 (a): supply.stock_dw gained the same split line/supplier columns as the two views above
         # (cc2c522, KHOAN-DEM5-B10B-V2, GS E113/E136); the old rows have no counterpart, so list them here.
+        # KHOAN-E705 (b, GS E705): expected columns of supply.stock_dw are the real columns of
+        # _view_stock_dw after d6d1c4a5, taken from its code (supply_service.py): the grouped-row literal
+        # (material_code, material_name, unit, stock_qty, line_stock_qty, supplier_stock_qty) plus the
+        # factoryCode added to every row; no factory_stock_qty. The pre-d6d1c4a5 probe run had no usable
+        # rows for this view (nd null, bang_sl None on S2's d10m-6 measurement), so all seven count as new.
         _THEM_COT = {"supply.stock_line_ncc": ("line_stock_qty", "supplier_stock_qty", "factory_stock_qty"),
                       "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty"),
-                      "supply.stock_dw": ("line_stock_qty", "supplier_stock_qty")}
+                      "supply.stock_dw": ("material_code", "material_name", "unit", "stock_qty",
+                                           "line_stock_qty", "supplier_stock_qty", "factoryCode")}
         for v in VIEWS:
             if v not in kq_cu:
                 continue

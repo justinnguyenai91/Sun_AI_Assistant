@@ -4166,13 +4166,40 @@ def _hoi_sau_line_of_top_machine(frame: Any, top: Any, factory: Any) -> List[str
     return [ln.upper() if ln.isascii() else ln]
 
 
+def _prev_turn_line_codes(ctx: Any) -> List[Any]:
+    """Context line codes usable by hoi_sau: the previous turn's own filters.
+
+    The context's line_codes are the latest data turn's filters (a data
+    turn always rewrites them, even empty). They belong to the immediately
+    previous turn only when that turn is a data turn; a non-data previous
+    turn leaves older lines behind, and those are never inherited. With no
+    history there is no previous turn to check, so the stored filters are
+    used as before. A bare string is one line, never its characters (E713);
+    that normalisation lives in context_manager._line_codes_list, the single
+    source, and this helper delegates to it instead of keeping its own
+    string branch.
+    """
+    if not isinstance(ctx, dict):
+        return []
+    history = ctx.get("history")
+    if isinstance(history, list) and history:
+        from . import turn_record as _tr
+        rec = _tr.record_of(history[-1])
+        if not (isinstance(rec, dict) and rec.get("question_type") == "data"):
+            return []
+    from .context_manager import _line_codes_list as _cm_line_codes
+
+    return _cm_line_codes(ctx.get("line_codes"))
+
+
 def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
     """Lines for a hoi_sau plan, from the ticket and the context only.
 
     Order: the plan's line argument and the frame's line items (resolved
     by _named_lines through the catalogue, plus a bare stated code the
     catalogue cannot take), then the line of the top machine the frame
-    names, then the context's filtered lines.
+    names, then the previous turn's filtered lines only (E713: never an
+    older turn's lines, never the characters of a bare string).
     """
     lines = set(_named_lines(frame, args))
     factory = args.get("factory")
@@ -4185,7 +4212,7 @@ def _hoi_sau_lines_from_ticket(frame: Any, args: dict, ctx: dict) -> List[str]:
     top_lines = _hoi_sau_line_of_top_machine(frame, ctx.get("doi_tuong_top"), factory)
     if top_lines:
         return top_lines
-    return sorted({str(x).strip().upper() for x in (ctx.get("line_codes") or []) if _ma_ok(str(x or ""))})
+    return sorted({str(x).strip().upper() for x in _prev_turn_line_codes(ctx) if _ma_ok(str(x or ""))})
 
 
 def _hoi_sau_model_from_ticket(frame: Any, factory: Any) -> List[str]:

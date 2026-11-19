@@ -228,6 +228,22 @@ def next_scope_frame(prev: Any, khung: Any, loai: str) -> Dict[str, Any]:
     return _copy_scope_frame(prev)
 
 
+def _line_codes_list(value: Any) -> List[Any]:
+    """Line codes as a list (E713): the single place that normalises them.
+
+    A bare string stored in the JSON column / cache is one line code,
+    never its characters; a list/tuple is copied as a list; anything else
+    (None, a number, a dict) is no line at all. Every context dict built
+    in this module goes through this helper, so readers of the dict
+    (hoi_sau_plan, _reason_about_table, _prev_turn_line_codes) can iterate
+    it without splitting a string."""
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return []
+
+
 def _copy_data_topic(topic: Any) -> Dict[str, Any]:
     """A copy of a stored data topic (dict and list values copied), or {} when
     topic is not a dict. Topics only hold plain JSON values."""
@@ -235,7 +251,9 @@ def _copy_data_topic(topic: Any) -> Dict[str, Any]:
         return {}
     out: Dict[str, Any] = {}
     for key, value in topic.items():
-        if isinstance(value, dict):
+        if key == "line_codes":
+            out[key] = _line_codes_list(value)
+        elif isinstance(value, dict):
             out[key] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in value.items()}
         elif isinstance(value, list):
             out[key] = list(value)
@@ -291,7 +309,7 @@ def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
         if value is None or value == "" or value == []:
             value = old.get(key)
         if value is not None and value != "" and value != []:
-            out[key] = list(value) if isinstance(value, list) else value
+            out[key] = _line_codes_list(value) if key == "line_codes" else (list(value) if isinstance(value, list) else value)
     pham_vi = turn.get("pham_vi")
     if isinstance(pham_vi, dict) and pham_vi:
         out["pham_vi"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in pham_vi.items()}
@@ -322,7 +340,7 @@ def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(ctx)
     for key in _TOPIC_SCALAR_KEYS:
         if not out.get(key) and topic.get(key):
-            out[key] = list(topic[key]) if isinstance(topic[key], list) else topic[key]
+            out[key] = _line_codes_list(topic[key]) if key == "line_codes" else (list(topic[key]) if isinstance(topic[key], list) else topic[key])
     pham_vi = topic.get("pham_vi")
     if isinstance(pham_vi, dict) and pham_vi:
         scope = out.get("last_scope_frame")
@@ -545,7 +563,14 @@ class ContextManager:
             if isinstance(_topic, dict) and _topic:
                 raw = dict(raw)
                 raw["data_topic"] = _topic
-        return fill_from_data_topic(_drop_if_stale(raw))
+        out = fill_from_data_topic(_drop_if_stale(raw))
+        # E713: the cache-hit path returns the cached dict as built, and a
+        # stale/old cache (or a topic fill) can still carry a bare string,
+        # so the dict handed to readers is normalised here, last.
+        if isinstance(out, dict) and "line_codes" in out:
+            out = dict(out)
+            out["line_codes"] = _line_codes_list(out.get("line_codes"))
+        return out
 
     async def _get_context_raw(self, session_id: str) -> Dict[str, Any]:
         # Try cache first
@@ -580,7 +605,7 @@ class ContextManager:
                     "last_entity": ctx.last_entity,
                     "last_metrics": ctx.last_metrics or [],
                     "last_group_by": ctx.last_group_by or [],
-                    "line_codes": ctx.line_codes or [],
+                    "line_codes": _line_codes_list(ctx.line_codes),
                     "model_codes": ctx.model_codes or [],
                     "process_types": ctx.process_types or [],
                     "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
@@ -650,7 +675,7 @@ class ContextManager:
                 if "last_group_by" in updates:
                     ctx.last_group_by = updates["last_group_by"]
                 if "line_codes" in updates:
-                    ctx.line_codes = updates["line_codes"]
+                    ctx.line_codes = _line_codes_list(updates["line_codes"])
                 if "model_codes" in updates:
                     ctx.model_codes = updates["model_codes"]
                 if "process_types" in updates:
@@ -674,7 +699,7 @@ class ContextManager:
                         "last_entity": ctx.last_entity,
                         "last_metrics": ctx.last_metrics or [],
                         "last_group_by": ctx.last_group_by or [],
-                        "line_codes": ctx.line_codes or [],
+                        "line_codes": _line_codes_list(ctx.line_codes),
                         "model_codes": ctx.model_codes or [],
                         "process_types": ctx.process_types or [],
                         "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
@@ -889,7 +914,7 @@ class ContextManager:
         # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.
         _lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
         if _la_du_lieu:
-            updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
+            updates["line_codes"] = _line_codes_list(_lc)
         if filters.get("modelCodes"):
             updates["model_codes"] = filters["modelCodes"]
         if filters.get("processTypes"):

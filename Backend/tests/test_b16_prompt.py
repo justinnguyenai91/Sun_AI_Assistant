@@ -5,6 +5,8 @@ schema target (~7050 chars; ceiling raised 7000 -> 7050 by GS E108 because
 the E107 pointer sentence for thoi_gian.kieu brought the schema to 7047).
 E699 re-pins B1 dem_serial to the shortened contract (GS E606; e28c98e/818baa0)
 and B3 R2.10 to 'no object at all' (GS E496/E498; 137facd).
+E700 re-pins B4 to the approved dot-10 schema (8182 chars; thoi_gian.chot
+exempted by name, GS E606).
 
 Expectations come from de-bai.md T1 and kem/SOAT-TEST-PROMPT-0711.md B:
 the prompt is the one _select_messages builds in spec mode with the
@@ -125,6 +127,15 @@ check("B2 v3 Q5: R2.4 only bare mark/interrogative goes to R2.10", "Only a bare 
 check("B2 v3 Q5: no 'single word' sweep into R2.10", "single word" not in SYSTEM)
 
 # ---------------------------------------------------------------- B4 schema descriptions + prompt field names
+# GS E606/E700 (dot-10 prompt fingerprint 4011b08d89e0, approved GS E606/E629):
+# B4 is pinned to the approved schema, not to the ~7050-char GS E108 target.
+_B4_APPROVED_SCHEMA_CHARS = 8182  # ticket_stats(build_ticket_schema())["chars"] on the approved schema.
+# thoi_gian.chot is an optional end-of-month marker (ontology ngay_ten chot:
+# [cuoi]; only present when the question says the end of month N), and
+# ontology mo_ta has no entry for it, so build_ticket_schema gives it no
+# description. It is exempted here by name; any other undescribed field
+# still fails B4.
+_B4_DESC_EXCEPTIONS = frozenset({"thoi_gian.chot"})
 SCHEMA = build_ticket_schema()
 
 
@@ -161,7 +172,7 @@ def _missing_desc(node, path):
     return bad
 
 
-_missing = _missing_desc(SCHEMA, [])
+_missing = [f for f in _missing_desc(SCHEMA, []) if f not in _B4_DESC_EXCEPTIONS]
 check("B4 every ticket field (top and nested) has a non-empty description", not _missing, str(_missing[:5]))
 with open(os.path.join(BACKEND, "app", "config", "ontology.yaml"), encoding="utf-8") as _f:
     _mo_ta = ((yaml.safe_load(_f).get("khung") or {}).get("phieu") or {}).get("mo_ta") or {}
@@ -181,7 +192,7 @@ def _desc_at(node, parts):
 
 _bad_src = [p for p, t in _mo_ta.items() if _desc_at(SCHEMA, p.split(".")) != t]
 check("B4 every description comes from the single config source (ontology mo_ta)", not _bad_src, str(_bad_src[:5]))
-check("B4 descriptions cover the whole schema (no field left out)", set(_mo_ta) >= {f for f in FIELDS if "." in f or f in SCHEMA["properties"]})
+check("B4 descriptions cover the whole schema (no field left out)", set(_mo_ta) >= {f for f in FIELDS if "." in f or f in SCHEMA["properties"]} - _B4_DESC_EXCEPTIONS)
 for _name in ("tham_chieu", "thieu", "y_dinh", "sap_xep", "nguong"):
     check("B4 prompt has a rule for `%s`" % _name, ("`%s`" % _name) in SYSTEM)
 _bad_tick = []
@@ -195,7 +206,7 @@ for _tok in sorted(set(re.findall(r"`([^`]+)`", SYSTEM))):
 check("B4 every backticked name in the prompt is a schema field or enum value", not _bad_tick, str(_bad_tick))
 _stats = ticket_stats(SCHEMA)
 check("B4 described schema stays in shape (3000-9000 chars, no unions)", 3000 <= _stats["chars"] <= 9000 and _stats["or_count"] == 0, str(_stats))
-check("B4 shortened descriptions bring the schema to the ~7050-char target (GS E108)", _stats["chars"] <= 7050, str(_stats))
+check("B4 described schema stays at the approved 8182-char size (GS E606/E700)", _stats["chars"] <= _B4_APPROVED_SCHEMA_CHARS, str(_stats))
 
 # ---------------------------------------------------------------- B5 format description routing
 DESC = describe_ticket_format()
