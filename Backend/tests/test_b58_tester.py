@@ -468,13 +468,31 @@ appmod.context_manager = Ctx()
 history.record_exchange = fake_record
 llm_router.route_llm = fake_route
 try:
-    # A1. nhanh gate (tin hieu yeu + khong co rewriter)
+    # A1 (GS E682(1)(a)): the weak-signal gate path this case pinned was removed with approval (E312/1B.5,
+    # selector off is not the prod configuration). Real path now: selector on, a fake ticket equal to the one
+    # the real selector returned for this question (DO s2-b58-e682-do-1911: hoi_lai, thieu chu_de, frame
+    # "hôm nay"). The turn asks back for the topic without any answer LLM call, so no date can be invented.
+    import _fake_selector as fs  # noqa: E402
+    from app.ai import groq_keys as _gk  # noqa: E402
+    _gk_real = (_gk.chat_async, _gk.has_keys)
+    _a1_ticket = {
+        "loai_cau": "hoi_lai", "cong_cu": "", "chi_so": [], "y_dinh": "", "nha_may": "", "nha_may_nguyen_van": "",
+        "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"},
+        "doi_tuong": [], "pham_vi": [], "chia_theo": [], "tham_chieu": "khong", "thieu": ["chu_de"],
+        "chua_hieu": [{"nguyen_van": "số liệu", "loai": "khac"}]}
+    tool_selector.ENABLED = True
+    fs.CALLS.clear()
+    fs.install(lambda q: _a1_ticket if q.strip() == "số liệu đến hôm nay chưa" else None)
     code, body = ask("số liệu đến hôm nay chưa")
-    src = (body.get("intent") or {}).get("source")
-    check("A1 di nhanh gate (dung duong can kiem)", src == "gate" and len(ROUTE) == 1, (src, len(ROUTE)))
-    check("A1 nhanh gate (app.py ~1540): LLM bia 6/2024 phai bi thay", "6/2024" not in (body.get("chat_text") or "")
-          and body.get("chat_text") == fr._FIXED["vi"], body.get("chat_text"))
+    it = body.get("intent") or {}
+    check("A1 real path: one selector call, ticket hoi_lai -> clarify",
+          len(fs.CALLS) == 1 and it.get("intent") == "clarify", (len(fs.CALLS), it))
+    check("A1 real path: asks for the topic, not the period", it.get("source") != "period", it)
+    check("A1 real path: no answer LLM call, invented 6/2024 cannot appear",
+          len(ROUTE) == 0 and "6/2024" not in (body.get("chat_text") or ""), (len(ROUTE), body.get("chat_text")))
     check("A1 lich su khong luu ngay bia", not any("6/2024" in str(m.get("content")) for m in SAVED_MSG), SAVED_MSG)
+    _gk.chat_async, _gk.has_keys = _gk_real
+    tool_selector.ENABLED, tool_selector.select = TS_REAL
     # A2. tool_selector xep "chat" (kind=other) — cung roi vao gate / rewriter
     tool_selector.ENABLED = True
 
