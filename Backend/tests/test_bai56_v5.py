@@ -552,8 +552,11 @@ try:
         # Gia tri cac cot moi duoc kiem rieng o R/K va o test_dw_reader_pha2 (co y doi line+NCC); gia tri ton kho
         # cua coverage cung du lieu voi cot stock_qty cua view stock, so o B3 cua view do. Cac view khac van so
         # nghiem ngat y het.
+        # KHOAN-E699 (a): supply.stock_dw gained the same split line/supplier columns as the two views above
+        # (cc2c522, KHOAN-DEM5-B10B-V2, GS E113/E136); the old rows have no counterpart, so list them here.
         _THEM_COT = {"supply.stock_line_ncc": ("line_stock_qty", "supplier_stock_qty", "factory_stock_qty"),
-                      "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty")}
+                      "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty", "stock_qty"),
+                      "supply.stock_dw": ("line_stock_qty", "supplier_stock_qty")}
         for v in VIEWS:
             if v not in kq_cu:
                 continue
