@@ -261,18 +261,34 @@ for lc, ds in CAU_LC.items():
         for a in ({"bat_dau": "dau_ca"}, {"bat_dau": "DAU_CA", "ket_thuc": "bay_gio"}, {"bat_dau": "dau_ca", "ket_thuc": ""}):
             e = Env(LICH_8H)
             r = e.run(c, locale=lc, args=a)
-            if c == "máy EOLE 1 từ đầu ca tới giờ có bao nhiêu serial":
-                # MUSE-32S: shift start = current running shift (owner 02/11)
-                check("E dau_ca 08:00-21:37 [%s] %s %s" % (lc, a, c),
-                      r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("20:00", "21:37") and so(r) == 1,
-                      r.get("rows") or r.get("chat_text"))
-                # MUSE-32S: shift start = current running shift (owner 02/11)
-                check("E cau neu khung dung ngon ngu [%s] %s" % (lc, c), MONG_CA_DANG_CHAY in r["chat_text"], r["chat_text"])
-                continue
+            # GS E171 (kho-du-lieu-MES.md H-2): a dau_ca ticket means the
+            # first shift of today, not the running night shift; the
+            # running shift is reached only via a current_shift ticket.
             check("E dau_ca 08:00-21:37 [%s] %s %s" % (lc, a, c),
                   r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("08:00", "21:37") and so(r) == 3,
                   r.get("rows") or r.get("chat_text"))
             check("E cau neu khung dung ngon ngu [%s] %s" % (lc, c), MONG[lc] in r["chat_text"], r["chat_text"])
+# GS E171: the same sentence at 21:37 reaches the running night shift
+# (20:00-21:37) only via a current_shift ticket, resolved by
+# dem_serial_service.current_shift_start.
+r = Env(LICH_8H).run(CAU_LC["vi"][3], args={"bat_dau": "current_shift"})
+check("E current_shift 20:00-21:37, so = 1, cau neu khung",
+      r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("20:00", "21:37") and so(r) == 1
+      and MONG_CA_DANG_CHAY in r["chat_text"], r.get("rows") or r.get("chat_text"))
+# GS E201: a segment with no line code is the factory-level calendar, so
+# its 07:00 SHIFT 1 is the first shift of today. The production-day
+# "doan" drops line-less segments, so this case also keeps the F mutation
+# dung_doan_ngay_sx live: under it the frame falls back to 06:00, so = 6.
+FAC = [{"workDate": HOM_NAY.isoformat(), "state": "RUNNING",
+        "process": {"code": "P-", "finalYn": "Y"},
+        "shift": {"code": "D001001", "name": "SHIFT 1"},
+        "startDateTime": "2026-10-21T00:00:00.000Z", "endDateTime": "2026-10-21T10:00:00.000Z",
+        "startTime": "00:00:00", "endTime": "10:00:00", "workTime": 600}]
+r = Env(FAC).run(CAU)
+check("E dau_ca factory calendar 07:00-21:37, so = 5, cau neu khung",
+      r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("07:00", "21:37") and so(r) == 5
+      and "từ 07:00 (đầu ca đầu tiên hôm nay — SHIFT 1 theo lịch MES) đến 21:37" in r["chat_text"],
+      r.get("rows") or r.get("chat_text"))
 r = Env([]).run(CAU_LC["en"][0], locale="en")
 check("E EN mac dinh", "from 06:00 (default; no MES work calendar for today) to 21:37" in r["chat_text"], r["chat_text"])
 r = Env([]).run(CAU_LC["ko"][0], locale="ko")
