@@ -103,8 +103,11 @@ expect("frame_defect_count", sp("defect", params=base(_frame_metrics=["defect_co
        ("defect", "statistic", None, None, ["defect_count"], "quality.process_defect.raw"))
 expect("frame_oee_nogroup", sp("oee", params=base(_frame_metrics=["oee"])),
        ("oee", "statistic", None, None, ["oee"], "oee.default"))
+# (c) GS E676 / GS E589(b) (E312-XOA, approved): decide no longer invents
+# defect_percent when the plan names no metric, so the expectation follows
+# the new law: metrics None, template from the group_by path.
 expect("defect_default_pct", sp("defect", params=base(group_by=["line"])),
-       ("defect", "statistic", ["line"], ["defect_percent"], None, None))
+       ("defect", "statistic", ["line"], None, None, "quality.defect_rate.line"))
 expect("metrics_empty", sp("production", params=base(metrics=[])),
        ("production", "statistic", "line", None, None, "prod.stat.line"))
 expect("metrics_oee_on_prod", sp("production", params=base(metrics=["oee", "actual_production_qty"])),
