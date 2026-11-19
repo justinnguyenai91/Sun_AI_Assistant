@@ -1,0 +1,20 @@
+KHOAN-E755-M4-KHOANH-DINH-DANG (M4, vong V2, CHI TEST; tiep CAN-S2 V1 cua ban; GS E755(5))
+
+KET QUA V1 (S2 cham): DAT — 7/7 bo 0 SAI; 6 bo chi can _SCORE_RES gach ngan (S2 mang sang d10m-7 neu GS chon d10m-7). S2 do lai CAN-S2 (1) cua ban: dung — test_ko_buoi_phieu_sua in 'DAT 106/106', run_all tich va d10m-7 deu cham '?' -> HONG ('ma thoat 0 nhung khong thay dong ket qua') tren MOI nhanh, ke ca tich. S2 chon: sua dong ket cua test (khong noi rong _SCORE_RES — mau 'DAT N/N' tran sang bo khac).
+
+VIEC:
+1. Backend/tests/test_ko_buoi_phieu_sua.py: dong ket cuoi theo mau chung 'DAT - 0 loi / <N> ca' khi 0 SAI, 'CO LOI - <k> loi / <N> ca' khi co SAI (ma thoat giu nhu cu: 0 khi DAT, 1 khi co loi). Cac dong 'SAI <ten ca>' giu nguyen. KHONG doi ca/ky vong nao.
+2. Chung minh: import _score/_verdict tu tests/run_all.py VA docs/phien/khoanh_E755_M4/run_all_d10m7.py (script tam ngoai Backend/, khong vao patch) tren output moi -> ca hai cham '0 lỗi', _verdict(0, out, False, False, unit=True) = (True, '0 lỗi'). Ghi ket qua nguyen van.
+3. Dot bien (ban sao, khoi phuc): lam 1 ca SAI -> dong ket 'CO LOI - 1 loi / N ca', ma thoat 1, _verdict False.
+4. Grep tests/test_*.py tim bo khac ket thuc bang 'DAT <so>/<so>' khong co mau run_all nhan (chi liet ke file:dong + _score cham gi, KHONG sua) -> CAN-S2.
+
+FILE SO HUU: Backend/tests/test_ko_buoi_phieu_sua.py (CHI dong ket).
+CAM: Backend/app/**; tests/run_all.py; test khac.
+CHONG FILE: M1 (test_e755_khoanh_workdate), M2 (test_b99_serial_tu_sang), M3 (prompt_spec, ticket_schema, tools.yaml, ontology.yaml, test_e622_onto_mo_ta, test_e312_p_dot13_gon, test_ticket_schema).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; ket qua _score 2 ban; dot bien; danh sach muc 4; CAN-S2. Patch: git format-patch -- Backend (khong kem file ngoai Backend/).
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
