@@ -24,13 +24,12 @@ fails = 0
 total = 0
 
 
-# GS E158 (KHOAN-M1-39 V3): case 5b's fake ticket carries the hours the
-# question names (19:00-20:00) instead of an empty ticket; assertions unchanged.
-DS_7PM = N.fs.data("dem_serial", {"factory": "TMS"}, period={
-    "kieu": "trong_ngay", "nguyen_van": "between 7pm and 8pm",
-    "ngay": {"vi_tri": "nay"},
-    "bat_dau": "gio", "gio_bat_dau_nguyen_van": "7pm",
-    "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "8pm"})
+# GS E158 (KHOAN-M1-39 V3): case 5b's ticket carries the hours the question
+# names (19:00-20:00) instead of an empty ticket; assertions unchanged.
+# KHOAN-E631-C: real ticket (adapter + kiem_khung) with the machine phrase --
+# without doi_tuong the service asks back for the machine (E138-R3 / E312).
+DS_7PM = N.phieu_dem_serial("how many serials did air leak test 1 record between 7pm and 8pm",
+                            N._khung_gio("between 7pm and 8pm", "7pm", "8pm"), "air leak test 1")
 
 
 def check(name, cond):
@@ -154,10 +153,15 @@ def chua_toi():
 
 def kiem(client):
     hoi = N.hoi
+    # KHOAN-E631-C: each sentence gets its own real ticket (period + machine).
     ca = [
-        ("How many serials did air leak test 1 record between 19:04 and 20:04", "e1", None),
+        ("How many serials did air leak test 1 record between 19:04 and 20:04", "e1",
+         N.phieu_dem_serial("How many serials did air leak test 1 record between 19:04 and 20:04",
+                            N._khung_gio("between 19:04 and 20:04", "19:04", "20:04"), "air leak test 1")),
         ("how many serials did air leak test 1 record between 7pm and 8pm", "e2", DS_7PM),
-        ("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial", "e3", None),
+        ("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial", "e3",
+         N.phieu_dem_serial("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial",
+                            N._khung_gio("giữa 19h04 và 20h04", "19h04", "20h04"), "airleak test 1")),
     ]
     for cau, sid, plan in ca:
         code, b, txt, src = hoi(client, cau, sid, plan)

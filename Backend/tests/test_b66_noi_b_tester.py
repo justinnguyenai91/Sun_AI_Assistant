@@ -76,11 +76,17 @@ def don_vi_them():
 def kiem(client):
     hoi = N.hoi
     # E1 đầu-cuối đếm đúng (dữ liệu giả: 3 dòng 19:04-20:04 ngày 19/10)
-    for i, c in enumerate(("máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống",
-                           "How many serials did air leak test 1 record between 19:04 and 20:04",
-                           "máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial",
-                           "airleak test 1 설비 19:04~20:04 시리얼 몇 개 올라갔어?")):
-        code, b, txt, src = hoi(client, c, "u%d" % i)
+    # KHOAN-E631-C: each sentence gets its own real ticket (period + machine).
+    _e1 = ("máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống",
+           "How many serials did air leak test 1 record between 19:04 and 20:04",
+           "máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial",
+           "airleak test 1 설비 19:04~20:04 시리얼 몇 개 올라갔어?")
+    _phieu_e1 = (N.phieu_dem_serial(_e1[0], N.TG_19H04_VI, "airleak test 1"),
+                 N.phieu_dem_serial(_e1[1], N._khung_gio("between 19:04 and 20:04", "19:04", "20:04"), "air leak test 1"),
+                 N.phieu_dem_serial(_e1[2], N._khung_gio("giữa 19h04 và 20h04", "19h04", "20h04"), "airleak test 1"),
+                 N.phieu_dem_serial(_e1[3], N.TG_1904_KO, "airleak test 1"))
+    for i, c in enumerate(_e1):
+        code, b, txt, src = hoi(client, c, "u%d" % i, _phieu_e1[i])
         check("E1.%d %r dem ra 3 (%s %s %.70s)" % (i, c[-28:], code, src, txt),
               code == 200 and src == "dem_serial" and "**3**" in txt and N.SEL["calls"] == 1 and not N.Planner.requests)
     # E2 ko không máy -> LLM picks dem_serial, service asks back, no number, 0 MES

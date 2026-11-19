@@ -52,7 +52,9 @@ def kiem(client):
               code == 200 and src == "dem_serial" and "chưa hỗ trợ" not in txt and "not support" not in txt
               and N.SEL["calls"] == 1 and not Planner.requests)
     # E1k tiếng Hàn: đếm 3 (dữ liệu giả có 3 dòng 19:04-20:04 ngày 19/10)
-    code, b, txt, src = N.hoi(client, ca[2], "tk")
+    # KHOAN-E631-C: real ticket -- without it the service asks back for the window (E312).
+    code, b, txt, src = N.hoi(client, ca[2], "tk",
+                              N.phieu_dem_serial(ca[2], N.TG_1904_KO, "airleak test 1"))
     check("E1k ko dem ra 3 (%.80s)" % txt, "**3**" in txt)
     # E2 khung vắt ngày / ngược / ngoài khoảng KHÔNG ra số (hỏi lại)
     for i, c in enumerate(ca[4:]):
@@ -84,8 +86,11 @@ def kiem(client):
             MES["goi"] += 1
             raise RuntimeError("HTTP %d" % ma)
         N.fetch = hong
+        # KHOAN-E631-C: real ticket so the request reaches MES (and fails there for real).
         code, b, txt, src = N.hoi(client, "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống",
-                                  "te%d" % ma)
+                                  "te%d" % ma,
+                                  N.phieu_dem_serial("máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống",
+                                                     N.TG_19H04_VI, "airleak test 1"))
         check("E6 MES %d -> khong 500, khong so (%s %s %.70s)" % (ma, code, src, txt),
               code == 200 and re.search(KHONG_SO, txt) is None and "chưa hỗ trợ" not in txt)
         check("E6 MES %d that su duoc goi (loi that)" % ma, MES["goi"] >= 1)
