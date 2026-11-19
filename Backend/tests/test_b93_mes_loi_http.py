@@ -68,10 +68,12 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
-    # E172 (map hep): intent.entity la truong bo phan loai intent cu, frontend khong doc;
-    # bo o CA HAI ben truoc khi so (ban cu co, ban moi khong — hoac nguoc lai).
-    if isinstance(d, dict) and isinstance(d.get("intent"), dict) and "entity" in d["intent"]:
-        d["intent"] = {k: v for k, v in d["intent"].items() if k != "entity"}
+    # GS E554: the old intent parser was removed (2de17908); the new body has no
+    # 'intent' block at all (.intent.intent / .intent.raw_query / .intent.source)
+    # and the frontend never read it, so drop the whole 'intent' key on BOTH
+    # sides before comparing. No other key is dropped here.
+    if isinstance(d, dict):
+        d.pop("intent", None)
     # B112 (deliberate): top-level locale is new; its value is checked per case in section 1
     d, _ = strip_answer_locale(d)
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
@@ -318,9 +320,10 @@ try:
             if "_ko_" in ten and ten not in chon_ok:
                 check("%s: ko -> cau tieng Han (BAI56, ban goc tra tieng Anh)" % ten,
                       bool(re.search("[\uac00-\ud7a3]", moi.get("chat_text") or "")))
+                # GS E554: the whole 'intent' key is dropped on both sides (see chuan()).
                 check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
-                      sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys())
-                      == sorted((json.loads(cu.get("raw") or "{}")).keys()))
+                      sorted(k for k in strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys() if k != "intent")
+                      == sorted(k for k in (json.loads(cu.get("raw") or "{}")).keys() if k != "intent"))
             elif ten in chon_ok:
                 # E172 (duong phieu prod): body cu chia theo thang, body moi dung chieu mac dinh.
                 # Khang dinh tuong minh thay vi so nguyen body voi ban cu; phan con lai van so qua map.

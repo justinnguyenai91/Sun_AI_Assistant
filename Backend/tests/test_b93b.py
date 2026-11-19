@@ -127,9 +127,12 @@ def chuan(raw):
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
     d, _ = strip_answer_locale(d)
-    # E172: intent.entity is the old intent classifier's field and the frontend does not read it -> drop it on both sides.
-    if isinstance(d, dict) and isinstance(d.get("intent"), dict):
-        d["intent"] = {k: v for k, v in d["intent"].items() if k != "entity"}
+    # GS E554: the old intent parser was removed (2de17908); the new body has no
+    # 'intent' block at all (.intent.intent / .intent.raw_query / .intent.source)
+    # and the frontend never read it -> drop the whole 'intent' key on both sides.
+    # No other key is dropped here.
+    if isinstance(d, dict):
+        d.pop("intent", None)
     # B10 phan B V2 (DEM5-V2): decision.filters._scope + decision.group_by chi co o ban moi (xem test_b93_tester);
     # bo o ca hai ben; phan con lai van so y het.
     if isinstance(d, dict) and isinstance(d.get("decision"), dict):
@@ -152,13 +155,13 @@ def chuan(raw):
 
 
 def _kiem_map_e172():
-    """E172 (B): intent.entity dropped on both sides; the N9 map must not re-add decision.group_by after chuan() dropped it."""
+    """E554/E172 (B): the whole 'intent' block is dropped on both sides (the new body has none);
+    the N9 map must not re-add decision.group_by after chuan() dropped it."""
     cu = {"intent": {"intent": "statistic", "entity": "loss_time", "source": "b93"},
           "decision": {"group_by": ["month", "equipment"], "template_id": "loss.machine.month", "metrics": None},
           "blocks": []}
-    moi = {"intent": {"intent": "statistic", "source": "b93"},
-           "decision": {"template_id": "loss.machine", "metrics": None}, "blocks": []}
-    check("E172 map: intent.entity + group_by (dung_vi) cu == moi",
+    moi = {"decision": {"template_id": "loss.machine", "metrics": None}, "blocks": []}
+    check("E554/E172 map: whole intent block + group_by (dung_vi) cu == moi",
           old_to_new_b93c_b93b(chuan(json.dumps(cu)), "dung_vi_ok_user") == chuan(json.dumps(moi)))
     check("E172 map: group_by khong bi them lai khi ca hai ben da bo",
           "group_by" not in (old_to_new_b93c_b93b(chuan(json.dumps(moi)), "loi_vi_ok_user") or {}).get("decision", {}))
@@ -342,6 +345,9 @@ try:
                 _ref = (kq.get("loi_vi_ok_user") or {}) if ten == "loi_ko_ok_user" else cu
                 _km = set(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys())
                 _kr = set(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys())
+                # GS E554: the whole 'intent' key is dropped on both sides (see chuan()).
+                _km.discard("intent")
+                _kr.discard("intent")
                 if ten.startswith(("sl_", "oee_")):
                     # E172 (C): data_warnings == [] already checked explicitly in _kiem_tuong_minh_sl_oee
                     _km.discard("data_warnings")
