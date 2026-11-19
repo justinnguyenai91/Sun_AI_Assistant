@@ -270,6 +270,17 @@ def _calendar_entries(lich: Any) -> List[Dict[str, Any]]:
     return []
 
 
+def _ngay_dang_ky(entry: Any) -> Optional[date]:
+    """Registered workday of a calendar entry (`ngay_sx` from doan_tu_api),
+    or None when the entry carries none."""
+    v = entry.get("ngay_sx") if isinstance(entry, dict) else None
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    return _ngay(v)
+
+
 def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     """Warehouse-style shift rows per line, built from calendar entries that
     were already read: `doan` segments carry absolute start/end datetimes;
@@ -282,7 +293,14 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
     (lich_ca.ket_ca_ngay_lich, matched by line + shift name + start)
     restores that end on the row. It only ever extends an end, never
     shortens one, and a shift with no known real end keeps the old
-    chained / open-ended shape."""
+    chained / open-ended shape.
+
+    A row belongs to the registered workday of its entry (H59: a shift
+    belongs to the workday it was registered for, E728/E730), not to the
+    calendar day its segment start happens to fall on: a night shift
+    registered on day D whose second segment starts after midnight still
+    builds one row dated D. An entry without a registered day keeps the
+    old behaviour (the segment start's calendar day)."""
     real_ends: Dict[Any, Any] = {}
     for entry in entries:
         ket = entry.get("ket_ca_ngay_lich") if isinstance(entry, dict) else None
@@ -300,6 +318,7 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
     groups: Dict[Any, Dict[str, Any]] = {}
     for entry in entries:
         doan = entry.get("doan") if isinstance(entry, dict) else None
+        reg = _ngay_dang_ky(entry)
         for x in doan if isinstance(doan, list) else []:
             if not isinstance(x, dict):
                 continue
@@ -310,8 +329,9 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             ktv = kt.astimezone(VN) if kt.tzinfo is not None else kt
             line = str(x.get("line") or "")
             name = str(x.get("ten_ca") or x.get("ca") or "")
-            g = groups.setdefault((line, name, bdv.date()),
-                                  {"line_id": line, "date": bdv.date().isoformat(), "shift": name, "starts": [], "ends": []})
+            d = reg if reg is not None else bdv.date()
+            g = groups.setdefault((line, name, d),
+                                  {"line_id": line, "date": d.isoformat(), "shift": name, "starts": [], "ends": []})
             g["starts"].append(bdv.replace(tzinfo=None))
             g["ends"].append(ktv.replace(tzinfo=None))
     by_line: Dict[str, List[Dict[str, Any]]] = {}
@@ -329,12 +349,19 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
     starts: Dict[str, List[Any]] = {}
     for entry in entries:
         dau = entry.get("dau_ca_ngay_lich") if isinstance(entry, dict) else None
+        # Same registered-day rule as the `doan` branch above: a calendar-day
+        # shift start after midnight (e.g. 00:30 on D+1) still belongs to the
+        # workday its entry was registered for; without one, keep the old
+        # behaviour (the start's own calendar day).
+        reg = _ngay_dang_ky(entry)
         for x in dau if isinstance(dau, list) else []:
             if not isinstance(x, dict) or not isinstance(x.get("bat_dau"), datetime):
                 continue
             bd = x["bat_dau"]
             bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
-            starts.setdefault(str(x.get("line") or ""), []).append((bdv, str(x.get("ten_ca") or x.get("ca") or "")))
+            starts.setdefault(str(x.get("line") or ""), []).append(
+                (bdv, str(x.get("ten_ca") or x.get("ca") or ""),
+                 reg if reg is not None else bdv.date()))
     # Merge: `doan` is clipped to the 06:00 production-day window, so a shift
     # starting before it (for example 05:00) survives only in dau_ca_ngay_lich.
     # Add every calendar-day shift start the doan rows of that line lack,
@@ -343,8 +370,8 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
         ds.sort(key=lambda z: z[0])
         rows = list(by_line.get(line) or [])
         known = {r["fixed_start_at"] for r in rows}
-        all_starts = sorted(known | {bdv for bdv, _ in ds})
-        for bdv, name in ds:
+        all_starts = sorted(known | {bdv for bdv, _, _ in ds})
+        for bdv, name, d in ds:
             if bdv in known:
                 continue
             # GS E711: a start with a known real end (a night shift whose
@@ -352,7 +379,7 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             # that end, not a chained or open-ended one.
             real_end = real_ends.get((line, name, bdv))
             if real_end is not None and real_end > bdv:
-                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": real_end, "excluded": False})
                 known.add(bdv)
                 continue
@@ -361,14 +388,14 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             # is kept as an open-ended row (fixed_end_at None, no guessed shift
             # length); shift_frame ignores it, current_shift_start resolves it.
             if not later:
-                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": None, "excluded": False,
                              "open_end": True})
                 known.add(bdv)
                 continue
             end = later[0]
             if end > bdv:
-                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                rows.append({"line_id": line, "date": d.isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": end, "excluded": False})
                 known.add(bdv)
         if rows:
