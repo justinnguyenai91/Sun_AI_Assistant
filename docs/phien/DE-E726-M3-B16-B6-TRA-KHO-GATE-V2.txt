@@ -1,0 +1,19 @@
+KHOAN-E726-M3-B16-B6-TRA-KHO-GATE (V2, M3, TEST-ONLY 1 cho; tiep V1 52dbd98 cua ban — S2 da xep vao goc nay; GS E727)
+
+S2 CHAM V1: code DAT (prepost goc 4c081ddb: b16 5 -> 4 SAI, B6 ca 3 dong DAT, spec 24087 -> 24078; pr_tool_contracts 2/305, e312_scan 0/31, 32r_v4 giu). Do moi DUY NHAT = dung ca (a) ban da neu: test_scan_count_llm_tool.py:115-117 '(a) scan_count contract names its boundaries' ghim chu 'tra_kho' trong hop dong scan_count — ky vong cu, GS E727 da cho rut.
+
+VIEC:
+1. test_scan_count_llm_tool.py:115-117 CHI dong do: hop dong scan_count phai nhac dem_serial VA san_luong, va KHONG nhac 'tra_kho' (ten tool bi an khi TRA_KHO_CHAT tat; gate bat da co hop dong rieng cua tra_kho, b16 B6 :220-223). Comment dan GS E727 (KHOAN-E726 B16-B6).
+2. Khong doi dong nao khac, khong cham tools.yaml (da xong V1).
+3. Doi chung: test_scan_count_llm_tool 39/39, test_b16_prompt (4 SAI nen giu, B6 DAT), test_pr_tool_contracts 2/305 giu.
+4. Dot bien: tra ', tra_kho' vao hop dong scan_count tools.yaml:167 -> test_scan_count (a) DO va b16 B6 DO; khoi phuc.
+
+CAM: KHONG cham Backend/app/** (ke ca tools.yaml), shift_frame.py (M2), hieu_cau.py (M1), test_b93_tester.py/_khung_chung.py (M4).
+FILE SO HUU: Backend/tests/test_scan_count_llm_tool.py (CHI :115-117).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
