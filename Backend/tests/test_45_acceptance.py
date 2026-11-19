@@ -161,9 +161,11 @@ f = resolve(CAL_A, {"kind": "ordinal", "value": "x"})
 check("non-numeric ordinal -> ambiguous", f["status"] == "ambiguous")
 f = resolve(CAL_A, {"kind": "something_else"})
 check("unknown selector kind -> ambiguous", f["status"] == "ambiguous")
+# SP 02/11 H59 dong 141 + GS E728: a frame registered for date D starting
+# before 06:00 D belongs to D and is valid at its real start, not ambiguous.
 early = [row("E1", "2026-11-03 05:45", "2026-11-03 13:00")]
 f = resolve(early, {"kind": "code", "value": "E1"})
-check("frame starting before 06:00 is ambiguous, not trimmed", f["status"] == "ambiguous" and f["start"] is None)
+check("frame starting before 06:00 is ok at its real start 05:45", f["status"] == "ok" and f["shift"] == "E1" and f["start"] == datetime(2026, 11, 3, 5, 45) and f["end"] == datetime(2026, 11, 3, 13, 0))
 # GS E726: a frame ending after next 06:00 keeps its real calendar end.
 # H59: the frame comes from the registered calendar and the night shift
 # belongs to the workday of its start; E722(2): only the start must lie
