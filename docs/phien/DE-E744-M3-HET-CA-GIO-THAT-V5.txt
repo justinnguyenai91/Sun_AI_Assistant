@@ -1,0 +1,20 @@
+KHOAN-E744-M3-HET-CA-GIO-THAT (M3, vong V5, CHI TEST; theo duyet GS E750; tiep V4 cua ban — V4 DAT/AP)
+
+KET QUA V4 (S2 cham): DAT — e744 36->46, doi chung 14 bo truoc=sau, dot bien S2 '<=' -> '<' tai so sanh 06:00 bat 3/46. CON HO: dot bien S2 bo gio_tu/gio_den khoi dict tai noi goi tool_selector.reconcile_with_text (dong `_cut = _cut_open_period({"from": ..., "to": ..., **{k: ... for k in ("gio_tu","gio_den") ...}}, ...)`, ~:2885) -> test_e744 VAN 46/46 DAT: chua ca nao di qua noi goi do.
+
+VIEC:
+1. Them vao Backend/tests/test_e744_het_ca_gio_that.py 2-4 ca qua DUONG THAT reconcile_with_text (plan + time_result gia co from/to/gio_tu/gio_den nhu doi_moc tra cho 'het ca' ca dem K2 tren lich gia, ghim gio_vn 02:00 D+1 va 23:00 D; khong mang/LLM/MES): args from/to = D..D+1 (khong bi cat ve D). Them 1 ca doi chung: cung time_result KHONG co gio -> van cat ve ngay lam viec.
+2. Dot bien (tren ban sao, khoi phuc): bo phan **{k: ...} khoi dict tai noi goi -> ca moi DO; bo nhanh giu gio trong _cut_open_period -> ca moi DO.
+3. Doi chung truoc|sau: test_e744 (46 + ca moi), test_1b_open_period_cut, test_e733_lich_ca_vuot_moc, test_kieu_thoi_gian, test_45_acceptance.
+4. CAN-S2 V4 cua ban (cut_open_period_for_entity khong mang gio — app.py:6128/6150, decision_engine.py:225): KHONG sua vong nay; S2 ghi nhan, chuyen GS.
+
+CAM: KHONG sua Backend/app/** (chi test). KHONG prompt/tools.yaml/ontology.
+FILE SO HUU: Backend/tests/test_e744_het_ca_gio_that.py.
+CHONG FILE: M1 (shift_frame, dem_serial, production_intraday, khung_tra_loi, kieu_thoi_gian giai_khung/HoiLai, test_e668/e659/e671/e622_*), M2 (tool_selector reconcile_with_text khoi time_window, test_serial_explicit_window, test_e681), M4 (hieu_cau, _khung_chung, test_b93_tester, test_khoan_nhom2).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
