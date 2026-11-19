@@ -1,0 +1,28 @@
+KHOAN-E730-M4-DEM-SERIAL-NGAY-DANG-KY (M4, code + test, hang A dot 12, GS E730)
+
+NGHI LOI (S2 doc code, CHUA tai hien): dem_serial_service._shift_rows_by_line (:273-300) dung dong lich cho shift_frame voi "date" = bdv.date() (:291-292) — ngay SUY tu gio bat dau cua tung doan, KHONG phai workDate dang ky. lich_ca.doan_tu_api (lich_ca.py:258+) da loc theo workDate (:285) va tra entry["ngay_sx"] = ngay dang ky. Hau qua co the:
+ (i) ca dang ky ngay D bat dau sau 00:00 (vd 00:30 D+1 hoac ca dem co doan sau nua dem) -> nhom (line, ca, ngay) bi tach, frame mang date D+1 -> shift_frame (H59 + E728: ca thuoc ngay DANG KY) chon sai ngay / thieu ca;
+ (ii) ca 05:00 D: doan_tu_api dat doan theo moc 06:00 ngay SX (_vi_tri, moc = 06:00 D) -> CO THE dua bat_dau thanh 05:00 D+1 hoac bo doan (bo_vuot :315-317) TRUOC khi toi dem_serial.
+
+BUOC 1 BAT BUOC (truoc moi sua): test tai hien qua DUONG THAT dem_serial (ham cong khai cua dem_serial_service dung _shift_rows_by_line, input = items /work-calendar/search gia -> lich_ca.doan_tu_api -> dem_serial -> shift_frame), 2 lich:
+ (A) line L1 workDate D: K1 08:00-20:00 D, K2 20:00 D -> 08:00 D+1 co doan thu 2 bat dau 00:30 D+1 (hoac ca K3 00:30-06:00 D+1 dang ky ngay D); hoi ca K2/K3 ngay D.
+ (B) line L1 workDate D: K1 05:00-13:00 D; hoi ca K1 ngay D.
+ In: doan bat_dau/ket_thuc tu doan_tu_api, dong lich (date, start, end) tu _shift_rows_by_line, ket qua shift_frame. Khong tai hien (ca 2 ra dung gio va dung ngay) -> KHONG-XONG nhanh, bao so in ra, KHONG sua.
+ Neu loi nam o lich_ca (bat_dau sai / doan bi bo) -> GHI CAN-S2 voi file:dong + so in ra, KHONG sua lich_ca.py (ngoai FILE SO HUU).
+
+VIEC (chi khi buoc 1 tai hien o dem_serial):
+1. _shift_rows_by_line: "date" va khoa nhom lay theo ngay dang ky cua entry (entry["ngay_sx"]); entry thieu ngay dang ky -> giu hanh vi cu (bdv.date()) + ghi chu trong code. Nhanh dau_ca_ngay_lich (:302+) xu ly cung luat neu cung loi (do truoc).
+2. Khong doi chu ky ham cong khai, khong doc cau tho, khong regex, khong gio co dinh moi. Comment dan H59 (ca thuoc ngay lam viec cua ngay dang ky) + E728/E730.
+3. Test moi Backend/tests/test_e730_dem_serial_ngay_dang_ky.py: (A)(B) qua duong that; (C) doi chung lich 06:00/18:00 khong doi; (D) entry khong co ngay -> hanh vi cu; (E) 2 ngay lien tiep (lich dict {date: entry}) -> moi ca dung ngay dang ky cua no.
+4. Doi chung (truoc|sau): test_e711_lich_ca_ca_dem, b99_serial_tu_sang (b99 6 do nen giu), test_e693_ca_ngay_khong_lich, test_e703_k1_chong_ca_dem, test_e719_noi_day_luat_c, test_e201_shift_frame, test_dem_serial* (grep -l dem_serial_service tests/, liet ke), test_e722_noi_day_day_start.
+5. Dot bien: tra bdv.date() -> (A) DO; bo nhanh 'entry thieu ngay' -> (D) DO; khoi phuc.
+
+CAM: KHONG cham shift_frame.py + test_45_*/test_e722/test_e728 (M2), lich_ca.py, app.py, dw_reader.py, truy_vet_serial.py, hieu_cau.py (M1), tools.yaml (M3).
+FILE SO HUU: Backend/app/adapters/dem_serial_service.py (CHI _shift_rows_by_line va phan dau_ca_ngay_lich lien ke, :273-330), Backend/tests/test_e730_dem_serial_ngay_dang_ky.py.
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang bo | truoc | sau | commit; moi ca (a) commit+quyet dinh; MOI ca (b) day du file:dong + repro; doi chung; dot bien; CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
