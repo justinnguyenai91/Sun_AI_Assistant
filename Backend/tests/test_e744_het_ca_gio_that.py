@@ -25,6 +25,15 @@ Hand-written expectations from the ticket (not copied from product code):
       never merge across lines. _doi_ca keeps the current selection
       (earliest-starting candidate, kieu_thoi_gian._doi_ca) so it
       returns that line's own chain.
+  (e2) Cross-line trap: line CA01 has ONLY 20:00 -> 00:30 D+1 in the
+      entry of day D and line CA02 has ONLY 00:30 -> 08:00 D+1, same
+      shift and shift name. The two segments join exactly in time, so
+      a chain that ignored the line would run 20:00 -> 08:00; the real
+      end for CA01 is 00:30 D+1, for both _het_ca_gio and _doi_ca.
+  (e3) Line CA02 has its own two linked segments 20:00 -> 00:30 ->
+      08:00 and line CA01 has one segment 00:30 -> 06:00, same shift.
+      CA01 sorts first in the entry, so a chain that ignored the line
+      would take CA01's 06:00 first; the real end for CA02 is 08:00.
   (f) Broken calendar / no segment: HoiLai / None exactly as before.
 
 Run: python3 tests/test_e744_het_ca_gio_that.py (from Backend).
@@ -158,6 +167,35 @@ r = KT.doi_moc(ca_frame(2, "truoc"), D1, at(D1, 10), "san_xuat", lich={D: entryE
 check("(e) doi ca 2 keeps the earliest line's own chain 18:00 -> 22:00, no cross-line merge",
       isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
       == (D.isoformat(), D.isoformat(), "18:00", "22:00"), r)
+
+# --------------------------------------------------------------- (e2) cross-line trap
+E2 = [seg("CA01", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
+      seg("CA02", "D001002", "SHIFT 2", D1, "00:30", D1, "08:00", D)]
+entryE2 = lich_ca.doan_tu_api(E2, D)
+check("(e2) precondition: both cross-line segments kept in the entry of day D",
+      len(entryE2["doan"]) == 2, entryE2["doan"])
+check("(e2) het_ca from 20:00 on CA01 stops at its own end 00:30 D+1, no chain into CA02",
+      KT._het_ca_gio(entryE2, D, "20:00") == ("00:30", D1),
+      KT._het_ca_gio(entryE2, D, "20:00"))
+r = KT.doi_moc(ca_frame(2, "truoc"), D1, at(D1, 10), "san_xuat", lich={D: entryE2})
+check("(e2) doi ca 2 hom qua picks CA01 -> 20:00 to 00:30, not 08:00 of CA02",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D1.isoformat(), "20:00", "00:30"), r)
+
+# --------------------------------------------------------------- (e3) own chain wins
+E3 = [seg("CA02", "D001002", "SHIFT 2", D, "20:00", D1, "00:30", D),
+      seg("CA02", "D001002", "SHIFT 2", D1, "00:30", D1, "08:00", D),
+      seg("CA01", "D001002", "SHIFT 2", D1, "00:30", D1, "06:00", D)]
+entryE3 = lich_ca.doan_tu_api(E3, D)
+check("(e3) precondition: all three segments kept in the entry of day D",
+      len(entryE3["doan"]) == 3, entryE3["doan"])
+check("(e3) het_ca from 20:00 on CA02 follows its own chain to 08:00 D+1, not 06:00 of CA01",
+      KT._het_ca_gio(entryE3, D, "20:00") == ("08:00", D1),
+      KT._het_ca_gio(entryE3, D, "20:00"))
+r = KT.doi_moc(ca_frame(2, "truoc"), D1, at(D1, 10), "san_xuat", lich={D: entryE3})
+check("(e3) doi ca 2 hom qua picks CA02 -> 20:00 to 08:00, not 06:00 of CA01",
+      isinstance(r, dict) and (r["from"], r["to"], r.get("gio_tu"), r.get("gio_den"))
+      == (D.isoformat(), D1.isoformat(), "20:00", "08:00"), r)
 
 # --------------------------------------------------------------- (f) broken
 check("(f) het_ca with no segment -> None",
