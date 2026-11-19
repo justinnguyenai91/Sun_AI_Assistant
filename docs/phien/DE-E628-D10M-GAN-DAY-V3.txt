@@ -1,0 +1,18 @@
+KHOAN-E628-D10M-GAN-DAY (M3) vong 3 — S2 cham V2: code DUNG (gan_day_lich 24 -> 0/43, kieu_thoi_gian_chap_nhan 7 -> 0/1292, k6_c2 0/18, rv_32_G1_L2 0/9; 30+ bo gan_day/thoi gian goc = patch). CON 2 cho:
+ 1. tests/test_rv_32_G3.py goc 11 -> patch 14/22: 3 ca MOI ghim phep lui thang cu (khong +1) tren khung gan_day truc tiep, CUNG LOAI ca 'bien 31/3' rv_32_G1_L2 ban da E300 (de V2 cua S2 liet ke thieu):
+    :44 'gan_day thang 2026-03-31' want ('2026-02-28', ...)   :45 'gan_day thang 2024-03-31' want ('2024-02-29', ...)   :46 'gan_day thang 2026-01-31' want ('2025-12-31', ...)
+ 2. Chu thich code ghi 'clarified GS E628' — GS E628 khong noi ve +1; nguon la GS E541 Q2 (S2 doc theo chu, dang trinh GS). Sua chu thich: '(GS E541 Q2)' — bo 'clarified GS E628' o ca 2 cho.
+0$. Khong DO/LLM/MES that.
+CHONG FILE: khong — M1 (test_c4_ask_back_e2e, test_e312_askback_generic, test_e312_semres_app), M2 (test_b98_synthesis + code app duong tong hop), M4 (hieu_cau.py + test kiem_khung/rv_32_G2/b66). Ban chi sua kieu_thoi_gian.py (chi chu thich) va tests/test_rv_32_G3.py.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = V2 cua ban tren 99fe79ce).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. E300 rieng 3 ca rv_32_G3 :44-46 sang gia tri E483 (shift thang co kep + 1 ngay: 2026-03-31 -> 2026-03-01; 2024-03-31 -> 2024-03-01; 2026-01-31 -> 2026-01-01), ghi 'E300 GS E541 Q2: direct gan_day frame is the counted N-units scope'. Tinh tay tu _shift_months, ghi phep tinh trong XONG.
+2. Sua chu thich nhu tren (khong doi code).
+3. Kiem: rv_32_G3 ve 11/22 cung ten SAI nhu goc 99fe79ce (liet ke so sanh); gan_day_lich 0/43, kieu_thoi_gian_chap_nhan 0/1292, k6_c2 0/18, rv_32_G1_L2 0/9, thoi_gian_chung 0/777.
+4. grep cac test con lai ghim '_shift_months' / 'gan_day' + 'thang' khong +1 (vd b64_1_thang_lich, rv_32_*): liet ke ca nao con ghim cach cu ma chua do (khong sua, chi bao).
+FILE SO HUU: Backend/tests/test_rv_32_G3.py, Backend/app/planner/kieu_thoi_gian.py (chi chu thich).
+XONG.txt <= 900.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

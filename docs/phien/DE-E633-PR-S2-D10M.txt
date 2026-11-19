@@ -1,0 +1,19 @@
+KHOAN-E633-PR-S2-D10M (M3) — tests/test_pr_s2_deterministic.py: prod 5a134879 DAT 0/30, ung vien (sau GAN-DAY V3 cua ban) HONG 3/31:
+ 'T-ky_lich-9 tháng qua' want ('2026-01-22','2026-10-22') got ('2026-01-23','2026-10-22')
+ 'T-ky_lich-최근 9개월' want ('2026-01-22','2026-10-22') got ('2026-01-23', ...)
+ 'T-ky_lich-last 2 weeks' want ('2026-10-08','2026-10-22') got ('2026-10-09', ...)
+Day la dung loai ban da bao o buoc 4 V3 (ghim cu khong +1 tren ky_lich dem). Code cua ban da cong +1 dung theo E483 / GS E541 Q2 (S2 doc theo chu) -> ky vong test la cai can E300, KHONG doi code. 0$. Khong DO/LLM/MES that.
+GS E633: ban CHI sua file test. Can sua code -> DUNG, ghi CAN-S2 file:dong truoc.
+CHONG FILE: khong — M1 (test_b108_rerun + co the app.py/tool_selector.py), M2 (test_b49, test_b49_tester), M4 (hieu_cau.py + test kiem_khung/rv_32_G2/b66). Ban KHONG sua Backend/app/**, ticket_adapter.py (GS E627), yaml.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = M3-TICHHOP f90a44a4 = GAN-DAY V1..V3 cua ban).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. Tinh tay tung ca theo _doi_gan_day / E483 (lui N don vi + 1 ngay), ghi phep tinh trong XONG: 2026-10-22 lui 9 thang = 2026-01-22, +1 = 2026-01-23; lui 2 tuan = 2026-10-08, +1 = 2026-10-09. Neu phep tinh ra khac 'got' -> DUNG, CAN-S2.
+2. E300 rieng 3 ca sang gia tri tinh tay, ghi 'E300 GS E541 Q2: counted ky_lich span gets the E483 +1 day'. Khong doi ca khac.
+3. Kiem: pr_s2 0/31; gan_day_lich 0/43; kieu_thoi_gian_chap_nhan 0/1292; rv_32_G3 11/22 (khong doi); k6_c2 0/18; rv_32_G1_L2 0/9; thoi_gian_chung 0/777; b64_1_thang_lich 0/224.
+4. Quet lan cuoi: grep tat ca Backend/tests/test_*.py co ky vong ('YYYY-MM-DD','YYYY-MM-DD') cho cau 'N thang/tuan/ngay qua', 'last N', '최근 N' — chay tung bo, liet ke bo nao con do vi +1 (khong sua ngoai file so huu, chi bao file:dong).
+FILE SO HUU: Backend/tests/test_pr_s2_deterministic.py.
+XONG.txt <= 900.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

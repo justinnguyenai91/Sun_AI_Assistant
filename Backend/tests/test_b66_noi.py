@@ -54,10 +54,49 @@ MES = {"goi": 0}
 SEL = {"calls": 0}  # selector calls of the last turn (one per data question)
 SL_HOM_NAY = fs.data("san_luong", {"factory": "TMS"}, period=fs.calendar("hôm nay", "ngay", "nay"))
 DS = fs.data("dem_serial", {})  # LLM picks the serial-count tool; hours / machine are read by the service from the text
+
+
+# KHOAN-E631-C (GS E312 / E138-R3 / B4): a real ticket -- the period and the machine
+# come only from the ticket, never from the sentence. Build the selector plan the way
+# test_ton_khong_ky._khung_that does: ticket -> adapter -> kiem_khung.
+def phieu_dem_serial(cau, tg, may):
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    obj = _ta.to_legacy_obj({"loai_cau": "du_lieu", "cong_cu": "dem_serial", "chi_so": [],
+                             "thoi_gian": tg, "doi_tuong": [{"nguyen_van": may, "loai": "may"}]})
+    khung = _kk(obj, cau, {}) or {}
+    # KHOAN-E631-C: the checked frame carries "kind", but the second
+    # kiem_khung check on the selector plan reads "loai_cau" from the
+    # khung (old shape, exactly like every fs.data plan); without it the
+    # whole frame is dropped and the service asks back for the window.
+    if khung:
+        khung["loai_cau"] = "data"
+    return {"kind": "data", "tool": "dem_serial", "args": {"factory": "TMS"}, "khung": khung}
+
+
+def _khung_gio(nv, bd, kt):
+    return {"kieu": "trong_ngay", "nguyen_van": nv, "vi_tri": "nay",
+            "bat_dau": "gio", "gio_bat_dau_nguyen_van": bd,
+            "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": kt}
+
+
+TG_19H04_VI = _khung_gio("từ lúc 19h04 đến 20h04", "19h04", "20h04")
+TG_19H04_KODAU = _khung_gio("tu luc 19h04 den 20h04", "19h04", "20h04")
+TG_1904_EN = _khung_gio("from 19:04 to 20:04", "19:04", "20:04")
+# KHOAN-E631-C: the day-part word rides the span itself: _gio_khung
+# (kieu_thoi_gian.py:1263) returns None for a bare "7h" standing next to
+# a dropped "tối" in the phrase, so the ticket must carry "7h tối".
+TG_7H8H_VI = _khung_gio("từ 7h đến 8h tối nay", "7h tối", "8h tối")
+TG_1904_KO = _khung_gio("19:04~20:04", "19:04", "20:04")
+TG_HOMNAY = {"kieu": "trong_ngay", "nguyen_van": "hôm nay", "vi_tri": "nay"}
+
 # GS-QUYET (KHOAN-M1-39 V3): 'hom nay' without hours counts per H-2, so the
-# fake ticket for case 4 carries a trong_ngay 'hom nay' frame with no hours.
-DS_HOM_NAY = fs.data("dem_serial", {"factory": "TMS"},
-                     period={"kieu": "trong_ngay", "nguyen_van": "hôm nay", "vi_tri": "nay"})
+# ticket for case 4 carries a trong_ngay 'hom nay' frame with no hours.
+# KHOAN-E631-C: the flat ticket (vi_tri at top level) is what the LLM returns; the
+# adapter normalises it to ngay + dau_ngay_lam_viec..bay_gio. A hand-written legacy
+# frame with vi_tri at root is dropped by kiem_khung.
+DS_HOM_NAY = phieu_dem_serial("máy airleak test 1 hôm nay có bao nhiêu số serial lên hệ thống",
+                              TG_HOMNAY, "airleak test 1")
 
 
 def row(utc):
@@ -131,8 +170,14 @@ def kiem(client):
         "how many serial numbers did air leak test 1 record from 19:04 to 20:04",
         "đếm serial máy airleak test 1 từ 7h đến 8h tối nay",
     ]
+    # KHOAN-E631-C: each sentence gets its own real ticket (period + machine),
+    # built from the ticket the LLM would return for that sentence.
+    phieu_1x = (phieu_dem_serial(ca[0], TG_19H04_VI, "airleak test 1"),
+                phieu_dem_serial(ca[1], TG_19H04_KODAU, "airleak test 1"),
+                phieu_dem_serial(ca[2], TG_1904_EN, "air leak test 1"),
+                phieu_dem_serial(ca[3], TG_7H8H_VI, "airleak test 1"))
     for i, cau in enumerate(ca):
-        code, b, txt, src = hoi(client, cau, "bn%d" % i, DS)
+        code, b, txt, src = hoi(client, cau, "bn%d" % i, phieu_1x[i])
         check("1.%d %r vao nhanh dem_serial, khong 'chua ho tro' (%s %s %.80s)" % (i, cau[:30], code, src, txt),
               code == 200 and src == "dem_serial" and "chưa hỗ trợ" not in txt and "not support" not in txt
               and not str((b.get("abstain") or {}).get("reason", "")).startswith("chua_co_cong_cu"))

@@ -1291,6 +1291,92 @@ def _gio_khung(span: Any, cum: Any) -> Optional[str]:
     return gio
 
 
+def _span_pm(span: Any) -> bool:
+    """True when the span's own text carries a readable PM day-part: the
+    shared parser reads its first hour as raw + 12 with raw < 12 ('8h toi'
+    -> 20:00, '9 pm' -> 21:00, a Korean PM prefix + 9 -> 21:00). The day
+    part is read from the ticket's own hour field only, never from the
+    question text (the _gio_khung no-re-read rule stays)."""
+    hour = _parse_gio(span)
+    if hour is None:
+        return False
+    nums = _ints(span)
+    return bool(nums) and nums[0] < 12 and int(hour[:2]) == nums[0] + 12
+
+
+def _span_bare_hour(span: Any) -> Optional[str]:
+    """The span's bare-hour reading ('HH:MM') when the span itself carries
+    no day-part word at all: the shared parser reads its first hour at its
+    face value (raw < 12, minutes kept). A span carrying any readable
+    day-part word (the same config words _parse_gio reads, before or after
+    the hour) is not bare, and an unreadable span is not bare either."""
+    hour = _parse_gio(span)
+    if hour is None:
+        return None
+    nums = _ints(span)
+    if not nums or nums[0] >= 12 or int(hour[:2]) != nums[0]:
+        return None
+    cfg = _cau_hinh_gio()
+    words: List[str] = []
+    for grp in (cfg.get("truoc") or {}, cfg.get("hau") or {}, cfg.get("hau_buoi") or {}):
+        for vals in grp.values():
+            words.extend(str(x).strip().lower() for x in (vals or []) if str(x).strip())
+    if words and _cac_khop(_van_ban(span), words):
+        return None
+    return hour
+
+
+def _span_pm_suffix(span: Any) -> bool:
+    """True when the span's PM day-part is a suffix (the word sits after
+    the hour core: '7h toi', '6 pm'), as opposed to a prefix before the
+    hour (the Korean PM words). Detection reuses the shared parser's own
+    word groups (config hau / hau_buoi, PM side only)."""
+    if not _span_pm(span):
+        return False
+    t = _van_ban(span)
+    m = re.search(r"\d", t)
+    if not m:
+        return False
+    end = _ket_thuc_gio_co_ban(t, m.start())
+    if end is None:
+        return False
+    cfg = _cau_hinh_gio()
+    words: List[str] = []
+    for grp in (cfg.get("hau") or {}, cfg.get("hau_buoi") or {}):
+        words.extend(str(x).strip().lower() for x in (grp.get("pm") or []) if str(x).strip())
+    return bool(words and _cac_khop(t[end:], words))
+
+
+def _share_day_part(start_hour: str, end_hour: str, start_span: Any, end_span: Any, phrase: Any) -> Tuple[str, str]:
+    """Shared day-part at range level (owner Q16, kho-du-lieu-MES.md): an
+    intraday hour range whose one end carries an afternoon / evening
+    day-part ('chieu nay', 'this evening', a Korean PM word) reads a bare
+    hour (< 12) at the other end in the same day-part (+12h): '7 to 8h toi'
+    is 19:00-20:00, not 07:00-20:00. The day-part comes from the other
+    end's own ticket field (gio_*_nguyen_van), never re-read from the raw
+    question. The shift applies only when the shifted pair still starts
+    at or before its end on the same day; otherwise the pair is returned
+    unchanged, so the bare end keeps its old reading (or its ask-back).
+    Both ends bare, or both carrying a day-part, are unchanged.
+    Start-end donor, one guard (E442, no code spreading): a PM word that
+    PREFIXES the start hour (the Korean range-head shape) or that the
+    frame's own phrase does not attach to the start hour verbatim is a
+    copied day-part, not a stated one: the bare end is not shifted and
+    the old ask-back stands. A suffix day-part the phrase itself places
+    on the start hour ('7h toi den 9h') is stated, so the end shares it."""
+    if _span_pm(end_span) and _span_bare_hour(start_span) == start_hour:
+        cand = "%02d:%s" % (int(start_hour[:2]) + 12, start_hour[3:])
+        if cand <= end_hour:
+            return cand, end_hour
+    elif _span_pm(start_span) and _span_bare_hour(end_span) == end_hour:
+        s, t = _van_ban(start_span), _van_ban(phrase)
+        if _span_pm_suffix(start_span) and s and s in t:
+            cand = "%02d:%s" % (int(end_hour[:2]) + 12, end_hour[3:])
+            if start_hour <= cand:
+                return start_hour, cand
+    return start_hour, end_hour
+
+
 def _tien_to_buoi(t: str, pos: int) -> int:
     """Start of a day-part prefix word (config dau_buoi_truoc_gio) sitting
     directly before pos, else pos itself."""
@@ -1712,6 +1798,13 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
             if gio_den is None:
                 raise HoiLai("gio_la")
+            # Owner Q16 shared day-part at range level: one end's own field
+            # carries the day-part, the bare other end takes it (+12h) when
+            # the shifted range still starts at or before its end.
+            gio_tu, gio_den = _share_day_part(gio_tu, gio_den,
+                                              tg.get("gio_bat_dau_nguyen_van"),
+                                              tg.get("gio_ket_thuc_nguyen_van"),
+                                              tg.get("nguyen_van"))
         elif kt == "het_ca":
             entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else None
             het = _het_ca_gio(entry, ngay, gio_tu) if entry is not None else None
@@ -1790,12 +1883,15 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
                 return _ket_qua(rg[0], rg[1], "gan_day:%s" % don_vi, "khung")
         raise HoiLai("so_la")
     n = so[0]
-    # KHOAN-K6-C2 (GS E541 Q2): the E483 +1 day applies ONLY to a counted
-    # past/recent span, proved by the frame field vi_tri == "truoc"
-    # (ky_lich counted spans arrive here with it; a direct gan_day frame
-    # has no vi_tri field, e.g. a plain month shift). Outside that scope
-    # the old behaviour holds: back N units from today, no +1.
-    counted_past = str(tg.get("vi_tri") or "").strip() == "truoc"
+    # KHOAN-E628 (GS E541 Q2): the E483 +1 day applies
+    # to EVERY counted span reaching this function (so >= 1): a direct
+    # gan_day frame IS the counted 'N units past / last N' scope (the
+    # ontology examples for gan_day are all counted past spans), and a
+    # ky_lich counted span arrives here through the _la_khoang_dem
+    # bridge. No vi_tri gate: the count itself proves the scope. Frames
+    # without a count never reach here (bare thang/tuan take the E473
+    # previous-period path above; ngay counts today per E472 #2; gio is
+    # a rolling hour window).
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
         # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
@@ -1806,23 +1902,16 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
         return _ket_qua(hom_nay - timedelta(days=n - 1), hom_nay, "gan_day:ngay", "khung")
     if don_vi == "tuan":
         # GS E483: back N calendar weeks + 1 day, same as last_n_range.
-        # Outside the counted past/recent scope the old back-N-weeks
-        # start holds (today - 7 * n).
-        start = hom_nay - timedelta(days=7 * n - 1) if counted_past else hom_nay - timedelta(days=7 * n)
+        start = hom_nay - timedelta(days=7 * n - 1)
         return _ket_qua(start, hom_nay, "gan_day:tuan", "khung")
     if don_vi == "thang":
         # GS E483: back N calendar months + 1 day; _shift_months clamps a
         # short month (31/3 back 1 month -> 28/2, +1 day -> 1/3).
-        # Outside the scope the clamped shift date itself starts the span.
-        start = time_expressions._shift_months(hom_nay, -n)
-        if counted_past:
-            start = start + timedelta(days=1)
+        start = time_expressions._shift_months(hom_nay, -n) + timedelta(days=1)
         return _ket_qua(start, hom_nay, "gan_day:thang", "khung")
     if don_vi == "nam":
         # GS E483, same path as thang: back N calendar years + 1 day.
-        start = time_expressions._shift_months(hom_nay, -12 * n)
-        if counted_past:
-            start = start + timedelta(days=1)
+        start = time_expressions._shift_months(hom_nay, -12 * n) + timedelta(days=1)
         return _ket_qua(start, hom_nay, "gan_day:nam", "khung")
     raise HoiLai("don_vi_la")
 
@@ -1898,6 +1987,10 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                         return HoiLai("tuong_lai")
                     return _ket_qua(_ngay, _ngay, "ky_lich", "khung")
             if _la_khoang_dem(thoi_gian):
+                # KHOAN-E628 (GS E541 Q2): a ky_lich counted span is the same
+                # counted scope as a direct gan_day frame; _doi_gan_day
+                # applies the E483 +1 day from the count alone, so no
+                # vi_tri needs to be carried through this bridge.
                 return _doi_gan_day({"kieu": "gan_day", "nguyen_van": thoi_gian.get("nguyen_van"),
                                      "don_vi": thoi_gian.get("don_vi"), "so_nguyen_van": thoi_gian.get("nguyen_van")},
                                     hom_nay, bg)
@@ -1928,6 +2021,16 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             return _ket_qua(frm, to, "ky_lich", "khung", gio_tu)
         if kieu == "ngay_ten":
             rg = _ngay_ten_range(thoi_gian, hom_nay, cat, nam_thieu)
+            if rg is None and str(thoi_gian.get("vi_tri") or "").strip() == "nay" and all(
+                    thoi_gian.get(k) in (None, "", {}, [])
+                    for k in thoi_gian if k not in ("kieu", "nguyen_van", "vi_tri")):
+                # KHOAN-K6-C2 companion (GS E541 Q2): a bare named-day frame
+                # that only points at today (vi_tri "nay", no date part and
+                # no other field) resolves to today itself, mirroring the
+                # kiem_khung rewrite in _normalize_bare_named_day_today for
+                # callers that reach doi_moc directly. A frame naming any
+                # date part or carrying another field keeps the ask-back.
+                rg = (hom_nay, hom_nay)
             if rg is None:
                 return HoiLai("ngay_ten_la")
             # TON-CUOI-THANG (GS E452 c): a named month marked cuoi asks

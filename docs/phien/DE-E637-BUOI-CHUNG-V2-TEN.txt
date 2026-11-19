@@ -1,0 +1,14 @@
+KHOAN-E637-BUOI-CHUNG vong 2 (S2 cham V1: DAT nghia, AP -> M3-TICHHOP ca0da7ac). SUA DUY NHAT: ten moi tieng Viet trong kieu_thoi_gian.py vi pham luat chu SP 28/10 (code moi 100% tieng Anh): ham _keo_buoi_chung, _span_tran, _span_pm_hau va bien cuc bo moi trong cac ham V1 them (gio, so, cum, gio_tu/gio_den/span_tu/span_den neu la tham so cua ham moi). Doi sang ten tieng Anh (vd _share_day_part, _span_bare_hour, _span_pm_suffix; hour, nums, phrase, start_hour/end_hour...). KHONG doi ten ham/bien CU da co truoc V1 (E.1 lam sau). KHONG doi logic. 0$. Khong DO/LLM/MES that.
+GS E633 (bat buoc): ban CHI sua Backend/app/planner/kieu_thoi_gian.py (chi cac dong V1 them) + test_buoi_chung_khoang.py neu test goi ten cu. Can sua file khac -> DUNG, ghi CAN-S2 file:dong TRUOC khi sua.
+CHONG FILE: khong — M1 (rerun.py + test_ct1911_01), M2 (test_dem1_generic_object, test_e138_r5c_tester, test_dw_month_b09d2_tester3, test_dw_month_b09d2_sua2), M4 (test_hoa_e470fff_tester). Ban KHONG sua tool_selector.py, hieu_cau.py, ticket_adapter.py (GS E627), yaml, prompt.
+TO TIEN (GS E628): git merge-base --is-ancestor 5a134879 <goc> = DUNG (goc = TICHHOP lan + brief).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao.
+GOC: (S2 dien)
+VIEC:
+1. git diff 44978b0c -- Backend/app/planner/kieu_thoi_gian.py: liet ke moi ten MOI (def + bien gan lan dau trong ham moi) khong phai tieng Anh.
+2. Doi ten (ca cho goi), docstring/comment giu tieng Anh. Grep lai: khong con ten cu nao trong Backend/.
+3. Kiem: test_buoi_chung_khoang 0/10, test_ko_buoi_phieu_sua 106/106, test_kiem_khung_thoi_gian_chap_nhan 0/2244, test_thoi_gian_chung 0/777, test_b66_noi_b 0/53, test_31a_hour_ahead 0/23, test_e624_gio_tron_do 0/24 — so ca DUNG NHU V1.
+FILE SO HUU: Backend/app/planner/kieu_thoi_gian.py (dong V1), Backend/tests/test_buoi_chung_khoang.py.
+XONG.txt <= 800: bang ten cu -> moi, grep 0, ket qua kiem.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.

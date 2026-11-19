@@ -41,9 +41,10 @@ def doi(tg, hom):
 
 
 # (1) Thang: dau/cuoi thang, lui thang cuoi 31 -> 28 (nam thuong) / 29 (nam nhuan).
-check("gan_day thang 2026-03-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2026, 3, 31)) == ("2026-02-28", "2026-03-31", None, None))
-check("gan_day thang 2024-03-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2024, 3, 31)) == ("2024-02-29", "2024-03-31", None, None))
-check("gan_day thang 2026-01-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2026, 1, 31)) == ("2025-12-31", "2026-01-31", None, None))
+# E300 GS E541 Q2: direct gan_day frame is the counted N-units scope.
+check("gan_day thang 2026-03-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2026, 3, 31)) == ("2026-03-01", "2026-03-31", None, None))
+check("gan_day thang 2024-03-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2024, 3, 31)) == ("2024-03-01", "2024-03-31", None, None))
+check("gan_day thang 2026-01-31", doi({"kieu": "gan_day", "don_vi": "thang", "so_nguyen_van": "1 thang"}, date(2026, 1, 31)) == ("2026-01-01", "2026-01-31", None, None))
 check("ky_lich thang truoc", doi({"kieu": "ky_lich", "don_vi": "thang", "vi_tri": "truoc"}, date(2026, 3, 15)) == ("2026-02-01", "2026-02-28", None, None))
 check("ky_lich quy truoc", doi({"kieu": "ky_lich", "don_vi": "quy", "vi_tri": "truoc"}, date(2026, 5, 15)) == ("2026-01-01", "2026-03-31", None, None))
 check("gan_day gio 3", doi({"kieu": "gan_day", "don_vi": "gio", "so_nguyen_van": "3 gio"}, date(2026, 10, 27)) == ("2026-10-27", "2026-10-27", "07:00", "10:00"))

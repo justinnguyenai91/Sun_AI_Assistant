@@ -161,7 +161,9 @@ phai_bo("B2 kieu la ma cum hop le", "sản lượng tuần sau", {"kieu": "ky_li
 phai_bo("B3 kieu khong phai chuoi", "lỗi hôm qua", dict(ky("hôm qua", "ngay", "truoc"), kieu=5), "hôm qua")
 phai_bo("B4 kieu la list", "lỗi hôm qua", dict(ky("hôm qua", "ngay", "truoc"), kieu=["ky_lich"]), "hôm qua")
 phai_bo("B5 ky_lich don_vi ngoai tap", "lỗi tháng trước", ky("tháng trước", "ngay_lam_viec", "truoc"), "tháng trước")
-phai_bo("B6 ky_lich vi_tri ngoai tap", "lỗi tháng trước", ky("tháng trước", "thang", "sau"), "tháng trước")
+# KHOAN-E631-A (GS E472): 'sau'/'sau_nua' are legal ky_lich vi_tri (future periods) since NGAY-TUAN-SUA-V1-L2,
+# so the out-of-tap value is 'mai' (mirrors B10), keeping the case's intent.
+phai_bo("B6 ky_lich vi_tri ngoai tap", "lỗi tháng trước", ky("tháng trước", "thang", "mai"), "tháng trước")
 phai_bo("B7 ky_lich thieu don_vi", "lỗi tháng trước",
         {"kieu": "ky_lich", "nguyen_van": "tháng trước", "vi_tri": "truoc"}, "tháng trước")
 phai_bo("B8 trong_ngay bat_dau la gio do LLM sinh (08:00)", "sản lượng từ 8h đến giờ",

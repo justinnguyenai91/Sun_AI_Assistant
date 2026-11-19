@@ -229,6 +229,67 @@ def _khop_tu_gio(w: str, cau: str) -> List["re.Match"]:
     return _cac_khop_ranh_tu(w, cau)
 
 
+def _anchor_bare_hour(value: Any, q_norm: str, q_plain: str,
+                      other_value: Any, phrase: Any) -> Optional[str]:
+    """Anchor a bare single-digit hour (GS E628).
+
+    A one-digit hour ("8") is too short for _neo, so it anchors only
+    with range context and only when the frame's period phrase names
+    no day-part: the digit must occur as a standalone token
+    (word boundary as _neo does, so "8" in "18", "CA08" or "line8"
+    never counts) and either sit inside the frame's own anchored
+    period phrase or sit across a clean range gap from the other
+    hour (only a range connector, dash/tilde, punctuation or an hour
+    unit between them; any other word or digit refuses). A bare hour
+    must not inherit a day-part from the phrase (ko_buoi forms A/B
+    pin the ask-back: the ticket must carry the day-part on the span
+    itself), so a phrase naming one refuses the anchor. A digit
+    with no such context stays unanchored, so a fabricated hour or
+    a line/machine code never becomes an hour. Returns the digit
+    as typed, else None.
+    """
+    if not isinstance(value, str):
+        return None
+    digit = _chuan(value).strip()
+    if len(digit) != 1 or not digit.isdigit():
+        return None
+    if not isinstance(phrase, str) or not phrase.strip():
+        return None
+    if _buoi_cua_cum(phrase) is not None:
+        return None
+    if isinstance(phrase, str) and phrase.strip():
+        anchor = _neo(phrase, q_norm, q_plain)
+        if anchor is not None:
+            for m in _cac_khop_ranh_tu(digit, q_norm):
+                if any(a <= m.start() and m.end() <= b for a, b in anchor.vi_tri):
+                    return value.strip()
+    if not isinstance(other_value, str):
+        return None
+    other_digits = re.findall(r"\d+", _chuan(other_value))
+    if not other_digits:
+        return None
+    try:
+        from . import kieu_thoi_gian as _kt
+        cfg = _kt._cau_hinh_gio()
+    except Exception:
+        return None
+    connectors = [str(x).strip().lower() for x in ((cfg.get("dau_khoang_gio") or []) + (cfg.get("dau_moc_keo_dai") or [])) if str(x).strip()]
+    units = [str(x).strip().lower() for k in ("gio", "phut") for x in ((cfg.get("gio") or {}).get(k) or []) if str(x).strip()]
+    if not connectors:
+        return None
+    for q in (q_norm, q_plain):
+        for m in _cac_khop_ranh_tu(digit, q):
+            for od in other_digits:
+                for o in re.finditer(r"(?<!\d)" + re.escape(od) + r"(?!\d)", q):
+                    lo, hi = (m.end(), o.start()) if m.end() <= o.start() else (o.end(), m.start())
+                    if lo > hi:
+                        continue
+                    ok, has_connector, _has_digit = _gap_noi_khoang(q[lo:hi], other_digits, units, connectors)
+                    if ok and has_connector:
+                        return value.strip()
+    return None
+
+
 def _neo_gio_noi_khoang(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: Any) -> Optional[str]:
     """Anchor an hour span through a range connector (GS E447 L1).
 
@@ -1412,6 +1473,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             # is reported through ly_do so _khong_ro_giu_lai can tell a
             # class-(1)-only rejection from any other rejection.
             if _is_verbatim_copy_field(khoa):
+                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E502):
+                # a foreign verbatim field carrying a phrase is a claim from
+                # another kind (design 3.2 section 4.1); dropping just the
+                # field would silently lose it. An empty slot keeps the old
+                # drop-the-field path.
+                if isinstance(gia, str) and gia.strip():
+                    if ly_do is not None:
+                        ly_do.append('foreign_verbatim')
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
                 logger.info('[HieuCau] thoi_gian: bo truong la loai 1 %r (kieu %s)', khoa, kieu)
                 DEM_THOI_GIAN['foreign_dropped'] += 1
                 if ly_do is not None:
@@ -1448,6 +1519,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                        if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
                 # GS E502 class (1) inside the plain day dict: drop verbatim
                 # copies the kind does not list, keep the listed fields.
+                # KHOAN-E631-B (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1): a
+                # non-empty verbatim field inside the day dict is a claim
+                # from another kind, so it rejects the whole frame.
+                if any(sk not in dac_ngay and _is_verbatim_copy_field(sk)
+                       and isinstance(sv, str) and sv.strip()
+                       for sk, sv in gia.items()):
+                    if ly_do is not None:
+                        ly_do.append('foreign_verbatim')
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
                 gia = {sk: sv for sk, sv in gia.items() if sk in dac_ngay or not _is_verbatim_copy_field(sk)}
             if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
                 DEM_THOI_GIAN['bo'] += 1
@@ -1502,6 +1583,11 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 # its own day-part word, never the other end's (E442).
                 kia = 'gio_ket_thuc_nguyen_van' if khoa == 'gio_bat_dau_nguyen_van' else 'gio_bat_dau_nguyen_van'
                 doan = _neo_gio_noi_khoang(gia, cau_chuan, cau_bo_dau, tg.get(kia))
+                if doan is None:
+                    # GS E628: a bare single-digit hour anchors only with
+                    # range context (inside the anchored period phrase or
+                    # across a clean gap to the other hour).
+                    doan = _anchor_bare_hour(gia, cau_chuan, cau_bo_dau, tg.get(kia), tg.get('nguyen_van'))
                 if doan is None and isinstance(gia, str):
                     # SUA 2 A: the span itself may carry its range marker;
                     # strip it (same config source as _parse_gio) and
@@ -2340,6 +2426,11 @@ def _khong_ro_giu_lai(frame: Any, cau_chuan: str, cau_bo_dau: str, bang: Any,
     # the ask-back below.
     _ly = [x for x in (ly_do or []) if x != 'rejected']
     if _ly and all(x == 'foreign_verbatim' for x in _ly):
+        return None
+    # KHOAN-E631-A (restore KHOAN-K6-C1-GIU-KHONGRO-SUA-V1, GS E541 Q1):
+    # a rejection for an invented non-time field (e.g. the LLM's 'so')
+    # is not the hour range's own failure: drop.
+    if 'foreign_other' in _ly:
         return None
     kieu = frame.get("kieu")
     if not isinstance(kieu, str) or kieu not in bang or kieu == "khong_co":
