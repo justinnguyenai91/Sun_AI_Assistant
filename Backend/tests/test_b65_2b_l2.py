@@ -508,7 +508,8 @@ def restore():
 
 
 def _hoi(client, text, sid, tra=None):
-    Groq.plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+    Groq.plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+                 "khung": {"loai_cau": "data", "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"}}}
     GiaLLM.tra = tra
     GiaLLM.goi = []
     FC.store.clear()
