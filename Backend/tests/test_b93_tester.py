@@ -50,6 +50,10 @@ Q = {
     "nhap": {"vi": "nhập kho mua hàng TMS tháng 9/2026", "en": "show the purchase goods receipt at TMS in September 2026",
              "ko": "TMS 2026년 9월 goods receipt 보여줘"},
     "iqc": {"vi": "kiểm tra chất lượng đầu vào TMS tháng 9/2026"},
+    # KHOAN-E724 (2): same IQC scope, different wording, so its ok_u/ok_s prove the B102 _scope
+    # filter KEEPS a real IQC row (fixture row 0, PURCHASE) while dropping PQC -- the existing iqc
+    # cases alone cannot tell "filtered correctly" from "no data" once the gold is translated.
+    "iqc2": {"vi": "kiểm tra chất lượng đầu vào mua hàng TMS tháng 9/2026"},
     "baotri": {"vi": "bảo trì TMS tháng 9/2026"},
     "hangve": {"vi": "hàng đang về TMS tháng 9/2026"},
     "ton": {"vi": "tồn kho TMS tháng 9/2026"},
@@ -130,6 +134,12 @@ def probe(backend, chon):
                  "material": {"code": "MAT-%d" % i, "name": "VT %d" % i},
                  "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i},
                  "qty": FIXTURE_QTY[i], "quantity": FIXTURE_QTY[i], "grQty": FIXTURE_QTY[i]} for i in range(3)]
+        # KHOAN-E724 (2): one real IQC row. _norm_inspection maps goodReceiptPlanType PURCHASE
+        # to qc_type IQC (wh_service.py:327-351); the other rows stay PQC, so the B102 _scope filter
+        # keeps exactly one group and the gold translation must drop the PQC group, not the row.
+        # Totals unchanged (still 3 rows, qty 7/14/21); other views ignore goodReceiptPlan.
+        rows[0]["goodReceiptPlan"] = {"goodReceiptPlanType": "PURCHASE", "grNo": "GR-0",
+                                      "planDate": "2026-09-01", "material": {"code": "MAT-0"}}
         return json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": 3}})
 
     def _resp(code, body, url):
@@ -223,6 +233,8 @@ def probe(backend, chon):
         Q["nhap"]["ko"]: _p("nhap_kho", "TMS", _nm("2026년 9월"), nm="TMS"),
         Q["iqc"]["vi"]: _p("kiem_tra", "TMS", _nm("tháng 9/2026"), nm="TMS",
                            pham_vi={"loai_kiem_tra": {"gia_tri": "iqc", "nguyen_van": "đầu vào"}}),
+        Q["iqc2"]["vi"]: _p("kiem_tra", "TMS", _nm("tháng 9/2026"), nm="TMS",
+                            pham_vi={"loai_kiem_tra": {"gia_tri": "iqc", "nguyen_van": "đầu vào"}}),
         Q["baotri"]["vi"]: _p("bao_tri", "TMS", _nm("tháng 9/2026"), nm="TMS"),
         Q["hangve"]["vi"]: _p("hang_dang_ve", "TMS", _nm("tháng 9/2026"), nm="TMS"),
         Q["ton"]["vi"]: _p("ton_kho", "TMS", _nm("tháng 9/2026"), nm="TMS"),
@@ -351,6 +363,8 @@ from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nha
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import old_to_new_unreceived_docs  # noqa: E402  GS E264: warehouse table gained the docs_not_received column
+from _khung_chung import old_to_new_h64_oee, old_to_new_h64_line_sl  # noqa: E402  KHOAN-E724: H64/E172 gold translation (oee/sl grain)
+from _khung_chung import old_to_new_iqc_scope_text, old_to_new_iqc_saved  # noqa: E402  KHOAN-E724: B102 _scope filter gold translation (iqc)
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
@@ -450,11 +464,18 @@ def _khoa_cu_sang_moi(goc, moi):
 def _goc_sang_moi(g_raw, m_raw):
     """Body 02cfdfa da chuan, dich sang ban moi o hai doi CO CHU Y: khoa cot (BAI56 v5) va tong thieu -> None (MUSE-C34)."""
     m = chuan(m_raw)
+    # KHOAN-E724: the B102 _scope filter drops qc_type from the table, so it must run on the RAW
+    # gold body BEFORE chuan (old_to_new_iqc_scope_text); H64/E172 then read the line grain
+    # (old_to_new_h64_oee / old_to_new_h64_line_sl) after the existing chain. Each helper is a
+    # no-op unless its own pair guard matches, so other cases are untouched.
+    g_raw = old_to_new_iqc_scope_text(g_raw, m_raw)
     # G3-FIX N2 (5.1, intentional): old total 0.0 -> fixture sum (old_to_new_g3_total)
     # GS E264 (intentional): the warehouse table gained the docs_not_received column
     # (old_to_new_unreceived_docs derives each old value from the old row itself).
-    return old_to_new_unreceived_docs(
-        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m)
+    return old_to_new_h64_line_sl(
+        old_to_new_h64_oee(
+            old_to_new_unreceived_docs(
+                old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m), m), m)
 
 
 def _dif(a, b, path=""):
@@ -759,15 +780,20 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                   m["error"] != "mes_http_error")
         else:
+            # KHOAN-E724: translate the gold ONCE and reuse it; old_to_new_iqc_saved rewrites the
+            # gold's "Retrieved N records" / last-result count only when the B102 _scope filter
+            # changed the row count (wh.inspection.default, converged counts), else a no-op.
+            _gold = _goc_sang_moi(g["raw"], m["raw"])
+            _luu_g, _setlr_g = old_to_new_iqc_saved(g["luu"], g["setlr"], _gold, chuan(m["raw"]))
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                    m["ctx_upd"], m["setlr"]) ==
                   # B102b: loi la sau khi chot ke hoach cung luu ngu canh (1 diem, finally): "exc" = ["extract"], 02cfdfa = []
                   # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong thieu 0.0 -> None (xem cu_sang_moi_c34)
-                  (g["http"], _goc_sang_moi(g["raw"], m["raw"]), g["luu"],
-                   ["extract"] if kieu == "exc" else g["ctx_upd"], g["setlr"]),
-                  (_dif(chuan(m["raw"]), _goc_sang_moi(g["raw"], m["raw"])), _dif(m["setlr"], g["setlr"]),
-                   _dif(m["luu"], g["luu"])))
+                  (g["http"], _gold, [bo_khung(x) if isinstance(x, str) else x for x in _luu_g],
+                   ["extract"] if kieu == "exc" else g["ctx_upd"], _setlr_g),
+                  (_dif(chuan(m["raw"]), _gold), _dif(m["setlr"], _setlr_g),
+                   _dif(m["luu"], _luu_g)))
             if kieu == "exc":
                 check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                       m["error"] != "mes_http_error")
