@@ -1021,16 +1021,123 @@ def _strip_type_names(phrase: str) -> str:
     return out
 
 
-def _station_word_matches(dm: Any, phrase: str) -> List[Dict[str, Any]]:
-    """Named station groups whose name contains EVERY word of the phrase
-    (E201 (B)): comparison form on both sides, word by word — never a raw
-    substring, so a partial word ('leadwir', '1010' for '10106') matches
-    no station."""
-    words = set(_fold_words(phrase))
-    if not words:
-        return []
+_STATION_RARE_MAX = 4
+_STATION_CODE_MIN_LEN = 4
+
+
+def _station_stem(word: str) -> str:
+    """One stem for a comparison word: drop a trailing 'ing' (pressing
+    and press, cleaning and clean, welding and weld are the same word
+    for matching), so the frequency of a stem counts every spelling."""
+    return word[:-3] if len(word) > 4 and word.endswith("ing") else word
+
+
+def _station_words(text: Any) -> List[str]:
+    """Stemmed comparison words of a name or phrase, in order."""
+    return [_station_stem(w) for w in _fold_words(text)]
+
+
+def _station_is_selector(word: str) -> bool:
+    """A number or a single letter: it never names a station on its
+    own, it only selects inside a group already matched by a rare word."""
+    return word.isdigit() or (len(word) == 1 and word.isalpha())
+
+
+def _station_split_parts(words: List[str], vocab: set) -> set:
+    """Extra words from compound tokens: a token that splits into two
+    words of the catalogue vocabulary (airleak -> air, leak) also counts
+    as those two words, so a spaced and a joined spelling match alike."""
+    out = set(words)
+    for word in words:
+        for cut in range(1, len(word)):
+            head, tail = word[:cut], word[cut:]
+            if head in vocab and tail in vocab:
+                out.add(head)
+                out.add(tail)
+    return out
+
+
+def _station_expanded(words: List[str], vocab: set) -> set:
+    """Comparison-word set of a name or phrase: the words themselves,
+    the joined form of each adjacent pair (air + leak -> airleak), and
+    the split parts of compound tokens. Only vocabulary words ever
+    split or join, so no substring of a longer word can match alone."""
+    out = _station_split_parts(words, vocab)
+    for head, tail in zip(words, words[1:]):
+        out.add(head + tail)
+    return out
+
+
+def _station_catalogue(dm: Any) -> Dict[str, Any]:
+    """The named station groups of the loaded catalogue with the word
+    weights of GS E666 (2), all from this catalogue itself: for every
+    word, in how many station labels it occurs (df); a word on at most
+    _STATION_RARE_MAX labels is rare (distinctive), a word on more is
+    common (shared: test, M/C, machine, press). No word is listed here."""
+    from collections import Counter
+
     named, _unnamed = _station_groups(dm)
-    return [g for g in named if words <= set(_fold_words(g["label"]))]
+    raw = {g["label"]: _station_words(g["label"]) for g in named}
+    vocab = set()
+    for words in raw.values():
+        vocab.update(words)
+    expanded = {label: _station_expanded(words, vocab) for label, words in raw.items()}
+    core = {label: _station_split_parts(words, vocab) for label, words in raw.items()}
+    df: Counter = Counter()
+    for words in expanded.values():
+        for word in words:
+            df[word] += 1
+    common = {word for word, count in df.items() if count > _STATION_RARE_MAX}
+    return {"named": named, "raw": raw, "vocab": vocab, "expanded": expanded,
+            "core": core, "df": df, "common": common}
+
+
+
+def _station_candidates(dm: Any, phrase: str) -> Tuple[List[Dict[str, Any]], str, Dict[str, Any], List[str], List[str]]:
+    """(groups, source, catalogue, selectors, phrase words) for a phrase.
+
+    source 'rare': the groups whose label holds EVERY rare word of the
+    phrase (a word the catalogue never uses is skipped, a common word
+    alone never matches); source 'series': with no rare word, the groups
+    whose label is exactly the phrase words plus one number or letter
+    (Core pressing B -> the Core pressing A/C/D/E series, Balance 9 ->
+    BALANCE 1..4); source 'code': with no rare word, the one group whose
+    label holds a code-like number (>= 4 digits, on exactly one label);
+    otherwise no group. A phrase of only a number or a type word has no
+    content word and matches nothing."""
+    cat = _station_catalogue(dm)
+    words = _station_words(phrase)
+    selectors = [w for w in words if _station_is_selector(w)]
+    content = [w for w in words if not _station_is_selector(w)]
+    rare = []
+    for word in dict.fromkeys(content):
+        if 0 < cat["df"].get(word, 0) <= _STATION_RARE_MAX:
+            rare.append(word)
+    if rare:
+        groups = [g for g in cat["named"]
+                  if all(w in cat["expanded"][g["label"]] for w in rare)]
+        return groups, "rare", cat, selectors, words
+    for selector in selectors:
+        if selector.isdigit() and len(selector) >= _STATION_CODE_MIN_LEN:
+            hit = [g for g in cat["named"] if selector in cat["raw"][g["label"]]]
+            if len(hit) == 1:
+                return hit, "code", cat, selectors, words
+    if content and selectors:
+        groups = [g for g in cat["named"]
+                  if {w for w in cat["raw"][g["label"]] if not _station_is_selector(w)} == set(content)]
+        return groups, "series", cat, selectors, words
+    return [], "none", cat, selectors, words
+
+
+def _station_word_matches(dm: Any, phrase: str) -> List[Dict[str, Any]]:
+    """Candidate station groups for a phrase: the groups holding every
+    rare word of the phrase, or, with no rare word, the exact series or
+    code group of GS E666 (2). A phrase with no rare word and no series
+    or code match (a typo, a bare type word, only common words) matches
+    nothing. The caller narrows this group with the phrase's number or
+    letter; this function never does."""
+    groups, _source, _cat, _selectors, _words = _station_candidates(dm, phrase)
+    return groups
 
 
 def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
@@ -1051,6 +1158,24 @@ def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
     return _group_lines(sorted(named, key=_key) + sorted(unnamed, key=_key))
 
 
+def _station_partial_code(groups: List[Dict[str, Any]], cat: Dict[str, Any],
+                          selectors: List[str]) -> bool:
+    """A code-like number (>= 4 digits) that only partly overlaps a number
+    on a group label -- it is a strict prefix of one, or has one as a
+    strict prefix -- is a partial code, not a selector that merely fails
+    to pick: '1010' for '10106' matches no station (E201: a partial word
+    never matches). A short selector (1-3 digits) is a series index, not
+    a code, so it never triggers this rule."""
+    for sel in selectors:
+        if not sel.isdigit() or len(sel) < _STATION_CODE_MIN_LEN:
+            continue
+        for group in groups:
+            for tok in cat["raw"][group["label"]]:
+                if tok.isdigit() and tok != sel and (tok.startswith(sel) or sel.startswith(tok)):
+                    return True
+    return False
+
+
 def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
     """(kind, payload) for a named phrase against the catalogue stations.
 
@@ -1059,14 +1184,42 @@ def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
     matched stations only, to ask between; "none" -> (lines, rest) of
     the suggestion list. The phrase is matched with its type names
     stripped (E201 (A)); the suggestions score against the stripped
-    phrase, or against the phrase itself when it was only a type name."""
+    phrase, or against the phrase itself when it was only a type name.
+
+    A number or a single letter only selects inside the candidate
+    group: it picks the one label holding it, lists the labels holding
+    it when several do, and when no label of the group holds it the
+    whole group is listed (many) -- unless the group is a single
+    station the phrase already names in full (every non-common word
+    of the label is a word of the phrase), which is then the one
+    station. A series or code group is narrowed the same way. A
+    code-like number that only partly overlaps a number of the group
+    ('1010' for '10106') matches nothing instead: a partial code is
+    a mistyped number, not a failed pick."""
     stripped = _strip_type_names(phrase)
-    matches = _station_word_matches(dm, stripped)
-    if len(matches) == 1:
-        return "one", matches[0]["first"]
-    if len(matches) > 1:
-        return "many", _group_lines(sorted(matches, key=lambda g: _label_key(g["label"])))
-    return "none", _station_suggestions(dm, stripped or phrase)
+    groups, source, cat, selectors, words = _station_candidates(dm, stripped)
+    if not groups:
+        return "none", _station_suggestions(dm, stripped or phrase)
+    if selectors:
+        picked = [g for g in groups if any(s in cat["raw"][g["label"]] for s in selectors)]
+        if len(picked) == 1:
+            return "one", picked[0]["first"]
+        if len(picked) > 1:
+            return "many", _group_lines(sorted(picked, key=lambda g: _label_key(g["label"])))
+        if _station_partial_code(groups, cat, selectors):
+            return "none", _station_suggestions(dm, stripped or phrase)
+        if source == "rare" and len(groups) == 1:
+            rest = {w for w in cat["core"][groups[0]["label"]]
+                    if w not in cat["common"] and not _station_is_selector(w)}
+            if rest <= _station_split_parts(words, cat["vocab"]):
+                return "one", groups[0]["first"]
+        return "many", _group_lines(sorted(groups, key=lambda g: _label_key(g["label"])))
+    if source == "rare" and len(groups) == 1:
+        rest = {w for w in cat["core"][groups[0]["label"]]
+                if w not in cat["common"] and not _station_is_selector(w)}
+        if rest <= _station_split_parts(words, cat["vocab"]):
+            return "one", groups[0]["first"]
+    return "many", _group_lines(sorted(groups, key=lambda g: _label_key(g["label"])))
 
 
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
