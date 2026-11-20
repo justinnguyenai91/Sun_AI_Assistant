@@ -60,7 +60,7 @@ def _ticket(tg):
 
 
 def _via_ticket(cau, tk):
-    leg = ta.to_legacy_obj(copy.deepcopy(tk))
+    leg = ta.to_legacy_obj(copy.deepcopy(tk), question=cau)
     k = copy.deepcopy(leg.get("khung") or {})
     k.setdefault("loai_cau", "data")
     k.setdefault("chi_so", ["oee"])
