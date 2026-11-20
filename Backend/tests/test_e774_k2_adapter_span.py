@@ -119,6 +119,36 @@ _m_no8 = _moc(_fr_no8)
 check("K2-b vi: cau khong co so 8 -> gia tri '8' bia, ky_lich giu nguyen",
       isinstance(_fr_no8, dict) and _fr_no8.get("kieu") == "ky_lich" and isinstance(_m_no8, dict)
       and (_m_no8.get("from"), _m_no8.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_no8, _m_no8))
+# GS E819: a one-digit value is NOT its own digit token when a digit
+# follows it ('8' in '81'/'82'/'83' is part of a longer number), so it
+# is dropped silently like V2 and the calendar frame is kept.
+_fr_81 = _via_ticket("loi ngay 81 khu A thang truoc",
+                      _ticket(dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8")))
+_m_81 = _moc(_fr_81)
+check("K2-b vi: '8' dinh '1' ben phai trong '81' -> ky_lich giu nguyen",
+      isinstance(_fr_81, dict) and _fr_81.get("kieu") == "ky_lich" and isinstance(_m_81, dict)
+      and (_m_81.get("from"), _m_81.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_81, _m_81))
+_fr_82 = _via_ticket("defects in lot 82 last month",
+                      _ticket(dict(_KY, nguyen_van="last month", ngay_nguyen_van="8")))
+_m_82 = _moc(_fr_82)
+check("K2-b en: '8' dinh '2' ben phai trong '82' -> ky_lich giu nguyen",
+      isinstance(_fr_82, dict) and _fr_82.get("kieu") == "ky_lich" and isinstance(_m_82, dict)
+      and (_m_82.get("from"), _m_82.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_82, _m_82))
+_fr_83 = _via_ticket("\uc9c0\ub09c\ub2ec \ud638\uae30 83\uc77c \ubd88\ub7c9",
+                      _ticket(dict(_KY, nguyen_van="\uc9c0\ub09c\ub2ec", ngay_nguyen_van="8")))
+_m_83 = _moc(_fr_83)
+check("K2-b ko: '8' dinh '3' ben phai trong '83' -> ky_lich giu nguyen",
+      isinstance(_fr_83, dict) and _fr_83.get("kieu") == "ky_lich" and isinstance(_m_83, dict)
+      and (_m_83.get("from"), _m_83.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_83, _m_83))
+# Control: a lone '8' anchors, so it asks back.
+_ask_back("K2-b vi: ky_lich + ngay 8 dung rieng -> khong_ro",
+          "loi ngay 8 thang truoc",
+          dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8"))
+# A Korean case with only the day (no month in the question), so the
+# day alone must anchor: a letter-boundary mutation must turn it red.
+_ask_back("K2-b ko: ky_lich + chi ngay 8 (khong thang) -> khong_ro",
+          "\uc9c0\ub09c\ub2ec 8\uc77c \ubd88\ub7c9",
+          dict(_KY, nguyen_van="\uc9c0\ub09c\ub2ec", ngay_nguyen_van="8"))
 _ask_back("K2-b vi: ky_lich + ngay 2 chu so -> khong_ro",
           "loi ngay 18/3 thang truoc",
           dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="18", thang_nguyen_van="3"))

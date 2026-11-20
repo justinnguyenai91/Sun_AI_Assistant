@@ -175,6 +175,45 @@ check("fab vi 18/3 + day 8 stuck to 1: plan whole month, no ask-back",
       (_out.get("time_result") or {}).get("hoi_lai") is None
       and (_out.get("args") or {}).get("from") == "2026-10-01"
       and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+# GS E819: a one-digit value is NOT its own digit token when a digit
+# follows it ('8' in '81'/'82'/'83' is part of a longer number), so it
+# is dropped silently like V2 and the frame answers for its own period.
+_adapter, _kiem, _out = _chain("l\u1ed7i ng\u00e0y 81 khu A th\u00e1ng tr\u01b0\u1edbc",
+                               {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "8"})
+check("fab vi 81 + day 8 stuck to 1 on the right: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab vi 81 + day 8 stuck to 1 on the right: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab vi 81 + day 8 stuck to 1 on the right: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+_adapter, _kiem, _out = _chain("defects in lot 82 last month",
+                               {"kieu": "ky_lich", "nguyen_van": "last month", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "8"})
+check("fab en lot 82 + day 8 stuck to 2 on the right: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab en lot 82 + day 8 stuck to 2 on the right: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab en lot 82 + day 8 stuck to 2 on the right: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+_adapter, _kiem, _out = _chain("\uc9c0\ub09c\ub2ec \ud638\uae30 83\uc77c \ubd88\ub7c9",
+                               {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "8"})
+check("fab ko 83-il + day 8 stuck to 3 on the right: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab ko 83-il + day 8 stuck to 3 on the right: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab ko 83-il + day 8 stuck to 3 on the right: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+# Control: a lone '8' anchors, so it asks back.
+_ask_back("vi ky_lich + ngay 8 dung rieng", "l\u1ed7i ng\u00e0y 8 th\u00e1ng tr\u01b0\u1edbc",
+          {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8"}, "th\u00e1ng tr\u01b0\u1edbc")
+# A Korean case with only the day (no month in the question), so the
+# day alone must anchor: a letter-boundary mutation must turn it red.
+_ask_back("ko last month + only day 8", "\uc9c0\ub09c\ub2ec 8\uc77c \ubd88\ub7c9",
+          {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8"}, "\uc9c0\ub09c\ub2ec")
 
 
 # ---------------------------------------------------------------- invented values: dropped, frame answers
