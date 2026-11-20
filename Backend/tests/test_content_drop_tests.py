@@ -492,6 +492,160 @@ def case_mixed_commit():
         shutil.rmtree(repo, ignore_errors=True)
 
 
+def case_superseded_later_edit():
+    # E840 (a) The version runs red on the target, and a later commit
+    # on the way to the target edits exactly its test file with a new
+    # blob: SUPERSEDED_LATER with by=<later short>, not DROPPED,
+    # exit 0. The later commit is not on the ref path (the ref stops
+    # at the version commit), so the V1 pass-based SUPERSEDED cannot
+    # fire first.
+    repo = make_repo()
+    try:
+        rel = "Backend/tests/test_e840a_sim.py"
+        keep = "Backend/tests/test_e840a_keep.py"
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        ver = commit(repo, "sim v1")
+        write(repo, rel, SIM_FILE.format(version="v2", mode="pass"))
+        later = commit(repo, "sim v2")
+        result = run_script(repo, later, ver, root)
+        counts = summary_counts(result.stdout)
+        check("later-edit: exit 0", result.returncode == 0, result.stdout)
+        check("later-edit: counts", counts == [1, 0, 1, 0, 0, 0, 0],
+              result.stdout)
+        check("later-edit: field",
+              summary_field(result.stdout, "superseded_later") == 1,
+              result.stdout)
+        check("later-edit: line",
+              ("SUPERSEDED_LATER %s %s by=%s"
+               % (short(ver), rel, short(later))) in result.stdout,
+              result.stdout)
+        check("later-edit: not dropped",
+              ("DROPPED %s" % short(ver)) not in result.stdout,
+              result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+def case_superseded_later_app_only():
+    # E840 (b) The E619 trap: after the version commit, the only new
+    # change on the way to the target is an app-file edit; the test
+    # file's one later touch is a revert to its pre-version blob (old
+    # content, not a new version). The version still runs red on the
+    # target and stays DROPPED. Mutation (i): treating any later
+    # commit (app edits included) as superseding makes this case fail.
+    repo = make_repo()
+    try:
+        rel = "Backend/tests/test_e840b_sim.py"
+        keep = "Backend/tests/test_e840b_keep.py"
+        app = "Backend/code_sim.py"
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        write(repo, app, "CODE = 0\n")
+        root = commit(repo, "sim root")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        ver = commit(repo, "sim v1")
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        commit(repo, "sim revert test file")
+        write(repo, app, "CODE = 1\n")
+        tip = commit(repo, "sim app only")
+        result = run_script(repo, tip, ver, root)
+        counts = summary_counts(result.stdout)
+        check("later-app: exit 1", result.returncode == 1, result.stdout)
+        check("later-app: counts", counts == [1, 0, 1, 0, 0, 1, 0],
+              result.stdout)
+        check("later-app: field",
+              summary_field(result.stdout, "superseded_later") == 0,
+              result.stdout)
+        check("later-app: dropped line",
+              ("DROPPED %s %s" % (short(ver), rel)) in result.stdout,
+              result.stdout)
+        check("later-app: no later line",
+              "SUPERSEDED_LATER " not in result.stdout, result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+def case_superseded_later_same_blob():
+    # E840 (c) The file is edited after the version commit but the
+    # final edit returns it to exactly the version blob, and that tip
+    # is the target: the target blob equals the version blob, so the
+    # version is not listed at all (the V1 skip), exactly as if the
+    # later edits had never happened. The intermediate version runs
+    # and passes on the target; nothing is SUPERSEDED_LATER.
+    repo = make_repo()
+    try:
+        rel = "Backend/tests/test_e840c_sim.py"
+        keep = "Backend/tests/test_e840c_keep.py"
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        commit(repo, "sim v1")
+        write(repo, rel, SIM_FILE.format(version="v2", mode="pass"))
+        commit(repo, "sim v2")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        tip = commit(repo, "sim back to v1")
+        result = run_script(repo, tip, tip, root)
+        counts = summary_counts(result.stdout)
+        check("later-same-blob: exit 0", result.returncode == 0,
+              result.stdout)
+        check("later-same-blob: counts", counts == [1, 1, 0, 0, 0, 0, 0],
+              result.stdout)
+        check("later-same-blob: field",
+              summary_field(result.stdout, "superseded_later") == 0,
+              result.stdout)
+        check("later-same-blob: no later line",
+              "SUPERSEDED_LATER " not in result.stdout, result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+def case_superseded_later_summary():
+    # E840 (d) One run with one SUPERSEDED_LATER version and one
+    # DROPPED version: the summary counts superseded_later=1 and
+    # DROPPED=1 (the superseded-later version is not in DROPPED).
+    # Mutation (ii): counting superseded-later versions in DROPPED
+    # makes this case fail.
+    repo = make_repo()
+    try:
+        rel1 = "Backend/tests/test_e840d_one.py"
+        rel2 = "Backend/tests/test_e840d_two.py"
+        keep = "Backend/tests/test_e840d_keep.py"
+        write(repo, rel1, SIM_FILE.format(version="one0", mode="pass"))
+        write(repo, rel2, SIM_FILE.format(version="two0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, rel1, SIM_FILE.format(version="one1", mode="fail"))
+        ver1 = commit(repo, "sim one v1")
+        write(repo, rel2, SIM_FILE.format(version="two1", mode="fail"))
+        ver2 = commit(repo, "sim two v1")
+        write(repo, rel2, SIM_FILE.format(version="two0", mode="pass"))
+        commit(repo, "sim two revert")
+        write(repo, rel1, SIM_FILE.format(version="one2", mode="pass"))
+        later1 = commit(repo, "sim one v2")
+        result = run_script(repo, later1, ver2, root)
+        counts = summary_counts(result.stdout)
+        check("later-summary: exit 1", result.returncode == 1,
+              result.stdout)
+        check("later-summary: counts", counts == [2, 0, 2, 0, 0, 1, 0],
+              result.stdout)
+        check("later-summary: field",
+              summary_field(result.stdout, "superseded_later") == 1,
+              result.stdout)
+        check("later-summary: later line",
+              ("SUPERSEDED_LATER %s %s by=%s"
+               % (short(ver1), rel1, short(later1))) in result.stdout,
+              result.stdout)
+        check("later-summary: dropped line",
+              ("DROPPED %s %s" % (short(ver2), rel2)) in result.stdout,
+              result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
 check("script exists", os.path.isfile(SCRIPT), SCRIPT)
 case_cherry_pick_drop()
 case_merge_drop()
@@ -505,5 +659,9 @@ case_absent_dropped_new()
 case_absent_deleted_new()
 case_tu_ngay()
 case_mixed_commit()
+case_superseded_later_edit()
+case_superseded_later_app_only()
+case_superseded_later_same_blob()
+case_superseded_later_summary()
 print("DAT - 0 loi / %d ca" % OK if BAD == 0 else "HONG - %d loi / %d ca" % (BAD, OK + BAD))
 sys.exit(1 if BAD else 0)

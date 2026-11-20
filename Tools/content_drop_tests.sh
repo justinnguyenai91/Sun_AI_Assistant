@@ -19,13 +19,29 @@
 # "goc"/"base" subject word, and its blob must not equal the blob of any
 # older version of the same file (before the version commit).
 #
+# SUPERSEDED_LATER (GS E840) is a narrower, post-run class: a version
+# that ran RED on the target is superseded-later only when a later
+# non-merge commit on an ancestry path from the version commit to the
+# target touches exactly that test file (git log --ancestry-path
+# --no-merges <version>..<target> -- <file>) with a genuinely new blob
+# (not the version blob and not any older blob: a return to old content
+# is not a new version, and when the target blob equals the version
+# blob the version is not listed at all, exactly as in V1). A later
+# commit that touches only app files never supersedes: the version
+# stays DROPPED (the E619 trap). The line is printed as
+# "SUPERSEDED_LATER <short commit> <file> by=<short later commit>"
+# (the earliest qualifying later commit) and is not counted in
+# DROPPED.
+#
 # Every other version runs on a throwaway copy of the target tree (git
 # archive into a mktemp directory, run from that copy's Backend/). The
 # target tree itself is never modified. Counts in the summary line:
 # versions counts every listed blob (including ABSENT ones); pass/red
 # count runs; superseded counts pre-run plus post-run superseded
-# versions; held counts the held red runs; DROPPED is the red dropped
-# runs plus absent_dropped; absent_dropped and absent_deleted split
+# versions; superseded_later counts the red runs reclassified by the
+# GS E840 rule above; held counts the held red runs; DROPPED is the
+# red dropped runs (excluding superseded_later) plus absent_dropped;
+# absent_dropped and absent_deleted split
 # the unheld ABSENT versions; absent_held and absent_unheld are kept
 # for compatibility (absent_unheld = absent_dropped + absent_deleted).
 # After the per-version lines, one drop-list line is printed per dropped
@@ -209,6 +225,43 @@ successor_blobs() {
     done < "$succ_list"
 }
 
+# later_superseding_commit <version-commit> <file>: print the earliest
+# later commit on an ancestry path from the version commit to the
+# target that touches exactly the file (GS E840), or nothing when there
+# is none. Candidates are non-merge commits whose subject has no
+# standalone "goc"/"base" word and whose blob of the file is genuinely
+# new: a blob equal to the version blob or to any older blob of the
+# file (at or before the version commit) is a return to old content,
+# not a new version. Commits that touch only other (app) files are
+# never candidates because the log is filtered by the file path.
+later_superseding_commit() {
+    local version_commit="$1" file="$2"
+    local list old_list c blob subject
+    list="$TMP_DIR/later_commits.txt"
+    old_list="$TMP_DIR/later_old_blobs.txt"
+    git log --ancestry-path --no-merges --reverse --format='%H' "$version_commit..$TARGET_HASH" -- "$file" 2>/dev/null > "$list" || true
+    : > "$old_list"
+    git log --format='%H' "$version_commit" -- "$file" 2>/dev/null | while IFS= read -r c; do
+        blob="$(git rev-parse -q --verify "$c:$file" 2>/dev/null)" || continue
+        printf '%s\n' "$blob" >> "$old_list"
+    done
+    sort -u "$old_list" -o "$old_list"
+    while IFS= read -r c; do
+        [ -n "$c" ] || continue
+        subject="$(git log -1 --format='%s' "$c" 2>/dev/null)"
+        if printf '%s' "$subject" | grep -qiE '(^|[^a-z])(goc|base)([^a-z]|$)'; then
+            continue
+        fi
+        blob="$(git rev-parse -q --verify "$c:$file" 2>/dev/null)" || continue
+        if grep -qx "$blob" "$old_list"; then
+            continue
+        fi
+        printf '%s\n' "$c"
+        return 0
+    done < "$list"
+    return 1
+}
+
 # file_deleted_after <commit> <file>: success when a later commit on an
 # ancestry path from <commit> to a resolved ref deletes <file>
 # (git log --diff-filter=D).
@@ -259,6 +312,7 @@ declare -A PASS_SET=()
 PASS=0
 RED=0
 SUPERSEDED=0
+SUPERSEDED_LATER=0
 HELD=0
 DROPPED=0
 ABSENT=0
@@ -343,8 +397,10 @@ while IFS=$'\t' read -r blob commit file; do
 done < "$VERSIONS_FILE"
 
 # Classify the red runs: a red version is superseded when a later
-# non-cherry-pick version of the same file passed on the target, held
-# when its commit is in the hold file, and dropped otherwise.
+# non-cherry-pick version of the same file passed on the target,
+# superseded-later when a later commit on the target ancestry touches
+# exactly its file with a new blob (GS E840), held when its commit is
+# in the hold file, and dropped otherwise.
 for idx in "${!V_BLOB[@]}"; do
     [ "${V_STATUS[$idx]}" = "red" ] || continue
     successor_blobs "${V_COMMIT[$idx]}" "${V_FILE[$idx]}" > "$TMP_DIR/succ.txt"
@@ -359,6 +415,13 @@ for idx in "${!V_BLOB[@]}"; do
         V_STATUS[$idx]="superseded"
         V_DETAIL[$idx]="superseded-by=$(git rev-parse --short "$superseded_by")"
         SUPERSEDED=$((SUPERSEDED + 1))
+        continue
+    fi
+    later_commit="$(later_superseding_commit "${V_COMMIT[$idx]}" "${V_FILE[$idx]}")"
+    if [ -n "$later_commit" ]; then
+        V_STATUS[$idx]="superseded-later"
+        V_DETAIL[$idx]="by=$(git rev-parse --short "$later_commit")"
+        SUPERSEDED_LATER=$((SUPERSEDED_LATER + 1))
         continue
     fi
     reason="$(held_reason "${V_COMMIT[$idx]}")" || reason=""
@@ -377,6 +440,7 @@ for idx in "${!V_BLOB[@]}"; do
     case "${V_STATUS[$idx]}" in
         pass) echo "PASS $short ${V_FILE[$idx]}" ;;
         superseded) echo "SUPERSEDED $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
+        superseded-later) echo "SUPERSEDED_LATER $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
         held) echo "HELD $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
         dropped)
             echo "DROPPED $short ${V_FILE[$idx]} errors=${V_ERRORS[$idx]}"
@@ -403,6 +467,6 @@ for idx in "${!V_BLOB[@]}"; do
 done
 TARGET_SHORT="$(git rev-parse --short "$TARGET_HASH")"
 FROM_SHORT="$(git rev-parse --short "$FROM_HASH")"
-echo "CONTENT_DROP_TESTS target=$TARGET_SHORT from=$FROM_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED held=$HELD DROPPED=$DROPPED absent_dropped=$ABSENT_DROPPED absent_deleted=$ABSENT_DELETED ABSENT=$ABSENT absent_held=$ABSENT_HELD absent_unheld=$ABSENT_UNHELD"
+echo "CONTENT_DROP_TESTS target=$TARGET_SHORT from=$FROM_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED superseded_later=$SUPERSEDED_LATER held=$HELD DROPPED=$DROPPED absent_dropped=$ABSENT_DROPPED absent_deleted=$ABSENT_DELETED ABSENT=$ABSENT absent_held=$ABSENT_HELD absent_unheld=$ABSENT_UNHELD"
 [ "$DROPPED" -gt 0 ] && exit 1
 exit 0
