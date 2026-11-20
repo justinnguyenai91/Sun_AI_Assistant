@@ -124,18 +124,20 @@ def _template_mac_dinh(entity):
 
 def _hang_ok(loai, loc):
     """Hang bang ky vong cho ca MES 200, tinh tu fixture: moi nhom gom _FIXTURE_ROWS dong MES;
-    fixture khong co planQty/actualQty nen plan/actual = 0.0. nhap_ko co 2 nhom (PRODUCTION +
-    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap.
+    fixture khong co planQty/actualQty nen plan/actual = 0.0.
+    E759: every receipt ticket now carries loai_nhap=mua (GS E555/E312-A1 gate, same fix as
+    test_b93c_tester), so receipts keep only the PURCHASE group in every locale -- the ko
+    question no longer yields 2 groups (PRODUCTION + PURCHASE) for lack of a scope; issue
+    rows carry supplier type VENDOR, so partner_type is VENDOR (kept by the scope filter),
+    not '?'.
     The new column docs_not_received (GS E264): the fixture has no actualQty/status,
     so every row is not received (actual 0.0, status '') -> docs_not_received = _FIXTURE_ROWS."""
     hang = {"month": "", "docs": _FIXTURE_ROWS, "docs_not_received": _FIXTURE_ROWS,
             "plan_qty": 0.0, "actual_qty": 0.0,
             "fulfillment_pct": None, "factoryCode": "TMS"}
     if loai == "nhap":
-        if loc == "ko":
-            return [dict(hang, type="PRODUCTION"), dict(hang, type="PURCHASE")]
         return [dict(hang, type="PURCHASE")]
-    return [dict(hang, partner_type="?")]
+    return [dict(hang, partner_type="VENDOR")]
 
 
 def _cot_ok(loai):
@@ -368,8 +370,9 @@ try:
                       [bo_khung(x.get("content")) for x in (moi.get("luu") or [])] == [bo_khung(moi.get("chat_text"))])
             elif ten == "nhap_ko_ok_user":
                 # E172 (duong phieu prod): tin luu tren duong ok la tom tat so hang (app.py:5943
-                # luu 'Retrieved N records', khong phai chat_text); ko co 2 hang o chieu mac dinh
-                # (khong _scope) nen cu 'Retrieved 1 records' -> moi 'Retrieved 2 records'.
+                # luu 'Retrieved N records', khong phai chat_text). E759: the ko ticket now
+                # carries loai_nhap=mua like vi/en, so the default view has 1 row group and
+                # the saved text is 'Retrieved 1 records' (was 2 groups / 2 records scopeless).
                 # Khoa: neu do vi ly do khac chieu (khong phai so hang) thi check nay chi dung cho do.
                 _luu_ko = moi.get("luu") or []
                 check("nhap_ko_ok_user: luu dung 1 tin assistant, noi dung theo so hang mac dinh (E172)",

@@ -59,10 +59,25 @@ CAU = {
 # misreads the same way it misread the vi whole string in V1).
 _T = {"vi9": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en9": fs.named("September 2026", month="September", year="2026"), "ko9": fs.named("2026년 9월", month="9월", year="2026년"),
       "vi10": fs.named("tháng 10/2026", month="tháng 10", year="2026"), "en10": fs.named("October 2026", month="October", year="2026"), "ko10": fs.named("2026년 10월", month="10월", year="2026년")}
+# E759: every receipt / issue plan also carries its scope type (GS E555/E312-A1:
+# wh_service asks back before any MES fetch when a gr/gi plan has no scope type):
+# purchase for receipts, vendor for issues, matching the fake rows' supplier
+# (type VENDOR in _body_ok); each scope entry's verbatim is the question's own
+# wording for that door (same fix as test_b93c_tester).
 _PLANS = {}
 for _loai, _tool, _th in (("nhap", "nhap_kho", "9"), ("xuat", "xuat_kho", "10")):
     for _loc, _k in (("vi", "vi"), ("en", "en"), ("ko", "ko")):
-        _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T[_k + _th], nm="TMS", cs=["plan_qty"])
+        _kw = {"cs": ["plan_qty"]}
+        if _loai == "nhap" and _loc == "vi":
+            _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}
+        if _loai == "nhap" and _loc == "en":
+            _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "purchase"}}
+        if _loai == "nhap" and _loc == "ko":
+            _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "goods receipt"}}
+        if _loai == "xuat":
+            _kw["pham_vi"] = {"loai_doi_tac": {"gia_tri": "nha_cung_cap",
+                                                "nguyen_van": "xuất kho" if _loc == "vi" else "goods issue"}}
+        _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T[_k + _th], nm="TMS", **_kw)
 
 # (ten, kieu MES, gia tri) — kieu: http (ma), loi (ten lop httpx), quyen (ma, statusCode)
 KIEU = [("h404", "http", 404), ("h500", "http", 500), ("h502", "http", 502), ("h503", "http", 503),
@@ -99,7 +114,7 @@ def main(chon):
     def _body_ok(url):
         rows = [{"grDate": "2026-09-0%d" % (i + 1), "giDate": "2026-10-0%d" % (i + 1),
                  "material": {"code": "MAT-%d" % i, "name": "Vat tu %d" % i},
-                 "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i},
+                 "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i, "type": {"name": "VENDOR"}},
                  "qty": 10 * (i + 1), "quantity": 10 * (i + 1), "grQty": 10 * (i + 1), "giQty": 5 * (i + 1)}
                 for i in range(3)]
         return json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": len(rows)}})

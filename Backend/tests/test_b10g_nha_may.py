@@ -138,6 +138,12 @@ check("1 ThieuNhaMay khong phai lop con MesAuthError (app bat rieng)",
 # ------------------------------------------------------------------ 2. 4 dich vu
 def svc_plan(adapter, fc_val, co_khoa, thang):
     f = {"from": "2026-%02d-01" % thang, "to": "2026-%02d-28" % thang}
+    if adapter == "wh":
+        # E759: a gr plan must carry its receipt scope type (GS E555/E312-A1:
+        # wh_service asks back before any MES fetch when it is missing), the
+        # same fixture fix as test_b93c_tester; the factory checks above the
+        # gate are unaffected (a missing factory still raises ThieuNhaMay).
+        f["_scope"] = {"loai_nhap": "PURCHASE"}
     if co_khoa:
         f["factoryCode"] = fc_val
     view = {"wh": "gr", "oee": "oee", "supply": "stock", "views": "inbound"}[adapter]
