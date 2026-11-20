@@ -1,0 +1,48 @@
+KHOAN-E825-M4-T1-PHAN-LOAI (M4, HANG A, KHOANH + chay test offline, 0$; GS E823(3), GS E824 DAT, GS E829 giao ngay voi bang tam)
+
+VI SAO: GS E823 — cong tang 1 phai so (bo, so loi) prod vs ung vien. S2 dang chay tang 1 day du tren prod 5a134879 va ung vien tich a205be5a (bat dau 11:39Z, ~2h). Bang cu (t1_cand 08:17Z, cay cu) co ~45 bo HONG chua phan loai.
+BANG DAU VAO (S2 dien truoc khi giao, tu 2 lan tang 1 moi): chi cac bo co so loi UNG VIEN > PROD (gom bo xanh tren prod do tren ung vien, va bo do ca 2 ben nhung tang so) — dang 'bo | prod | ung vien | 3 dong SAI dau'.
+BANG TAM (GS E829: lan tang 1 tren tich ce7f2f5f 06:38Z [t1_cand] so prod 5a134879 [t1_p5a] bang t1_fail.py; da bo bo da giai: khoan_nhom1 (E821/E827), ticket_adapter (E619-V2 AP tay, nay 0/76), test_run_all 'qua gio/song song' (ha tang)). bo | prod | ung vien:
+test_b62x_tester.py | prod xanh | ung vien HONG 8 lỗi
+test_bai54_v5_tester.py | prod xanh | ung vien HONG 12 lỗi
+test_bai54_quet_dong.py | prod xanh | ung vien HONG 1 lỗi
+test_canh_goi_analyze.py | prod xanh | ung vien HONG 1 lỗi
+test_b86_b88_tester.py | prod xanh | ung vien HONG 1 lỗi
+test_k3_monthrange_hub.py | prod xanh | ung vien HONG ?
+test_e312_ts_s1.py | prod xanh | ung vien HONG 1 lỗi
+test_khoan_nhom2.py | prod xanh | ung vien HONG 1 lỗi
+test_b04l_kiemthu.py | prod xanh | ung vien HONG 1 lỗi
+test_ticket_schema.py | prod xanh | ung vien HONG 1 lỗi
+test_luoc_do.py | prod xanh | ung vien HONG 2 lỗi
+test_mhm_p1_v4_tester.py | prod xanh | ung vien HONG 1 lỗi
+test_multi_metric_ratchet.py | prod xanh | ung vien HONG 1 lỗi
+test_n9_registry_cold.py | prod xanh | ung vien HONG 1 lỗi
+test_pr_prompt_build.py | prod xanh | ung vien HONG 1 lỗi
+test_b12_vet_v13.py | prod HONG 5 lỗi | ung vien HONG 7 lỗi
+test_bai56.py | prod HONG 3 lỗi | ung vien HONG 9 lỗi
+test_e201_5b_ask_back_period.py | prod HONG 2 lỗi | ung vien HONG 3 lỗi
+test_b16_prompt.py | prod HONG 2 lỗi | ung vien HONG 3 lỗi
+test_xacnhan_ngan.py | prod HONG 3 lỗi | ung vien HONG 4 lỗi
+test_g4_metric_tool_align.py | prod HONG 1 lỗi | ung vien HONG 2 lỗi
+test_pr_schema.py | prod HONG 1 lỗi | ung vien HONG 3 lỗi
+BANG MOI (tich a205be5a vs prod, dang chay): S2 gui PHAN CHENH vao CAN-S2-TRA-LOI trong CUNG vong — chi lam them bo moi, khong lam lai.
+LOAI TRU: test_b64_5_tester + test_khoan_nhom1 (M2 dang khoanh E821); cac bo cua goi DOT SAU (e771/e788/e624_p_dot14/e794/e795/e811 — ung vien khong co noi dung).
+
+VIEC (khoanh/ghi; GS E829: SUA chi file test trong bang tren khi loai (b)/(c), tru test_khoan_nhom2 (M2 E829 dang dung); KHONG sua app/**):
+1. Moi bo trong bang: chay rieng tren goc (= ung vien), lay ca SAI moi so voi prod (S2 dua dong SAI prod khi can). Toi da 25 phut/bo; qua -> ghi 'chua xong' + ly do.
+2. Moi ca: duong di toi file:dong noi hanh vi doi; commit gay (git log -S / git log -- <file> tren goc) neu tim duoc.
+3. Phan loai: (a) LUI THAT cua ung vien (hanh vi nguoi dung thay sai hon prod); (b) test cu ghim hanh vi da duoc GS/chu SP doi co chu y (trich quyet dinh: GS-QUYET Exxx / docs / comment); (c) moi truong/test (stub, fixture, thoi gian chay, song song).
+4. (a): de xuat sua tan goc (file:dong, 1-2 phuong an, test ghim + dot bien). (b): de xuat cap nhat ky vong kem trich. (c): cach lam test on dinh. Lam chi (b)/(c) tren file test duoc phep, kem dot bien chung minh ca ghim bat duoc; (a) KHONG lam.
+5. Xep bang theo muc do: (a) truoc, roi (b), (c).
+
+KET QUA: bang bo | ca | file:dong | commit | loai | de xuat/da sua; bo truoc/sau cho file da sua; 1 commit patch neu co sua.
+CAM: sua Backend/app/** va test ngoai bang; noi long assert / xoa ca; chay tang1/run_all (chay tung bo rieng duoc); goi MES/DB/LLM that; dung cau chat that.
+CHONG FILE: M1 E814 (kieu_thoi_gian, decision_engine, khung_tra_loi cat_pham_vi, app.py, test_e814*); M2 E829 (cay dot 13, test dot 12 + bo gac khoan_nhom2/3, pr_tool_contracts); M3 E828 (tool_selector, thoi_gian_ghep, dem_serial_service, shift_frame, test_e828*).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
