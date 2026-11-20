@@ -1,0 +1,29 @@
+KHOAN-E818-M4-NEO-1-KY-TU (M4, CODE NHO + TEST, 0$; GS E818 chon (a) + chot luat neo; DOT SAU — khong vao ung vien deploy hien tai; de GS E819 DAT voi SUA luat)
+
+BOI CANH: E813 (GS E621 V2) — ticket_adapter._stray_value_field (Backend/app/planner/ticket_adapter.py:~477) chi coi truong gia tri la-kieu la 'co trong cau' qua hieu_cau._la_chuoi_con. Gia tri 1 ky tu ('8', '3' trong 'loi ngay 8/3 thang truoc') khong neo -> bo im, giu ky_lich -> tra so ca thang truoc thay vi hoi lai. Known gap ghim o test_e774_k2_adapter_span (ca 'K2-b vi').
+LUAT NEO (GS E818 + GS E819 SUA): gia tri 1 chu so duoc coi la CO TRONG CAU khi xuat hien trong cau hoi voi 2 ben KHONG phai CHU SO (KHONG xet chu cai: '8' trong '8일' / 'line8' la co that trong cau). KHONG dung danh sach chu ke ben ('ngay/thang') — do la doc nghia cau tho, trai Mot bo nao. Span chi kiem LLM KHONG BIA, khong quyet nghia.
+
+VIEC (chi FILE SO HUU):
+1. Trong _stray_value_field: gia tri chi gom chu so va dai 1 ky tu -> kiem token so dung rieng tren cau da _chuan (truoc + sau KHONG phai chu so, vd (?<!\d)8(?!\d); KHONG xet chu cai); gia tri khac -> _la_chuoi_con nhu cu. KHONG sua hieu_cau._la_chuoi_con / _neo (dung chung ~25 cho, ngoai pham vi). KHONG doc chu ke ben.
+2. Ca ghim (sua test_e774_k2_adapter_span + test_e619_adapter_value_fields, cau TU VIET, MES/LLM gia):
+   - 'loi ngay 8/3 thang truoc' (ngay='8', thang='3') -> khong_ro, hoi lai (doi ca K2-b vi tu known gap ve ky vong moi, xoa comment known gap).
+   - '18/3' trong cau, gia tri '8' -> KHONG neo ('8' dinh '1') -> bo im nhu V2.
+   - gia tri '8' khi cau khong co so 8 -> bo im nhu V2 (LLM bia).
+   - en: 'defects on March 8 last month', ngay='8' -> khong_ro.
+   - ko: cau '\uc9c0\ub09c\ub2ec 3\uc6d4 8\uc77c \ubd88\ub7c9', gia tri '8' -> NEO -> khong_ro (hoi lai nhu vi) (GS E819); gia tri '8\uc77c' -> nhu cu -> khong_ro.
+   - Gia tri 2+ ky tu: khong doi (cac ca cu giu nguyen).
+3. Dot bien (ban sao tam, xoa sau): (i) bo nhanh token 1 ky tu -> ca 'ngay 8/3' DO; (ii) them dieu kien 'khong phai chu cai' vao bien -> ca ko '8\uc77c' DO; (iii) bo bien trai -> ca '18/3' DO. Ghi so SAI.
+4. Chay truoc/sau: test_e774_k2_adapter_span, test_e742_e721_noi_doc_span, test_e619_adapter_value_fields, test_ticket_adapter, test_e712_sang_nay_ket_thuc, test_e681_do_moi_du_lieu, test_e681_tu_gio_cuoi_thang, test_hieu_cau_thoi_gian (1 do san: prompt byte), test_multi_metric_acceptance.
+
+KET QUA: bang ca | truoc | sau + dot bien + bo truoc/sau.
+FILE SO HUU: Backend/app/planner/ticket_adapter.py (chi _stray_value_field + helper moi canh no), Backend/tests/test_e774_k2_adapter_span.py, Backend/tests/test_e619_adapter_value_fields.py.
+CAM: sua hieu_cau.py / tool_selector.py / prompt_spec / tools.yaml / ontology; xoa/giam ca test cu (chi doi ky vong ca K2-b vi theo muc 2); chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (kieu_thoi_gian, decision_engine, khung_tra_loi, app.py), M2 (Tools/content_drop_*, test_content_drop_tests), M3 (planner.py, reconcile.py, khung_tra_loi khoa lech_*, test_b107_reconcile).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
