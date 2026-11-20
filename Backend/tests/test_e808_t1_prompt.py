@@ -4,15 +4,16 @@ _span_in_phrase fold decision.
 
 Item 3: loss_count (produced by oee_service next to loss_minutes) belongs
 to exactly one chi_so in mo_hinh_mien.yaml: dung_may_dung_line.
-Item 4: STOP (GS E807). The hand-written fold in _span_in_phrase is NOT
-replaced by dw/mo_hinh_mien.ten_chuan(strip_diacritics=True): on the
+Item 4: GS E808(1) chose (a) - extra whitespace is NOT an overlay word,
+so the hand-written fold in _span_in_phrase IS replaced by
+dw/mo_hinh_mien.ten_chuan(strip_diacritics=True) (V2): on the
 comparison table below (51 hand-written vi/en/ko strings + every nguyen_van
 / gio value in the test_ticket_adapter and test_e774 fixtures) the two
 normalizers differ on 20/51 folded outputs and _span_in_phrase differs on
 1/241 pairs - the whitespace row ("sang  nay" vs "sang nay"): old False,
-ten_chuan True. That widens the anti-overlay span check, so the switch
-stays stopped (CAN-S2) and this file pins the CURRENT behaviour. Overlay
-spans (words not in the sentence, vi/en/ko) stay rejected.
+ten_chuan True. That row is now pinned KEPT, and this file pins the NEW
+behaviour. Overlay spans (words not in the sentence, vi/en/ko, including
+near-similar words differing by one character) stay rejected.
 
 Run: python tests/test_e808_t1_prompt.py (from Backend, python3).
 0 LLM / MES / DB / Redis.
@@ -115,7 +116,8 @@ for _v in FIXTURE:
               ta._span_in_phrase(" ".join(_w[:2]), _v) is True, _v)
 
 # Realistic span/phrase pairs with hand-written expected results under the
-# CURRENT fold. Row 20 is the GS E807 evidence: ten_chuan would say True.
+# ten_chuan fold (GS E808(1), option (a)). The whitespace row below is the
+# GS E807 evidence, now pinned KEPT: extra whitespace is not an overlay.
 _NFD = unicodedata.normalize
 BASE = [
     ("s\u00e1ng", "s\u00e1ng nay", True), ("S\u00c1NG", "s\u00e1ng nay", True),
@@ -132,7 +134,8 @@ BASE = [
     ("12/10", "s\u00e1ng 12/10", True), ("s\u00e1ng 12/10", "s\u00e1ng 12/10", True),
     (_NFD("NFD", "s\u00e1ng"), "s\u00e1ng nay", True),
     ("s\u00e1ng", _NFD("NFD", "s\u00e1ng nay"), True),
-    ("s\u00e1ng  nay", "s\u00e1ng nay", False),
+    ("s\u00e1ng  nay", "s\u00e1ng nay", True),
+    ("s\u00e1ng nay", "s\u00e1ng  nay", True),
     ("s\u00e1ng", "s\u00e1ng  nay", True),
     ("s\u00e1ng", "s\u00e1ng\u200bnay", True),
     ("s\u00e1ng\u200bnay", "s\u00e1ng nay", False),
@@ -156,10 +159,23 @@ check("overlay span en stays rejected",
 check("overlay span ko stays rejected",
       ta._span_in_phrase("\uc624\ud6c4", "\uc624\ub298 \uc624\uc804") is False)
 
+# Overlay spans that only LOOK similar (one character off the words in the
+# sentence) stay rejected too, vi/en/ko - the whitespace widening above
+# must not let a near-similar word through.
+check("overlay span vi near-similar (one char off) stays rejected",
+      ta._span_in_phrase("s\u00e1ng nai", "s\u00e1ng nay") is False)
+check("overlay span en near-similar (one char off) stays rejected",
+      ta._span_in_phrase("CA02", "line CA01 h\u00f4m nay") is False)
+check("overlay span ko near-similar (one char off) stays rejected",
+      ta._span_in_phrase("\uc624\ub298 \uc624\ud6c4", "\uc624\ub298 \uc624\uc804") is False)
+check("overlay span vi other words stays rejected",
+      ta._span_in_phrase("t\u1ed1i nay", "s\u00e1ng nay") is False)
+
 # The GS E807 evidence, pinned: ten_chuan collapses the double space, so
-# it would accept this span; the current fold does not, and must not.
-check("ten_chuan widens the whitespace row, current fold does not",
+# it accepts this span (GS E808(1), option (a): extra whitespace is kept,
+# not an overlay word).
+check("ten_chuan keeps the double-space whitespace row",
       ten_chuan("s\u00e1ng  nay", strip_diacritics=True) == "sang nay"
-      and ta._span_in_phrase("s\u00e1ng  nay", "s\u00e1ng nay") is False)
+      and ta._span_in_phrase("s\u00e1ng  nay", "s\u00e1ng nay") is True)
 
 print("%s \u2014 %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

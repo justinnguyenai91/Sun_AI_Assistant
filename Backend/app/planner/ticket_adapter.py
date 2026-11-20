@@ -318,18 +318,18 @@ def _kind_owned_fields(bang: dict, kieu: str) -> set:
 
 
 def _span_in_phrase(span: str, phrase: str) -> bool:
-    """True when span occurs in phrase, comparing case- and
-    accent-insensitively (the folding the span checks in hieu_cau apply
-    to the raw sentence; the adapter holds only the frame's own period
-    phrase, so that phrase is the anchor available here)."""
-    import unicodedata
+    """True when span occurs in phrase, comparing through the single
+    domain-model normalizer dw/mo_hinh_mien.ten_chuan (GS E808(1),
+    option (a)): case- and accent-insensitive, extra whitespace
+    collapses, so it is not an overlay word. The span check still
+    rejects every word that is not in the sentence (the folding the
+    span checks in hieu_cau apply to the raw sentence; the adapter
+    holds only the frame's own period phrase, so that phrase is the
+    anchor available here)."""
+    from app.dw.mo_hinh_mien import ten_chuan
 
-    def _fold(text: str) -> str:
-        text = unicodedata.normalize("NFD", str(text).lower().replace("\u0111", "d"))
-        return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
-
-    folded_span = _fold(span).strip()
-    return bool(folded_span) and folded_span in _fold(phrase)
+    folded_span = ten_chuan(span, strip_diacritics=True)
+    return bool(folded_span) and folded_span in ten_chuan(phrase, strip_diacritics=True)
 
 
 def _morning_start(out: Dict[str, Any]) -> None:
