@@ -1,0 +1,24 @@
+KHOAN-E795-M4-KHOANH-M9-DANH-MUC (M4, CHI DOC / KHOANH, 0$; GS E794: M9 ghi ro tra API -> vong ke hang A)
+
+LUAT (docs/kho-du-lieu-MES.md:185, M9, nguyen van): "Phan tu moi trong ngay (M9): KG dung moi dem. Nut chua co trong KG thi tra danh muc qua API MES; khong co thi bao 'chua co trong danh muc toi toi qua'. Khong doan."
+PHAT HIEN (khoanh E791): ca hai duong bao 'khong thay nut' chi doc KG index dem truoc, KHONG tra API danh muc MES truoc khi bao:
+- scan_count_service.chay -> kg_station_resolver.resolve (not_found -> kg_not_in_catalog);
+- dem_serial_service _station_decision 'none' -> HoiLai tram_khong_thay + goi y.
+-> tram/may tao hom nay co tren MES se bi bao sai 'chua co trong danh muc'.
+
+CAU HOI KHOANH:
+1. Liet ke MOI cho bao 'khong co trong danh muc/khong thay nut' (grep kg_not_in_catalog, tram_khong_thay, node_not_found, kg_station_suggest...) : file:dong, cong cu, co tra API MES khong.
+2. Trong code hien co, API MES nao tra danh muc tram/may/line (adapter, ham, endpoint, quyen token dich vu hay token nguoi dung — luat B54 khai bao token) — file:dong; chi doc code, KHONG goi MES that.
+3. Mot diem chung de chen buoc 'KG khong co -> tra API MES -> co thi dung, khong thi M9' cho moi duong o muc 1 (uu tien 1 ham dung chung, khong vá tung cho). Neu co: ham nao, ky hieu tra ve, cach cac duong goi; neu tra API that bai -> hanh vi (bao loi nguon, khong bao M9 sai).
+4. Phan loai: (b) vong code (file, uoc dong, test gia: KG khong co + API gia co -> dung nut, dem tiep; API gia khong co -> M9; API loi -> bao loi nguon; 3 ngon ngu) / (d) thieu API (-> CAN-S2).
+KET QUA: bang muc | file:dong | ket luan | phan loai + repro (0 LLM/MES/DB that).
+FILE SO HUU: khong (chi doc).
+CHONG FILE: M1 (scan_count_service.py render, khung_tra_loi.py), M3 (app.py nhanh scan_count), M2 (prompt/ontology) — chi doc, khong sua.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
