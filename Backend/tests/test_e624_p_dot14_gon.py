@@ -93,64 +93,75 @@ check("ky_lich still named in the built prompt", "ky_lich" in PROMPT)
 # --- Every trimmed item D1-D9: new wording in, old wording out ----------
 check("D1 old follow-up sentence gone",
       "A follow-up changing one thing keeps the table's tool, factory and filters." not in PROMPT)
-# GS E842: 8520851b (GS E598, S2-traced); old "Set `tham_chieu` to the
+# GS E842: 86eb31f9 (KHOAN-B16-V1, 07/11, S2 git log -S); old "Set `tham_chieu` to the
 # earlier turn it continues" -> new verbatim R3.4 sentence below.
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D1 R3.4 keeps tham_chieu/thieu",
       "Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)." in _RULES.get("R3.4", ""))
-# GS E842: 8520851b (GS E598, S2-traced); the dot-13 R3.8 keeps the
+# GS E842: 31a84748 (CT1411-L3, same period, 16/11, S2 git log -S); the dot-13 R3.8 keeps the
 # 'previous period kept' clause, pinned verbatim below (Hangul as \u).
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D2 'previous period kept' clause present",
       "A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '\uac19\uc740 \uae30\uac04') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept." in PROMPT)
 check("D2 R3.8 keeps khong_co + cau_truoc",
       "set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`" in _RULES.get("R3.8", ""))
-# GS E842: 8520851b (GS E598, S2-traced); old "(absent) a near tool returns
+# GS E842: 2ed6dabf (PR-BUILD2, 05/11, S2 git log -S); old "(absent) a near tool returns
 # wrong figures" -> new verbatim R3.1 sentence present in the prompt.
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D3 near-tool reason present",
       "Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that looks similar, because a near tool returns wrong figures." in PROMPT)
-# GS E842: 8520851b (GS E598, S2-traced); old "Choose the tool whose
+# GS E842: 2ed6dabf (PR-BUILD2, 05/11, S2 git log -S); old "Choose the tool whose
 # contract describes the object asked about." -> new "Choose the one tool ...".
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D3 R3.1 keeps the tool-choice rule",
       "Choose the one tool whose contract describes the object asked about." in _RULES.get("R3.1", ""))
 check("D4 old 'server can ask which' gone",
       "so the server can ask which" not in PROMPT)
 check("D4 R3.9 keeps the bare object in doi_tuong",
       "do not drop it or treat the question as factory-wide" in _RULES.get("R3.9", ""))
-# GS E842: GS E92 (V16 Q4 boundary sentence, S2-traced); old "(absent) and
+# GS E842: c6bed4e9 (B6 round 6, GS E92, 09/11, S2 git log -S); old "(absent) and
 # ask back for a missing period" -> new verbatim R2.11 sentence present.
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D5 'ask back for a missing period' present",
       "Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41." in PROMPT)
-# GS E842: GS E92 (V16, S2-traced); old "look it up; it is not a challenge
+# GS E842: c6bed4e9 (B6 round 6, GS E92, 09/11, S2 git log -S); old "look it up; it is not a challenge
 # under H41" -> new "look it up and ask back for a missing period; ...".
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D5 R2.11 keeps the Q4 boundary with the ask-back clause",
       "look it up and ask back for a missing period; it is not a challenge under H41" in _RULES.get("R2.11", ""))
-# GS E842: dd682ec0 (GS E751(A), S2-traced); old "(absent) before considering
+# GS E842: 2ed6dabf (PR-BUILD2, 05/11, S2 git log -S); old "(absent) before considering
 # an ask-back" -> new verbatim R2.10 sentence present in the prompt.
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D6 'before considering an ask-back' present",
       "Pronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back." in PROMPT)
-# GS E842: dd682ec0 (GS E751(A), S2-traced); old "resolve them from HISTORY
+# GS E842: 2ed6dabf (PR-BUILD2, 05/11, S2 git log -S); old "resolve them from HISTORY
 # first" -> new "resolve them from HISTORY before considering an ask-back".
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D6 R2.10 resolves pronouns from HISTORY before considering an ask-back",
       "resolve them from HISTORY before considering an ask-back" in _RULES.get("R2.10", ""))
 check("D7 old code-mechanism clause gone",
       "code keeps the table's period or asks back itself" not in PROMPT)
-# GS E842: dd682ec0 (GS E751(A), S2-traced); old "...leave the time span
+# GS E842: 2ed6dabf (PR-BUILD2, 05/11, S2 git log -S); old "...leave the time span
 # empty." -> new full sentence with "; code keeps the period ... itself".
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D7 R2.10 keeps 'leave the time span empty'",
       "A missing period is not a reason for `hoi_lai`: leave the time span empty; code keeps the period of the table on screen or asks back itself." in _RULES.get("R2.10", ""))
-# GS E842: header in prompt_build.py:131-136 on this tree (introducing
-# commit S2-traced); old "(absent) and even when it names a period" -> new
+# GS E842: dd15061d (E114, 10/11, S2 git log -S); header in prompt_build.py:134 on this tree;
+# old "(absent) and even when it names a period" -> new
 # verbatim priority-header sentence present in the prompt.
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D8 'and even when it names a period' present",
       "A question containing one asks for that tool, even when the phrase joins several operations in one report name and even when it names a period; a priority term is never an unknown span." in PROMPT)
-# GS E842: same header source; old "or names a period" -> new "and even
+# GS E842: dd15061d (E114, 10/11, S2 git log -S); same header source; old "or names a period" -> new "and even
 # when it names a period".
+# Original sentence stays: package A (sentence cut) dropped per GS E841.
 check("D8 priority header keeps 'and even when it names a period'",
       "and even when it names a period" in PROMPT)
-# GS E842: 2836dc29 (KHOAN-E796, S2-traced); old "dem_serial counts serials
+# GS E842: 2836dc29 (KHOAN-E796, S2 git log -S); old "dem_serial counts serials
 # and scans by station instead" is absent on this tree (unchanged).
 check("D9 old dem_serial clause gone",
       "dem_serial counts serials and scans by station instead" not in PROMPT)
-# GS E842: 2836dc29 (KHOAN-E796, S2-traced); old "use dem_serial instead"
+# GS E842: 2836dc29 (KHOAN-E796, S2 git log -S); old "use dem_serial instead"
 # -> new "scan_count reports output at a station instead" (full sentence).
 check("D9 san_luong contract says 'scan_count reports output at a station instead'",
       "Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; scan_count reports output at a station instead." in PROMPT)

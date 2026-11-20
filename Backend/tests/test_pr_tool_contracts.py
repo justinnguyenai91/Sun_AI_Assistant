@@ -320,8 +320,8 @@ check("V9 nhap_kho has no missed-load clause",
 def _first_sentence(name):
     parts = [s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME[name].get("contract") or "").strip()) if s.strip()]
     return parts[0] if parts else ""
-# GS E842: pin the verbatim ton_kho first sentence on the dot-13 tree
-# (introducing commit S2-traced; boundary rule GS E101). Old expectation
+# GS E842: 83d6a853 (KHOAN-E312-SUPPLY-INOUT-SUA-V1, 18/11, S2 git log -S); pin the verbatim ton_kho first sentence on the dot-13 tree
+# (boundary rule GS E101). Old expectation
 # was "stock on hand at a point in time" + "not receipts over a period";
 # the tree sentence keeps the first clause, drops the second, and adds
 # the opening/receipt/issue/closing movement clause. (_first_sentence
