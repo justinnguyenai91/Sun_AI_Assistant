@@ -292,7 +292,7 @@ _sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
 check("G_prompt_has_clarify", "kind=clarify" in _sys and "data|about_result|chat|clarify" in _sys, _sys[:200])
 check("G_prompt_no_purchase_order", "purchase order" not in _sys)
 check("G_prompt_requires_one", "dem_serial" in _sys and "requires_one: may" in _sys)
-check("G_prompt_nhap_mua", "nhap_kho" in _sys and "(mac dinh nhap mua)" in _sys)
+check("G_prompt_nhap_mua", "nhap_kho" in _sys and "loai nhap dien tu nghia cau" in _sys and "(mac dinh nhap mua)" not in _sys)
 check("G_prompt_under_12000", len(_sys) + len(_usr) < 12450, "chars=%d" % (len(_sys) + len(_usr)))  # 12000 + 450: GS E69 allowance for the danh_muc contract + bieu_do default (KHOAN-NHOM-0811)
 
 # H: schema kinds and missing items come from the config
