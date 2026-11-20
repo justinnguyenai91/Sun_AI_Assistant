@@ -223,6 +223,60 @@ resp, notes = run_planner(tp_of(THIEU_FRAME, dict(THIEU_PLAN["args"])), {"filter
 check("DUONG THAT thieu may (data dang computed dict): dung 1 dong", len(notes) == 1
       and "EQ-03" in notes[0][0] and resp["count"] == 2, str(notes))
 
+# ---- V3: the result must depend on execution_plan itself -----------------
+# S2 mutation of V2: planner.py passing {} instead of execution_plan kept
+# 38/38, because every real-path case above ran with {"filters": {}} or with
+# filters equal to the session factory, so dropping the plan changed
+# nothing. The pairs below share ONE tool_plan and differ ONLY in the
+# execution_plan the decision phase returns (real shapes:
+# decision_engine.py range_clamped / time_defaulted are dicts on the plan
+# next to plan["filters"]), so each pair pins one plan -> reconcile link:
+# range_clamped -> covered cat_pham_vi, time_defaulted -> covered
+# mac_dinh_ky, and plan.filters (not the session) as the factory that ran.
+S2_TP = tp_of(S2_FRAME, {"from": "2026-11-01", "to": "2026-11-20"},
+              time_result={"from": "2026-11-01", "to": "2026-12-31"})
+S2_FILTERS = {"from": "2026-11-01", "to": "2026-11-20"}
+
+resp, notes = run_planner(S2_TP, {"filters": dict(S2_FILTERS),
+                                  "range_clamped": {"requested_from": "2025-06-01",
+                                                     "applied_from": "2026-11-01",
+                                                     "months": 12}},
+                          list(S2_ROWS))
+check("DUONG THAT V3 1a range_clamped tren exec_plan: cat_pham_vi da noi, 0 dong lech",
+      notes == [], str(notes))
+
+resp, notes = run_planner(S2_TP, {"filters": dict(S2_FILTERS)}, list(S2_ROWS))
+check("DUONG THAT V3 1a khong range_clamped: dung 1 dong lech ky mo",
+      len(notes) == 1 and "20/11" in notes[0][0], str(notes))
+
+resp, notes = run_planner(S2_TP, {"filters": dict(S2_FILTERS),
+                                  "time_defaulted": {"from": "2026-11-01",
+                                                      "to": "2026-11-20"}},
+                          list(S2_ROWS))
+check("DUONG THAT V3 1b time_defaulted tren exec_plan: mac_dinh_ky da noi, 0 dong lech",
+      notes == [], str(notes))
+
+resp, notes = run_planner(S2_TP, {"filters": {}}, list(S2_ROWS))
+check("DUONG THAT V3 1b khong time_defaulted: dung 1 dong lech ky mo",
+      len(notes) == 1 and "20/11" in notes[0][0], str(notes))
+
+# Ticket factory = the session factory (TMS/FAC01); the tool plan carries
+# no factory, so only exec_plan filters can move the executed factory.
+V3_S3_FRAME = {"nha_may_nguyen_van": "nhà máy TMS"}
+resp, notes = run_planner(tp_of(V3_S3_FRAME, {}),
+                          {"filters": {"factoryCode": "DJVN1"}},
+                          [{"factoryCode": "DJVN1", "qty": 5}],
+                          context={"factoryCode": "FAC01"})
+check("DUONG THAT V3 1c filters DJVN1 khac session FAC01: dung 1 dong lech nha may",
+      len(notes) == 1 and "DJVN" in notes[0][0] and "TMS" in notes[0][0], str(notes))
+
+resp, notes = run_planner(tp_of(V3_S3_FRAME, {}),
+                          {"filters": {"factoryCode": "FAC01"}},
+                          [{"factoryCode": "FAC01", "qty": 5}],
+                          context={"factoryCode": "FAC01"})
+check("DUONG THAT V3 1c filters FAC01 trung ticket/session: 0 dong lech",
+      notes == [], str(notes))
+
 # ---- V2 safety: a malformed inner shape must not break the answer --------
 # khung doi_tuong as a bare scalar makes find_mismatches raise TypeError
 # ('int' object is not iterable) on the unwrapped path; rows also carry
