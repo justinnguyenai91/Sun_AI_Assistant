@@ -801,8 +801,8 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
         ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
         if _het_ca:
             # GS E828 (C): an ISO start with a het_ca end reads the start
-            # day's calendar entry (the same lich_hom_nay read this
-            # resolver already makes) and takes the chain end of the
+            # day's calendar entry (one more lich_hom_nay read; GS E833
+            # accepts this extra read) and takes the chain end of the
             # shift that starts at the start hour. No chain end in hand
             # -> the het_ca_la ask-back.
             try:

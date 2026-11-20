@@ -2831,12 +2831,22 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         # adapter that owns the MES calendar resolves the
                         # shift there (and asks ca_chua_co_lich itself when
                         # its calendar is truly empty). No extra MES call
-                        # is made on this path. An un-numbered shift name
-                        # keeps the ask-back exactly as before (known gap,
-                        # GS E814 territory).
+                        # is made on this path. GS E825 q3 (E836): an
+                        # un-numbered NIGHT-shift name takes the same path:
+                        # the calendar owner resolves kind=night from the
+                        # MES calendar (app shift gate), so it is kept too.
+                        # Any other un-numbered shift name keeps the
+                        # ask-back exactly as before (known gap, GS E814
+                        # territory).
+                        _la_dem = False
+                        try:
+                            from .kieu_thoi_gian import _la_ca_dem as _kt_la_ca_dem
+                            _la_dem = bool(_kt_la_ca_dem(tg.get("ca_nguyen_van")))
+                        except Exception:
+                            _la_dem = False
                         _keep_ca = (reason == "ca_chua_co_lich" and isinstance(tg, dict)
                                     and tg.get("kieu") == "ca"
-                                    and any(ch.isdigit() for ch in str(tg.get("ca_nguyen_van") or "")))
+                                    and (any(ch.isdigit() for ch in str(tg.get("ca_nguyen_van") or "")) or _la_dem))
                         if _keep_ca:
                             time_result = {"do_chi_tiet": "ca", "nguon": "ky_hieu",
                                            "nguyen_van": phrase, "phrase": phrase}

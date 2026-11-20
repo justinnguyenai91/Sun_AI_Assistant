@@ -1982,10 +1982,43 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
 
 
 
+def _ca_dem_cum() -> List[str]:
+    """Night-shift phrases from ontology khung.ca_dau_hieu.rieng.ca_dem
+    (GS E825 q3 / E836): the only words that name an un-numbered night
+    shift. No word is added here; an empty config means no phrase matches."""
+    doc = _doc_yaml(_ON_PATH, _ON_CACHE)
+    khung = doc.get("khung") if isinstance(doc, dict) else None
+    dau = khung.get("ca_dau_hieu") if isinstance(khung, dict) else None
+    rieng = dau.get("rieng") if isinstance(dau, dict) else None
+    vals = rieng.get("ca_dem") if isinstance(rieng, dict) else None
+    return [str(x).strip().lower() for x in (vals or []) if str(x).strip()]
+
+
+def _la_ca_dem(s: Any) -> bool:
+    """True when the verbatim shift phrase names the night shift: exactly
+    one ontology ca_dem phrase, matched like hieu_cau._co_cum (a Latin
+    phrase on word boundaries, a Hangul phrase as a substring)."""
+    t = _van_ban(s)
+    if not t:
+        return False
+    for v in _ca_dem_cum():
+        if any(ord(ch) >= 0xAC00 for ch in v):
+            if v in t:
+                return True
+        elif re.search(r"(?<![a-z])" + re.escape(v) + r"(?![a-z])", t):
+            return True
+    return False
+
+
 def _doi_ca(tg: Dict[str, Any], ngay: date, lich_entry: Any, bay_gio: datetime) -> Dict[str, Any]:
     so = _ints(tg.get("ca_nguyen_van"))
     if not so:
-        raise HoiLai("ca_la")
+        # GS E825 q3 (E836): an un-numbered night-shift name resolves
+        # against the calendar like a numbered shift (see _doi_ca_dem).
+        # Any other un-numbered name keeps the old ask-back.
+        if not _la_ca_dem(tg.get("ca_nguyen_van")):
+            raise HoiLai("ca_la")
+        return _doi_ca_dem(ngay, lich_entry, bay_gio)
     so_ca = so[0]
     doan = lich_entry.get("doan") if isinstance(lich_entry, dict) else None
     if not isinstance(doan, list):
@@ -2022,6 +2055,53 @@ def _doi_ca(tg: Dict[str, Any], ngay: date, lich_entry: Any, bay_gio: datetime) 
                       lich_entry.get("moc") if isinstance(lich_entry, dict) else None,
                       _seg0.get("line"), _seg0.get("ca"), _seg0.get("ten_ca"), bat_dt)
     ket_dt = chain[1] if chain is not None else _ket0
+    if bg < bat_dt:
+        raise HoiLai("chua_vao_ca")
+    ket_hieu = min(ket_dt, bg)
+    return _ket_qua(bat_dt.date(), ket_hieu.date(), "ca", "lich", bat_dt.strftime("%H:%M"), ket_hieu.strftime("%H:%M"))
+
+
+def _doi_ca_dem(ngay: date, lich_entry: Any, bay_gio: datetime) -> Dict[str, Any]:
+    """One un-numbered night shift from one calendar day (GS E825 q3).
+
+    A night shift is a shift CHAIN that crosses midnight: segments of
+    the same line + shift code/name linked by _chuoi_ca (a 20:00-08:00
+    shift stored as two segments split at 00:30 is one shift, never two).
+    Exactly one such chain -> its frame, like a numbered shift (cut at
+    now when it is still running, ask-back when it has not started).
+    More than one, or none, -> HoiLai ca_la."""
+    doan = lich_entry.get("doan") if isinstance(lich_entry, dict) else None
+    if not isinstance(doan, list):
+        raise HoiLai("ca_la")
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    # Earliest segment of each (line, shift code, shift name) group starts
+    # that shift's chain (same rule as the numbered path: the earliest
+    # candidate names the shift instance).
+    nhom: Dict[Any, Any] = {}
+    for x in doan:
+        if not isinstance(x, dict):
+            continue
+        bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+        if not (isinstance(bd, datetime) and bd.tzinfo is not None
+                and isinstance(kt, datetime) and kt.tzinfo is not None):
+            continue
+        key = (x.get("line"), x.get("ca"), x.get("ten_ca"))
+        bdv = bd.astimezone(VN)
+        if key not in nhom or bdv < nhom[key][0]:
+            nhom[key] = (bdv, x)
+    dem = []
+    for (line, ca, ten_ca), (bat_dt, seg0) in sorted(nhom.items(), key=lambda kv: kv[1][0]):
+        chain = _chuoi_ca(doan, lich_entry.get("moc") if isinstance(lich_entry, dict) else None,
+                          line, ca, ten_ca, bat_dt)
+        if chain is not None:
+            ket_dt = chain[1]
+        else:
+            ket_dt = seg0.get("ket_thuc").astimezone(VN)
+        if ket_dt.date() > bat_dt.date():
+            dem.append((bat_dt, ket_dt))
+    if len(dem) != 1:
+        raise HoiLai("ca_la")
+    bat_dt, ket_dt = dem[0]
     if bg < bat_dt:
         raise HoiLai("chua_vao_ca")
     ket_hieu = min(ket_dt, bg)

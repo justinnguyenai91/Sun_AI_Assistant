@@ -13,11 +13,12 @@ Fake calendar for line CA01: day shift 08:00-20:00, night shift
 20:00 D -> 08:00 D+1 stored as TWO segments (split at 00:30). A second
 calendar has the night shift 22:00 -> 07:00 (pins 'the real hour comes from
 the calendar', not a fixed 08:00).
-Known gaps pinned as-is (NOT fixed this round, CAN-S2 for GS E814):
-  * an un-numbered 'ca dem' frame still asks back (ca_la / ca_chua_co_lich);
-  * the current_shift -> het_ca composition inside kieu_thoi_gian (~:1814)
-    is not edited; only its composed value on the standard calendar is
-    pinned.
+KHOAN-E836 (GS E825 q3): an un-numbered 'ca dem' frame now resolves
+  against the calendar (one overnight chain -> its frame, more than one
+  -> ask back, no calendar -> ca_chua_co_lich); see section E below.
+  The current_shift -> het_ca composition inside kieu_thoi_gian (~:1814)
+  is not edited (its 08:00 end is the real calendar chain end, GS E825
+  q2); only its composed value on the standard calendar is pinned.
 Run: cd Backend && python3 tests/test_e828_ca_dem_duong_that.py
 """
 import asyncio
@@ -146,8 +147,20 @@ for label, tg in (
     tr, args = reconcile(tg, at(D, 22))
     check("A kept, no ask-back: " + label, "hoi_lai" not in tr and tr.get("nguon") == "ky_hieu", tr)
     check("A no D..D period written: " + label, "from" not in args and "to" not in args, args)
-tr, _a = reconcile({"kieu": "ca", "nguyen_van": "ca dem qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}}, at(D, 22))
-check("A known gap: un-numbered night shift still asks ca_chua_co_lich",
+# GS E825 q3 / E836: an un-numbered night shift is kept like a numbered
+# one (no ask-back, no D..D period): the MES-calendar owner resolves
+# kind=night there. Tier 1 has no calendar, so nothing is resolved here.
+for label, tg in (
+        ("vi ca dem hom qua", {"kieu": "ca", "nguyen_van": "ca dem hom qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}}),
+        ("en night shift yesterday", {"kieu": "ca", "nguyen_van": "night shift yesterday", "ca_nguyen_van": "night shift", "ngay": {"vi_tri": "truoc"}}),
+        ("ko night shift yesterday", {"kieu": "ca", "nguyen_van": "\uC57C\uAC04 \uC5B4\uC81C", "ca_nguyen_van": "\uC57C\uAC04", "ngay": {"vi_tri": "truoc"}})):
+    tr, args = reconcile(tg, at(D, 22))
+    check("A kept, no ask-back (q3): " + label,
+          "hoi_lai" not in tr and tr.get("nguon") == "ky_hieu" and tr.get("do_chi_tiet") == "ca", tr)
+    check("A no D..D period written (q3): " + label, "from" not in args and "to" not in args, args)
+# Any other un-numbered name still asks back (known gap, GS E814).
+tr, _a = reconcile({"kieu": "ca", "nguyen_van": "ca sang hom qua", "ca_nguyen_van": "ca sang", "ngay": {"vi_tri": "truoc"}}, at(D, 22))
+check("A un-numbered day shift still asks ca_chua_co_lich",
       tr.get("hoi_lai") == "ca_chua_co_lich", tr)
 
 # --------------------------------------------------------------- B: open cut
@@ -364,14 +377,81 @@ het = SF.current_shift_frame(
 check("D mode het chains split segments both ways: 20:00 D - 08:00 D+1",
       het is not None and het["start"] == datetime(2026, 10, 21, 20, 0) and het["segment_end"] == datetime(2026, 10, 22, 8, 0), het)
 
-# ------------------------------------------------------------- known gaps
-print("== known gaps pinned as-is (CAN-S2, GS E814) ==")
+# ------------------------------------------------- E: q3, calendar level
+print("== E: un-numbered night shift resolves from the calendar (GS E825 q3 / E836) ==")
+
+
+def items_2lines(d):
+    d1 = d + timedelta(days=1)
+    return items_std(d) + [seg("CA02", "D001002", "SHIFT 2", d, "20:00", d1, "00:30", d),
+                           seg("CA02", "D001002", "SHIFT 2", d1, "00:30", d1, "08:00", d)]
+
+
+CAL2 = {d: lich_ca.doan_tu_api(items_2lines(d), d) for d in (DM, D)}
+
+# E1: today, still running -> frame cut at now (20:00-22:00, real hours).
 try:
     m = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca dem", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "nay"}},
                    D, at(D, 22), "san_xuat", lich={D: CAL[D]})
-    check("gap q3: un-numbered 'ca dem' with calendar -> ca_la (unchanged)", isinstance(m, KT.HoiLai) and m.ly_do == "ca_la", m)
+    check("E q3 today 22:00: one night shift -> 20:00-22:00 (cut at now)",
+          isinstance(m, dict) and (m.get("from"), m.get("to"), m.get("gio_tu"), m.get("gio_den"), m.get("nguon"), m.get("do_chi_tiet")) == (D.isoformat(), D.isoformat(), "20:00", "22:00", "lich", "ca"), m)
 except Exception as e:
-    check("gap q3: un-numbered 'ca dem' with calendar -> ca_la (unchanged)", False, repr(e))
+    check("E q3 today 22:00: one night shift -> 20:00-22:00 (cut at now)", False, repr(e))
+# E2: yesterday, vi/en/ko, split calendar 20:00->08:00 -> full frame.
+for label, tg in (
+        ("vi ca dem hom qua", {"kieu": "ca", "nguyen_van": "ca dem hom qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}}),
+        ("en night shift yesterday", {"kieu": "ca", "nguyen_van": "night shift yesterday", "ca_nguyen_van": "night shift", "ngay": {"vi_tri": "truoc"}}),
+        ("ko night shift yesterday", {"kieu": "ca", "nguyen_van": "\uC57C\uAC04 \uC5B4\uC81C", "ca_nguyen_van": "\uC57C\uAC04", "ngay": {"vi_tri": "truoc"}})):
+    try:
+        m = KT.doi_moc(tg, D, at(D, 22), "san_xuat", lich={DM: CAL[DM], D: CAL[D]})
+        check("E q3 yesterday (split 20:00->08:00): " + label,
+              isinstance(m, dict) and (m.get("from"), m.get("to"), m.get("gio_tu"), m.get("gio_den")) == (DM.isoformat(), D.isoformat(), "20:00", "08:00"), m)
+    except Exception as e:
+        check("E q3 yesterday (split 20:00->08:00): " + label, False, repr(e))
+# E3: yesterday on the 22:00->07:00 calendar -> real hours, not 08:00.
+try:
+    m = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca dem hom qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}},
+                   D, at(D, 22), "san_xuat", lich={DM: CAL7[DM], D: CAL7[D]})
+    check("E q3 yesterday (22:00->07:00): real hours 22:00-07:00",
+          isinstance(m, dict) and (m.get("from"), m.get("to"), m.get("gio_tu"), m.get("gio_den")) == (DM.isoformat(), D.isoformat(), "22:00", "07:00"), m)
+except Exception as e:
+    check("E q3 yesterday (22:00->07:00): real hours 22:00-07:00", False, repr(e))
+# E4: two lines each with a night shift -> ask back (never pick one).
+try:
+    m = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca dem hom qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}},
+                   D, at(D, 22), "san_xuat", lich={DM: CAL2[DM], D: CAL2[D]})
+    check("E q3 two night shifts -> ask back ca_la",
+          isinstance(m, KT.HoiLai) and m.ly_do == "ca_la", m)
+except Exception as e:
+    check("E q3 two night shifts -> ask back ca_la", False, repr(e))
+# E5: yesterday has no calendar at all -> ca_chua_co_lich, never a day shift.
+try:
+    m = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca dem hom qua", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "truoc"}},
+                   D, at(D, 22), "san_xuat", lich={D: CAL[D]})
+    check("E q3 no calendar yesterday -> ca_chua_co_lich (no day numbers)",
+          isinstance(m, KT.HoiLai) and m.ly_do == "ca_chua_co_lich", m)
+except Exception as e:
+    check("E q3 no calendar yesterday -> ca_chua_co_lich (no day numbers)", False, repr(e))
+# E6: tonight's night shift has not started yet (14:00) -> ask back.
+try:
+    m = KT.doi_moc({"kieu": "ca", "nguyen_van": "ca dem", "ca_nguyen_van": "ca dem", "ngay": {"vi_tri": "nay"}},
+                   D, at(D, 14), "san_xuat", lich={D: CAL[D]})
+    check("E q3 night shift not started yet -> chua_vao_ca",
+          isinstance(m, KT.HoiLai) and m.ly_do == "chua_vao_ca", m)
+except Exception as e:
+    check("E q3 night shift not started yet -> chua_vao_ca", False, repr(e))
+# E7: other un-numbered names keep the old ask-back.
+for _nv in ("ca sang", "ca ngay"):
+    try:
+        m = KT.doi_moc({"kieu": "ca", "nguyen_van": _nv + " hom qua", "ca_nguyen_van": _nv, "ngay": {"vi_tri": "truoc"}},
+                       D, at(D, 22), "san_xuat", lich={DM: CAL[DM], D: CAL[D]})
+        check("E q3 other un-numbered name still asks ca_la: " + _nv,
+              isinstance(m, KT.HoiLai) and m.ly_do == "ca_la", m)
+    except Exception as e:
+        check("E q3 other un-numbered name still asks ca_la: " + _nv, False, repr(e))
+
+# ------------------------------------------------------------- :1814 pinned
+print("== :1814 composition pinned (code unedited) ==")
 try:
     m = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi het ca", "ngay": {"vi_tri": "nay"},
                     "bat_dau": "current_shift", "ket_thuc": "het_ca"},
