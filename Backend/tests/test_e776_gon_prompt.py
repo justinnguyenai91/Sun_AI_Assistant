@@ -20,6 +20,8 @@ KHOAN-E796 contract step: 3 contracts -2 (san_luong -15, scan_count +9,
 dem_serial +4). After contracts: 23958 chars, tool_contracts 10025.
 KHOAN-E796 V2 (GS E799): scan_count +111. After V2: 24069 chars,
 tool_contracts 10136 (24096 - 27, cap 24100 kept).
+KHOAN-E802 (E773 material): +26. After E802: 24095 chars,
+tool_contracts 10162 (cap 24100 kept).
 
 #2 note: the omit is matched by dedup key (_priority_key), so every
 spelling of the group (space, hyphen, double-space, slash, unaccented)
@@ -108,10 +110,10 @@ DRILL = ("For more detail after a grouped table, keep `chia_theo` and the "
 check("drill sentence in prompt", DRILL in PROMPT, DRILL)
 
 # --- totals and section sizes -------------------------------------------
-check("total 24069 = 24096 - 223 - 78 + 154 + 22 - 11 - 2 + 111", len(PROMPT) == 24069, len(PROMPT))
+check("total 24095 = 24096 - 223 - 78 + 154 + 22 - 11 - 2 + 111 + 26 E773 material (E802)", len(PROMPT) == 24095, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
 EXPECTED = {"role_context": 932, "sentence_kind": 3416, "parameters": 3535,
-            "history_askback": 1003, "tool_contracts": 10136,
+            "history_askback": 1003, "tool_contracts": 10162,
             "priority_terms": 1639, "time_examples": 3402}
 for key, want in EXPECTED.items():
     got = STATS[key]
