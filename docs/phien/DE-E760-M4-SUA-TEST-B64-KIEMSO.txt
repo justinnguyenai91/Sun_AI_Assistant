@@ -1,0 +1,26 @@
+KHOAN-E760-M4-SUA-TEST-B64-KIEMSO (M4, TEST-ONLY, 0$; tiep XONG-BO KHOAN-E760-M4-KHOANH-DO-TICH-3-BO-V1 = DAT; cung loai GS E757(3) 'test cu -> sua test-only')
+
+KHOANH CUA BAN (S2 xac nhan):
+- test_b64_1_tester HONG 16/618 = loai (c): tool_selector._cut_open_period (H67/GS E750, co chu dich) dung gio_vn.bay_gio() that; test chi gia hom_nay (tester:160-163) -> 16 ca frm<=hom nay<to bi cat theo ngay that.
+- test_kiem_so_chung HONG 33/400 = loai (b): commit 6c1ca3ea 'KHOAN-LOG-CAU-THO-KIEMSO-V1: [KiemSo] log line carries safe_log_text instead of the raw question' CO CHU DICH (khong log cau tho); test D1/E van doi log == rec tra ve o truong cau_hoi. App KHONG doi (giu: log mang safe_log_text, record_exchange nhan rec goc).
+- test_b70a_ca 2/557: KHONG lam vong nay (S2 hoi GS).
+
+VIEC (chi sua 2 file test duoi; KHONG sua app/**):
+1. test_b64_1_tester: ghim them dong ho that (gio_vn.bay_gio / noi _cut_open_period doc) theo cung ngay ghim nhu test_1b_open_period_cut.py lam; khoi phuc sau moi ca. KHONG doi ky vong cua ca (khung 'N thang/nam gan nhat' van ra dung tu ngay ghim). 16 ca phai ve DAT vi dung ngay ghim, khong vi noi ky vong.
+2. test_kiem_so_chung D1 + E (synthesis_dung/synthesis_bia ...): so log voi rec theo dung luat 6c1ca3ea: truong cau_hoi trong dong log == safe_log_text(rec['cau_hoi']) (goi ham that, khong chep chuoi), cac truong khac van bang nhau y het; them 1 ca: dong log KHONG chua cau tho (cau co chu so/ten gia) — ghim luat khong log cau tho.
+3. KHONG xoa/giam ca, KHONG noi long so sanh truong khac.
+4. Dot bien (ban sao tam, xoa sau): (a) bo ghim bay_gio trong b64_1 -> 16 ca DO lai; (b) doi app tam cho log ghi cau tho -> ca moi + D1 DO. Ghi so SAI.
+5. Chay truoc/sau: 2 bo + test_1b_open_period_cut + test_b65_2_tester + test_e321_p1_dau_kiem_so + test_ton_khong_ky (giu).
+
+KET QUA: bang bo | truoc | sau | ca doi/them + dot bien.
+FILE SO HUU: Backend/tests/test_b64_1_tester.py, Backend/tests/test_kiem_so_chung.py.
+CAM: sua app/**; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (mes_api_adapter.py, decision_engine.py, khung_tra_loi.py, test_e759b*), M2 (test_b62x*, test_b62y_tester*), M3 (test_b93_mes_loi_http, test_b10g_nha_may, _b93_*).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
