@@ -208,34 +208,74 @@ e4 = Env(DATA, find=tw())
 r4 = e4.run(text="airleak test bao nhiêu serial", may="airleak test")
 check("4 hai may -> hoi lai liet ke, 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "TMS-030-0001" in r4["chat_text"]
       and not e4.calls, r4["chat_text"])
-# E810 G2 (GS E809): case 4 ('abc xyz 99') keeps its pre-E797 expectation,
-# which E797 will change. It is SKIPPED only while scan_count_service has
-# no _equipment_found_text (the E797-V2 helper); once that helper lands,
-# the case runs again under its old expectation and fails with the E797
-# message below until the expectation is updated. A SKIP is printed, never
-# counted as a pass.
-from app.adapters import scan_count_service as _scs  # noqa: E402
+# E811 (E797 V2, GS E810/E809): case 4 ('abc xyz 99', in neither the KG
+# nor the machine catalogue) now runs WITHOUT the old SKIP: the live MES
+# catalogue is stubbed at MesCatalogAdapter.lookup_code (the test_e795
+# pattern, so the real catalog_fallback runs; no real MES call) and each
+# catalogue answer takes its E797 branch. The old E201 station list of
+# the DM fixture is built from the shared khung_tra_loi source, never
+# written out by hand.
+from app.adapters import mes_catalog as _mes_cat  # noqa: E402
+from app.ai import khung_tra_loi as _ktl  # noqa: E402
+
+_CAT4 = {"found": {}, "err": set(), "calls": []}
+_ORIG_LOOKUP4 = _mes_cat.MesCatalogAdapter.lookup_code
 
 
-def _case4_skipped():
-    return not hasattr(_scs, "_equipment_found_text")
+async def _fake_lookup4(self, factory, code):
+    _CAT4["calls"].append((self.node_type, str(code)))
+    if self.node_type in _CAT4["err"]:
+        raise RuntimeError("catalogue: fake connection failure")
+    _nm = _CAT4["found"].get((self.node_type, str(code)))
+    return None if _nm is None else {"code": str(code), "name": _nm}
 
 
-if _case4_skipped():
-    print("SKIP 4 'abc xyz 99' (E810 G2): scan_count_service has no _equipment_found_text yet (E797 not integrated); pre-E797 expectation held per GS E809")
-else:
+def _set_cat4(found=None, err=()):
+    _CAT4["found"] = dict(found or {})
+    _CAT4["err"] = set(err)
+    _CAT4["calls"] = []
+    _mes_cat.MesCatalogAdapter.lookup_code = _fake_lookup4
+
+
+_OLD_LIST4 = ("• CAS01-110 (Air Leak Test) — 1: TMS-029-0001\n"
+              "• CAS01-110 (Air leak test 2) — 1: TMS-030-0001")
+
+
+def _old_text4():
+    return _ktl.cau("ds_tram_khong_thay", "vi", cum="abc xyz 99",
+                    nha_may=thuc_the.ten_hien_thi("TMS"), ten=_OLD_LIST4)
+
+
+try:
+    _set_cat4({})
     e4 = Env(DATA, find=tw())
     r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
-    check("4 khong co may -> hoi may [E797 da vao: cap nhat ky vong ca 4]", isinstance(r4.get("loi"), D.HoiLai) and "máy nào" in r4["chat_text"] and not e4.calls, r4.get("chat_text"))
-# Self-check: simulating the E797 helper removes the SKIP.
-_orig_e797 = getattr(_scs, "_equipment_found_text", None)
-_scs._equipment_found_text = lambda *a, **k: ""  # noqa: SLF001 - test-only simulation, restored below
-check("4 self-check: gia lap co _equipment_found_text -> ca 4 khong con SKIP", not _case4_skipped())
-if _orig_e797 is None:
-    del _scs._equipment_found_text
-else:
-    _scs._equipment_found_text = _orig_e797
-check("4 self-check: bo gia lap -> trang thai SKIP nhu truoc", _case4_skipped() == (_orig_e797 is None))
+    check("4 E797 khong co trong MES -> M9 + list cu, 0 luot MES",
+          isinstance(r4.get("loi"), D._M9HoiLai)
+          and r4["chat_text"] == _ktl.cau("kg_not_in_catalog", "vi") + "\n" + _old_text4()
+          and not e4.calls, r4.get("chat_text"))
+    check("4 E797 khong co: danh muc goi dung 2 loai, 1 lan moi loai",
+          _CAT4["calls"] == [("work_station", "abc xyz 99"), ("equipment_id", "abc xyz 99")], _CAT4["calls"])
+    _set_cat4({}, err={"work_station", "equipment_id"})
+    e4 = Env(DATA, find=tw())
+    r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
+    check("4 E797 MES khong toi duoc -> 1 dong loi nguon + list cu",
+          isinstance(r4.get("loi"), D._MesUnreachableHoiLai)
+          and r4["chat_text"] == _ktl.cau_loi_mes_unreachable("vi", thuc_the.ten_hien_thi("TMS")) + "\n" + _old_text4()
+          and _ktl.cau("kg_not_in_catalog", "vi") not in r4["chat_text"]
+          and not e4.calls, r4.get("chat_text"))
+    _set_cat4({("equipment_id", "abc xyz 99"): "May 99"})
+    _cd4 = dict(CONG_DOAN)
+    _cd4["abc xyz 99"] = {"process_id": 77, "so_may": 1}
+    e4 = Env(DATA, find=tw(), cd=_cd4)
+    r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
+    check("4 E797 MES co may -> dem tiep dung so 3, 1 luot MES",
+          "loi" not in r4 and r4["rows"] and r4["rows"][0]["so_serial"] == 3 and len(e4.calls) == 1,
+          r4.get("chat_text"))
+    check("4 E797 co may: danh muc dung o equipment_id",
+          _CAT4["calls"] == [("work_station", "abc xyz 99"), ("equipment_id", "abc xyz 99")], _CAT4["calls"])
+finally:
+    _mes_cat.MesCatalogAdapter.lookup_code = _ORIG_LOOKUP4
 e4 = Env(DATA, find=tw(), dm=[])
 r4 = e4.run()
 check("4 danh muc rong -> khong doan", isinstance(r4.get("loi"), D.KhongThay) and not e4.calls)
