@@ -282,6 +282,37 @@ def build_probes(doc):
     return probes
 
 
+def _matcher_key(matcher):
+    """Stable span key for one matcher: its canonical name, with a '#gate'
+    suffix for the gated bare-stem variant. _compile_synonyms can emit two
+    matchers for one canonical (plain + gated), so the bare name alone is
+    not unique; the positional index used before broke whenever a new
+    metric was inserted above (loss_count shifted every later metric +1).
+    Names do not shift, so the fixture stays valid across insertions."""
+    key = matcher.canonical
+    if getattr(matcher, "gate_bare", ""):
+        key += "#gate"
+    return key
+
+
+def _probe_result(reg, attr_of, sec_name, text):
+    """Spans (keyed by matcher name) + public API results for one probe."""
+    spans = {}
+    for m in getattr(reg, attr_of[sec_name]):
+        hits = [list(h.span(1)) for h in m.pattern.finditer(text)]
+        if hits:
+            spans[_matcher_key(m)] = hits
+    api = [
+        reg.canonical_entity(text),
+        reg.priority_entity(text),
+        reg.canonical_action(text),
+        reg.parse_group_by(text),
+        reg.parse_metrics(text),
+    ]
+    return {"spans": spans, "api": api}
+
+
+
 def part_b():
     fixture_path = os.path.join(HERE, "fixtures", "n9_registry_cold_fixture.json")
     with open(fixture_path, encoding="utf-8") as f:
@@ -309,27 +340,52 @@ def part_b():
     reg = get_registry()
     attr_of = dict((name, attr) for name, attr, _specs in _sections(doc))
     mismatches = 0
+    span_mismatches = 0
+    api_mismatches = 0
     for sec_name, text in common:
-        spans = {}
-        for j, m in enumerate(getattr(reg, attr_of[sec_name])):
-            hits = [list(h.span(1)) for h in m.pattern.finditer(text)]
-            if hits:
-                spans[str(j)] = hits
-        api = [
-            reg.canonical_entity(text),
-            reg.priority_entity(text),
-            reg.canonical_action(text),
-            reg.parse_group_by(text),
-            reg.parse_metrics(text),
-        ]
+        got = _probe_result(reg, attr_of, sec_name, text)
         expected = fixture_by_key[(sec_name, text)]
-        if spans != expected["spans"] or api != expected["api"]:
+        span_bad = got["spans"] != expected["spans"]
+        api_bad = got["api"] != expected["api"]
+        if span_bad or api_bad:
             mismatches += 1
+            if span_bad:
+                span_mismatches += 1
+            if api_bad:
+                api_mismatches += 1
             if mismatches <= 5:
                 print("  SAI: (b) probe %r\n    spans got %s want %s\n    api got %s want %s"
-                      % (text, spans, expected["spans"], api, expected["api"]))
+                      % (text, got["spans"], expected["spans"], got["api"], expected["api"]))
+    print("(b) mismatches: %d (spans %d, api %d)" % (mismatches, span_mismatches, api_mismatches))
     check("(b) all %d common probes identical to fixture" % len(common), mismatches == 0,
           "%d mismatches" % mismatches)
+
+
+def regenerate_fixture():
+    """Rebuild fixtures/n9_registry_cold_fixture.json from the current
+    ontology with the live registry, using the same probe enumeration and
+    the same span/API computation as part_b. Run as:
+    N9_REGENERATE_FIXTURE=1 python tests/test_n9_registry_cold.py
+    Serialization matches how the file was recorded: compact JSON,
+    ensure_ascii=False, separators (',', ':'), no trailing newline."""
+    doc = _load_doc()
+    probes = build_probes(doc)
+    reg = get_registry()
+    attr_of = dict((name, attr) for name, attr, _specs in _sections(doc))
+    fixture = {
+        "probes": [text for _sec, text in probes],
+        "sections": [sec for sec, _text in probes],
+        "results": [_probe_result(reg, attr_of, sec, text) for sec, text in probes],
+    }
+    fixture_path = os.path.join(HERE, "fixtures", "n9_registry_cold_fixture.json")
+    with open(fixture_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(fixture, ensure_ascii=False, separators=(",", ":")))
+    print("regenerated %s: %d probes" % (fixture_path, len(probes)))
+
+
+if os.environ.get("N9_REGENERATE_FIXTURE"):
+    regenerate_fixture()
+    sys.exit(0)
 
 
 ref_med = part_a()
