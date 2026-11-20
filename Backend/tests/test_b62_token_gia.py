@@ -135,7 +135,13 @@ KHONG = object()  # context khong co khoa token
 
 
 def _tool_plan(tool, ent, fc):
-    return {"entity": ent, "tool": tool, "kind": "data", "args": {"from": TU, "to": DEN, "factoryCode": fc}}
+    plan = {"entity": ent, "tool": tool, "kind": "data", "args": {"from": TU, "to": DEN, "factoryCode": fc}}
+    if tool == "nhap_kho":
+        # E759 (GS E555/E312-A1): a gr plan without the receipt type asks back (wh_hoi_loai)
+        # before any MES fetch; the fake plan carries the frame scope like a ticket (b93c),
+        # so the wh door is exercised on both the planner and the direct-adapter paths.
+        plan["khung"] = {"pham_vi": {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "nhập kho"}}}
+    return plan
 
 
 def _req(tool, ent, fc, tok=KHONG, khoa="mesToken"):

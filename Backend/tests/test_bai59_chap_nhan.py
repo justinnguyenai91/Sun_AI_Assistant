@@ -238,9 +238,11 @@ PERIOD_FRAMES = {
 
 def selector_reply(q):
     tool = None
+    cue_matched = None
     for cue, t, keys in TOPIC_CUES:
         if cue in q:
             tool, metrics = t, keys
+            cue_matched = cue
             break
     if tool is None:
         return fs.chat()
@@ -251,6 +253,20 @@ def selector_reply(q):
     kh = {}
     if metrics:
         kh["chi_so"] = list(metrics)
+    # E759 (GS E555/E312-A1): a bare warehouse question states no type, so the fixture
+    # carries it like b93c; the value follows the suite (purchase receipts, vendor
+    # partners for issues). nguyen_van must be a word-boundary span of the question
+    # (hieu_cau._neo): a bare cue inside a compound noun ("입고" in "입고량") is dropped,
+    # so use the whole word that contains the cue when one token holds it.
+    nv = cue_matched
+    for _tok in q.split():
+        if cue_matched in _tok:
+            nv = _tok.strip(".,?\"'()[]")
+            break
+    if tool == "nhap_kho":
+        kh["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": nv}}
+    elif tool == "xuat_kho":
+        kh["pham_vi"] = {"loai_doi_tac": {"gia_tri": "nha_cung_cap", "nguyen_van": nv}}
     if "TMS 공장" in q:
         kh["nha_may_nguyen_van"] = "TMS"
     return fs.data(tool, args, period=period, **kh)

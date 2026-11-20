@@ -284,7 +284,12 @@ _PLANS = {
     "lỗi theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["defect_percent"]),
     "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _HQ, gb="line", nm="TMS"),
     "tồn kho TMS hôm nay": mp.plan("ton_kho", "TMS", fs.calendar("hôm nay", "ngay", "nay"), nm="TMS", cs=[]),
-    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS"),
+    # E759 (GS E555/E312-A1): the bare receipt question states no receipt type, so the
+    # fixture carries it like b93c (purchase rows are what this suite expects at /gr/purchase/search).
+    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS",
+                                     pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "nhập kho"}}),
+    # E759 gate: same door, no scope -> the product gate must ask back before any MES fetch.
+    "nhập kho TMS hôm nay": mp.plan("nhap_kho", "TMS", fs.calendar("hôm nay", "ngay", "nay"), nm="TMS"),
     "sản lượng theo line TMS hôm qua": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS"),
 }
 fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
@@ -800,6 +805,17 @@ check("D4 dich vu 'Bearer x' -> header 'Bearer x' (khong 'Bearer Bearer')", CAP 
 
 mes_api_adapter.ApiDataAdapter._execute_api = _goc_api
 
+
+# E759 gate (GS E555/E312-A1): a receipt plan with no receipt type asks back
+# (wh_hoi_loai) and never reaches MES, even though MES would answer 200. It sits
+# before D0/F: that section reads the e470fff baseline commit, which this tree does
+# not have, so anything after it never runs here.
+code, b = hoi("nhập kho TMS hôm nay", "vi", {"mesToken": USER})
+check("E759 gate nhap khong loai: HTTP 200", code == 200, (code, b.get("error")))
+check("E759 gate nhap khong loai: hoi lai loai (wh_hoi_loai)",
+      "Chưa rõ loại nhập / xuất kho" in str(b.get("chat_text") or ""), str(b.get("chat_text") or "")[:200])
+check("E759 gate nhap khong loai: khong goi MES", not CAP,
+      sorted(set((c["method"], c["path"]) for c in CAP)))
 
 # ================================================================ D0 so nen + F dot bien (chi tien trinh me)
 def git_show(rev, path):
