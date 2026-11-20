@@ -143,7 +143,15 @@ try:
     e.write_mes(FULL)
     rc, lines = e.run(e.mes, mong=MONG)
     t = e.traces()
-    check("(1) du 3 buoc gia -> ma 0", rc == 0 and set(t) == {"drive_fetch", "chup_api", "check_api"})
+    recs = []
+    for name in os.listdir(e.logs):
+        if name.endswith(".jsonl"):
+            with open(os.path.join(e.logs, name), encoding="utf-8") as f:
+                recs += [json.loads(x) for x in f if x.strip()]
+    keep = [r for r in recs if r.get("buoc") == "load_raw --keep-newest-only"]
+    check("(1) du 3 buoc gia -> ma 0 (+ keep load_raw --keep-newest-only)",
+          rc == 0 and len(keep) == 1
+          and set(t) - ({"load_raw"} if keep else set()) == {"drive_fetch", "chup_api", "check_api"})
     check("(1) chup_api thay dung 4 khoa MES, khong khoa nao khac",
           t.get("chup_api", {}).get("keys") == sorted(jd.MES_KEYS) and all(t["chup_api"]["dung"].values()))
     check("(1) buoc khac khong thay khoa MES / khoa la",

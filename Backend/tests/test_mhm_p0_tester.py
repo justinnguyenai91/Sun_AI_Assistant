@@ -308,8 +308,8 @@ def chay_job(ma=None, ngu=None, **kw):
 
 for ma in (6, 2, 1, 139):
     rc, lines, tot, buoc, rep, rec = chay_job(ma={"quet_luoc_do": ma})
-    check("4: quet_luoc_do ma %d -> job ma 0, khong HONG, don_dep chay (rc=%s hong=%s)" % (ma, rc, tot["hong"]),
-          rc == 0 and tot["hong"] is None and buoc == ALL)
+    check("4: quet_luoc_do ma %d -> job ma 0, khong HONG, don_dep chay (cuoi STEPS), keep cuoi dem (rc=%s hong=%s)" % (ma, rc, tot["hong"]),
+          rc == 0 and tot["hong"] is None and buoc == ALL + ["load_raw"])
     check("4: ma %d -> dung 1 canh bao (%s)" % (ma, tot["canh_bao"]),
           len(tot["canh_bao"]) == 1 and tot["canh_bao"][0].startswith("canh bao sang: ma %d" % ma))
     check("4: ma %d -> dong KET QUA cuoi: 'canh bao sang: ma %d' dung 1 lan, DU 14 buoc" % (ma, ma),
@@ -327,8 +327,8 @@ jd.HEARTBEAT = 1
 try:
     jd.LUOC_DO_TIMEOUT, jd.CANH_BAO_TIMEOUT = 2, 60
     rc, lines, tot, buoc, rep, rec = chay_job(ngu={"quet_luoc_do": 6})
-    check("4: quet_luoc_do ngu 6 s, han 2 s -> 'qua gio 2 s' canh bao, job ma 0, don_dep chay (%s)" % tot["canh_bao"],
-          rc == 0 and tot["hong"] is None and buoc[-1] == "don_dep" and any("qua gio 2 s" in w for w in tot["canh_bao"]))
+    check("4: quet_luoc_do ngu 6 s, han 2 s -> 'qua gio 2 s' canh bao, job ma 0, don_dep chay (cuoi STEPS), keep cuoi dem (%s)" % tot["canh_bao"],
+          rc == 0 and tot["hong"] is None and buoc[-2:] == ["don_dep", "load_raw"] and any("qua gio 2 s" in w for w in tot["canh_bao"]))
     jd.LUOC_DO_TIMEOUT, jd.CANH_BAO_TIMEOUT = 60, 1
     rc, lines, tot, buoc, rep, rec = chay_job(ngu={"quet_luoc_do": 3})
     check("4: han rieng 60 s cua quet_luoc_do khong bi CANH_BAO_TIMEOUT=1 ghi de", rc == 0 and not tot["canh_bao"]
