@@ -1,0 +1,25 @@
+KHOAN-E829-M2-DO-CAY-DOT13 vong 2 (M2, tiep V1 = SUA; GS E828 DAT; DOT SAU; 0$)
+
+S2 CHAM V1 = SUA: sua phu_dinh o ticket_adapter:964-977 la VIET LAI mot phan noi dung DA CO va DA DAT: commit c8bce0ce (18/11, KHOAN-E312-CHI-RA-TOP-SONG, M4, S2 cham DAT: b53b5 3->0, b53e1 11->0, kho_ab KHAC 0) — ticket_adapter (+9: chep phep_tinh.phu_dinh True, y het ban V1), chi_ra_top.py (+23 guard so_luong/phu_dinh/pham_vi/doi_tuong, giu loss_count), hieu_cau.py (+26), test moi tests/test_e312_chi_ra_top_song.py, sua test_b53b5_cot_computed / test_b53e1_chi_so_nhat / test_b53e1_tester. Noi dung nay KHONG co tren ung vien fd04e785 lan dot 12 2765f4d1 (is-ancestor dung vi merge -s ours, noi dung rot) = ROT THAT. Ban test c8bce0ce cua test_e312_chi_ra_top_song tren cay gop: HONG 16 loi; ban b53b5/b53e1 cu goi app.intent_parser (da go GS E554) nen khong chay thang duoc.
+V1 cung thieu: bang 2 nguon (ung vien / dot 12) + commit gay cho tung bo do (buoc 2 de V1).
+
+VIEC VONG 2:
+1. BO patch V1 (goc vong nay KHONG co V1). MANG noi dung c8bce0ce vao cay gop: git show c8bce0ce; ap tung hunk len file hien tai (code da doi tu 18/11 -> chinh tay cho khop, GIU Y NGHIA tung hunk). Test b53b5/b53e1/b53e1_tester: lay ky vong cua c8bce0ce nhung bo mock intent_parser theo kieu 042cfc9f (GS E554). test_e312_chi_ra_top_song.py: dua vao nguyen ban + dang ky run_all nhu c8bce0ce. Commit message ghi 'carry c8bce0ce (CHI-RA-TOP-SONG, DAT 18/11)'.
+2. Moi hunk KHONG mang duoc (code noi do da bi thay/xoa co chu y) -> ghi: hunk, ly do, commit thay the (git log -S), KHONG viet lai kieu khac.
+3. e312_adapter_dot12 'keep so_luong': sau buoc 1 chay lai; con do -> khoanh: c8bce0ce guard so_luong co lien quan khong; doi chieu ghim test_e624_quet_truong_phieu (V1 thay mau thuan 67/68) — ghi ca 2 ky vong + nguon quyet dinh (GS-QUYET/kho-du-lieu), KHONG tu chon, CAN-S2.
+4. Hoan buoc 2 de V1: bang bo do | ung vien fd04e785 | dot 12 2765f4d1 | cay gop | phan loai | commit gay — cho moi bo do V1 da liet ke (nhom1, pr_tool_contracts, hieu_cau_thoi_gian, khong_ro_cum_ky, station_from_ticket, gio_tron_do, p_dot14_gon, pending_real_path).
+
+BANG TRUOC (GS E831 — S2 do 1 lan tren goc, Muse CHI chay SAU): lay tu V1 (cung cay): e312_adapter_dot12 16/19, ticket_adapter 76/76, e619 112/112, multi_metric 439/439, e312_ke_thua 37/37, e624_dims 63/63, e744 51/51, khoan_nhom2 23/23, khoan_nhom3 31/31, b107 44/44, e811 87/87, b64_5 1 do/836, e624_quet_truong_phieu 68/68; S2 them: test_e312_chi_ra_top_song (ban c8bce0ce) HONG 16. Muse chay SAU cac bo nay + b53b5/b53e1/b53e1_tester + test_chi_ra_top* (grep tests/test_*chi_ra_top*).
+DOT BIEN: go tung nhom hunk (ticket_adapter / chi_ra_top / hieu_cau) -> ca nao trong test_e312_chi_ra_top_song DO; ghi so.
+VAN TAY prompt sau vong PHAI = 2fdbf504d03c (doi -> CAN-S2).
+FILE SO HUU: cac file c8bce0ce cham (Backend/app/ai/chi_ra_top.py, Backend/app/planner/hieu_cau.py, Backend/app/planner/ticket_adapter.py, Backend/tests/run_all.py, Backend/tests/test_b53b5_cot_computed.py, Backend/tests/test_b53e1_chi_so_nhat.py, Backend/tests/test_b53e1_tester.py, Backend/tests/test_e312_chi_ra_top_song.py).
+CAM: doi prompt; sua CHONG FILE; xoa/giam ca; noi long assert; chay tang1/run_all (chi run_all --chi cac bo tren neu can); goi MES/DB/LLM that.
+CHONG FILE (chi ghi): M1 E814 — kieu_thoi_gian.py, decision_engine.py, khung_tra_loi.py (cat_pham_vi), app.py; M3 E828 — tool_selector.py, thoi_gian_ghep.py, dem_serial_service.py, planner/shift_frame.py; M4 E825 — file test trong bang E825.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
