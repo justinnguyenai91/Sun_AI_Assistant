@@ -1,0 +1,22 @@
+KHOAN-E771-M4-PROMPT-WH-SCOPE (M4, PROMPT, 0$ LLM trong vong; GS E771 — tiep khoanh cua ban KHOAN-E760-M4-KHOANH-WH-SCOPE-LLM-V1 (DAT): 6 cau kho LLM bo trong _scope -> wh_hoi_loai -> DO E760 gan chac CHAN)
+
+VIEC: sua cau R3.5 (Backend/app/config/prompt_spec.yaml, section parameters) them huong dan TONG QUAT: LLM dien pham_vi loai_nhap / loai_doi_tac tu NGHIA cua cau, khong chi khi cau co dung tu gia tri. Anh xa nghia -> gia tri ontology (dung ten gia tri ontology, KHONG ma API): hang tu nha cung cap / nhap mua -> loai_nhap mua; nhap tu san xuat / thanh pham -> loai_nhap san_xuat; xuat cho khach hang -> loai_doi_tac khach_hang; xuat tra/cho nha cung cap -> nha_cung_cap; chuyen noi bo -> noi_bo. Cau KHONG noi nguon/doi tac that su -> DE TRONG (cong hoi lai wh_hoi_loai GIU NGUYEN, khong mac dinh).
+- Du phong ~76 ky tu (GS E771): section parameters dang 3404/3539 (S2 do tren ung vien) -> them toi da ~130 ky tu, KHONG doi budget_chars 3539, tong spec <= 24100 (test_pr_prompt_build.py:83). Viet gon, tieng Anh, 1 cau la tot nhat.
+- Vi du (neu co) TU VIET MOI: KHONG trung/gan trung cau D11-19..24, tests/fixtures/fixture_duyet*, bien_the*, kho_cht* (grep chung minh trong XONG).
+- KHONG sua ontology.yaml / tools.yaml (DOT11B da AP 2 file nay; CAN-S2 tools.yaml:86 '(mac dinh nhap mua)' cua ban: GIU, S2 bao GS rieng).
+TEST MOI Backend/tests/test_e771_wh_scope_prompt.py (khong LLM): (1) prompt dung that (cung duong test_pr_prompt_build) chua cau moi; tong <= 24100; parameters <= 3539; (2) vi du moi khong trung cac cau tren (so chuoi thuong hoa); (3) doi chung: _pham_vi giu loai_nhap mua / loai_doi_tac khach_hang khi khung LLM tra dung + nguyen_van chuoi con; khung rong -> van {} (cong hoi lai con).
+CHAY TRUOC/SAU: test_pr_prompt_build, test_pr_prompt_lint, test_pr_tool_contracts, test_ct1411_cungky_prompt, test_e624_p_dot14_gon, test_e622_onto_mo_ta, test_e771 moi, test_ton_khong_ky (giu). Dot bien: bo cau moi -> test (1) DO.
+KET QUA XONG: diff R3.5 cu|moi nguyen van, delta ky tu (parameters + tong spec truoc|sau), bang bo truoc|sau, dot bien, grep chong trung. S2 chay van tay gs_van_tay_prompt.sh + gui GS DUYET PROMPT, roi DO 6 cau D11-19..24 sau khi job nha khoa (tran trong 0.26$).
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (chi R3.5), Backend/tests/test_e771_wh_scope_prompt.py.
+CAM: sua ontology/tools.yaml/app/**/.py; goi LLM/MES/DB that; chay tang1/run_all; DO.
+CHONG FILE: M1 (4 file test job), M2 (job_dem.py, test_e762*), M3 (chi doc). Khong ai khac sua prompt_spec.yaml.
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
