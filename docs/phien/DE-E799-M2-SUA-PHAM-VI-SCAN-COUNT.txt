@@ -1,0 +1,22 @@
+KHOAN-E796-M2-CONTRACT-SL-TRAM (vong tiep, M2, CODE prompt, 0$; GS E799 DUYET PROMPT 2836dc29: CHUA DUYET, 1 loi dinh tuyen)
+
+GS E799 (nguyen van y): Buoc 0 DAT, chua_hieu 'with its exact words' DAT, san_luong + dem_serial DAT. scan_count SAI PHAM VI: cau 'returns' moi 'how many were produced or output at one named node (line, process, station or machine)' + cau cam 'factory-wide production quantity' -> 'san luong line 3 hom nay' (co ten LINE) co the bi keo sang scan_count, mat ke hoach/dat KH cua san_luong. E46/M5 chi noi TRAM/MAY.
+VIEC (chi tools.yaml contract scan_count + test):
+1. Cau 'returns' GIU NGUYEN nhu goc cu: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data" ... va THEM y "and the output of one named station or machine" (dat gon, tieng Anh).
+2. Cau cam: thay "factory-wide production quantity" bang "production quantity of a line, model or the factory, because san_luong does" (giu serials/scans by shift/closed period -> dem_serial).
+3. Cau 'Use it when' giu y hien tai (scans a named node counted) + output tram/may neu can, khong nhac line.
+4. test_e796: them 2 ca doi chung (ghim cum trong prompt build that, khong goi LLM): output 1 LINE -> contract san_luong nhan, scan_count cam ('production quantity of a line'); output 1 TRAM/MAY -> scan_count ('output of one named station or machine'). Ca cu giu.
+5. Delta tong <=0 so voi 24096 va duoi tran 24100; tung section <= budget. Ghi van tay sha256 moi + bang ky tu tung contract.
+6. Dot bien: tra cau cam ve 'factory-wide production quantity' -> ca LINE do.
+TRUOC/SAU: test_e796, e776, e788, pr_prompt_build, pr_prompt_lint, pr_tool_contracts, khoan_nhom3, b12_vet_v3/v9/v11/v13/v14, b09c2b5_nxt, b09c2b3_pha, n9_registry_cold, b09c2a_tester, e622_onto_mo_ta, scan_count_llm_tool, e312_station_from_ticket, e312_scan_from_ticket, 1b_ask_back_unclear.
+FILE SO HUU: Backend/app/config/tools.yaml (CHI contract scan_count; san_luong chi khi can de doi chung khop), Backend/tests/test_e796_contract_sl_tram.py, ghim chu contract trong test_pr_tool_contracts/test_khoan_nhom3/test_e776 neu doi.
+CAM: prompt_spec.yaml, ontology.yaml (priority_synonyms la du lieu dinh tuyen), prompt_build.py, app/** code; goi LLM/MES/DB that.
+CHONG FILE: M4 E797 (dw_reader/danh_muc/station_scope), M1 E799 (khung_tra_loi/app.py nhan khung).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
