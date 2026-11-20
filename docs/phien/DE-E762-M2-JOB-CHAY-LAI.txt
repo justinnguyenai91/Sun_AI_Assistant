@@ -1,0 +1,38 @@
+KHOAN-E762-M2-JOB-CHAY-LAI (M2, CODE app/dw, 0$; GS E768(3) DUYET + GS E770 giao ngay: code trong ws, KHONG dung job dang chay o ~/sun_job)
+
+VI SAO: dem 18/11 job HONG (build_core TMS qua 1800s do tai may), dem 19/11 Drive tre backup -> ca hai lan S2/GS chay lai bang tay buoi sang (E753, E766). Chu SP 09:1x 20/11 hoi job dem. Can: (1) job tu chay lai DUNG 1 lan khi hong; (2) bao_gs biet ngay khi khong co backup moi hoac lan chay lai cung hong.
+
+HIEN CO (sun_job f22c5e5d, Backend/app/dw/job_dem.py): trang-thai.json {ngay VN, ket_qua DAT/HONG/DANG CHAY, buoc_hong, backup_moi, run}; --trang-thai ma 0 DAT / 1 HONG / 4 qua 26 gio / 5 khong co; khoa job_dem.lock (ma 3 neu dang chay); dong dau bao-cao.md co san 'KHONG CO BACKUP MOI'. load_raw tu kiem cho trong (file x 2.5 + 5G) va giu kho cu khi thieu. Cron 18:30 UTC (01:30 VN).
+
+VIEC:
+1. Them co --chay-lai-neu-hong vao job_dem (KHONG module moi, KHONG thu vien moi). Doc trang-thai.json:
+   - ket_qua DAT va backup_moi true -> ma 0, khong lam gi.
+   - DANG CHAY (khoa con lam moi) -> ma 0, khong lam gi (khoa ma 3 da chong chay chong).
+   - HONG, hoac 'KHONG CO BACKUP MOI', hoac DANG CHAY voi khoa mo coi (job chet giua chung) -> chay lai TOAN BO STEPS dung 1 lan; ghi 'lan_chay': 2 + 'chay_lai_tu': <ket qua lan 1> vao trang-thai.json.
+   - Da co lan_chay >= 2 cho cung ngay VN -> KHONG chay nua (tran 1 lan/dem), chi canh bao.
+   - Ngay trong trang-thai.json khac dem hom nay (cron 18:30 khong chay / file cu) -> coi nhu HONG: chay 1 lan.
+2. Canh bao: them --bao-gs <duong dan> (mac dinh tat; cron S2 truyen ~/giam_sat/bao_gs.txt). Chi APPEND 1 dong, khong bao gio ghi de/doc file khac trong ~/giam_sat:
+   - lan 1 ket thuc 'KHONG CO BACKUP MOI' -> '<dd/mm HH:MM VN> JOB_DEM KHONG CO BACKUP MOI: <nguon thieu> (Drive moi nhat <ten file>) — se thu lai <gio>'.
+   - lan 1 HONG -> '... JOB_DEM HONG <buoc>: <ly do> — se thu lai <gio>'.
+   - lan chay lai xong -> '... JOB_DEM CHAY LAI DAT' hoac '... JOB_DEM CHAY LAI HONG <buoc>: <ly do> — kho giu ban cu, can S2/GS'.
+   - Dong ngan <= 300 ky tu, khong in bien moi truong/khoa/mat khau/duong dan .env (chi ten buoc + ly do da co trong bao-cao.md).
+3. Cron (S2 them SAU khi GS GO, khong phai trong patch): 22:00 UTC (05:00 VN) '... -m app.dw.job_dem --chay-lai-neu-hong --bao-gs /home/sun_agent/giam_sat/bao_gs.txt <cung tham so cron 18:30>'. Ngoai cua so E645 (18:30-20:30 UTC); xong truoc ra_soat 00:00 UTC (job ~1 gio). Cron 18:30 cung them --bao-gs.
+4. Backup len Drive muon hon 05:00 (19/11 len 09:2x VN): ngoai pham vi tu dong — canh bao da bao GS, GS GO chay tay nhu E766 (lan_chay khong gioi han voi chay tay khong co co).
+
+TEST (Backend/tests/test_e762_job_chay_lai.py, gia lap STEPS bang ham gia, khong DB/Drive/MES):
+(a) trang-thai DAT -> 0 buoc chay, 0 dong bao_gs. (b) HONG -> chay 1 lan, lan_chay=2, 1 dong 'CHAY LAI DAT'. (c) HONG va lan_chay=2 -> 0 buoc, 1 dong canh bao tran. (d) KHONG CO BACKUP MOI -> chay 1 lan + dong canh bao lan 1 dung mau. (e) DANG CHAY khoa moi -> 0 buoc; khoa mo coi -> chay. (f) trang-thai ngay cu -> chay. (g) lan chay lai HONG -> dong 'CHAY LAI HONG <buoc>'. (h) dong bao_gs khong chua chuoi gia tri bien moi truong gia (vd DW_READER_PASSWORD=GIA123). (i) khong --bao-gs -> khong mo file nao. Dot bien 2 chieu: bo tran 1 lan -> (c) DO; bo dieu kien DAT -> (a) DO.
+Chay truoc/sau: test_job_dem (hien 23 do tren tich — ghi so truoc/sau, khong lam tang), test_b12b_b_tester, test_b05f_env_mes, test_e762 moi.
+
+FILE SO HUU: Backend/app/dw/job_dem.py, Backend/tests/test_e762_job_chay_lai.py.
+CAM: thu vien/dich vu/cron moi trong patch; ghi file nao trong ~/giam_sat ngoai append bao_gs; doi luat cho trong load_raw; chay tang1/run_all; goi Drive/MES/DB that.
+
+GS E768(3) (THAY cho muc 1/3/4 khi khac): HONG -> chay lai 05:00 VN dung 1 lan. KHONG CO BACKUP MOI -> cron MOI GIO 05:00-11:00 VN (22:00-04:00 UTC) chi dry-run Drive (drive_fetch --dry-run, khong tai); co ban moi hon ban da nap -> chay 1 lan (tinh vao lan_chay, tran van 1 lan/dem); khong co -> chi canh bao bao_gs 1 lan/dem (khong lap moi gio). Test them: (j) KHONG CO BACKUP MOI + dry-run khong co ban moi -> 0 buoc, 1 canh bao, goi lan 2 trong ngay -> 0 canh bao them; (k) dry-run co ban moi -> chay 1 lan, lan_chay=2, goi tiep -> 0 buoc. Trong luc job chay (khoa job_dem.lock) S2 KHONG chay tang1/lo cham. Lam sau khi job 19/11 xong; lan do S2 chon. CAN GS cuoi de: da tra loi, bo.
+GHI THEM: goc = ung vien tich (job_dem.py y het sun_job f22c5e5d, co f4a7b6c3 keep_newest_only E397/E400 — GIU keep sau don_dep, chi khi dem DU). CHONG FILE: M1 sua test_job_dem/test_b12b_b_tester/test_b05f_env_mes/test_mhm_p0_tester — ban KHONG sua 4 file do; M1 KHONG sua job_dem.py. Cron: S2 them sau, KHONG trong patch.
+KHONG chay tang1/run_all (S2 chay). XONG.txt <= 2500: diff tom tat, bang truoc|sau, dot bien, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
