@@ -1,0 +1,26 @@
+KHOAN-E794-M3-SCAN-KHUNG (M3, CODE, 0$; tiep khoanh E791 M3 DAT — sua 1; GS E794 DAT)
+
+BOI CANH (khoanh E791, S2 xac nhan): app.py nhanh scan_count (~5172-5173 tren goc) goi scan_count_service.chay({filters,args,text,locale}) KHONG truyen 'khung'; nhanh dem_serial (~5552) CO truyen. scan_count_service doc nut tu args node_code/equipment hoac khung.doi_tuong (_frame_node); phieu scan_count chi co cum tram trong khung.doi_tuong -> khong khung = ScanClarify node_not_found -> nguoi dung nhan M9 'chua co trong danh muc' cho tram CO THAT.
+LUAT (docs/kho-du-lieu-MES.md:168-185, E46/M5/M9): 1 tram may = (i) + (ii) DISTINCT serial moi thiet bi + muc lech, khong hoi lai may; ten khong khop -> M9.
+
+VIEC:
+1. app.py nhanh scan_count: truyen khung y nhu nhanh dem_serial (**({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})). Khong doi gi khac o app.py.
+2. Test moi Backend/tests/test_e794_scan_khung.py: /analyze (hoac ham xu ly that cua app) voi selector gia tra phieu scan_count co khung.doi_tuong loai tram, scan_count_service THAT, KG index + readers gia (mau test_e312_scan_from_ticket); ten tram gia; vi/en/ko (ko viet \u):
+   a) tram may -> chat_text co (i), (ii), muc lech; khong hoi lai may;
+   b) ten khong co trong index -> cau M9 (kg_not_in_catalog);
+   c) doi chung: phieu co args node_code (khong khung) van chay nhu cu.
+   GS E794: test kiem SO/TRUONG (doi_tuong/nut da chon, so (i), so (ii), muc lech, ma ScanClarify/khoa cau M9 kg_not_in_catalog) — KHONG kiem nguyen van cau tra loi (M1 song song doi render).
+3. Dot bien (ban sao tam, khoi phuc): bo dong truyen khung -> (a) do ca 3 ngon ngu.
+4. Truoc/sau: test_e794 moi, test_e312_scan_from_ticket, test_44v2_g3_scan_count, test_scan_count_llm_tool, test_e622_scan_count_no_grouping, test_e312_dem_serial_ticket, test_e32_intraday_decision, test_1b_ask_back_unclear.
+KET QUA: bang bo truoc|sau + dot bien.
+FILE SO HUU: Backend/app/app.py (CHI nhanh scan_count), Backend/tests/test_e794_scan_khung.py.
+CAM: sua scan_count_service.py, khung_tra_loi.py (M1 vong song song), tools.yaml/prompt_spec/ontology (DUYET PROMPT dot 12), regex cau tho; goi LLM/MES/DB that.
+CHONG FILE: M1 (scan_count_service.py render MANUAL, khung_tra_loi.py), M2 (prompt/ontology), M4 (test_e659 only).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
