@@ -1,0 +1,32 @@
+KHOAN-E813-M4-MANG-LAI-E619-V2 (M4, CODE NHO + TEST, 0$; mang lai goi DA DUYET: KHOAN-E619-ADAPTER-GIA-TRI-LA-KIEU-V2 = DAT 19/11 theo GS E621, commit 8acfe690)
+
+BOI CANH (S2 do 20/11 tren tich ung vien 46474bc1):
+- test_ticket_adapter HONG 3/76 (prod 5a134879: 3 ca nay DAT). SAI nguyen van:
+  'trong_ngay drops fields of other kinds' -> {'kieu': 'khong_ro', 'nguyen_van': 'tu dau ca toi gio'}
+  'kiem_khung keeps trong_ngay despite stray ticket fields' -> thoi_gian khong_ro
+  'gan_day keeps so_nguyen_van, drops thang_nguyen_van' -> {'kieu': 'khong_ro', 'nguyen_van': '3 ngay qua'}
+- Nguyen nhan: dong ung vien chi co E619 V1 (973f7801: truong gia tri la-kieu -> khong_ro LUON). V2 (8acfe690, GS E621: chi khong_ro khi gia tri CO TRONG CAU hoi qua hieu_cau._la_chuoi_con; khong co cau / LLM bia -> bo im nhu goc; to_legacy_obj(question=) tu tool_selector) nam trong lich su nhung NOI DUNG khong co tren tich. Ung vien hien hoi lai ca khi LLM tu bia truong — dung hanh vi GS E621 da bac.
+- git diff 8acfe690~1 8acfe690 | git apply --3way len tich: tool_selector.py + test_e619 sach; ticket_adapter.py 2 xung dot:
+  (1) tich: 'if _stray_value_field(flat, owned, kieu) is not None or _stray_subframe(thoi_gian, kieu) is not None:' (E681 V3 them _stray_subframe) vs V2: '... kieu, question) is not None:'
+  (2) tich: 'out["khung"] = _build_frame(ticket, ontology_doc)' vs V2 kem 4 dong phu_dinh (ngu canh dot 12, KHONG co tren tich).
+
+VIEC (chi FILE SO HUU):
+1. Dua noi dung V2 len goc: _stray_value_field(question) + kiem _la_chuoi_con, tham so question qua _legacy_thoi_gian / _build_frame / to_legacy_obj, tool_selector truyen user_input (nhu 8acfe690).
+2. Xung dot (1): giu _stray_subframe CUA TICH nguyen trang, chi them question vao _stray_value_field. _stray_subframe co can dieu kien 'co trong cau' khong -> KHONG tu quyet, ghi CAN-S2 + vi du phieu cu the.
+3. Xung dot (2): giu dong cua tich + them question=question. KHONG mang phu_dinh / phep_tinh (dot 12).
+4. test_e619_adapter_value_fields (V2) chay DAT tren goc; test_ticket_adapter 3 -> 0; KHONG sua/xoa ca cu cua test_ticket_adapter.
+5. Dot bien (ban sao tam, xoa sau): bo kiem _la_chuoi_con -> e619 phai DO (V2 luc cham: 9 SAI); bo 'if not question: return None' -> test_ticket_adapter DO lai 3. Ghi so SAI.
+6. Chay truoc/sau: test_ticket_adapter, test_e619_adapter_value_fields, test_e681_do_moi_du_lieu, test_e681_tu_gio_cuoi_thang, test_e774_k2_adapter_span, test_e808_t1_prompt, test_hieu_cau_thoi_gian, test_e712_sang_nay_ket_thuc (ghi so, dang do 2 tren tich — khong bat buoc ve 0).
+
+KET QUA: bang bo | truoc | sau + 2 xung dot da giai the nao + dot bien.
+FILE SO HUU: Backend/app/planner/ticket_adapter.py, Backend/app/planner/tool_selector.py (chi dong truyen question), Backend/tests/test_e619_adapter_value_fields.py.
+CAM: sua prompt_spec/tools.yaml/ontology; xoa/giam ca test cu; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1/M2/M3 dang trong — khong chong.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
