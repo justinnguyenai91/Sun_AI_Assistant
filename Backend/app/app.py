@@ -31,7 +31,7 @@ from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo kh
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.decision_engine import DecisionEngine
-from app.planner.multi_metric import load_period_optional_entities
+from app.planner.multi_metric import load_period_optional_entities, load_period_optional_metrics
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.adapters import mes_gateway
 from app.adapters import auth_plan as _auth_plan  # BAI 54 v5: LOI_KHAI_BAO + doc khai bao o cua vao
@@ -460,6 +460,10 @@ _FOLLOWUP_MARK = re.compile(
 # means the CURRENT stock; the handler defaults a missing period to the current
 # month (supply_service.execute) instead of asking. Receipts/issues stay period-bound.
 _PERIOD_OPTIONAL_ENTITIES = load_period_optional_entities()  # GS E439: one source, ontology entities.<name>.period_optional
+# GS E784: one source, ontology metrics.<name>.period_optional — a status
+# metric (unreceived_docs) needs no period even though its tool's entity
+# (goods_receipt) still does for its other metrics.
+_PERIOD_OPTIONAL_METRICS = load_period_optional_metrics()
 
 
 def _has_period(text: str, strong: bool = False) -> bool:
@@ -1360,6 +1364,16 @@ def _needs_period_question(tool_plan, saved_ctx=None, time_result=None, text="",
         if tg.get("kieu") == "khong_ro" or tg.get("loi"):
             return True
         return False                       # khung cu the (ke ca cua so bieu tuong dau_ca-het_ca): da co ky
+    # GS E784: a status metric (ontology metrics.<name>.period_optional)
+    # needs no period: a ticket that explicitly states no period (kieu
+    # khong_co) and asks only such metrics never asks the period. The
+    # decision reads the ticket fields (khung.chi_so) only, never the
+    # question wording. Other metrics of the same tool (e.g. plan_qty on
+    # nhap_kho) still ask.
+    if isinstance(tg, dict) and tg.get("kieu") == "khong_co":
+        _asked = khung.get("chi_so") if isinstance(khung.get("chi_so"), list) else []
+        if _asked and all(isinstance(_m, str) and _m.strip() in _PERIOD_OPTIONAL_METRICS for _m in _asked):
+            return False
     if tool_plan is None:
         return True  # E158: no ticket -> no time anchor on record -> ask the period, never reach the data step
     sc = saved_ctx or {}
