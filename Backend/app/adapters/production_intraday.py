@@ -17,8 +17,9 @@ Sources (design kem/thiet-ke-3.2R-sang-gio.md section 4):
     same definition as OeeService._load over a production day.
   * plan: a whole-day figure only; never split by hour, never a
     within-day attainment rate (Q-R2).
-  * group_by accepts line / model only; anything else asks back with
-    zero scan calls.
+  * group_by accepts line / model / process / work_station; anything
+    else asks back with zero scan calls. process and work_station come
+    from the flat row fields of the same endpoint (B08d fixture).
 
 Numbers in the answer are only reprints of sum_window results.
 """
@@ -40,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 VN = gio_vn.VN
 PRODUCTION_DAY_START_HOUR = 6
-ALLOWED_GROUP_BY = ("line", "model")
+ALLOWED_GROUP_BY = ("line", "model", "process", "work_station")
 
 
 def _num(value: Any) -> Optional[float]:
@@ -81,13 +82,31 @@ def _time_vn(value: Any) -> Optional[datetime]:
     return None
 
 
+def _norm_dim(dim: str) -> str:
+    """Canonical dimension name: the ticket layer spells process as
+    processType (tool_selector._DIMENSION_ALIASES); the adapter spells
+    it process, like oee_service."""
+    lowered = str(dim).strip().lower()
+    return "process" if lowered == "processtype" else lowered
+
+
+def _flat(value: Any) -> str:
+    """A flat row field: a plain name string, or a nested object carrying
+    a code / name (other MES endpoints nest workStation)."""
+    if isinstance(value, dict):
+        value = value.get("code") or value.get("name") or "?"
+    text = str(value).strip() if value is not None else ""
+    return text if text else "?"
+
+
 def _group_key(row: Dict[str, Any], dim: str) -> str:
     if dim == "model":
-        raw = row.get("modelCode") or row.get("model") or "?"
-    else:
-        raw = row.get("lineCode") or "?"
-    text = str(raw).strip()
-    return text if text else "?"
+        return _flat(row.get("modelCode") or row.get("model"))
+    if dim == "process":
+        return _flat(row.get("process"))
+    if dim == "work_station":
+        return _flat(row.get("workstation") or row.get("workStation"))
+    return _flat(row.get("lineCode"))
 
 
 def sum_window(rows: Any, t0: Any, t1: Any, group_by: Any) -> Dict[str, Any]:
@@ -96,7 +115,7 @@ def sum_window(rows: Any, t0: Any, t1: Any, group_by: Any) -> Dict[str, Any]:
     unreadable time or quantity are skipped, never counted as zero."""
     start = _time_vn(t0)
     end = _time_vn(t1)
-    dims = [str(g).strip().lower() for g in (group_by or []) if str(g).strip()]
+    dims = [_norm_dim(g) for g in (group_by or []) if str(g).strip()]
     total = 0.0
     groups: Dict[str, float] = {}
     if start is None or end is None:
@@ -211,7 +230,7 @@ def _sum_per_line(rows: Any, windows: Dict[str, Tuple[datetime, datetime, str]],
     line (row 'lineCode'); rows of a line without a window use
     default_window (the K1 window). A running window is capped at `now`;
     a finished one keeps its own end."""
-    dims = [str(g).strip().lower() for g in (group_by or []) if str(g).strip()]
+    dims = [_norm_dim(g) for g in (group_by or []) if str(g).strip()]
     total = 0.0
     groups: Dict[str, float] = {}
     for row in rows or []:
@@ -260,7 +279,7 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         raw_group = plan.get("group_by")
     if isinstance(raw_group, str):
         raw_group = [raw_group]
-    dims = [str(g).strip().lower() for g in (raw_group or []) if str(g).strip()]
+    dims = [_norm_dim(g) for g in (raw_group or []) if str(g).strip()]
     if any(dim not in ALLOWED_GROUP_BY for dim in dims):
         raise dss.HoiLai("pi_chi_line_model")
     window = args.get("time_window")
