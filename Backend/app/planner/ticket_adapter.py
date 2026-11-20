@@ -317,6 +317,21 @@ def _kind_owned_fields(bang: dict, kieu: str) -> set:
     return owned or {"nguyen_van"}
 
 
+def _span_in_phrase(span: str, phrase: str) -> bool:
+    """True when span occurs in phrase, comparing case- and
+    accent-insensitively (the folding the span checks in hieu_cau apply
+    to the raw sentence; the adapter holds only the frame's own period
+    phrase, so that phrase is the anchor available here)."""
+    import unicodedata
+
+    def _fold(text: str) -> str:
+        text = unicodedata.normalize("NFD", str(text).lower().replace("\u0111", "d"))
+        return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
+
+    folded_span = _fold(span).strip()
+    return bool(folded_span) and folded_span in _fold(phrase)
+
+
 def _morning_start(out: Dict[str, Any]) -> None:
     """Canonicalize a trong_ngay start that names only the morning.
 
@@ -350,6 +365,14 @@ def _morning_start(out: Dict[str, Any]) -> None:
         logger.warning("[TicketAdapter] khong doc duoc buoi cua khung trong_ngay: %s", exc)
         return
     if part != "sang":
+        return
+    if gio_text and not _span_in_phrase(gio_text, out.get("nguyen_van") or ""):
+        # KHOAN-E774 (GS E774, K2-c): the morning span is popped below, so
+        # it must be the asker's own words. A span that is not part of the
+        # frame's own period phrase is left exactly as sent (bat_dau stays
+        # the hour mark _hour_marks set, the verbatim stays) for the frame
+        # check and the E721 (6) decision in hieu_cau, instead of being
+        # silently turned into a shift start here.
         return
     out["bat_dau"] = "dau_ca"
     out.pop("gio_bat_dau_nguyen_van", None)
@@ -458,6 +481,35 @@ def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str) -> Optional[
     return None
 
 
+_SUBFRAME_KEYS = ("ngay", "moc", "tu", "den")
+
+# Nested sub-frames a kind's structural branch already consumes, so they
+# are not stray for that kind: trong_ngay/ca carry their day in ngay
+# (rebuilt from vi_tri), tu_moc_den_nay builds its moc, khoang reads its
+# tu/den endpoints.
+_STRUCTURE_CONSUMED_SUBFRAMES = {
+    "trong_ngay": frozenset(("ngay",)),
+    "ca": frozenset(("ngay",)),
+    "tu_moc_den_nay": frozenset(("moc",)),
+    "khoang": frozenset(("tu", "den")),
+}
+
+
+def _stray_subframe(thoi_gian: dict, kieu: str) -> Optional[str]:
+    """First nested sub-frame key the ticket carries but the kind does
+    not consume structurally, or None. The flat rebuild in
+    _legacy_thoi_gian keeps only string values, so a nested frame (a
+    named day inside a calendar period) would vanish before the frame
+    check and the E721 decision could see it: dropping it would widen
+    the period (a lost day -> the whole month), which GS E721 class (2)
+    answers with khong_ro, never the wider period."""
+    consumed = _STRUCTURE_CONSUMED_SUBFRAMES.get(kieu, frozenset())
+    for key in _SUBFRAME_KEYS:
+        if key not in consumed and isinstance(thoi_gian.get(key), dict) and thoi_gian.get(key):
+            return key
+    return None
+
+
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                       co_chi_so: bool = False, tiep_noi: bool = False) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
@@ -482,7 +534,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else None
     bang = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
     owned = _kind_owned_fields(bang if isinstance(bang, dict) else {}, kieu)
-    if _stray_value_field(flat, owned, kieu) is not None:
+    if _stray_value_field(flat, owned, kieu) is not None or _stray_subframe(thoi_gian, kieu) is not None:
         out: Dict[str, Any] = {"kieu": "khong_ro"}
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
