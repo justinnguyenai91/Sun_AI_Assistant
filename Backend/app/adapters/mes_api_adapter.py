@@ -516,6 +516,8 @@ class ApiDataAdapter:
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)
+        # E759: a defect plan whose open period was really cut notes the scope.
+        self._note_defect_record_date(execution_plan)
         # PR-SCOPE: san_luong / loi rows carry no shift field (raw MES rows
         # and the warehouse defect groups have none), so a shift scope cannot
         # filter them -> note, never the whole-period figure as a shift figure.
@@ -934,6 +936,45 @@ class ApiDataAdapter:
             return
         name = display_name(routing)
         data_notes.ghi_cau(note_key, nm=name)
+
+    def _note_defect_record_date(self, execution_plan: Dict[str, Any]) -> None:
+        """E759 (GS E759): note the record-date scope of a defect plan whose
+        open period the decision engine really cut. The note is written only
+        when the plan carries the cut marker filters["_open_period_cut"]
+        written by _cut_open_actual_period; no time is inferred here, so a
+        period that did not pass through the cut function gets no note even
+        when it looks like an overnight period. Only defect plans are noted
+        (a marker on a loss_time plan stays silent), and at most one note per
+        answer: the first marker's date wins, kept in the per-question
+        data_notes state (begin() resets it for the next question).
+        """
+        if not _is_defect_plan(execution_plan):
+            return
+        entity = execution_plan.get("entity")
+        if entity is not None and str(entity) != "defect":
+            return
+        filters = execution_plan.get("filters") or {}
+        if not isinstance(filters, dict):
+            return
+        marker = filters.get("_open_period_cut")
+        if not isinstance(marker, dict):
+            return
+        day = str(marker.get("to_after") or "")[:10]
+        if not day:
+            return
+        try:
+            from datetime import date as _date
+
+            _date.fromisoformat(day)
+        except ValueError:
+            return
+        state = data_notes._state.get()
+        if state is None:
+            return
+        if state.get("_e759_record_date_noted"):
+            return
+        state["_e759_record_date_noted"] = True
+        data_notes.ghi_cau("mes_loi_ngay_ghi_nhan", ngay=day)
 
     async def _defect_from_dw(self, execution_plan: Dict[str, Any],
                               effective_filters: Dict[str, Any],
