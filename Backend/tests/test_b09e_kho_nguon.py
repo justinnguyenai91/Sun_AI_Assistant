@@ -22,6 +22,7 @@ Chay:  python tests/test_b09e_kho_nguon.py   (tu thu muc Backend). Khong goi Gro
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+import _ticket as tk  # noqa: E402  # E758: fake selector answers with a real ticket (test_dw_reader_b10f.py:24, :137-141)
 import contextlib
 import asyncio
 import hashlib
@@ -190,11 +191,26 @@ class Kho:
                          for d in _days(frm, to)], "snapshot": Kho.snap}
 
 
+    @staticmethod
+    async def warehouse_day_marker(factory, table="defect"):
+        # 5febe13f (GS E536/E537): defect/po warehouse paths also require the
+        # day marker to reach the last asked day (mes_api_adapter._dw_day_covered:
+        # marker >= d_to). Fake dump dated 08/10 (2026), so by the real rule
+        # (snapshot minus one day) it covers through 2026-10-07 -- every month
+        # this suite asks about. Same pattern as test_b09e1_tester1_bien.py:137-142.
+        return date(2026, 10, 7)
+
+
 class Groq:
-    """LLM chon cong cu: Groq.tool + Groq.args. Lot khac (khong chon cong cu) -> loi."""
+    """Fake selector: answers with a real ticket (test_dw_reader_b10f.py:127-141).
+
+    The ticket carries the time frame verbatim from the question, so the real
+    select path (ticket_adapter -> kiem_khung) keeps the asked month instead of
+    tool_selector._validate dropping from/to (E674) and defaulting to 2026-11.
+    Any other tool -> error: only ton_kho / oee go via /analyze here.
+    """
     calls = 0
     tool = "ton_kho"
-    args = {"from": "2026-08-01", "to": "2026-08-31"}
 
     @staticmethod
     async def chat_async(payload, timeout):
@@ -202,8 +218,26 @@ class Groq:
         text = json.dumps(payload.get("messages") or [], ensure_ascii=False)
         if "ton_kho" not in text:
             raise RuntimeError("b09e1: chi gia lap lot chon cong cu")
-        obj = {"kind": "data", "tool": Groq.tool, "args": dict(Groq.args)}
-        return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+        if Groq.tool == "ton_kho":
+            # Time words are copied verbatim from the question (_ticket.py
+            # prompt rule). A Vietnamese verbatim in an en/ko question is
+            # dropped as foreign_verbatim (hieu_cau) and the warehouse is
+            # never read, so pick the month phrase the question itself uses.
+            if "2026\uB144 8\uC6D4" in text:
+                tf = tk.named_day("2026\uB144 8\uC6D4", month="8\uC6D4", year="2026\uB144")
+            elif "August 2026" in text:
+                tf = tk.named_day("August 2026", month="August", year="2026")
+            else:
+                tf = tk.named_day("tháng 8/2026", month="tháng 8", year="2026")
+            obj = tk.ticket("ton_kho", tf=tf)
+        elif Groq.tool == "oee":
+            # Question carries 'thang 11/2025', grouped by line.
+            obj = tk.ticket("oee", metrics=["oee"],
+                            tf=tk.named_day("tháng 11/2025", month="tháng 11", year="2025"),
+                            group_by=["line"])
+        else:
+            raise RuntimeError("b09e1: chi gia lap ton_kho / oee")
+        return {"choices": [{"message": {"content": json.dumps(obj, ensure_ascii=False)}}]}
 
 
 class Ctx:
@@ -239,7 +273,7 @@ async def fake_analysis(**kw):
 
 MES = Mes()
 KHO_FUNCS = ("closed_period", "stock_month", "stock_period", "calendar_range_closed", "defect_range", "po_range",
-             "loss_range", "oee_range")
+             "loss_range", "oee_range", "warehouse_day_marker")
 REAL = {"request": mes_gateway.request, "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async,
         "ENABLED": tool_selector.ENABLED,         "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange}
 REAL.update({f: getattr(dw_reader, f) for f in KHO_FUNCS})
@@ -322,7 +356,7 @@ QUESTIONS = {"vi": "tồn kho %s tháng 8/2026", "en": "show the %s stock for th
 
 
 def case_stock_analyze(tag=""):
-    Groq.tool, Groq.args = "ton_kho", {"from": "2026-08-01", "to": "2026-08-31"}
+    Groq.tool = "ton_kho"  # ticket carries the Aug 2026 frame; no legacy args
     for fac, code in (("TMS", "FAC01"), ("DJVN", "DJVN1")):
         for lang, q in QUESTIONS.items():
             st, body, src = ask(fac, q % fac, locale=lang)
@@ -359,7 +393,7 @@ def case_stock_analyze(tag=""):
 
 
 def case_stock_not_kho():
-    Groq.tool, Groq.args = "ton_kho", {"from": "2026-08-01", "to": "2026-08-31"}
+    Groq.tool = "ton_kho"  # ticket carries the Aug 2026 frame; no legacy args
     # FAC01 = MES test: 0 doc kho, 0 kiem token, du cache am
     warm("FAC01")
     st, body, src = ask("FAC01", QUESTIONS["vi"] % "FAC01", cache="am")
@@ -377,7 +411,7 @@ def case_stock_not_kho():
 
 # ---------------------------------------------------------------- (b) /analyze OEE (facts_daily)
 def case_oee_analyze(tag=""):
-    Groq.tool, Groq.args = "oee", {"from": "2025-11-01", "to": "2025-11-30", "group_by": ["line"]}
+    Groq.tool = "oee"  # ticket carries the Nov 2025 frame + group_by line; no legacy args
     st, body, src = ask("TMS", "OEE theo line tháng 11/2025")
     ct = body.get("chat_text") or ""
     name = "%s(b) OEE TMS am" % tag
