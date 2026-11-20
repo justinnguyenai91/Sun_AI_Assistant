@@ -28,6 +28,19 @@ sys.stdout.reconfigure(encoding="utf-8")  # khong boc lai buffer: wrapper cu bi 
 from test_kg_station_resolver import INDEX  # noqa: E402  (sample KG only)
 from app.adapters import station_scope as ss  # noqa: E402
 
+# KHOAN-E835: stub the live MES catalogue check that resolve_scope runs on
+# a KG miss (GS E796 M9 law). The code is correct to answer mes_unreachable
+# when the catalogue cannot be reached, so the not_found expectation below
+# only holds when the catalogue answers; this stub simulates exactly that
+# answer (available, no such code), the same way test_31c stubs MES. No
+# other case reaches the fallback: KG hits return a scope, suggest /
+# ambiguous return before it, and absent fields never load the index.
+async def _catalogue_answers_no_such_code(factory, query, node_types=None, **_kw):
+    return {"found": False, "available": True, "source": "mes_api",
+            "code": str(query or "").strip(), "name": None, "node_type": None, "reason": ""}
+
+ss.dw_reader.catalog_fallback = _catalogue_answers_no_such_code
+
 fails = 0
 n = 0
 

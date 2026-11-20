@@ -17,7 +17,11 @@ tickets (E54: no real chat, no LLM, no MES):
   Real chain for turn 2, in production order:
   ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung ->
   tool_selector.select (reconcile inside _validate) ->
-  app._restore_pending_serial_objects.
+  serial_pending_objects.pending_objects
+  (Backend/app/adapters/serial_pending_objects.py:71), the real restore
+  helper. app.py has no _restore_pending_serial_objects (it never existed
+  in app.py); the only app.py restore is the inline 'may'-slot block at
+  app.py:5534-5550, which does not cover a khung_gio ask-back.
   No object is ever attached to the turn-2 frame by hand; the only
   way the machine can appear in the turn-2 plan frame is the restore.
 
@@ -28,11 +32,16 @@ khung_luot ContextVar; the chain helper mirrors that single
 assignment, exactly as goi_tool_select does it, so _validate reads
 this turn's frame and not a stale one.
 
-app._restore_pending_serial_objects is called on the real app module,
-imported directly with the minimal environment and groq_keys stub of
-test_e622_serial_pending_wiring (the stub never calls an LLM). The
-app branch calls the helper only when the turn frame carries no
-doi_tuong of its own; the helper call below follows the same gate.
+pending_objects is the pure helper unit-tested by
+test_e312_serial_pending_objects (29/29 on this base); it returns the kept
+objects or None and never mutates the frame, so restore() below assigns
+the result to the plan frame. The groq_keys stub here is this file's own
+(lines 77-101); the stub never calls an LLM. The helper itself refuses
+when the turn frame carries doi_tuong of its own; restore() below keeps
+the same gate. Note: pending_objects has no production caller on this
+base (only the unit test imports it) and test_e622_serial_pending_wiring
+named in the brief does not exist in this tree; wiring it into the app.py
+dem_serial branch is M1 app.py work, recorded in CAN-S2.
 
 Expectation (from the brief, not from the code): the turn-2 plan is a
 data dem_serial plan whose frame carries the turn-1 machine plus the
@@ -91,7 +100,7 @@ except ImportError:
     _stub.keys_overview = lambda: []
     sys.modules["app.ai.groq_keys"] = _stub
 
-from app import app as appmod  # noqa: E402
+from app.adapters.serial_pending_objects import pending_objects  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import hieu_cau as hc  # noqa: E402
 from app.planner import ticket_adapter as ta  # noqa: E402
@@ -182,11 +191,21 @@ def make_record(plan, payload):
 
 
 def restore(record, plan):
-    """The app dem_serial branch gate + helper, as app.py runs them."""
+    """The real restore helper + the frame gate, as the app branch gates it.
+
+    pending_objects(record, tool, frame) is pure: it returns the kept
+    objects or None and never mutates the frame, so this helper assigns
+    the result to the plan frame. The gate (frame carries no doi_tuong of
+    its own) mirrors the app.py dem_serial branch gate at app.py:5535.
+    """
     frame = plan.get("khung") if isinstance(plan, dict) else None
     if not isinstance(frame, dict) or (frame.get("doi_tuong") or []):
         return False
-    return appmod._restore_pending_serial_objects(record, plan, frame)
+    kept = pending_objects(record, plan.get("tool") if isinstance(plan, dict) else None, frame)
+    if kept is None:
+        return False
+    frame["doi_tuong"] = kept
+    return True
 
 
 
