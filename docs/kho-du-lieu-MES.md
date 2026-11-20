@@ -142,6 +142,7 @@ Chi tiết chấm ngưỡng — chủ sản phẩm 16/10/2026 (H47–H53 duyệt
   - **Không có lịch (chủ SP 02/11 21:0x):** line không có lịch, cả nhà máy không có lịch, hoặc đoạn lịch có giờ bắt đầu = giờ kết thúc → mặc định **SHIFT 1 bắt đầu từ giờ Factory Configuration**, cả ngày sản xuất là ca 1 (SHIFT 1; trong lời chủ SP "K1" = ca 1, "K2" = ca 2 — nhập bằng giọng nói, chủ SP xác nhận 02/11): "sản xuất 6 giờ tối vẫn coi là K1, 10 giờ tối vẫn coi là K1". Giờ lấy từ MES API `/factory-configuration/search`, mã `ST00000001` "Factory Start Hour of Day" (đo 02/11: TMS `06:00:00`, DJVN `06:00:00`, remark "1 Day start from D 06:00 ~ D+1 05:59") — không đặt cứng 06:00 trong code.
 - **Ngày làm việc (H59):** một ngày làm việc = **06:00 hôm nay → 06:00 hôm sau** (24 giờ), theo **Factory Configuration** (giá trị `0600`, đặt một lần khi triển khai, ít đổi; TMS và DJVN hiện chung 0600). Ca đêm vắt qua nửa đêm là bình thường và vẫn thuộc ngày làm việc bắt đầu lúc 06:00. Luật "khung giờ chỉ trong một ngày" hiểu theo ngày làm việc này cho câu hỏi ca.
   - **GS E726 (20/11/2026):** ca vượt mốc 06:00 D+1 (vd lịch ca đêm 20:00 → 08:00) giữ giờ thật từ lịch, không hỏi lại, không cắt 06:00 (thuộc ngày làm việc của giờ bắt đầu; K1 hôm sau bắt đầu = max(config, giờ kết thúc ca trước) theo E703 nên không chồng). Ca bắt đầu trước 06:00 vẫn hỏi lại. **Chờ chủ SP xem lại.**
+  - **GS E825 (20/11/2026) — ca đêm, suy từ H59/H67/H69/H70 (không hỏi chủ SP):** (q1) "đêm nay" / "hết ca đêm nay" hỏi lúc 02:00 = ca đêm của **ngày làm việc hiện tại** (bắt đầu 06:00 hôm qua) = ca đang chạy; "hôm qua" = ngày làm việc hiện tại − 1. (q2) giới hạn cắt kỳ đang mở theo ca = **giờ kết thúc ca THẬT theo lịch** (vd 08:00 D+1), không cố định 06:00 (GS E726); số **thực tế** vẫn cắt tại bây giờ (H67). (q3) "ca đêm" không số = ca **vắt qua nửa đêm** theo lịch line ngày đó: đúng 1 → dùng; >1 → hỏi lại; không có lịch → nói rõ không có lịch ca đêm (H59), **không** trả số ca ngày.
 - **Kỳ kế hoạch không ghi năm (H60=a):** câu kế hoạch / đơn hàng / dự báo / mục tiêu / lịch giao nói "tháng 11", "ngày 25/10" không ghi năm → **kỳ gần tới nhất** (vd hỏi 15/10/2026 → 11/2026, 25/10/2026). Câu sản lượng/lỗi/OEE giữ luật cũ (kỳ gần nhất đã qua). **Chủ SP 08/11: áp cả cho lịch bảo trì** (mục "Chat thật — chủ SP 08/11").
 - **Kỳ đang mở theo loại số (H67, chủ SP 18/10):** "tuần này / tháng này / quý này / năm nay": số **thực tế** (sản lượng, lỗi, OEE, dừng, tồn, nhập/xuất) → **cắt tại hôm nay**; số **kế hoạch đã lên** (kế hoạch sản xuất, shipping plan, đơn hàng, dự báo, mục tiêu) → **lấy đủ kỳ** (tuần thứ Hai..Chủ Nhật, đủ tháng/quý/năm). Câu **so thực tế với kế hoạch** (% đạt kế hoạch) → cả hai cắt tại hôm nay để so cùng khoảng; được ghi thêm kế hoạch cả kỳ để tham khảo.
 - **Sửa lại, thiếu đối tượng, so kỳ liền, góp ý kèm câu mới (H63–H66 = a, 18/10):** câu "sửa lại" ("ý tôi là tháng 8") → tuyến data, chạy lại câu trước với chỗ sửa; câu có kỳ mà không nêu line/model/máy → trả cả nhà máy, chia theo line; "tháng 9 so với tháng 8" (hai kỳ liền, có "so với") → **hai số riêng** để so, không gộp như luật "và"; câu vừa góp ý vừa hỏi số mới → ghi góp ý **và** trả số mới.
@@ -176,6 +177,10 @@ Chi tiết chấm ngưỡng — chủ sản phẩm 16/10/2026 (H47–H53 duyệt
   - Dùng kho hay API tuỳ kỳ.
   - **Chủ SP 07/11 (E46):** hỏi trạm máy hoặc hỏi máy (máy thì đi lên trạm cha) → hai số (i) + (ii), trong đó (ii) đếm DISTINCT serial trên MỌI thiết bị tại trạm. Hỏi trạm người → chỉ (i), MANUAL tách riêng. Trạm không có gì → nói rõ không có dữ liệu quét.
 - **Trục ngày (M6, mở rộng H59):** ngày sản xuất 06:00 → 06:00 (Factory Configuration) **chỉ cho chỉ số sản xuất**: sản lượng, lỗi, dừng máy, OEE, lượt quét. Kho / mua hàng theo **ngày lịch**. Câu trả lời ghi rõ đang dùng trục ngày nào.
+- **Cột ngày MES ghi theo trục nào (bổ sung H59 — GS E759, 20/11/2026, đo trên kho DW bản 18/11, giờ VN = cột UTC +7):**
+  - `lossDate` (dừng máy) = **ngày làm việc**: bản ghi bắt đầu 00:00–05:59 → 781/799 = 97,7% mang ngày trước (TMS).
+  - `defectDate` (lỗi) = **ngày lịch** của lúc ghi nhận: bản ghi nhập 00:00–05:59 → 8049/8320 = 96,7% mang ngày lịch (TMS; `defect_time` gần như rỗng nên đo theo giờ nhập `i_dte_log_i`). Lỗi KHÔNG lặng lẽ cắt về D..D; nếu không lọc được theo giờ thì trả theo ngày ghi nhận + ghi chú phạm vi.
+  - PO `planDate` và các ngày kế hoạch khác (GR/GI planDate, IQC, hàng đang về etaDate) = ngày kế hoạch, coi như **ngày làm việc** (PO 14/14, mẫu nhỏ). OEE theo ca/workDate.
 - **Thứ tự đưa cây vào KG (M7):** Ca → Thiết bị → Kho.
 - **Nạp bảng (M8):** DUYỆT nạp `t_md_work_form`, `t_md_detail_time`, `t_md_stock`, `t_md_zone` vào job đêm (`CORE_TABLES`).
 - **Phần tử mới trong ngày (M9):** KG dựng mỗi đêm. Nút chưa có trong KG thì tra danh mục qua API MES; không có thì báo "chưa có trong danh mục tới tối qua". Không đoán.
@@ -433,6 +438,16 @@ Nguyên văn chủ SP kèm hệ quả GS ghi. Không diễn giải rộng hơn l
 - Nếu bỏ trường làm khung rộng hơn (mất ngày thành cả tháng, mất giờ thành cả ngày) thì không giữ khung rộng. Hỏi lại `khong_ro` đúng chỗ thiếu, kèm cụm nguyên văn còn lại.
 - `ngay_ten` không giải được thì `khong_ro` trong mọi trường hợp, không phụ thuộc có kỳ kế thừa hay không. "lỗi ngày 21/10 tháng trước" không được ra cả tháng 10.
 - Luật này thay SUA-V3 (bỏ trường, giữ khung) và E631-B (bỏ cả khung) ở điểm này. Việc: vòng M1 code + test đợt 12.
+
+#### Q20. Nghĩa trường phiếu `sap_xep.so_luong_nguyen_van` (GS E834 20/11 ~20:2x, GS tự quyết)
+- Là **giới hạn số lượng** CHỈ khi giá trị trường phiếu đổi ra được một số nguyên (chữ số; từ số đếm chỉ qua bộ đổi số SẴN CÓ nếu có, không thêm danh sách từ mới). Giá trị chỉ là từ so sánh ("nhiều nhất", "cao nhất", "lâu nhất"...) → coi như **không có giới hạn**.
+- Phần chặn trả lời top-1 tất định (chi_ra_top) và việc giữ khoá ở adapter dùng CHUNG một hàm, chỉ đọc trường phiếu (chuẩn hoá giá trị trường), không đọc lại câu.
+- Hệ quả ghim: "line nào ... nhiều nhất" giữ trả lời tất định, 0 lượt LLM; "top 3 ... thấp nhất" đi đường LLM. Không đổi prompt; mô tả trường so_luong "chỉ số lượng" để dành cho gói prompt sau (không gấp).
+
+#### Q21. Ghi chú "chạy lại câu trước" sau lượt hỏi lại (GS E866 21/11 ~03:3x, GS tự quyết)
+- Lượt trước là **HỎI LẠI** (chưa trả số) → người dùng điền slot (vd chọn máy) = **hoàn tất câu đó**, KHÔNG gắn note "chạy lại".
+- Lượt trước **ĐÃ TRẢ SỐ** với giá trị A, lượt này đổi sang B (slot đã có giá trị, đổi) → là **đổi tham số** → CÓ note (B3 GS E237: đổi nhà máy/máy giữ note; chỉ đổi kỳ liền mạch thì không).
+- Hệ quả ghim: test_31b ca MAY (L2 hỏi máy → "Plasma 1B") kỳ vọng KHÔNG có note — kỳ vọng cũ "giữ tiêu đề chạy lại" là ghim sai (G), sửa test, không sửa code.
 
 ### Cảnh báo sáng: "sự cố thật" khác "bất thường" — chủ sản phẩm (B12b, H22)
 - Cột `su_co_that` trong bảng chấm cảnh báo sáng chỉ nói sự việc có diễn ra thật hay không. "Bất thường" là khái niệm khác: sản lượng bất thường **vẫn cảnh báo**, ghi loại "bất thường số liệu" kèm ghi chú luật 07/10. Không bỏ chỉ số sản lượng khỏi cảnh báo chỉ vì các dòng đó bị đánh "không" ở cột `su_co_that`.
