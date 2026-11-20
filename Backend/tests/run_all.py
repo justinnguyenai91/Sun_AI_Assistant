@@ -1802,6 +1802,8 @@ UNIT = [
     ("KHOAN-E312-E-DANHMUC-SUA-V1: danh_muc from the ticket only (E312/E554): frameless plan answers from list/parent/code args, frameless plan with no ticket object asks back (missing_object), framed behaviour unchanged, same ticket + changed text -> same result; 19 cases", ["tests/test_e312_danhmuc_ticket_only.py"], ""),
     ("E201-2: one current-shift frame (line calendar -> factory calendar -> K1 -> default) for san_luong intraday, dem_serial dau_ca and lich_ca; same source sentence; 3 mutants (0 Groq / MES)",
      ["tests/test_e201_shift_frame.py"], ""),
+    ("E659: open-ended morning frame - current_shift with no running shift asks back chua_vao_ca (GS E668 (2)/E671); a running shift still returns its window; 21 cases",
+     ["tests/test_e659_khung_gio_mo_khoanh.py"], ""),
     ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
      "L4 choice counts with the L3 window; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_ask_back_context.py"], ""),

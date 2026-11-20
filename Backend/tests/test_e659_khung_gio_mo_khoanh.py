@@ -371,6 +371,11 @@ _engine_case("engine current_shift no calendar day ended", _frame("ca hi\u1ec7n 
               "02:00": ("win", PREV, DAY, "20:00", "02:00", "lich"),
               "04:59": ("win", PREV, DAY, "20:00", "04:59", "lich"),
               "05:01": ("ask", "chua_vao_ca")}, lich=LICH_NO_DAY)
+# Control for the E671 ask-back above: with the full calendar, at 10:30 a
+# shift IS running (SHIFT 1 08:00-17:00), so current_shift still returns
+# its window and does not ask back.
+_engine_case("engine current_shift running shift control", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
+             {"10:30": ("win", DAY, DAY, "08:00", "10:30", "lich")})
 
 print(("DAT" if fails == 0 else "HONG") + " - %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
