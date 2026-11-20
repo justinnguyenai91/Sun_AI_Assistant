@@ -1,0 +1,30 @@
+KHOAN-E829-M2-DO-CAY-DOT13 (M2, KHOANH + SUA TEST/CODE NGOAI FILE M1/M3, 0$; GS E827; GS E828 DAT; DOT SAU — chuan bi deploy nhanh sau cong hien tai)
+
+CAY GOP THU (S2 dung 20/11, goc = cay nay):
+- 7d97822c = ung vien hien tai fd04e785 (tich a205be5a + E624-V2 AP tay + E827) GOP 3 chieu voi dot 12 2765f4d1 (M1-TICHHOP, goi chot E802), base noi dung 577df4ee (diem tach first-parent; is-ancestor sai vi merge -s ours). git merge-tree: 0 xung dot. Noi dung dot 12 vao: E788 prompt omit, E795 chua_hieu, E796 scan_count contract, E773 production_date, E799 nhan vi/en/ko, E802.
+- Tren do am: E797-V1/V2 (M4 tra API M9), E811-V1 (fixture E797), B107-V1/V2/V3 (doi chieu chung), E818-V1/V2 (neo 1 ky tu). 8 patch, 0 loi.
+- Van tay prompt (gs_van_tay_prompt.sh) = 2fdbf504d03c = dung goi duyet dot 12. Lech config so 2765f4d1 (tools.yaml bo khoa chet dem_serial_loai_tru E808, ontology period_optional E784, mo_hinh_mien loss_count) = ben ung vien, khong vao prompt.
+
+CONTENT_DROP (GS E828, S2 chay tren 90bc26f7 truoc khi giao vi ws khong co refs muse/*): hold goc -> 'versions=57 superseded=43 held=4 DROPPED=0'. Bo hold dot 12/E797 (nay da trong cay) -> DROPPED=3, ca 3 la ban cu test_e624_p_dot14_gon (8f2309ae/fe5feae9/0ecda8a7); blob hien tai 5bd24865 = blob ung vien = blob dot 12, do o CA 3 cay (ung vien 19/29, dot 12 fba81f03 18/29, cay gop 17/29) = test ghim prompt cu, KHONG rot qua merge-tree. Dua vao quet buoc 2 (phan loai b/c). ABSENT chua giu: test_e622_scan_count_dims, test_e622_serial_pending_wiring, test_e624_ngay_gio_do, test_e814 (E814 dang lam) — ghi ly do vang neu tim duoc.
+VAN TAY (GS E828): sau vong van tay prompt PHAI = 2fdbf504d03c; doi -> CAN-S2, khong tu sua prompt.
+
+DO DA BIET (S2 do tren cay nay): test_e312_adapter_dot12 HONG 3/19 — 'neg bare None', 'neg with kind {loai: cao_hon ...}', 'keep so_luong {tool: dung_may, group_by [equipment] ...}'. M3 E824 ghi: 3/19 cung do tren cay dot 12 rieng (co san, khong do gop gay).
+
+VIEC:
+1. e312_adapter_dot12 3 ca: khoanh tung ca — commit gay (dot 12 hay ung vien hay gop), duong file:dong, phan loai (a) code lui, (b) test cu ghim hanh vi da doi theo quyet dinh GS/chu SP (ghi so quyet dinh: grep docs/phien/GS-QUYET-0411.md, docs/kho-du-lieu-MES.md), (c) stub/moi truong. Sua neu (b)/(c) hoac (a) nam trong file duoc phep.
+2. Quet rong: chay MOI test file da them/sua trong 577df4ee..2765f4d1 (git log --name-only, chi Backend/tests/test_*.py) + file test cua E797/E811/B107/E818 + bo gac: test_ticket_adapter, test_multi_metric_acceptance, test_e624_dims_mode_real_path, test_e312_ke_thua_chieu, test_e744_het_ca_gio_that, test_b64_5_tester, test_khoan_nhom1/2/3, test_pr_tool_contracts, test_hieu_cau_thoi_gian. Moi bo do: so chung voi CUNG FILE tren 2 nguon — ung vien fd04e785 va dot 12 2765f4d1 (git worktree tam / git show vao thu muc mktemp) -> 'do san o nguon X' hay 'do moi do gop'. Chi do moi do gop (hoac do o ca hai nhung so loi tang) moi can khoanh nhu buoc 1.
+3. Sua: CHI test (doi ky vong co nguon quyet dinh, sua stub giong code that) hoac code ngoai danh sach CHONG FILE. Do nam o file M1/M3 -> CHI GHI (file:dong, de xuat), KHONG sua.
+4. Moi sua: dot bien (ban sao tam, xoa sau) chung minh ca ghim bat duoc; truoc/sau cac bo da chay.
+
+KET QUA: bang bo | ung vien | dot 12 | cay gop truoc | sau + phan loai + commit gay; danh sach 'chi ghi' (file M1/M3); dot bien.
+FILE SO HUU: Backend/tests/** (tru test_e814*, test_e828*), Backend/app/** NGOAI danh sach CHONG FILE va NGOAI prompt (khong doi chu LLM nhan).
+CAM: doi prompt (prompt_spec.yaml, tools.yaml mo ta/tham so, ontology priority_synonyms/khung, bat cu gi lam doi van tay 2fdbf504d03c); xoa/giam ca test; noi long assert; sua file CHONG FILE; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE (chi ghi): M1 E814 — kieu_thoi_gian.py, decision_engine.py, khung_tra_loi.py (cat_pham_vi), app.py; M3 E828 — tool_selector.py, thoi_gian_ghep.py, dem_serial_service.py, planner/shift_frame.py.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
