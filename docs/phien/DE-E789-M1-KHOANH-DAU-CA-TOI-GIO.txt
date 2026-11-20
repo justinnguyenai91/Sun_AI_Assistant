@@ -1,0 +1,28 @@
+KHOAN-E789-M1-KHOANH-DAU-CA-TOI-GIO (M1, CHI DOC / KHOANH, 0$; GS E789 'giao M1 viec hang A ke' — chat that 19/11)
+
+BOI CANH (ra_soat 19/11 phien #32, S2 viet lai, KHONG nguyen van): sau luot hoi so serial qua mot may (plasma), nguoi dung noi tiep 2 cau chi co khung gio: 'tu dau ca toi gio' (go thieu dau, sai chinh ta) va '7h toi den gio'. Ca 2 luot Sun HOI LAI (job: hoi_lai_chua_ro) du luot truoc da co doi tuong + cong cu, va production_intraday/dem_serial da ho tro cua so dau_ca va gio tron (E624, E780).
+Cau mau tu viet (luot truoc: dem serial qua may X hom nay): vi 'tu dau ca den gio' / 'tu 7h den gio'; en 'from shift start until now' / 'from 7am until now'; ko '교대 시작부터 지금까지' / '7시부터 지금까지' (\u trong .py).
+
+GS E790 (DAT co dieu kien): 2 cau nay DA khoanh/sua o E659 (KHUNG-GIO-MO-KHOANH), E662 (DAU-CA-THEO-LICH), E668 (current_shift/shift_frame).
+BUOC 0 (S2 da kiem tren cay day du, theo NOI DUNG khong is-ancestor): code E662/E668/E671/E703 (dcf2129e shift_frame SOURCE_NO_SHIFT, 44916423 no-shift ask-back, c0b2d85d shift_frame K1) CO tren goc (moi dong them con tren goc). test_e659_khung_gio_mo_khoanh.py (6de23f91/eda9d11b/dcf2129e) KHONG co tren goc (chi o nhanh lan cu); S2 chay ban dcf2129e tren goc: 19/20, 1 SAI 'current_shift no calendar day ended' -> ask chua_vao_ca (dung luat E671 sau nay, test cu). Ban KHONG co file test nay — tu viet repro.
+BUOC 0 cua ban: repro 2 cau (vi/en/ko) tren goc qua duong phieu gia, luot truoc = dem serial qua may X hom nay (khung co cong cu/may/nha may): con HOI LAI khong (ghi 'chua_vao_ca' rieng — do khong co ca dang chay la DUNG luat, khong phai loi). KHONG con hoi lai -> ket luan 'trung goc, luot that 19/11 chay tren prod chua co dot 10-12', DUNG o day (XONG ngan). Con hoi lai -> lam tiep muc 1-5, tim tang moi (ke thua khung dem_serial cho luot chi doi thoi gian).
+
+CAU HOI KHOANH (chi khi BUOC 0 con hoi lai):
+1. Duong di that cua luot tiep chi co khung gio (doc prompt_spec R2.10/R3.4/R3.8 + ticket_adapter + tool_selector, KHONG goi LLM): phieu du kien (loai_cau, tham_chieu, thoi_gian kieu) va cho nao ra hoi lai — file:dong. Dung phieu gia qua to_legacy_obj -> kiem_khung -> adapter -> selector (lay khung tu luot truoc qua last_scope_frame).
+2. Khung gio 'dau ca -> bay gio' va 'gio tron -> bay gio' duoc thoi_gian grammar / gio_vn nhan the nao (kieu, from/to); chinh ta sai nhe (thieu dau, 'gjo') di qua dau — span nguyen van hay chua_hieu.
+3. Luot truoc la dem_serial theo may: khung (cong cu, may, nha may) co duoc ke thua cho luot chi doi thoi gian khong (giong R3.4 'follow-up changes one thing'); neu khong — vi sao (dem_serial gate? tham_chieu?).
+4. Phan loai: (a) prompt/contract (-> bo DUYET PROMPT, khong sua); (b) code roi khung/thoi gian (-> sua code, M1 lam); (c) thoi gian grammar thieu kieu (-> CAN-S2); (d) khac.
+5. De xuat (neu (b)/(c)): file cham, uoc dong, test gia vi/en/ko qua duong phieu gia; doi chung: luot dau khong co khung truoc + chi noi 'tu 7h den gio' van hoi lai doi tuong.
+
+KET QUA: bang muc | file:dong | ket luan | phan loai. Repro ngoai Backend (/tmp), khong commit.
+FILE SO HUU: khong (chi doc).
+CAM: sua app/** / prompt / tools.yaml; goi LLM/MES/DB that; tang1/run_all; them bang alias/regex cau tho.
+CHONG FILE: M2 (prompt_spec, tools.yaml, ontology priority, prompt_build), M3 (khoanh tram->line), M4 (app.py period gate, multi_metric).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
