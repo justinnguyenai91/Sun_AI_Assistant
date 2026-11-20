@@ -1,0 +1,25 @@
+KHOAN-E776-M2-GON-PROMPT-DOT12 vong moi (M2, PROMPT dot 12, 0$; GS E788 chon (A) sau E776 V1/V2 KHONG DAT)
+
+VI SAO V1/V2 KHONG DAT (S2 cham): cat #2-#4 bang cach xoa 24 dong ontology priority_synonyms; domain_registry.py:469-475 doc CUNG khoa nay de dinh tuyen (registry khop literal) -> test_b09c2b5_nxt 0->10 do, test_n9_registry_cold 1->2. Vong nay KHONG xoa du lieu dinh tuyen.
+
+VIEC (lam lai tren goc nay, khong ap patch V1/V2):
+1. 8 cat dung tap GS E776: #1 header priority_terms 'one form per phrase. ', #5 R4.1, #6 truy_vet, #7 R1.4, #9 R3.8 — nhu V2 (cat tai file nguon). #2 ton_kho (nhom nhap xuat ton), #3 can_doi (co du hay khong / co du khong), #4 can_doi (du vat tu / du nguyen vat lieu): CHI bo o PHAN SINH PROMPT — them khoa du lieu rieng theo entity trong ontology.yaml: `priority_prompt_omit: [...]` (cac cum khong in vao muc priority_terms); prompt_build._priority_forms / section bo qua cac cum nay. priority_synonyms GIU NGUYEN (git diff ontology chi duoc THEM dong priority_prompt_omit).
+2. Gon them >=15 ky tu CHU THUA (khong cat luat, khong doi nghia, giu vi du KO, R3.2, R2.10). Ghi tung doan: file:dong, truoc|sau, ky tu.
+3. Chen cau drill vao cuoi R3.3 (prompt_spec.yaml), NGUYEN VAN (GS E786/E787):
+   For more detail after a grouped table, keep `chia_theo` and the metric and add the next finer dimension: error detail per `line` gives `line`, `symptom`.
+4. Tran tong <= 24100 (tinh tren goc nay: truoc = tong that cua goc; ghi truoc|sau|delta). Budget section KHONG nang.
+5. Re-pin b12_vet_v3/v9/v11/v13 cac ghim kich thuoc/tong ma cat nay lam doi (chi ghim so ky tu section/tong; khong doi ghim khac). Ghim e771 parameters, b12 §3, pr_tool_contracts nhu V2.
+6. Test moi Backend/tests/test_e788_prompt_omit.py: (a) prompt sinh ra KHONG chua 3 nhom cum bo (#2-#4); (b) domain_registry van khop 3 nhom do sang dung entity (vd cau 'xuat nhap ton thang 8' -> inventory, cau co du vat tu -> entity can_doi nhu goc); (c) cau drill co trong R3.3; (d) tong <= 24100. Dot bien: xoa 1 cum khoi priority_synonyms -> (b) DO; bo omit -> (a) DO.
+7. Chay truoc/sau: test_b09c2b5_nxt, test_b09c2b3_pha, test_b09c2b1_pha, test_b09c2a_tester, test_n9_registry_cold (DIEU KIEN GS: ve muc goc, 0 do moi), test_e776_gon_prompt (sua theo cach moi), test_pr_prompt_build, test_pr_prompt_lint, test_pr_tool_contracts, test_ct1411_cungky_prompt, test_e624_p_dot14_gon, test_e622_onto_mo_ta, test_e771_wh_scope_prompt, test_ton_multi_scope_v3, test_1b_ask_back_unclear, test_ton_khong_ky, test_b12_priority_terms, test_b12_vet_v3/v9/v11/v13.
+KET QUA XONG: bang cat (8 + them), tong truoc|sau|delta, section truoc|sau, VAN TAY prompt moi (sha256 cua prompt sinh ra, cach tinh nhu prompt_env/E42), bang bo truoc|sau, dot bien.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (R1.4/R3.3/R3.8/R4.1 + doan gon them), Backend/app/config/tools.yaml (contract truy_vet + doan gon them neu chu thua), Backend/app/config/ontology.yaml (CHI THEM priority_prompt_omit), Backend/app/planner/prompt_build.py, test ghim noi tren + test moi.
+CAM: xoa/sua priority_synonyms hoac domain_registry.py; cat luat; sua R3.5 / desc nhap_kho/xuat_kho; goi LLM/MES/DB that; tang1/run_all; DO.
+CHONG FILE: M1 (production_intraday), M3 (khoanh, chi doc), M4 (app.py period gate, multi_metric, ontology metric period_optional — M2 KHONG cham khoi metrics).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
