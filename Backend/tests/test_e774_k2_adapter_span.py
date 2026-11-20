@@ -91,15 +91,34 @@ _ask_back("K2-a vi: khoang + ngay sub-frame -> khong_ro",
                     "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}})
 
 # --- K2-b: flat named-day value fields on a calendar period ----------
-# NOTE (known gap, GS E621 V2 rule): single-character values ("8", "3")
-# are not anchored by _la_chuoi_con, so V2 drops them silently and keeps
-# the calendar frame; asking back would need a wider anchor rule (GS decides).
-_fr_1c = _via_ticket("loi ngay 8/3 thang truoc",
-                      _ticket(dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8", thang_nguyen_van="3")))
-_m_1c = _moc(_fr_1c)
-check("K2-b vi: 1-char day/month silently dropped, ky_lich kept (known gap)",
-      isinstance(_fr_1c, dict) and _fr_1c.get("kieu") == "ky_lich" and isinstance(_m_1c, dict)
-      and (_m_1c.get("from"), _m_1c.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_1c, _m_1c))
+# GS E818: a one-digit value anchors as its own digit token (no digit on
+# either side), so '8'/'3' in '8/3' ask back instead of dropping silently.
+_ask_back("K2-b vi: ky_lich + ngay/thang 1 chu so -> khong_ro",
+          "loi ngay 8/3 thang truoc",
+          dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8", thang_nguyen_van="3"))
+_ask_back("K2-b en: ky_lich + ngay 1 chu so -> khong_ro",
+          "defects on March 8 last month",
+          dict(_KY, nguyen_van="last month", ngay_nguyen_van="8"))
+_ask_back("K2-b ko: ky_lich + ngay 1 chu so -> khong_ro",
+          "\uc9c0\ub09c\ub2ec 3\uc6d4 8\uc77c \ubd88\ub7c9",
+          dict(_KY, nguyen_van="\uc9c0\ub09c\ub2ec", ngay_nguyen_van="8"))
+_ask_back("K2-b ko: ky_lich + ngay '8\uc77c' -> khong_ro",
+          "\uc9c0\ub09c\ub2ec 3\uc6d4 8\uc77c \ubd88\ub7c9",
+          dict(_KY, nguyen_van="\uc9c0\ub09c\ub2ec", ngay_nguyen_van="8\uc77c"))
+# Controls: a 1-char value that is not its own digit token is dropped
+# silently like V2, and the calendar frame is kept.
+_fr_18 = _via_ticket("loi ngay 18/3 thang truoc",
+                      _ticket(dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8")))
+_m_18 = _moc(_fr_18)
+check("K2-b vi: '8' dinh '1' trong '18/3' -> ky_lich giu nguyen",
+      isinstance(_fr_18, dict) and _fr_18.get("kieu") == "ky_lich" and isinstance(_m_18, dict)
+      and (_m_18.get("from"), _m_18.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_18, _m_18))
+_fr_no8 = _via_ticket("loi thang truoc",
+                       _ticket(dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="8")))
+_m_no8 = _moc(_fr_no8)
+check("K2-b vi: cau khong co so 8 -> gia tri '8' bia, ky_lich giu nguyen",
+      isinstance(_fr_no8, dict) and _fr_no8.get("kieu") == "ky_lich" and isinstance(_m_no8, dict)
+      and (_m_no8.get("from"), _m_no8.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_no8, _m_no8))
 _ask_back("K2-b vi: ky_lich + ngay 2 chu so -> khong_ro",
           "loi ngay 18/3 thang truoc",
           dict(_KY, nguyen_van="thang truoc", ngay_nguyen_van="18", thang_nguyen_van="3"))

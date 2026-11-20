@@ -23,6 +23,7 @@ stated value stays a single string, and any other key keeps the old
 behaviour where the later item overwrites the earlier one.
 """
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 from .follow_up_dims import read_dims_mode
@@ -468,6 +469,15 @@ _STRUCTURE_CONSUMED_VALUE_FIELDS = {
 }
 
 
+def _standalone_digit(value: str, cau_chuan: str) -> bool:
+    """A one-digit value occurs as its own digit token in the question:
+    the digit itself, with no digit on either side. Only digits bound
+    the token: a letter next to the digit does not ('8' in '8\uC77C' or
+    'line8' is really in the question), while a digit next to it does
+    ('8' in '18' is part of another number, not the value)."""
+    return re.search(r"(?<!\d)" + re.escape(value) + r"(?!\d)", cau_chuan) is not None
+
+
 def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str,
                        question: Optional[str] = None) -> Optional[str]:
     """First value field the frame carries but its kind neither owns nor
@@ -478,14 +488,23 @@ def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str,
     value that is also a substring of the question counts
     (hieu_cau._la_chuoi_con): a value the model invented is dropped
     silently like the base, and with no question there is nothing to
-    check the value against, so the base drop applies."""
+    check the value against, so the base drop applies. A one-digit value
+    can never anchor through _la_chuoi_con (its shortest cluster is two
+    characters), so it anchors through _standalone_digit instead: the
+    digit as its own token in the normalized question. Longer values
+    anchor as before."""
     if not question:
         return None
     from .hieu_cau import _bo_dau, _chuan, _la_chuoi_con
     consumed = _STRUCTURE_CONSUMED_VALUE_FIELDS.get(kieu, frozenset())
+    cau_chuan = _chuan(question)
     for field in _VALUE_FIELDS:
         if flat.get(field) and field not in owned and field not in consumed:
-            if _la_chuoi_con(flat[field], _chuan(question), _bo_dau(_chuan(question))) is not None:
+            value = flat[field].strip()
+            if len(value) == 1 and value.isdigit():
+                if _standalone_digit(value, cau_chuan):
+                    return field
+            elif _la_chuoi_con(value, cau_chuan, _bo_dau(cau_chuan)) is not None:
                 return field
     return None
 

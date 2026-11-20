@@ -143,6 +143,38 @@ _ask_back("khoang + hour value", "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb tu\u1ea7n tr\
 _ask_back("tu_moc_den_nay + endpoint value", "s\u1ea3n l\u01b0\u1ee3ng t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay",
           {"kieu": "tu_moc_den_nay", "nguyen_van": "t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay",
            "tu_nguyen_van": "th\u00e1ng tr\u01b0\u1edbc"}, "t\u1eeb th\u00e1ng tr\u01b0\u1edbc t\u1edbi nay", "san_luong")
+# GS E818: one-digit stray values anchor as their own digit token.
+_ask_back("vi ky_lich + ngay/thang 1 chu so", "l\u1ed7i ng\u00e0y 8/3 th\u00e1ng tr\u01b0\u1edbc",
+          {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8", "thang_nguyen_van": "3"}, "th\u00e1ng tr\u01b0\u1edbc")
+_ask_back("en last month + day 8", "defects on March 8 last month",
+          {"kieu": "ky_lich", "nguyen_van": "last month", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8"}, "last month")
+_ask_back("ko last month + day 8", "\uc9c0\ub09c\ub2ec 3\uc6d4 8\uc77c \ubd88\ub7c9",
+          {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8"}, "\uc9c0\ub09c\ub2ec")
+_ask_back("ko last month + day 8-il", "\uc9c0\ub09c\ub2ec 3\uc6d4 8\uc77c \ubd88\ub7c9",
+          {"kieu": "ky_lich", "nguyen_van": "\uc9c0\ub09c\ub2ec", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "8\uc77c"}, "\uc9c0\ub09c\ub2ec")
+# One-digit value with no own digit token in the question: invented, dropped.
+_adapter, _kiem, _out = _chain("l\u1ed7i th\u00e1ng tr\u01b0\u1edbc",
+                               {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "8"})
+check("fab vi last month + invented day 8: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab vi last month + invented day 8: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab vi last month + invented day 8: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
+_adapter, _kiem, _out = _chain("l\u1ed7i ng\u00e0y 18/3 th\u00e1ng tr\u01b0\u1edbc",
+                               {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+                                "vi_tri": "truoc", "ngay_nguyen_van": "8"})
+check("fab vi 18/3 + day 8 stuck to 1: adapter keeps ky_lich", _adapter.get("kieu") == "ky_lich", str(_adapter))
+check("fab vi 18/3 + day 8 stuck to 1: kiem keeps ky_lich", _kiem.get("kieu") == "ky_lich", str(_kiem))
+check("fab vi 18/3 + day 8 stuck to 1: plan whole month, no ask-back",
+      (_out.get("time_result") or {}).get("hoi_lai") is None
+      and (_out.get("args") or {}).get("from") == "2026-10-01"
+      and (_out.get("args") or {}).get("to") == "2026-10-31", str(_out))
 
 
 # ---------------------------------------------------------------- invented values: dropped, frame answers
