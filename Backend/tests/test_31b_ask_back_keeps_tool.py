@@ -35,12 +35,23 @@ from app.adapters import dem_serial_service as dss  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
-# E624: pin the VN clock to 10:00 on the current VN day so this file does
-# not depend on the machine time: before 06:00 the morning shift frame is
-# not open yet and L1/L2 take a different branch.
+# E863: pin the VN clock FULLY to one fixed instant for every path. The old
+# E624 pin kept the real run DATE (only the time of day was fixed), so the
+# suite still depended on the day it ran. The fixed instant is absolute
+# (2026-11-20, a Friday) and is chosen by E863_CLOCK: "day" (default) ->
+# 10:00 VN, "night" -> 22:30 VN of the same VN day; both instants keep the
+# scenarios' morning frame on the same production day, and the suite must
+# give the same result under both. Every clock read in app/ funnels through
+# the gio_vn.bay_gio / gio_vn.hom_nay module attributes (the single
+# datetime.now(VN) source is app/dw/gio_vn.py:19), so replacing those two
+# module attributes pins every path; a call with an explicit instant keeps
+# the real conversion. restore() puts the real functions back.
+import datetime as _dt31b
+_PIN_NIGHT_31B = os.environ.get("E863_CLOCK") == "night"
 _REAL_BAY_GIO_31B = gio_vn.bay_gio
 _REAL_HOM_NAY_31B = gio_vn.hom_nay
-_FIXED_NOW_31B = _REAL_BAY_GIO_31B().replace(hour=10, minute=0, second=0, microsecond=0)
+_FIXED_NOW_31B = _dt31b.datetime(2026, 11, 20, 22 if _PIN_NIGHT_31B else 10,
+                                 30 if _PIN_NIGHT_31B else 0, tzinfo=gio_vn.VN)
 _FIXED_DAY_31B = _FIXED_NOW_31B.date()
 gio_vn.bay_gio = lambda now=None: _FIXED_NOW_31B if now is None else _REAL_BAY_GIO_31B(now)
 gio_vn.hom_nay = lambda now=None: _FIXED_DAY_31B if now is None else _REAL_HOM_NAY_31B(now)
@@ -239,6 +250,8 @@ def install():
     dss._cong_doan = _fake_process
     RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
 def restore():
+    gio_vn.bay_gio = _REAL_BAY_GIO_31B
+    gio_vn.hom_nay = _REAL_HOM_NAY_31B
     RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
@@ -295,7 +308,7 @@ def _sl_window(start, phrase):
 def _ds_window(phrase, ref=True):
     return fs.data("dem_serial", {"factory": "TMS", "time_window": _win("dau_ca", "s\u00e1ng gi\u1edd")},
                     period=_frame_trong_ngay("dau_ca", "s\u00e1ng gi\u1edd"),
-                    tham_chieu_cau_truoc=ref, doi_tuong=[{"nguyen_van": phrase}])
+                    tham_chieu_cau_truoc=ref, doi_tuong=[{"loai": "may", "nguyen_van": phrase}])
 # Tickets the real LLM returned for the chain (scripted per question text).
 TICKETS = {
     "sang gio san luong tms sao roi": _sl_window("dau_ca", "sáng giờ"),
@@ -305,7 +318,7 @@ TICKETS = {
     "sản lượng line BA01 từ đầu ca đến giờ": fs.data("san_luong", {"factory": "TMS", "group_by": ["line"], "line": "BA01", "time_window": _win("current_shift", "từ đầu ca đến giờ")}, period=_frame_trong_ngay("current_shift", "từ đầu ca đến giờ")),
     "Plasma 1B": fs.data("dem_serial", {"factory": "TMS", "time_window": _win("dau_ca", "sáng giờ")},
                          period=_frame_trong_ngay("dau_ca", "sáng giờ"),
-                         tham_chieu_cau_truoc=True, doi_tuong=[{"nguyen_van": "Plasma 1B"}]),
+                         tham_chieu_cau_truoc=True, doi_tuong=[{"loai": "may", "nguyen_van": "Plasma 1B"}]),
     "how is TMS output so far this morning": _sl_window("dau_ca", "so far this morning"),
     "so how many serials went through machine plasma 1?": _ds_window("machine plasma 1"),
     "from the start of the shift until now": fs.data("san_luong", {"factory": "TMS", "time_window": _win("current_shift", "from the start of the shift until now")},
@@ -400,4 +413,5 @@ try:
 finally:
     restore()
 print("%s — %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)
