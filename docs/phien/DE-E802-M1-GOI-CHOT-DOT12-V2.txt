@@ -1,0 +1,17 @@
+KHOAN-E802-M1-GOI-CHOT-DOT12 (vong tiep, M1, CODE test-only, 0$; V1 = DAT/AP, M1-TICHHOP 2765f4d1)
+
+CAN-S2 (1) V1: test_e776_gon_prompt con 2 do = 2 ghim tong cu cua goi M2 (truoc E773). S2 tra: cap nhat theo goi chot.
+VIEC:
+1. test_e776_gon_prompt.py: dong 111 tong 24069 -> 24095 (ghi ro '+ 26 E773 material (E802)' vao bieu thuc chuoi mo ta); dong 114 tool_contracts 10136 -> 10162; docstring dong 21-22 them 1 dong ve E802. KHONG doi ca nao khac, KHONG doi tran 24100.
+2. KHONG dong file app/config/prompt nao (sha prompt phai van 33de5f869e59205e9b3c63d31ebdff285770046c2692030ed9f584bb1c66c4dc).
+TRUOC/SAU: test_e776_gon_prompt (2 -> 0/49), test_e796_contract_sl_tram, test_e773_ngay_sx_vat_tu. Dot bien: doi 24095 -> 24094 -> e776 do.
+FILE SO HUU: Backend/tests/test_e776_gon_prompt.py.
+CAM: moi file khac.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
