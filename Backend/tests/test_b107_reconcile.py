@@ -153,6 +153,98 @@ got, notes = run(S2_FRAME, S2_PLAN, S2_ROWS,
                  texts=("Pham vi truy van: lay tu 01/11 den 20/11",))
 check("DEDUP note text naming the real end covers S2", got == [] and notes == [], str(got))
 
+# ---- V2: the REAL path through Planner._execute_single -------------------
+# V1 called reconcile_turn directly, so replacing the _doi_chieu_luot call
+# in planner.py with pass kept every check green (S2 mutation). These cases
+# build the request exactly as app.py does (app/app.py:5649 and :6150 set
+# planner_request["_tool_plan"] = tool_plan; the plan itself carries khung
+# from tool_selector._plan_with_frame, args and time_result from
+# tool_selector._validate) and stub only the phases around the data phase:
+# _data_phase returns rows in its real shapes (planner.py _data_phase: a
+# list for a normal plan, {alias: {"rows": [...]}} for a computed plan).
+import asyncio  # noqa: E402
+
+from app.planner.planner import Planner  # noqa: E402
+
+
+def run_planner(tool_plan, exec_plan, data, context=None):
+    data_notes.begin()
+    p = Planner(None, None, None)
+    p._semantic_phase = lambda req: {}
+    p._decision_phase = lambda sp: exec_plan
+    p._maybe_build_dynamic_computed_plan = lambda ep: ep
+
+    async def _dp(ep):
+        return data
+    p._data_phase = _dp
+
+    def _rp(d, ep=None):
+        if isinstance(d, list):
+            rows = list(d)
+        else:
+            rows = [r for v in d.values() if isinstance(v, dict)
+                    for r in (v.get("rows") or [])]
+        return {"data": rows, "count": len(rows)}
+    p._response_phase = _rp
+    p._fill_missing_periods = lambda resp, ep=None: resp
+
+    async def _oee(resp, ep):
+        return resp
+    p._attach_real_oee = _oee
+    req = {"user_input": "x", "context": context or {}, "_tool_plan": tool_plan}
+    resp = asyncio.run(p._execute_single(req))
+    return resp, data_notes.snapshot()["notes"]
+
+
+def tp_of(frame, args, time_result=None):
+    tp = {"kind": "data", "tool": "san_luong", "khung": frame, "args": args}
+    if time_result is not None:
+        tp["time_result"] = time_result
+    return tp
+
+
+resp, notes = run_planner(tp_of(S1_FRAME, dict(S1_PLAN["args"])), {"filters": {}}, list(S1_ROWS))
+check("DUONG THAT S1 doi tuong la: dung 1 dong lech_doi_chieu", len(notes) == 1
+      and "ZZ-999" in notes[0][0] and resp["count"] == 2, str(notes))
+
+resp, notes = run_planner(tp_of(S2_FRAME, {"from": "2026-11-01", "to": "2026-11-20"},
+                                time_result={"from": "2026-11-01", "to": "2026-12-31"}),
+                          {"filters": {}}, list(S2_ROWS))
+check("DUONG THAT S2 ky mo: dung 1 dong lech_doi_chieu", len(notes) == 1
+      and "20/11" in notes[0][0], str(notes))
+
+resp, notes = run_planner(tp_of(S3_FRAME, {}), {"filters": {"factoryCode": "FAC01"}},
+                          list(S3_ROWS), context={"factoryCode": "FAC01"})
+check("DUONG THAT S3 nha may: dung 1 dong lech_doi_chieu", len(notes) == 1
+      and "TMS" in notes[0][0] and "DJVN" in notes[0][0], str(notes))
+
+resp, notes = run_planner(tp_of(THIEU_FRAME, dict(THIEU_PLAN["args"])), {"filters": {}},
+                          {"buoc1": {"rows": list(THIEU_ROWS), "plan": {}}})
+check("DUONG THAT thieu may (data dang computed dict): dung 1 dong", len(notes) == 1
+      and "EQ-03" in notes[0][0] and resp["count"] == 2, str(notes))
+
+# ---- V2 safety: a malformed inner shape must not break the answer --------
+# khung doi_tuong as a bare scalar makes find_mismatches raise TypeError
+# ('int' object is not iterable) on the unwrapped path; rows also carry
+# non-dict items and the plan has no time_result at all.
+LA_ROWS = [{"lineCode": "CA01", "qty": 5}, "dong la", 7, None, ["x"]]
+try:
+    resp, notes = run_planner(tp_of({"doi_tuong": 5}, {}), {"filters": {}}, list(LA_ROWS))
+    _vo = False
+except Exception:
+    resp, notes, _vo = None, None, True
+check("AN TOAN khung la dang + rows la + thieu time_result: khong vo, khong note, data nguyen",
+      not _vo and notes == [] and resp["count"] == len(LA_ROWS), str(notes))
+
+for _khung_la in ([1, 2], "khung la"):
+    try:
+        resp, notes = run_planner(tp_of(_khung_la, {}), {"filters": {}}, list(S1_ROWS))
+        _vo = False
+    except Exception:
+        resp, notes, _vo = None, None, True
+    check("AN TOAN khung=%s: khong vo, khong note" % type(_khung_la).__name__,
+          not _vo and notes == [], str(notes))
+
 print("TONG: %d kiem, %d sai" % (cases, fails))
 print("DAT — 0 loi / %d ca" % cases if fails == 0 else "HONG — %d loi / %d ca" % (fails, cases))
 sys.exit(1 if fails else 0)

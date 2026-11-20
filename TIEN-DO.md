@@ -1,5 +1,11 @@
-# TIEN-DO KHOAN-E676-M3-CHUOI-M1-MUON-V1 (M3)
+# TIEN-DO KHOAN-B107-M3-DOI-CHIEU-V2 (M3)
 
-Baseline (root bfe67b8a8167): test_go_fb_decision_engine HONG 1/55 (defect_default_pct); test_b65_5_schema_tester3 HONG 34/171 (N2 x11, S x15, B cau dai x1, B kieu la x2, E dot bien x5).
-(b) check first: NONE. Every red case traces to approved removals (E312 keyword reading, GS E567 LLM direction, GS E589(b) no invented metric); no ticket-carried field is misread or ignored. Probe via ticket path (to_legacy_obj -> kiem_khung) verified: real LLM direction kept, no-sort ticket -> no sap_xep, flipped chieu -> red, defect got = (defect, statistic, [line], None, None, quality.defect_rate.line).
-Plan: go_fb 1 case (c) -> metrics None per GS E589(b), own commit. b65_5: sx() converted once to ticket path (GS E675 common place); N2 x11 + S x7 + B cau dai x1 = (a) with the direction the LLM would really write; S x6 no-sort + S x2 Korean mismatch counted in the (a) group (ticket carries the real direction / no sap_xep); B kieu la sap_xep x2 = (c) new law GS E567; E x5 dead anchors = (c), replaced once in the shared DOT_BIEN table by 2 live mutations on the new path (ontology sap_xep category empty, _sap_xep drops chieu). Own commit.
+Vong 2 cua B107 (GS E817). Goc fae8db54c71c (V1 dc3a3cb da trong goc), test_b107 nen 31/31.
+Lam xong:
+- planner.py: _doi_chieu_luot boc try/except Exception -> logger.warning, khong nem ra, khong doi data.
+- test_b107: +7 kiem DUONG THAT qua Planner._execute_single (S1/S2/S3/thieu-may, data list va computed dict) + AN TOAN (khung doi_tuong scalar 5, khung list/str, rows la, thieu time_result). Tong 38/38 DAT.
+- Dot bien A (dong goi -> pass): HONG 4/38 (dung 4 ca DUONG THAT). Dot bien B (bo try = ban goc): HONG 1/38 (ca AN TOAN scalar crash TypeError). Khoi phuc: 38/38.
+- Kiem khoa: khung/args/time_result/filters/factoryCode|factory/range_clamped/time_defaulted/rows — tat ca CO THAT (file:dong trong XONG.txt). reconcile.py khong can sua.
+- Muc 4: note dau=False -> warnings_phan 'ghi_chu' (app.py:7041-7046) -> lap() dat ghi_chu SAU cau chinh nhung TRUOC khoi 'cuoi' -> CAN-S2, khong sua app.py.
+- Muc 5: _req_mm (app.py:6173) -> _execute_tra_kho_chon_lai (5914 planner.execute) -> _execute_single: CO di qua.
+- Guard: test_data_notes DAT 0 loi; py_compile OK. 0$. Khong can groq stub (test khong import groq_keys).
