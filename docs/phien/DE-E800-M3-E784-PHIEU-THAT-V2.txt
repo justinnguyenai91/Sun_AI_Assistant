@@ -1,0 +1,26 @@
+KHOAN-E800-M3-E784-PHIEU-THAT (vong tiep, M3, CODE, 0$; V1 = DAT/AP, da vao tich 88cac925)
+
+V1 sua dung nhanh nguyen_van RONG trong _pham_vi. NHUNG DO that S2 20/11 tren tich 88cac925 (haiku-5-5, cau tu viet bo DO E782, khong phai chat that): D11-23 (en) va D11-24 (ko) VAN SAI 'ky vong du_lieu, that hoi_lai'. Phieu LLM CO nguyen_van, pham_vi mua SONG QUA kiem_khung, van hoi lai -> noi rot that cua 2 ca nay nam SAU kiem_khung. D11-21/22 (xuat kho vi/ko) DAT.
+D11-23 cau: Are there any supplier delivery receipts the warehouse has not received yet?
+  phieu LLM (bo truong rong): {"loai_cau": "du_lieu", "cong_cu": "nhap_kho", "chi_so": ["unreceived_docs"], "y_dinh": "kiem_tra_ke_hoach", "thoi_gian": {"kieu": "khong_co"}, "pham_vi": [{"khoa": "loai_nhap", "gia_tri": "mua", "nguyen_van": "supplier"}], "sap_xep": {}, "phep_tinh": {}, "hien_thi": {}, "nguong": {}}
+  khung sau kiem_khung: pham_vi {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "supplier"}}, args {} -> ket qua hoi_lai
+D11-24 cau: 공급업체가 보낸 입고 전표 중에 창고가 아직 받지 못한 것이 있나요?
+  phieu LLM (bo truong rong): {"loai_cau": "du_lieu", "cong_cu": "nhap_kho", "chi_so": ["unreceived_docs"], "thoi_gian": {"kieu": "khong_co"}, "pham_vi": [{"khoa": "loai_nhap", "gia_tri": "mua", "nguyen_van": "공급업체가"}], "sap_xep": {}, "phep_tinh": {}, "hien_thi": {}, "nguong": {}}
+  khung sau kiem_khung: pham_vi {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "공급업체가"}}, args {} -> ket qua hoi_lai
+VIEC:
+0. Dung 2 phieu tren (nguyen van, nha_may phien TMS) dua qua duong that sau kiem_khung (frame_scope_params -> decide/filters._scope -> cong wh_hoi_loai / unreceived_docs) tren goc; chi ra ham + dong noi pham_vi mua bi mat hoac cong van hoi loai du da co _scope. Ghi ten ham + dong trong XONG.
+1. Sua TAN GOC tai noi do, mot nguon (ontology gia_tri mua -> PURCHASE), khong regex cau tho, khong ngoai le theo cau. Doi chung: khong pham_vi -> van wh_hoi_loai (E555/E785(1)); xuat kho D11-21/22 giu.
+2. test_e800: them 2 ca dung NGUYEN 2 phieu tren (vi/en/ko neu cung duong: them ban vi tu viet) chay qua duong sau kiem_khung toi quyet dinh cuoi (khong dung lai o kiem_khung). Dot bien: bo sua -> 2 ca do.
+3. Neu noi rot nam trong app.py: ghi ten ham + dong; S2 kiem khong chong M1 E802 (M1 chi dong tools.yaml/test).
+TRUOC/SAU: test_e800_phieu_that_khong_ky, test_e784_trang_thai_khong_ky, test_ton_khong_ky, test_unreceived_docs, test_e312_a1_wh_scope, test_e312_supply_inout_ticket, test_e312_supply_ticket_only, test_wh_unchecked_local_filter, test_e771_wh_scope_prompt, test_1b_ask_back_unclear, test_ticket_adapter, test_b93b, test_b93c_tester, test_b98_tester, test_b09c2b5_nxt. Bang du 15 bo.
+FILE SO HUU: noi rot tim duoc o buoc 0 (1 module) + test_e800_phieu_that_khong_ky.py.
+CAM: prompt_spec, tools.yaml, ontology (M1 E802 / dot 12), khung_tra_loi.py, LLM/MES/DB that.
+CHONG FILE: M1 E802 (tools.yaml, test_e796/e773), M4 E797 (scan_count/dw/danh_muc), M2 E801 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
