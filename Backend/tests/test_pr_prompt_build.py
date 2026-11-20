@@ -13,6 +13,7 @@ import io
 import os
 import sys
 
+import yaml  # noqa: E402
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKEND_DIR = os.path.dirname(TESTS_DIR)
@@ -118,12 +119,18 @@ check("desc fallback returns after the hook is removed",
 # R3.9 between R3.4 and R3.5.
 # KHOAN-E312-SAP-XEP-M4-V1 (GS E567): R3.10 added (negated direction rule),
 # so the core carries 29 rule ids with R3.10 after R3.8. Candidate only.
-CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
-            + ["R3.1", "R3.2", "R3.3", "R3.4", "R3.9", "R3.5", "R3.6", "R3.7", "R3.8", "R3.10"]
-            + ["R4.1", "R4.2", "R4.4", "R4.3"])
+# KHOAN-E808 (GS E751(A)): R2.12 added, so the core carries 30 rule ids.
+# Read from prompt_spec.yaml itself (raw yaml, file order), not from a
+# hand-written list: hand_ids below comes from pb.spec_sections(), which
+# reorders by SECTION_ORDER and loads through nap_chat, so this stays an
+# independent check of the spec file against the builder.
+_SPEC_DOC = yaml.safe_load(open(os.path.join(BACKEND_DIR, "app", "config", "prompt_spec.yaml"), encoding="utf-8"))
+CORE_IDS = [str(r.get("id")) for sec in (_SPEC_DOC.get("sections") or [])
+            if sec.get("name") not in pb.GENERATED_SECTIONS
+            for r in (sec.get("rules") or [])]
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 29 rule ids R1.1-R4.4 in order (R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 30 rule ids R1.1-R4.4 in order (R2.12 after R2.11, R3.9 after R3.4, R3.10 after R3.8, R4.4 after R4.2)", hand_ids == CORE_IDS, str(hand_ids))
 _r39 = [str(r.get("text") or "") for sec in pb.spec_sections() if sec["name"] == "parameters"
         for r in (sec.get("rules") or []) if str(r.get("id")) == "R3.9"]
 check("R3.9 bare object-type rule is in the spec prompt exactly once, with no type example word",

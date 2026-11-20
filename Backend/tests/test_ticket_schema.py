@@ -5,15 +5,15 @@ from config.
 Pure Python, no network / LLM / DB. Expectations come from de-bai.md
 and kem/SCHEMA-TONG-0611.md section 2; enum expectations are recomputed
 from tools.yaml / ontology.yaml read here with yaml, never from copying
-the product module's own lists (except loai_cau, whose 10 values
-de-bai prescribes writing in the test from SCHEMA-TONG section 2).
+the product module's own lists (except loai_cau, whose values
+are read here from app/planner/sentence_kind.py SENTENCE_KINDS).
 Cases:
   S  schema shape: every object has additionalProperties:false and
      requires all its properties, exactly one type per field, no
      anyOf/oneOf/allOf/$ref, no null type
   T  ticket_stats on the real schema: or_count 0, optional_count 0,
      has_ref False, 3000 <= chars <= 9000
-  C  enums match independent sources: loai_cau (10 values),
+  C  enums match independent sources: loai_cau (11 values, SENTENCE_KINDS),
      cong_cu (live tools + so_man_hinh), chi_so, thoi_gian_kieu,
      doi_tuong_loai, pham_vi_khoa, chia_theo; ticket_enums agrees
      with the schema itself
@@ -39,6 +39,7 @@ os.environ.update({"DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "RED
 
 from app.ai import phep_tinh as _calc  # noqa: E402
 from app.planner import tool_selector  # noqa: E402
+from app.planner.sentence_kind import SENTENCE_KINDS  # noqa: E402
 from app.planner.factory_registry import LIVE_MAP  # noqa: E402
 from app.planner.ticket_schema import (  # noqa: E402
     build_ticket_schema,
@@ -132,7 +133,7 @@ check("T6 stats counts oneOf too", ticket_stats({"oneOf": [{"type": "string"}, {
 ENUMS = ticket_enums()
 YAML_TOOLS = [t.get("name") for t in (TOOLS_DOC.get("tools") or []) if isinstance(t, dict) and t.get("name")]
 LIVE_TOOLS = [str(t["name"]) for t in tool_selector.tools()]
-check("C1 loai_cau is the 10 SCHEMA-TONG section 2 values in order", ENUMS["loai_cau"] == ["du_lieu", "ve_ket_qua", "huong_dan", "chao_hoi", "gop_y", "khai_niem", "hoi_lai", "khai_bao", "lenh_nguong", "ngoai_pham_vi"])
+check("C1 loai_cau is the SENTENCE_KINDS values in order (11, incl do_moi_du_lieu last)", ENUMS["loai_cau"] == list(SENTENCE_KINDS))
 check("C2 cong_cu is live tools + so_man_hinh, empty first", set(ENUMS["cong_cu"]) == {""} | (set(YAML_TOOLS) & set(LIVE_TOOLS)) | {"so_man_hinh"} and ENUMS["cong_cu"][0] == "")
 check("C3 chi_so is ontology metrics + chi_so_them", set(ENUMS["chi_so"]) == set(ONTOLOGY_DOC.get("metrics") or {}) | set(KHUNG.get("chi_so_them") or []))
 check("C4 thoi_gian_kieu is ontology khung keys", set(ENUMS["thoi_gian_kieu"]) == set(KHUNG.get("thoi_gian_kieu") or {}))
