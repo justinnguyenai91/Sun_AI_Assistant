@@ -1,0 +1,32 @@
+KHOAN-E821-M2-DO-TANG-SO (M2, HANG A, KHOANH CHI DOC + chay test offline, 0$; GS E820(3); de GS E821 DAT)
+
+VI SAO: S2 do 20/11 — cong tang 1 so 'bo do' theo BO (do/xanh), nen bo DA do tren prod ma ung vien DO THEM ca bi lot. 2 bo nhu vay (cau trong test, khong phai chat that):
+  test_b64_5_tester: prod 5a134879 HONG 1 (835 ca) -> ung vien HONG 3. Ca MOI do tren ung vien:
+    SAI v3 e2e luot 2 'thang 8/2026' khong hoi lai, goi MES voi from/to thang 8 -> (200, None, [])
+    SAI v3 e2e 'loi theo thang cua nam 2026' khong hoi ky (ky da ro), goi MES -> (200, None, 0)
+  test_khoan_nhom1: prod HONG 1 / 44 -> ung vien HONG 3 / 44. Ca MOI:
+    SAI C1 chain drops frame when the day digit is absent from the question
+    SAI C1 chain drops frame when the month digit is absent from the question
+  (ca do chung ca 2 ben: b64_5 'loi tuan 3 TMS' luot 1; khoan_nhom1 'DM contract block within 9854 chars' — KHONG xet.)
+S2 bisect b64_5 (5a134879..46474bc1, 7 s/lan): mot so diem bi bo qua, thu hep con 3 commit: b41d3b61 (E312 V5: loss kind from ticket view first; revert b09d3 E300), 4e661139 (E300: rewrite decide raw_query pins to entity-field plans), ef02d393 (deploy candidate dot 10: carry HANGUL-RATCHET-SUA). Repo ws co the khong co lich su day du — bisect da lam, ban khong can bisect lai.
+
+GS E821 gia thuyet: giong known gap E813 (gia tri 1 chu so '8' bi _la_chuoi_con bo -> rot thang) = viec M4 E818. S2 DA THU 20/11: am patch E818-V1 (M4, neo 1 chu so trong ticket_adapter._stray_value_field) len chinh goc nay -> 4 ca VAN DO y het. => Gia thuyet E818 BI BAC o muc ticket_adapter; ban xac nhan lai (doc duong di) va tim nguyen nhan that. Neu thay van la cung ho 1-chu-so nhung o cho KHAC (hieu_cau / kieu_thoi_gian / tool_selector) -> ghi ro file:dong.
+
+VIEC (chi doc, khong sua file nao):
+1. Moi ca MOI do (4 ca): chay rieng tren goc (ung vien), in duong di: cau -> khung/phieu gia trong test -> hieu_cau.kiem_khung -> tool_selector/decision_engine -> co goi MES gia khong, from/to. Chi ra file:dong noi khac ky vong.
+2. Doc 3 commit S2 thu hep (git show neu co trong ws; khong co -> doc ma hien tai o file lien quan) -> commit nao gay, vi sao.
+3. Phan loai tung ca: (a) LUI THAT cua ung vien (prod dung, ung vien sai hanh vi nguoi dung thay: vd 'thang 8/2026' khong goi MES); (b) test cu ghim hanh vi da duoc GS/chu SP doi co chu y (ghi quyet dinh nao, file docs/ hoac comment trong test); (c) moi truong/test (stub, fixture).
+4. Voi (a): de xuat sua tan goc (file:dong, 1-2 phuong an, uu/nhuoc, test ghim + dot bien). Voi (b): de xuat cap nhat ky vong test kem trich quyet dinh. KHONG lam.
+5. Quet them (neu con thoi gian, toi da 30 phut): bo nao khac trong Backend/tests do o ca 2 ben nhung so SAI ung vien > prod? (S2 se chay doi chieu day du; ban chi ghi bo nghi ngo neu thay khi doc.)
+
+KET QUA: bang ca | duong di file:dong | commit gay | loai a/b/c | de xuat.
+CAM: sua Backend/** (chi doc); chay tang1/run_all; goi MES/DB/LLM that; dung cau chat that.
+CHONG FILE: khong (chi doc). M1 (kieu_thoi_gian, decision_engine, khung_tra_loi cat_pham_vi, app.py), M3 (planner.py, reconcile.py, khung_tra_loi lech_*), M4 (ticket_adapter.py) dang sua — doc ban goc.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
