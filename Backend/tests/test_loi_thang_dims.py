@@ -14,7 +14,9 @@ named dimension survives to_semantic_plan + DecisionEngine. Defect / loss-time x
 process" keeps both dimensions so the unsupported guard can name them;
 a selector frame whose metrics are only defect_count stays a plain defect
 plan (no computed defect_percent join), while the same shape without a
-frame verdict still gets the defect_percent default.
+frame verdict gets no invented metric (metrics None) per GS E589(b):
+DecisionEngine no longer defaults a defect plan to defect_percent
+(E312-DECISION-ENGINE-XOA; cf. test_e312_de_xoa.py:153-155, 177-178).
 
 HTTP-level coverage of the same class lives in the n9/b105 suites; this
 file locks the planner-stage contract directly.
@@ -92,7 +94,8 @@ import copy
 p1 = DEC.decide({**copy.deepcopy(base), "params": {**base["params"], "_frame_metrics": ["defect_count"]}})
 check("frame defect_count verdict stands", p1.get("metrics") in (None, [], ["defect_count"]), p1.get("metrics"))
 p2 = DEC.decide(copy.deepcopy(base))
-check("no frame verdict -> defect_percent default", p2.get("metrics") == ["defect_percent"], p2.get("metrics"))
+# GS E589(b): no frame verdict -> decide invents no metric (metrics None).
+check("no frame verdict -> metrics None", p2.get("metrics") is None, p2.get("metrics"))
 
 print("%d/%d ca dung" % (total - fails, total))
 raise SystemExit(1 if fails else 0)
