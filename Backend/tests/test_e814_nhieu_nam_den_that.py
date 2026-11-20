@@ -82,6 +82,29 @@ except KT.HoiLai as _e:
 check("parse 'nam 2023, 2025' hoi lai", _raised == "khong_ro", _raised)
 
 
+def parse_askback(nv):
+    try:
+        KT._parse_truong(nv, None)
+        return False
+    except KT.HoiLai as _e:
+        return _e.ly_do == "khong_ro"
+
+
+# V3 (GS E814 round 3): month/day beside several years asks back at the
+# parse level, read by the existing single-period paths per comma segment.
+check("parse 'nam 2024, 2025 8/3' hoi lai", parse_askback("nam 2024, 2025 8/3"))
+check("parse 'nam 2024, 2025 2024-01' hoi lai", parse_askback("nam 2024, 2025 2024-01"))
+check("parse '2024/2025' hoi lai", parse_askback("2024/2025"))
+check("parse 'nam 2024, 2025 9/2026' hoi lai", parse_askback("nam 2024, 2025 9/2026"))
+check("parse 'nam 2024, 2025 8 / 3' hoi lai", parse_askback("nam 2024, 2025 8 / 3"))
+check("parse 'nam 2024-01, 2025' hoi lai", parse_askback("nam 2024-01, 2025"))
+check("parse 'nam 2024, 2025 2024-01-15' hoi lai", parse_askback("nam 2024, 2025 2024-01-15"))
+_r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "nam 2024, 2025", "thang_nguyen_van": "9"}, DAY, NOW, "san_xuat")
+check("doi_moc nv 'nam 2024, 2025' + thang field 9 hoi lai", isinstance(_r, KT.HoiLai) and _r.ly_do == "khong_ro", _r)
+_r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "nam 2024, 2025", "ngay_nguyen_van": "8/3"}, DAY, NOW, "san_xuat")
+check("doi_moc nv 'nam 2024, 2025' + ngay field '8/3' hoi lai", isinstance(_r, KT.HoiLai) and _r.ly_do == "khong_ro", _r)
+
+
 def clamped(frm, to):
     plan = {"entity": "loss_time", "filters": {"from": frm, "to": to}}
     return _clamp_time_range(plan).get("range_clamped") or {}
