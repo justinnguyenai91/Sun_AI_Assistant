@@ -82,7 +82,7 @@ chi_so:
   dung_may_dung_line:
     cap_thap_nhat: [equipment_id, work_station]
     cap_loc_api: [equipment_id, process]
-    metrics: [loss_minutes, downtime_hours]
+    metrics: [loss_minutes, loss_count, downtime_hours]
     nguon: "fact_loss_time / API"
     ghi_chu: "máy / trạm; API: máy (equipCode) / process"
   oee:
