@@ -2,13 +2,19 @@
 # content_drop_tests.sh - run historical test versions against a target tree
 # and classify the red ones as superseded, held, or dropped.
 #
-# A "version" is one distinct blob of Backend/tests/test_e[6-9]*.py taken
+# A "version" is one distinct blob of a Backend/tests/test_*.py file taken
 # from a non-merge commit (whose subject has no standalone word "goc" or
-# "base") in <from>..<ref> (git log --full-history), where <from> defaults
-# to 5a134879 and refs default to muse/M1..M4-TICHHOP. A blob equal to the
-# target blob is skipped; a blob whose file does not exist on the target
-# is reported ABSENT-HELD when its commit is in the hold file and ABSENT
-# otherwise (with the commit subject), and is never run. A superseding
+# "base") in <from>..<ref> (git log --full-history). The file set comes
+# from the per-commit file lists (git diff-tree --name-only) of those
+# commits, never from a name glob, so a test file of any name counts
+# (GS E832). <from> is --tu when given; otherwise it is the first commit
+# dated on or after --tu-ngay (default 2026-11-15) across the refs. Refs
+# default to muse/M1..M4-TICHHOP. A blob equal to the target blob is
+# skipped; a blob whose file does not exist on the target is never run
+# and is classified ABSENT-HELD when its commit is in the hold file,
+# ABSENT-DELETED when a later commit on an ancestry path to a ref
+# deletes the file, and ABSENT_DROPPED otherwise (counted in DROPPED).
+# A superseding
 # candidate "C" is likewise only a non-merge commit with no standalone
 # "goc"/"base" subject word, and its blob must not equal the blob of any
 # older version of the same file (before the version commit).
@@ -18,29 +24,39 @@
 # target tree itself is never modified. Counts in the summary line:
 # versions counts every listed blob (including ABSENT ones); pass/red
 # count runs; superseded counts pre-run plus post-run superseded
-# versions; held/dropped partition the remaining red runs; absent_held
-# and absent_unheld partition the ABSENT versions.
+# versions; held counts the held red runs; DROPPED is the red dropped
+# runs plus absent_dropped; absent_dropped and absent_deleted split
+# the unheld ABSENT versions; absent_held and absent_unheld are kept
+# for compatibility (absent_unheld = absent_dropped + absent_deleted).
+# After the per-version lines, one drop-list line is printed per dropped
+# version: "<short commit> | <commit subject, 60 chars> | <file> |
+# RED or ABSENT | <error count>".
 #
 # Usage:
-#   Tools/content_drop_tests.sh <target> [refs...] [--tu <commit>] [--py <python>]
+#   Tools/content_drop_tests.sh <target> [refs...] [--tu <commit>]
+#       [--tu-ngay <YYYY-MM-DD>] [--py <python>]
 # Exit status is 1 when DROPPED > 0, else 0.
 set -u
 
-FROM_DEFAULT="5a134879"
+TU_NGAY_DEFAULT="2026-11-15"
 TIMEOUT_SECONDS=900
 
 usage() {
-    echo "usage: content_drop_tests.sh <target> [refs...] [--tu <commit>] [--py <python>]" >&2
+    echo "usage: content_drop_tests.sh <target> [refs...] [--tu <commit>] [--tu-ngay <YYYY-MM-DD>] [--py <python>]" >&2
 }
 
 TARGET=""
-FROM="$FROM_DEFAULT"
+FROM=""
+FROM_EXPLICIT=0
+TU_NGAY="$TU_NGAY_DEFAULT"
 PY="python3"
 REFS=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --tu) [ $# -ge 2 ] || { usage; exit 2; }; FROM="$2"; shift 2 ;;
-        --tu=*) FROM="${1#--tu=}"; shift ;;
+        --tu) [ $# -ge 2 ] || { usage; exit 2; }; FROM="$2"; FROM_EXPLICIT=1; shift 2 ;;
+        --tu=*) FROM="${1#--tu=}"; FROM_EXPLICIT=1; shift ;;
+        --tu-ngay) [ $# -ge 2 ] || { usage; exit 2; }; TU_NGAY="$2"; shift 2 ;;
+        --tu-ngay=*) TU_NGAY="${1#--tu-ngay=}"; shift ;;
         --py) [ $# -ge 2 ] || { usage; exit 2; }; PY="$2"; shift 2 ;;
         --py=*) PY="${1#--py=}"; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -58,7 +74,9 @@ fi
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "error: not inside a git repository" >&2; exit 2; }
 cd "$REPO_ROOT" || exit 2
 TARGET_HASH="$(git rev-parse --verify "$TARGET^{commit}" 2>/dev/null)" || { echo "error: unknown target '$TARGET'" >&2; exit 2; }
-FROM_HASH="$(git rev-parse --verify "$FROM^{commit}" 2>/dev/null)" || { echo "error: unknown --tu commit '$FROM'" >&2; exit 2; }
+if [ "$FROM_EXPLICIT" -eq 0 ]; then
+    printf '%s' "$TU_NGAY" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || { echo "error: bad --tu-ngay date '$TU_NGAY'" >&2; exit 2; }
+fi
 RESOLVED_REFS=()
 for ref in "${REFS[@]}"; do
     if git rev-parse --verify "$ref^{commit}" >/dev/null 2>&1; then
@@ -68,6 +86,28 @@ for ref in "${REFS[@]}"; do
     fi
 done
 [ "${#RESOLVED_REFS[@]}" -gt 0 ] || { echo "error: no ref resolves" >&2; exit 2; }
+
+# Resolve <from>: the explicit --tu commit when given; otherwise the
+# earliest commit dated on or after --tu-ngay across the resolved refs
+# (the range <from>..<ref> then starts just after that commit, the same
+# convention as the old fixed default).
+if [ "$FROM_EXPLICIT" -eq 1 ]; then
+    FROM_HASH="$(git rev-parse --verify "$FROM^{commit}" 2>/dev/null)" || { echo "error: unknown --tu commit '$FROM'" >&2; exit 2; }
+else
+    FROM_HASH=""
+    FROM_TIME=""
+    for ref in "${RESOLVED_REFS[@]}"; do
+        cand="$(git rev-list --reverse --since="$TU_NGAY" "$ref" 2>/dev/null | head -n 1)"
+        [ -n "$cand" ] || continue
+        cand_time="$(git log -1 --format='%ct' "$cand" 2>/dev/null)"
+        if [ -z "$FROM_HASH" ] || [ "$cand_time" -lt "$FROM_TIME" ]; then
+            FROM_HASH="$cand"
+            FROM_TIME="$cand_time"
+        fi
+    done
+    [ -n "$FROM_HASH" ] || { echo "error: no commit on or after $TU_NGAY in refs" >&2; exit 2; }
+    FROM="$FROM_HASH"
+fi
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -169,12 +209,26 @@ successor_blobs() {
     done < "$succ_list"
 }
 
+# file_deleted_after <commit> <file>: success when a later commit on an
+# ancestry path from <commit> to a resolved ref deletes <file>
+# (git log --diff-filter=D).
+file_deleted_after() {
+    local ref found
+    for ref in "${RESOLVED_REFS[@]}"; do
+        found="$(git log --ancestry-path --diff-filter=D --format='%H' "$1..$ref" -- "$2" 2>/dev/null | head -n 1)"
+        if [ -n "$found" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Enumerate versions: one distinct blob per (commit, file), oldest first.
 VERSIONS_FILE="$TMP_DIR/versions.tsv"
 : > "$VERSIONS_FILE"
 declare -A SEEN_BLOB=()
 for ref in "${RESOLVED_REFS[@]}"; do
-    git log --full-history --no-merges --reverse --format='%H' "$FROM_HASH..$ref" -- 'Backend/tests/test_e[6-9]*.py' 2>/dev/null > "$TMP_DIR/commits.txt" || true
+    git log --full-history --no-merges --reverse --format='%H' "$FROM_HASH..$ref" 2>/dev/null > "$TMP_DIR/commits.txt" || true
     while IFS= read -r commit <&3; do
         [ -n "$commit" ] || continue
         subject="$(git log -1 --format='%s' "$commit" 2>/dev/null)"
@@ -184,7 +238,7 @@ for ref in "${RESOLVED_REFS[@]}"; do
         git diff-tree --no-commit-id --name-only -r "$commit" 2>/dev/null > "$TMP_DIR/files.txt" || true
         while IFS= read -r file <&4; do
             case "$file" in
-                Backend/tests/test_e[6-9]*.py) ;;
+                Backend/tests/test_*.py) ;;
                 *) continue ;;
             esac
             blob="$(git rev-parse -q --verify "$commit:$file" 2>/dev/null)" || continue
@@ -210,6 +264,8 @@ DROPPED=0
 ABSENT=0
 ABSENT_HELD=0
 ABSENT_UNHELD=0
+ABSENT_DROPPED=0
+ABSENT_DELETED=0
 
 while IFS=$'\t' read -r blob commit file; do
     idx="${#V_BLOB[@]}"
@@ -223,10 +279,18 @@ while IFS=$'\t' read -r blob commit file; do
             V_STATUS[$idx]="absent-held"
             V_DETAIL[$idx]="reason=$reason"
             ABSENT_HELD=$((ABSENT_HELD + 1))
-        else
-            V_STATUS[$idx]="absent"
+        elif file_deleted_after "$commit" "$file"; then
+            V_STATUS[$idx]="absent-deleted"
             V_DETAIL[$idx]="$(git log -1 --format='%s' "$commit" 2>/dev/null)"
+            ABSENT_DELETED=$((ABSENT_DELETED + 1))
             ABSENT_UNHELD=$((ABSENT_UNHELD + 1))
+        else
+            V_STATUS[$idx]="absent-dropped"
+            V_DETAIL[$idx]="$(git log -1 --format='%s' "$commit" 2>/dev/null)"
+            V_ERRORS[$idx]=1
+            ABSENT_DROPPED=$((ABSENT_DROPPED + 1))
+            ABSENT_UNHELD=$((ABSENT_UNHELD + 1))
+            DROPPED=$((DROPPED + 1))
         fi
         continue
     fi
@@ -318,11 +382,27 @@ for idx in "${!V_BLOB[@]}"; do
             echo "DROPPED $short ${V_FILE[$idx]} errors=${V_ERRORS[$idx]}"
             printf '%s\n' "${V_SAI[$idx]}" | sed 's/^/  /'
             ;;
-        absent) echo "ABSENT $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
+        absent-dropped) echo "ABSENT-DROPPED $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
+        absent-deleted) echo "ABSENT-DELETED $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
         absent-held) echo "ABSENT-HELD $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
     esac
 done
+
+# Drop list for review: one line per dropped version, in the form
+# "<short commit> | <commit subject, 60 chars> | <file> | RED or
+# ABSENT | <error count>".
+for idx in "${!V_BLOB[@]}"; do
+    case "${V_STATUS[$idx]}" in
+        dropped) drop_kind="RED" ;;
+        absent-dropped) drop_kind="ABSENT" ;;
+        *) continue ;;
+    esac
+    short="$(git rev-parse --short "${V_COMMIT[$idx]}")"
+    subject="$(git log -1 --format='%s' "${V_COMMIT[$idx]}" 2>/dev/null | cut -c1-60)"
+    echo "$short | $subject | ${V_FILE[$idx]} | $drop_kind | ${V_ERRORS[$idx]}"
+done
 TARGET_SHORT="$(git rev-parse --short "$TARGET_HASH")"
-echo "CONTENT_DROP_TESTS target=$TARGET_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED held=$HELD DROPPED=$DROPPED ABSENT=$ABSENT absent_held=$ABSENT_HELD absent_unheld=$ABSENT_UNHELD"
+FROM_SHORT="$(git rev-parse --short "$FROM_HASH")"
+echo "CONTENT_DROP_TESTS target=$TARGET_SHORT from=$FROM_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED held=$HELD DROPPED=$DROPPED absent_dropped=$ABSENT_DROPPED absent_deleted=$ABSENT_DELETED ABSENT=$ABSENT absent_held=$ABSENT_HELD absent_unheld=$ABSENT_UNHELD"
 [ "$DROPPED" -gt 0 ] && exit 1
 exit 0
