@@ -1,0 +1,24 @@
+KHOAN-E827-M2-SUA-TEST-TANG-SO (M2, CHI TEST, 0$; tiep KHOAN-E821-M2-DO-TANG-SO = DAT; CAN GS SOAT DE; vao UNG VIEN hien tai vi chi test)
+
+KHOANH E821 cua ban — S2 xac nhan:
+(1) test_b64_5_tester 2 ca v3 e2e ('thang 8/2026' luot 2; 'loi theo thang cua nam 2026'): stub merge_context_with_request (test:339-341) chi dat _saved_context, KHONG dien request['context']['factoryCode'] nhu merge that (context_manager.py:795-796). S2 thu tam: stub dien factoryCode tu factory_code da luu (setdefault) -> b64_5 ve 1 loi (= prod). => loi STUB (c), khong lui nguoi dung.
+(2) test_khoan_nhom1 2 ca C1 ('day/month digit absent'): ung vien tra kiem_khung_thoi_gian {kieu:khong_ro} (hieu_cau.py:1946-1978) dung luat GS E721 (DE-E721-M1-KHUNG-TRUONG-LA.txt dong 7 'ngay_ten khong giai duoc -> khong_ro MOI ca'; bo truong lam khung rong hon -> hoi lai). Test cu doi thoi_gian None. => (b) doi ky vong.
+
+VIEC (CHI test, khong sua app/**):
+1. test_b64_5_tester: stub merge_context_with_request lam GIONG merge that o diem nay: request['context'] = dict(context cu), them factoryCode tu factory_code da luu CHI KHI chua co (khong ghi de). Comment tieng Anh ghi nguon context_manager.py:795-796. KHONG doi ky vong ca nao; KHONG doi stub khac.
+2. test_khoan_nhom1: 2 ca C1 doi ky vong tu 'frame dropped (thoi_gian None)' sang 'khong_ro (ask back)', comment 'GS E721: unresolvable day/month -> khong_ro'. Giu nguyen ten ca (hoac doi ten mo ta dung hanh vi moi, khong xoa ca).
+3. Dot bien (ban sao tam, xoa sau): (i) tra stub cu -> b64_5 2 ca DO lai; (ii) stub ghi DE factoryCode da co (khong setdefault) -> ca nao do (neu khong ca nao -> ghi ro, them 1 ca: request da co factoryCode DJVN1 thi giu DJVN1); (iii) trong app hieu_cau doi khong_ro thanh bo khung (tam) -> 2 ca C1 DO.
+4. Chay truoc/sau: test_b64_5_tester (3 -> 1, ca con lai 'loi tuan 3 TMS' do san ca 2 ben), test_khoan_nhom1 (3 -> 1, 'DM contract block' do san), test_e721_khung_truong_la, test_hieu_cau_thoi_gian, test_ticket_adapter, test_multi_metric_acceptance.
+
+KET QUA: bang bo | truoc | sau + dot bien.
+FILE SO HUU: Backend/tests/test_b64_5_tester.py, Backend/tests/test_khoan_nhom1.py.
+CAM: sua Backend/app/**; xoa/giam ca; doi ky vong ca khac ngoai 2 ca C1; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (kieu_thoi_gian, decision_engine, khung_tra_loi cat_pham_vi, app.py, test_e814).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
