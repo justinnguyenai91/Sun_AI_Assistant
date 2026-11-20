@@ -286,9 +286,10 @@ def _duoi_cha(index, node, parents):
     return False
 
 
-def _nodes_tu_cum(index, phrase, lang, parents=None):
+async def _nodes_tu_cum(index, phrase, lang, parents=None, factory=None):
     """Resolve ONE extracted phrase against the KG (never the whole
-    question). A typed name with no match is M9; a phrase that names
+    question). A typed name with no match gets one shared live-catalogue
+    check (M9 law, GS E796) before the M9 sentence; a phrase that names
     nothing and does not look like a typed name resolves to no node."""
     res = _kg.resolve(index, phrase)
     if res["status"] == "suggest":
@@ -296,6 +297,16 @@ def _nodes_tu_cum(index, phrase, lang, parents=None):
                                                        suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
     if res["status"] == "not_found":
         if _named_node_asked([phrase], index) or _CODE_LIKE.search(phrase or ""):
+            if factory:
+                _fb = await dw_reader.catalog_fallback(factory, phrase)
+                if _fb.get("found"):
+                    return [{"node_type": _fb["node_type"], "code": _fb["code"],
+                             "name": _fb.get("name") or _fb["code"]}]
+                if not _fb.get("available"):
+                    # V2 rule 1: one source-error line, then the old M9
+                    # output, never the error line instead of it.
+                    raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang)
+                                      + "\n" + ktl.cau("kg_not_in_catalog", lang))
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         return []
     nodes = list(res["nodes"])
@@ -368,7 +379,7 @@ def _tra_loi_cha(index, parents, cap, factory, lang):
     return _answer_nodes(index, parents, factory, lang)
 
 
-def _chay_theo_khung(plan, index, factory, args, lang):
+async def _chay_theo_khung(plan, index, factory, args, lang):
     """Framed mode (E138-R3): match only the LLM's extracted phrases —
     the frame object phrases and the parent arg — never the question."""
     phrases = _cum_doi_tuong(plan)
@@ -378,11 +389,26 @@ def _chay_theo_khung(plan, index, factory, args, lang):
     parents = []
     parent_phrase = str(args.get("parent") or "").strip()
     if parent_phrase:
-        parents = _nodes_tu_cum(index, parent_phrase, lang)
+        parents = await _nodes_tu_cum(index, parent_phrase, lang, factory=factory)
     code = str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip()
     if code:
         res = _kg.resolve(index, phrases[0] if phrases else "", node_code=code)
-        if res["status"] in ("suggest", "not_found"):
+        if res["status"] == "suggest":
+            raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
+        if res["status"] == "not_found":
+            # M9 law (GS E796): one shared live-catalogue check with the
+            # ticket's own code before the M9 sentence. The type follows
+            # the arg that carried the code, else every KG node type.
+            _types = ("line",) if args.get("line") else ("equipment_id",) if args.get("equipment") else None
+            _fb = await dw_reader.catalog_fallback(factory, code, _types)
+            if _fb.get("found"):
+                return _answer_nodes(index, [{"node_type": _fb["node_type"], "code": _fb["code"],
+                                              "name": _fb.get("name") or _fb["code"]}], factory, lang)
+            if not _fb.get("available"):
+                # V2 rule 1: one source-error line, then the old M9
+                # output, never the error line instead of it.
+                raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang)
+                                  + "\n" + ktl.cau("kg_not_in_catalog", lang))
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         if res["status"] == "ambiguous":
             raise DmClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", lang, typed=res["query"],
@@ -390,7 +416,7 @@ def _chay_theo_khung(plan, index, factory, args, lang):
         return _answer_nodes(index, res["nodes"], factory, lang)
     nodes = []
     for phrase in phrases:
-        nodes.extend(_nodes_tu_cum(index, phrase, lang, parents))
+        nodes.extend(await _nodes_tu_cum(index, phrase, lang, parents, factory=factory))
     if nodes:
         return _answer_nodes(index, nodes, factory, lang)
     if parents:
@@ -431,4 +457,4 @@ async def chay(plan, index_loader=None):
     lang = _lang(locale)
     if not (isinstance(plan.get("khung"), dict) or "doi_tuong" in plan) and not _has_ticket_object(args):
         raise DmClarify("missing_object")
-    return _chay_theo_khung(plan, index, factory, args, lang)
+    return await _chay_theo_khung(plan, index, factory, args, lang)

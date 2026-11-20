@@ -214,6 +214,25 @@ class ScanClarify(Exception):
         return ktl.cau("sc_" + self.reason, _lang(locale))
 
 
+# V2 rule 2: a machine found in the live MES catalogue is never called
+# missing. The warehouse count reads by station code and the hit carries
+# none, so the answer names the machine (code, name, machine type) and
+# asks back for its station / line instead of guessing (law 6). No new
+# khung_tra_loi key: that file is owned by another lane, so the three
+# sentences live here (Korean as \u escapes, per the task rules).
+_EQUIPMENT_FOUND_TEXT = {
+    "vi": "M\u00e1y %(code)s (%(name)s) c\u00f3 trong danh m\u1ee5c MES, nh\u01b0ng m\u00ecnh ch\u01b0a c\u00f3 s\u1ed1 qu\u00e9t theo tr\u1ea1m cho m\u00e1y n\u00e0y. B\u1ea1n cho m\u00ecnh bi\u1ebft tr\u1ea1m ho\u1eb7c line c\u1ee7a m\u00e1y nh\u00e9.",
+    "en": "Machine %(code)s (%(name)s) is in the MES catalogue, but I have no per-station scan count for this machine. Please tell me its station or line.",
+    "ko": "\uc124\ube44 %(code)s (%(name)s)\uc740(\ub294) MES \ubaa9\ub85d\uc5d0 \uc788\uc2b5\ub2c8\ub2e4. \uc774 \uc124\ube44\uc5d0 \ub300\ud55c \uc2a4\ud14c\uc774\uc158\ubcc4 \uc2a4\uce94 \uc218\ub294 \uc544\uc9c1 \uc5c6\uc2b5\ub2c8\ub2e4. \uc2a4\ud14c\uc774\uc158 \ub610\ub294 \ub77c\uc778\uc744 \uc54c\ub824 \uc8fc\uc138\uc694.",
+}
+
+
+def _equipment_found_text(lang, code, name):
+    """Ask-back sentence for a machine found in the MES catalogue."""
+    template = _EQUIPMENT_FOUND_TEXT.get(lang) or _EQUIPMENT_FOUND_TEXT["vi"]
+    return template % {"code": code, "name": name or code}
+
+
 _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_station",
                   "workstation": "work_station", "equipment": "equipment_id", "equipment_id": "equipment_id"}
 
@@ -408,7 +427,33 @@ async def chay(plan, index_loader=None):
         raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
                                                          suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))
     if _res["status"] == "not_found":
-        raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+        # M9 law (GS E796): the KG is last night's snapshot, so a node it
+        # misses gets one shared live-catalogue check with the ticket's own
+        # span (args node_code, else the frame station / machine phrase).
+        # Only a work_station hit can be counted on: the warehouse count
+        # reads by station code, and a line / process hit carries no DW
+        # station code to count from, so it stays the nightly-catalogue
+        # sentence instead of a made-up 0. A machine hit is never called
+        # missing (V2 rule 2): it names the machine and asks back for its
+        # station / line. A catalogue error never drops the old M9 output
+        # (V2 rule 1): one source-error line, then the M9 sentence.
+        _span = code if code else _phrase
+        _kind = _wanted if code else ("equipment_id" if _only_machine else "work_station")
+        _fb = await dw_reader.catalog_fallback(factory, _span, _kind)
+        if _fb.get("found") and _fb.get("node_type") == "work_station":
+            _node = {"node_type": "work_station", "code": _fb["code"],
+                     "name": _fb.get("name") or _fb["code"]}
+            _res = {"status": "single", "nodes": [_node], "stations": [_node],
+                    "equipment": [], "parent": None}
+        elif _fb.get("found") and _fb.get("node_type") == "equipment_id":
+            raise ScanClarify("node_no_station_count",
+                              text=_equipment_found_text(_lang_sc, _fb["code"],
+                                                         _fb.get("name") or _fb["code"]))
+        elif _fb.get("available"):
+            raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+        else:
+            raise ScanClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(_lang_sc)
+                              + "\n" + ktl.cau("kg_not_in_catalog", _lang_sc))
     if _res["status"] == "ambiguous":
         raise ScanClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", _lang_sc, typed=_res["query"],
                                                          options=", ".join(_kg.describe(n) for n in _res["nodes"][:5])))

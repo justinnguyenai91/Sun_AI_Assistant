@@ -94,6 +94,35 @@ class HoiLai(_CauCoDinh):
             self.missing = None
 
 
+class _M9HoiLai(HoiLai):
+    """M9 ask-back: the node is in neither the nightly KG nor the live MES
+    catalogue. It renders the shared kg_not_in_catalog sentence verbatim
+    (the ontology key, no new sentence key), then the pre-E797 station
+    list (ds_tram_khong_thay + overflow suffix), so the catalogue answer
+    never drops the E201 suggestions. The missing slot stays 'may'
+    through the tram_khong_thay reason."""
+
+    def __init__(self, cum: Any = None, nha_may: Any = None, ten: Any = None, hau: Any = None):
+        super().__init__("tram_khong_thay", cum=cum, nha_may=nha_may, ten=ten, hau=hau)
+
+    def _cau(self, lg: str) -> str:
+        return ktl.cau("kg_not_in_catalog", lg) + "\n" + super()._cau(lg)
+
+
+class _MesUnreachableHoiLai(HoiLai):
+    """Catalogue source error: MES could not be reached, so absence was
+    never established. It renders one cau_loi_mes_unreachable line, then
+    the pre-E797 station list (ds_tram_khong_thay + overflow suffix),
+    never 'khong co' and never the M9 sentence."""
+
+    def __init__(self, nha_may: Any = None, cum: Any = None, ten: Any = None, hau: Any = None):
+        super().__init__("tram_khong_thay", cum=cum, nha_may=nha_may, ten=ten, hau=hau)
+        self._nha_may = nha_may
+
+    def _cau(self, lg: str) -> str:
+        return ktl.cau_loi_mes_unreachable(lg, self._nha_may) + "\n" + super()._cau(lg)
+
+
 class KhongThay(_CauCoDinh):
     """Khong thay may / chua co du lieu / chua noi duoc cong doan."""
 
@@ -1412,13 +1441,51 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                 _kind, _payload = _station_decision(dm, _match_text.strip())
                 if _kind == "one":
                     kq = {"chon": _payload, "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
-                else:
+                elif _kind == "many":
                     ten, con_lai = _payload
                     _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None
-                    if _kind == "many":
-                        raise HoiLai("multiple_stations", ten=ten, hau=_hau)
-                    raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
-                                 nha_may=thuc_the.ten_hien_thi(fac), ten=ten, hau=_hau)
+                    raise HoiLai("multiple_stations", ten=ten, hau=_hau)
+                else:
+                    # M9 law (GS E796): neither the KG nor the machine
+                    # catalogue resolved the phrase, so try the live MES
+                    # catalogue once through the shared fallback — a
+                    # station first, then a machine — with the ticket's
+                    # own phrase only, never the question text.
+                    from . import dw_reader as _dw_fb
+
+                    _fb = await _dw_fb.catalog_fallback(fac_api, _match_text.strip(),
+                                                          ("work_station", "equipment_id"))
+                    if _fb.get("found") and _fb.get("node_type") == "equipment_id":
+                        kq = {"chon": {"ma": _fb["code"], "ten": _fb.get("name") or _fb["code"]},
+                              "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                    elif _fb.get("found"):
+                        _kind2, _payload2 = _station_decision(dm, (_fb.get("name") or _match_text).strip())
+                        if _kind2 == "one":
+                            kq = {"chon": _payload2, "khong_thay": False, "mo_ho": [], "nhieu": [],
+                                  "goi_y_nha_may": []}
+                        elif _kind2 == "many":
+                            _ten2, _con2 = _payload2
+                            _hau2 = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=_con2)) if _con2 else None
+                            raise HoiLai("multiple_stations", ten=_ten2, hau=_hau2)
+                        else:
+                            # The station is in the live catalogue but no
+                            # machine of it is known: ask which machine.
+                            raise HoiLai("hoi_may")
+                    elif _fb.get("available"):
+                        # V2 rule 1: the M9 sentence verbatim, then the old
+                        # E201 suggestion list (_payload of the "none"
+                        # decision), never instead of it.
+                        _ten, _con_lai = _payload
+                        _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=_con_lai)) if _con_lai else None
+                        raise _M9HoiLai(cum=_match_text.strip(),
+                                        nha_may=thuc_the.ten_hien_thi(fac), ten=_ten, hau=_hau)
+                    else:
+                        # V2 rule 1: one source-error line, then the old
+                        # E201 suggestion list, never instead of it.
+                        _ten, _con_lai = _payload
+                        _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=_con_lai)) if _con_lai else None
+                        raise _MesUnreachableHoiLai(thuc_the.ten_hien_thi(fac),
+                                                    cum=_match_text.strip(), ten=_ten, hau=_hau)
             else:
                 raise HoiLai("hoi_may")
         if kq["chon"] is None:
