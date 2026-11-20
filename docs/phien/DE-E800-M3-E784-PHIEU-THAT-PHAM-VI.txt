@@ -1,0 +1,21 @@
+KHOAN-E800-M3-E784-PHIEU-THAT (M3, CODE, 0$; GS E798 hang A: loi con tai hien TREN UNG VIEN)
+
+BOI CANH (S2 20/11, DO that tren ung vien ce7f2f5f, cau tu viet D11-23 en / D11-24 ko 'phieu nhap mua hang chua nhan, khong ky'): LLM ra phieu DUNG: cong_cu=nhap_kho, chi_so=[unreceived_docs], thoi_gian.kieu=khong_co, pham_vi=[{khoa: loai_nhap, gia_tri: mua}]. E784 (M4, 8b9b3b36) bo hoi ky cho unreceived_docs -> qua cong ky, nhung tra loi lai la wh_hoi_loai ('Chua ro loai nhap / xuat kho') — wh_service.py:~515 khong thay _scope.loai_nhap. test_e784 xanh vi kich ban dung khung CU (khong pham_vi, _scope den tu duong khac); S2 probe: cung test, thay kich ban bang phieu that (PROMPT_BUILD=spec) -> 9/49 do (vi/en/ko deu wh_hoi_loai). Cung phieu CO ky (D11-20/21/22) thi DAT -> pham_vi bi rot chi o nhanh khong ky.
+VIEC:
+0. Repro tren goc: phieu that tren (ghep vao harness test_e784, PROMPT_BUILD=spec) -> bang: tung buoc (to_legacy_obj -> kiem_khung -> decision filters) _scope co/khong. Chi ra file:dong noi pham_vi (mua->PURCHASE theo ontology.yaml:1607 loai_nhap) bi rot khi thoi_gian.kieu=khong_co.
+1. Sua TAN GOC tai cho rot: pham_vi cua phieu vao filters._scope o moi nhanh (co ky / khong ky), mot nguon (ontology gia_tri), khong regex cau tho, khong doan loai khi phieu khong co pham_vi (E785(1): khong loai -> van wh_hoi_loai).
+2. Test moi Backend/tests/test_e800_phieu_that_khong_ky.py: phieu that vi/en/ko (ko viet \u) -> 200, khong hoi ky, khong wh_hoi_loai, docs_not_received tu MES gia, dong khung ghi pham vi; doi chung: phieu khong pham_vi -> wh_hoi_loai; phieu plan_qty khong ky -> van hoi ky; phieu co ky + mua -> nhu cu. Them 1 ca phieu-that vao test_e784 (khong doi ca cu).
+3. Dot bien: bo buoc dua pham_vi o nhanh khong ky -> ca phieu that do.
+TRUOC/SAU: test_e800 moi, test_e784, test_ton_khong_ky, test_unreceived_docs*, test_e312_a1_wh_scope, test_e312_supply_inout_ticket, test_b93b, test_wh_*, test_1b_ask_back_unclear, test_e771*, test_ticket_adapter.
+FILE SO HUU: noi rot (app.py nhanh ky/plan HOAC planner/ticket adapter — ghi ro o buoc 0, CHI ham do), test moi, test_e784 (them ca).
+CAM: prompt_spec/tools.yaml/ontology.yaml (prompt dot 12), wh_service cong E312-A1 (giu nguyen), goi LLM/MES/DB that.
+CHONG FILE: M2 (tools.yaml E796), M4 E797 (dw_reader/danh_muc/station_scope), M1 E799 (khung_tra_loi + app.py _KHUNG_NHAN_RIENG/dong khung) — neu sua app.py chi dung ham nhanh ky/pham_vi.
+TIEN: 0$.
+GS E800: neu noi rot nam trong app.py -> XONG ghi TEN HAM + DONG da sua (S2 kiem khong chong ham voi M1 E799 truoc AP). Lay pham_vi tu PHIEU, khong regex cau tho; doi chung khong pham_vi -> wh_hoi_loai giu E555.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
