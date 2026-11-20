@@ -193,7 +193,13 @@ def plan_cua(cua):
         "kho_po": {"entity": "production", "endpoint": "/api/v1/b62yt2/po", "method": "GET", "filters": dict(FDONG),
                    "template_id": "prod.stat.line", "action": "statistic", "group_by": ["line"]},
         "r_oee": {"adapter": "oee", "filters": dict(F), "fixed_params": {"view": "oee"}, "raw_query": "oee line"},
-        "r_wh": {"adapter": "wh", "filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho"},
+        # E759 (GS E555/E312-A1): a gr plan without the receipt type asks back
+        # (wh_hoi_loai) before any MES fetch; the direct plan carries the type
+        # itself as _scope (ApiDataAdapter routes adapter=wh straight to
+        # wh_service.execute, which reads _scope from the plan). Receipts are
+        # purchase.
+        "r_wh": {"adapter": "wh", "filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho",
+                 "_scope": {"loai_nhap": "PURCHASE"}},
         "r_supply": {"adapter": "supply", "filters": {"factoryCode": "TMS", "from": "2026-08-01"},
                      "fixed_params": {"view": "stock"}, "raw_query": "ton kho"},
         "r_views": {"adapter": "views", "filters": dict(F), "fixed_params": {"view": "inbound"},

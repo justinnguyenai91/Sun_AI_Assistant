@@ -228,7 +228,12 @@ def probe(root):
         if cua == "oee":
             return {"filters": dict(F), "fixed_params": {"view": "oee"}, "raw_query": "oee line", "auth": auth}
         if cua == "wh":
-            return {"filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho", "auth": auth}
+            # E759 (GS E555/E312-A1): a gr plan without the receipt type asks
+            # back (wh_hoi_loai) before any MES fetch; the direct plan carries
+            # the type itself as _scope (wh_service.execute reads it from the
+            # plan). Receipts are purchase.
+            return {"filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho", "auth": auth,
+                    "_scope": {"loai_nhap": "PURCHASE"}}
         if cua == "supply":
             return {"filters": {"factoryCode": "TMS", "from": "2026-08-01"}, "fixed_params": {"view": "stock"},
                     "raw_query": "ton kho", "auth": auth}
