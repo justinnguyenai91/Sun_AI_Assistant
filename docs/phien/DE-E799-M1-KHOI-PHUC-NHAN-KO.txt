@@ -1,0 +1,22 @@
+KHOAN-E799-M1-KHOI-PHUC-NHAN-KO (M1, CODE, 0$; GS E796 / E788(1): LOST that -> vong khoi phuc)
+
+BOI CANH (S2 kiem 20/11 tren tich): commit eb78a417 (15/11, KHOAN-KO-NHAN-RONG-V2) bi mat noi dung: 0/60 dong them dac trung co tren goc; test_ko_empty_labels.py khong co; app.py van giu _KHUNG_NHAN_RIENG (vi, en) cho serial_count/trace va cat nhan dong khung theo locale (chi biet tien to vi / hau to en) -> dong khung tieng Han co the mang tu 'du lieu' / thieu nhan ko. Y dinh eb78a417: nhan dong khung moi thuc the doc tu bo ba frame_label_* trong khung_tra_loi (vi/en/ko), app.py khong giu chu theo locale.
+(2 commit LOST cu khac 299105cc/63d94546 = test b93c_tester: da thay the, b93c_tester xanh 1387 tren tich — KHONG lam.)
+
+VIEC:
+0. Doc eb78a417 (git show eb78a417 — co trong repo) lam THAM KHAO y dinh; KHONG ap nguyen ban. Repro tren goc: dong khung ko cua san_luong/oee/dem_serial/truy_vet (va loi neu cung co che) dang ra gi; ghi bang truoc.
+1. Them bo ba frame_label_* (production, oee, serial_count, trace; them thuc the khac neu cung duong) trong khung_tra_loi.py, ko viet \u; app.py doc bo ba nay cho dong khung, bo cap (vi, en) cuc bo va phan cat nhan theo locale. Chu vi/en hien tai GIU NGUYEN tung ky tu (doi chung).
+2. Test moi Backend/tests/test_e799_ko_frame_labels.py: moi thuc the x vi/en/ko: dong khung mo bang nhan tran (khong tu 'du lieu'/'data'), ko khong co chu Latin ngoai OEE; vi/en byte-identical voi goc. Sua ghim b98/b102/_bai56 CHI khi dong ko doi (liet ke tung ghim).
+3. Dot bien: tra app.py ve cap (vi, en) -> ca ko do.
+4. Truoc/sau: test_e799 moi, test_b98_tester, test_b102_tester (5 do san = so voi 16eff9e, khong them), test_b93b, test_b93c_tester, test_khung_tra_loi* neu co, test_e794_scan_manual, test_1b_ask_back_unclear.
+FILE SO HUU: Backend/app/ai/khung_tra_loi.py (CHI them frame_label_*), Backend/app/app.py (CHI _KHUNG_NHAN_RIENG + ham dung dong khung), test moi, ghim ko trong test_b98_tester/test_b102_tester/_bai56_viet_ngoai_le.py.
+CAM: nhanh scan_count/dem_serial khac trong app.py, prompt/tools/ontology, goi LLM/MES/DB that.
+CHONG FILE: M4 (dw_reader/scan_count_service/danh_muc/station_scope/dem_serial E797), M2 (tools.yaml/prompt_spec E796), M3 (khoanh chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
