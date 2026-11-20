@@ -1,0 +1,27 @@
+KHOAN-B107-M3-DOI-CHIEU (M3, vong 3 cung de B107 = GS E817 DAT; CODE TEST, 0$; DOT SAU)
+
+VONG 2: SUA. Patch V2 cua ban (49d5998) DA nam trong goc nay. S2 cham: test_b107 38/38, 13 bo gac khac y het truoc/sau, Hangul 0 dong +, try/except dung, 2 dot bien cua ban do dung.
+LO HONG (dot bien cua S2): planner.py:912 doi '_doi_chieu_luot(request, execution_plan, data)' thanh '_doi_chieu_luot(request, {}, data)' -> test_b107 VAN 38/38 DAT.
+=> Doan execution_plan -> plan.filters / covered (range_clamped -> cat_pham_vi, time_defaulted -> mac_dinh_ky) KHONG duoc ghim tren DUONG THAT. Ca 4 DUONG THAT deu truyen {"filters": {}} hoac filters trung session nen ket qua khong doi khi bo execution_plan. Muc 'KHONG noi 2 lan' (de vong 1 muc 2) chi ghim o duong goi reconcile_turn truc tiep.
+
+VIEC (CHI TEST, khong sua app/** tru khi test lo ra loi that -> ghi CAN-S2 truoc):
+1. Them it nhat 3 ca DUONG THAT qua run_planner (helper san co), moi ca KET QUA PHU THUOC execution_plan:
+   a. S2 ky mo + exec_plan {"filters": {...}, "range_clamped": {...}} (hinh that decision_engine.py:272/488) -> 0 dong lech_doi_chieu (cat_pham_vi da noi). Cung ca voi exec_plan khong co range_clamped -> 1 dong.
+   b. time_defaulted=True tren exec_plan -> lech ky do mac dinh khong noi lai (0 dong); khong co -> theo luat hien tai.
+   c. S3 nha may: session context FAC01, tool_plan khong mang nha may, exec_plan filters.factoryCode = DJVN1 -> 1 dong (nha may that chay lay tu filters); doi exec_plan filters = FAC01 -> 0 dong.
+2. Dot bien (ban sao tam, xoa sau): (i) dong goi planner.py truyen {} thay execution_plan -> it nhat ca 1a/1b/1c DO; (ii) bo nhanh 'range_clamped -> covered' trong _doi_chieu_luot -> 1a DO; (iii) dong goi -> pass -> 4 ca DUONG THAT cu + ca moi DO. Ghi so SAI.
+3. Chay truoc/sau: test_b107_reconcile, test_data_notes, test_multi_metric_acceptance, test_31c_station_not_found, test_e201_station_suggest, test_kiem_so_chung.
+CAN-S2 vong 2 cua ban: (a) vi tri note (ghi_chu truoc khoi 'cuoi') — S2 da chuyen GS, vong nay GIU NGUYEN, khong sua app.py; (b) S2 chot: try o _doi_chieu_luot du (duong goi duy nhat), KHONG can them trong reconcile.
+
+KET QUA: bang ca | truoc | sau + dot bien + bo truoc/sau.
+FILE SO HUU: Backend/tests/test_b107_reconcile.py (chi them ca). (planner.py / reconcile.py chi khi CAN-S2 duoc tra loi.)
+CAM: sua prompt_spec/tools.yaml/ontology; sua ticket_adapter.py / tool_selector.py / decision_engine.py / kieu_thoi_gian.py / app.py; doi cau bao san co; xoa/giam ca test cu; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (kieu_thoi_gian, decision_engine, khung_tra_loi cat_pham_vi, app.py), M4 (ticket_adapter.py, test_e774, test_e619), M2 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
