@@ -3086,13 +3086,6 @@ def _dong_bo_loc(plan: dict, locale) -> str:
     return ktl.cau("loc_dong", locale, ds=" · ".join(phan))
 
 
-# Thuc the cua cong cu dac biet (tra som, khong qua planner) — chi dung cho dong khung
-_KHUNG_NHAN_RIENG = {
-    "serial_count": ("số serial", "serial count"),
-    "trace": ("truy vết", "trace"),
-}
-
-
 def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
     """B98+B101: dong KHUNG (chi so · nha may · ky) tu ke hoach / decision DA CHAY — entity + filters factoryCode /
     from / to, khong tu cau hoi, khong LLM. Moi duong co du lieu dung chung ham nay; ngay / gio trong khung ghi vao
@@ -3102,13 +3095,7 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
         plan = plan if isinstance(plan, dict) else {}
         fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
         ent = str(plan.get("entity") or "")
-        lp = _EVENT_ENTITY_LABELS.get(ent) or _DATA_ENTITY_LABELS.get(ent) or _KHUNG_NHAN_RIENG.get(ent)
-        group = "special" if ent in _KHUNG_NHAN_RIENG else "metric"
-        cs = _label_for_locale(group, ent, lp[0], lp[1], locale) if lp else None
-        if cs and cs.startswith("dữ liệu "):
-            cs = cs[len("dữ liệu "):]
-        if cs and cs.endswith(" data"):
-            cs = cs[:-len(" data")]
+        cs = _ktl.frame_label(ent, locale)
         nm = None
         if fs.get("factoryCode"):
             try:
