@@ -27,7 +27,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.4
         source: "GS-QUYET B; CLAUDE.md luật 6"
-        text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
+        text: "A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
     budget_chars: 3416
@@ -93,15 +93,15 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"
-        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank."
+        text: "Fill the split dimension (`chia_theo`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. Fill `y_dinh` with what the user wants to do with the figures (follow, compare, find the cause, report, check a plan, or other), and fill `sap_xep` only when the user asks to sort or rank. For more detail after a grouped table, keep `chia_theo` and the metric and add the next finer dimension: error detail per `line` gives `line`, `symptom`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
-        text: "When a follow-up changes one thing, keep the tool, factory and filters of the table on screen. Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)."
+        text: "When a follow-up changes one thing, keep the tool, factory and filters. Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.9
         source: "GS E484; GS E496"
-        text: "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: the word as typed}, so the server can ask which one; do not drop it or treat the question as factory-wide."
+        text: "A bare object-type word with no name or code is still an object: keep it in doi_tuong as {loai: its type, nguyen_van: the word as typed}; do not drop it or treat the question as factory-wide."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"
@@ -113,11 +113,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
-        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`, with its exact words."
+        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period and is not covered by that rule."
+        text: "Take time only from the current message. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense. A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '같은 기간') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept. A phrase anchored to the year before (for example 'same period last year', 'cung ky nam truoc' or '작년 같은 기간') names its own period."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
@@ -128,7 +128,7 @@ sections:
     rules:
       - id: R4.1
         source: "thiết kế 1B C3"
-        text: "HISTORY lists earlier turns of this session: each question verbatim, plus a one-line description of what was answered (never the answer text). Use HISTORY with NGU CANH to resolve follow-ups and references."
+        text: "HISTORY lists earlier turns of this session: each question verbatim, plus a one-line description of what was answered. Use HISTORY with NGU CANH to resolve follow-ups and references."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.2
         source: "B-hỏi lại"

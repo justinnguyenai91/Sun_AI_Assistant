@@ -80,8 +80,9 @@ check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.value
 # 3.1(b): R4.2 was rewritten on purpose (an ask-back follow-up carrying only a
 # period / factory / filter continues the asked question); the pin follows the
 # new text, still guarding R4.1 and R4.2 against silent edits.
-check("R4.1 va R4.2 giu nguyen do dai (206/282)",
-      [len(str(r.get("text") or "")) for r in hist_rules if str(r.get("id")) in ("R4.1", "R4.2")] == [206, 282],
+# E788 #5: R4.1 -24 (206 -> 182); R4.2 giu 282.
+check("R4.1 va R4.2 giu nguyen do dai (182/282)",
+      [len(str(r.get("text") or "")) for r in hist_rules if str(r.get("id")) in ("R4.1", "R4.2")] == [182, 282],
       [(r.get("id"), len(str(r.get("text") or ""))) for r in hist_rules])
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))

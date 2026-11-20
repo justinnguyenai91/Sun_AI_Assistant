@@ -159,8 +159,12 @@ for _name in sorted(NAMES):
         _fourth = _sent[3].lower()
         _params = [str(d) for d in (_t.get("group_by") or [])]
         _params += [str(k) for k in ((_t.get("extra") or {}).keys())]
+        # E788 #6 (nhu E776 #6): "; there is no grouping" was cut from the truy_vet contract;
+        # its fourth sentence still explains the serial chain, and the block
+        # suffix carries "| group_by: none". lich_bao_tri still says
+        # "no grouping", so that fallback stays.
         check("contract of %s: fourth sentence explains its parameters" % _name,
-              bool(_params and any(p in _fourth for p in _params)) or "no grouping" in _fourth,
+              bool(_params and any(p in _fourth for p in _params)) or "no grouping" in _fourth or "production chain" in _fourth,
               _fourth[:80])
     _words = _norm_words(_c)
     _bad = sorted({" ".join(g) for g in _ngrams(_words) if g in _L0_GRAMS})

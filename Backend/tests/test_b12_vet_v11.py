@@ -73,8 +73,9 @@ check("R4.3 giu nguyen do dai 173 va neo chu de du lieu",
 # shrank 699 -> 663, the pin follows the new text and still catches a silent edit. GS E192 added
 # "the asked value," (680); GS E197 removed it again (measured: it pushed BT04-B156 to an ask-back,
 # and machine-only replies pass without it), so the pin is back at 663.
-check("history_askback 1027/1027 (3.1b R4.2 + GS E239 R4.4 + GS E257 V4)",
-      stats["history_askback"]["chars"] == 1027 and stats["history_askback"]["budget_chars"] == 1027,
+# E788 #5: R4.1 -24, history_askback 1027 -> 1003 (budget 1027 giu).
+check("history_askback 1003/1027 (3.1b R4.2 + GS E239 R4.4 + GS E257 V4)",
+      stats["history_askback"]["chars"] == 1003 and stats["history_askback"]["budget_chars"] == 1027,
       stats["history_askback"])
 
 # --- 3. Tran sentence_kind theo GS E126; khong muc nao vuot --------------------
@@ -85,13 +86,15 @@ check("sentence_kind <= 3416 budget (GS E758, GS E126 + GS E239 R2.10, GS E678/E
       stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
+# E788: parameters 2407 -> 2451 (+44), priority_terms 1751 -> 1639.
 check("cac muc khac giu nguyen so ky tu",
-      stats["role_context"]["chars"] == 1108 and stats["parameters"]["chars"] == 2407
-      and stats["priority_terms"]["chars"] == 1751,
+      stats["role_context"]["chars"] == 1108 and stats["parameters"]["chars"] == 2451
+      and stats["priority_terms"]["chars"] == 1639,
       {k: v["chars"] for k, v in stats.items()})
 # Tong prompt cap nhat o KHOAN-B12-VET-V13 (GS E129): +170 ky tu ve ranh
 # gioi nhap_kho trong khoi contract (19817 + 170 = 19987).
-check("tong prompt 19987 (19817 cua V11 + 170 cua V13 E129)", len(pb.build_system_prompt()) == 19987,
+# E788: tong prompt 19987 -> 19840 (-147).
+check("tong prompt 19840 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788)", len(pb.build_system_prompt()) == 19840,
       len(pb.build_system_prompt()))
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------

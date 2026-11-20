@@ -157,7 +157,7 @@ tools:
   - name: truy_vet
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
-    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station; there is no grouping."
+    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials. For one named serial (ma) it returns its production chain: order and lot, each station and equipment it passed, and the shift and assigned workers at every station."
     group_by: []
 
   # KHOAN-DANH-MUC: catalogue question read from the KG (no figure, no period); the LLM picks it by contract, the service reads the KG.

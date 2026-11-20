@@ -129,7 +129,7 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
 
 
 _PRIORITY_TERMS_HEADER = (
-    "Priority terms: the ontology's priority phrases for each tool, one form per phrase. "
+    "Priority terms: the ontology's priority phrases for each tool, "
     "A question containing one asks for that tool, even when the phrase "
     "joins several operations in one report name and even when it names a period; "
     "a priority term is never an unknown span."
@@ -159,12 +159,15 @@ def _priority_has_accent(phrase: str) -> bool:
                for c in unicodedata.normalize("NFD", phrase))
 
 
-def _priority_forms(phrases) -> List[str]:
+def _priority_forms(phrases, omit=None) -> List[str]:
     """One prompt form per phrase group (E114): phrases sharing a dedup
     key collapse to a single form — the first accented spelling when the
     group has one, else the first spelling — in ontology order. The
     ontology itself is untouched, so the registry still matches every
-    spelling; only the prompt listing is deduplicated."""
+    spelling; only the prompt listing is deduplicated. E788: a phrase
+    whose dedup key is listed under the entity's `priority_prompt_omit`
+    leaves the prompt listing only; the registry still matches it."""
+    omit_keys = {_priority_key(str(o or "")) for o in (omit or [])}
     forms: List[str] = []
     slot: Dict[str, int] = {}
     for raw in phrases or []:
@@ -172,6 +175,8 @@ def _priority_forms(phrases) -> List[str]:
         if not p:
             continue
         key = _priority_key(p)
+        if key in omit_keys:
+            continue
         if key not in slot:
             slot[key] = len(forms)
             forms.append(p)
@@ -203,7 +208,7 @@ def priority_terms_text(ontology_doc: Optional[dict] = None, tools_doc: Optional
     for key, spec in entities.items():
         if not isinstance(spec, dict):
             continue
-        phrases = _priority_forms(spec.get("priority_synonyms"))
+        phrases = _priority_forms(spec.get("priority_synonyms"), spec.get("priority_prompt_omit"))
         if not phrases:
             continue
         canon = str(spec.get("canonical") or key)

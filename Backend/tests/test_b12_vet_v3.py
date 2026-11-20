@@ -78,13 +78,15 @@ check("sentence_kind <= 3416 budget (GS E758, GS E126 R2.6 + GS E239 R2.10 ackno
       stats["sentence_kind"]["budget_chars"] == 3416
       and stats["sentence_kind"]["chars"] <= stats["sentence_kind"]["budget_chars"],
       stats["sentence_kind"])
-check("priority_terms KH05-V2 giu nguyen 1751/1801",
-      stats["priority_terms"]["chars"] == 1751 and stats["priority_terms"]["budget_chars"] == 1801,
+# E788: priority_terms 1751 -> 1639 (header -21, omit #2-#4 -91).
+check("priority_terms KH05-V2 1639/1801",
+      stats["priority_terms"]["chars"] == 1639 and stats["priority_terms"]["budget_chars"] == 1801,
       stats["priority_terms"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
+# E788: tong prompt -147 (19813 -> 19666) theo cat + drill.
 check("tong prompt chi tang dung bang luat moi + dau xuong dong",
-      len(pb.build_system_prompt()) == 19813 + len(rule_text) + 1,
+      len(pb.build_system_prompt()) == 19666 + len(rule_text) + 1,
       len(pb.build_system_prompt()))
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------
