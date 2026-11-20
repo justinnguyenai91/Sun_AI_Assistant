@@ -51,6 +51,30 @@ def _first_number_text(text: str) -> str:
     return "".join(out).rstrip(".,")
 
 
+def stated_count_limit(value: Any) -> Optional[int]:
+    """Stated count limit of a sap_xep.so_luong_nguyen_van field value (GS E834).
+
+    The field is a count limit only when its value yields one integer from
+    digits; a bare comparative word ('most', 'highest', ...) carries no
+    digits, so it is not a limit. No spelled-out number words are added:
+    this repo has no spelled-number reader, so digits only. A decimal
+    separator means the value is not one integer, so it yields None.
+    ticket_args.py:443 has a similar digit loop; it is left unchanged.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if not isinstance(value, str):
+        return None
+    num = _first_number_text(value)
+    if not num or "." in num or "," in num:
+        return None
+    return int(num)
+
+
 def is_ticket(obj: Any) -> bool:
     """True for a raw ticket: it has loai_cau plus ticket-only fields and
     none of the legacy shape's tool/kind keys."""
@@ -881,9 +905,12 @@ def _build_frame(ticket: dict, ontology_doc: dict,
         # E312 dot 12: the count span also rides the frame under its own
         # key, like the legacy hieu_cau frame does; the merged nguyen_van
         # above stays because no frame reader was found for it, so keeping
-        # both cannot change any behaviour. An empty span adds no key.
+        # both cannot change any behaviour. GS E834: the span rides the
+        # frame only when it states a count (digits); a bare comparative
+        # word is not a limit, so the key is dropped, as is an empty span.
+        # Same rule as the chi_ra_top guard, via stated_count_limit.
         _so_luong = _str(sap_xep.get("so_luong_nguyen_van"))
-        if _so_luong:
+        if stated_count_limit(_so_luong) is not None:
             _sx["so_luong_nguyen_van"] = _so_luong
         frame["sap_xep"] = _sx
     nguong = ticket.get("nguong") if isinstance(ticket.get("nguong"), dict) else {}

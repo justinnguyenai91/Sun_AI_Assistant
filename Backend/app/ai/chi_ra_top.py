@@ -403,8 +403,10 @@ def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]
     entity con lai (loss_time / defect / oee) -> metric chi so; bang dung may /
     loi chi lam chieu giam.
     The ticket states the meaning; the question is never re-read here. None when
-    the frame carries a limit this top-1 answer cannot honour: a stated count
-    (sap_xep.so_luong_nguyen_van, e.g. top-N / plural), a negation
+    the frame carries a limit this top-1 answer cannot honour: a stated integer
+    count other than 1 (sap_xep.so_luong_nguyen_van with digits, e.g. top-3;
+    top-1 asks for exactly the one row this answer returns, and a bare
+    comparative word carries no digits, so neither is a limit), a negation
     (phep_tinh.phu_dinh), a scope (khung.pham_vi) or a named object
     (khung.doi_tuong), or an unmapped scope / object span (khung.chua_hieu
     with loai pham_vi / doi_tuong, e.g. a symptom or cause no ontology scope
@@ -417,8 +419,14 @@ def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]
         return None
     sx = khung.get("sap_xep") if isinstance(khung.get("sap_xep"), dict) else None
     if isinstance(sx, dict):
-        _sl = sx.get("so_luong_nguyen_van")
-        if isinstance(_sl, str) and _sl.strip():
+        # GS E834: only a stated integer count limits this top-1 answer,
+        # and only when it is not 1: top-1 asks for exactly the one row
+        # this answer returns, so it is answerable; a bare comparative
+        # word carries no digits, so it is not a limit at all. The shared
+        # stated_count_limit reads the ticket field only, never the question.
+        from app.planner.ticket_adapter import stated_count_limit as _scl
+        _limit = _scl(sx.get("so_luong_nguyen_van"))
+        if _limit is not None and _limit != 1:
             return None
     for _pt in (khung.get("phep_tinh"), plan.get("phep_tinh") if isinstance(plan, dict) else None):
         if isinstance(_pt, dict) and _pt.get("phu_dinh") is True:
