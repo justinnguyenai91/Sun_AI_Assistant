@@ -1,0 +1,24 @@
+KHOAN-E774-M2-KHOANH-GON-PROMPT (M2, CHI DOC / KHOANH, 0$; GS E774 theo E637 'gon truoc, khong nang tran ngay')
+
+BOI CANH: prompt spec (PROMPT_BUILD=spec) sau vong M4 R3.5 se ~24084/24100 (tran test_pr_prompt_build.py:83); dot 12 can them ~88 ky tu (M3 extra.material o bien_ban_kiem_tra, dung nghia, KHONG rut). Muc tieu: tim >= 300 ky tu cat duoc MA KHONG doi nghia.
+LUU Y: goc nay CHUA co R3.5 moi cua M4 (M4 dang so huu R3.5 + desc nhap_kho/xuat_kho) -> KHONG de xuat cat R3.5 va 2 desc do; do phan con lai.
+
+VIEC (chi doc, dung prompt that: duong test_pr_prompt_build / gs build spec, in tung section + so ky tu):
+1. Bang section | budget | dung that (role_context, sentence_kind, parameters, history_askback, tool_contracts, ...).
+2. Liet ke ung vien cat, moi dong: section/id luat (R*) | nguyen van doan | loai (lap nghia giua 2 R* / vi du du (2 vi du cung day 1 diem) / mo ta tools.yaml trung ontology hoac contract / chu thua) | doan thay the de xuat (nguyen van) | ky tu tiet kiem | rui ro (luat GS nao sinh ra doan do: grep 'source:' trong prompt_spec.yaml + GS-QUYET) | test ghim bi anh huong (grep nguyen van trong tests/).
+3. Tong tiet kiem; xep theo rui ro thap -> cao; danh dau doan KHONG duoc cat (nguon chu SP / GS E-luat con hieu luc, vi du cua fixture_duyet).
+4. Neu tong < 88: ghi ro, de xuat so tran can nang (<= +300) — S2 trinh GS kem DO.
+KET QUA XONG: bang 1 + bang 2 (>=300 neu co), tong, danh sach test ghim can doi.
+FILE SO HUU: khong (vong chi doc; XONG chi gom XONG.txt; script tam ngoai Backend/).
+CAM: sua Backend/** (M4 dang so huu prompt_spec/tools.yaml); goi LLM/MES/DB that; chay tang1/run_all.
+CHONG FILE: khong (chi doc).
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500 (bang dai -> them file KHOANH-GON.md ngoai Backend, ghi duong dan): bang KET QUA, lenh repro, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
