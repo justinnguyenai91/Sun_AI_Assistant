@@ -71,9 +71,12 @@ def aligned(tool, keys, group_by=None, extra_frame=None):
     return ts._align_tool_with_frame_metrics(plan(tool, group_by=group_by), frame)
 
 
-# --- _align: switches (tool, entity, group_by dropped for dem_serial) ---
+# --- _align: switches (tool, entity; group_by kept for dem_serial) ---
+# GS E838(3)/E842: aa580c13 (E158-M3-D-V2, B105) — _align keeps a known
+# dimension (line) so QueryBuilder can diagnose it as unsupported instead
+# of silently dropping what the user asked to split by.
 r = aligned("san_luong", ["so_serial"], group_by=["line"])
-check("align san_luong+so_serial -> dem_serial, group_by dropped", r.get("tool") == "dem_serial" and r.get("entity") == "serial_count" and "group_by" not in r.get("args", {}), r)
+check("align san_luong+so_serial -> dem_serial, group_by kept ['line']", r.get("tool") == "dem_serial" and r.get("entity") == "serial_count" and r.get("args", {}).get("group_by") == ["line"], r)
 for flag in (True, False):
     r = aligned("san_luong", ["so_serial"], extra_frame={"tham_chieu_cau_truoc": flag})
     check("align san_luong+so_serial tham_chieu=%s -> dem_serial" % flag, r.get("tool") == "dem_serial", r)
