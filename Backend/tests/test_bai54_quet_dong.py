@@ -53,6 +53,11 @@ JOBS = [
     ("OEE theo line TMS hôm qua", "vi", "TMS", False),
     ("sản lượng theo line TMS hôm qua", "vi", "TMS", False),
     ("nhập kho hôm qua", "vi", "TMS", False),
+    # E809 (GS E555/E312-A1): the typed receipt question reaches wh_service
+    # (JOB_PLANS carries pham_vi loai_nhap, mua -> PURCHASE), so /analyze
+    # touches wh_service._headers@206. The bare question above still asks
+    # back (wh_hoi_loai) and never reaches that read site; no MIEN_PHU entry.
+    ("nhập kho mua hàng hôm qua", "vi", "TMS", False),
     ("tồn kho hiện tại", "vi", "TMS", False),
     ("lỗi tháng này theo line", "vi", "TMS", False),
     ("máy MC-01 hôm qua chạy thế nào", "vi", "TMS", False),
@@ -788,6 +793,11 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _hq, "line", nm="TMS"),
         "sản lượng theo line TMS hôm qua": mp.plan("san_luong", "TMS", _hq, "line", nm="TMS"),
         "nhập kho hôm qua": mp.plan("nhap_kho", per=_hq),
+        # E809 (GS E555/E312-A1, mau E759): the plan carries the receipt type
+        # the question states, so /analyze reaches wh_service._headers@206.
+        "nhập kho mua hàng hôm qua": mp.plan(
+            "nhap_kho", per=_hq,
+            pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "nhập kho mua hàng"}}),
         "tồn kho hiện tại": mp.plan("ton_kho", per=mp.cal("hiện tại", "ngay", "nay")),
         "lỗi tháng này theo line": mp.plan("loi", per=mp.cal("tháng này", "thang", "nay"), gb="line"),
         "máy MC-01 hôm qua chạy thế nào": mp.plan("dung_may", per=_hq, doi_tuong=[{"nguyen_van": "MC-01", "loai": "may"}]),

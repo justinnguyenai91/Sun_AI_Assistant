@@ -1,6 +1,7 @@
 """BAI 54 vong 5 (TESTER, 24/10): cham lai "ai hoi chi tu khai bao" sau coder v5 (40f661bf).
 
-  E  e2e cau chat -> /analyze -> MES gia ghi header: OEE (vi/en/ko) / kho (vi/en) / cung ung (vi/en) x TMS, DJVN:
+  E  e2e cau chat -> /analyze -> MES gia ghi header: OEE (vi/en/ko) / kho co loai (vi/en/ko) / cung ung (vi/en) x TMS, DJVN:
+  E809: cau kho co loai mang pham_vi loai_nhap (mua -> PURCHASE); cau kho KHONG loai ghim o cuoi E: hoi lai wh_hoi_loai, 0 luot MES.
      token A -> moi luot A dung host; B ngay sau A -> chi B; hong -> 200 no_permission (KHONG 500), 0 luot.
   F  fuzz token la (list, so, "Bearer", ZWSP, NUL, surrogate le, 5000 ky tu...) qua /analyze: khong 500, khong lo token.
   X  loi khai bao lot toi handler ngoai cung cua /analyze: TokenHong phai ra no_permission nhu duong planner (khong
@@ -176,6 +177,14 @@ import _ticket as _tk54v5t  # noqa: E402
 
 
 def _reply54v5t(q):
+    # E809: _ticket.selector_reply has no Korean receipt branch, so a Korean
+    # receipt question would get no ticket at all. Answer it here, mirroring
+    # the other Korean branches (tool + yesterday frame; the factory comes
+    # from the request context, as for the Korean OEE question). The receipt
+    # type itself is NOT carried here: it comes from the question wording via
+    # the ontology phrase fallback (hieu_cau._pham_vi: mua -> PURCHASE).
+    if isinstance(q, str) and "\uad6c\ub9e4" in q and "\uc785\uace0" in q:
+        return _tk54v5t.ticket("nhap_kho", tf=_tk54v5t.yesterday("\uc5b4\uc81c"))
     # E677 (a): a ticket time frame whose verbatim words do not occur in the question is invented,
     # not what the real selector would emit (prompt rule: time words are copied verbatim from the
     # question). "ton kho hien tai" states no calendar period (SP E430: stock with no period is
@@ -246,11 +255,38 @@ def co_dau(dv):
     return any(c["path"].endswith(DAU[dv]) for c in CAP)
 
 
+def _co_loai_nhap(plan):
+    """True when a wh plan carries the receipt type, either as the planner's
+    _scope (loai_nhap PURCHASE) or as the ticket/plan pham_vi (ontology key
+    mua, E759 fixtures)."""
+    def _tim(o):
+        if isinstance(o, dict):
+            _s = o.get("_scope")
+            if isinstance(_s, dict) and _s.get("loai_nhap") == "PURCHASE":
+                return True
+            _pv = o.get("pham_vi")
+            if isinstance(_pv, dict):
+                _ln = _pv.get("loai_nhap")
+                if isinstance(_ln, dict) and _ln.get("gia_tri") == "mua":
+                    return True
+            return any(_tim(v) for v in o.values())
+        if isinstance(o, list):
+            return any(_tim(v) for v in o)
+        return False
+    return _tim(plan)
+
+
 
 # ======================================================================= E. e2e (rut gon so voi v4_tester)
 DV5 = {
     "OEE": [("OEE theo line {fc} hôm qua", "vi"), ("OEE by line yesterday", "en"), ("어제 OEE 라인별", "ko")],
-    "WH": [("nhập kho hôm qua", "vi"), ("goods receipt yesterday {fc}", "en")],
+    # E809 (GS E555/E312-A1): the bare receipt questions asked back (wh_hoi_loai,
+    # 0 MES turns) instead of reaching MES, so the WH questions carry their
+    # receipt type: vi 'mua hang', en 'purchase', ko '\uad6c\ub9e4' (ontology
+    # pham_vi loai_nhap phrases, mua -> PURCHASE). Bare 'mua' alone is NOT an
+    # ontology phrase, so the vi question states 'mua hang' in full.
+    "WH": [("nhập kho mua hàng hôm qua", "vi"), ("purchase goods receipt yesterday {fc}", "en"),
+           ("\uc5b4\uc81c \uad6c\ub9e4 \uc785\uace0", "ko")],
     "SUPPLY": [("tồn kho hiện tại", "vi"), ("inventory by line now", "en")],
 }
 HONG_MAU = ["x​y", "a b", "tok\nen"]
@@ -264,6 +300,13 @@ for fc in ("TMS", "DJVN"):
             check(n + ": token A -> moi luot A, dung host, co luot cua dich vu",
                   code == 200 and CAP and co_dau(dv) and all(c["auth"] == BA and c["host"] == HOST[fc] for c in CAP),
                   (code, set(auths()), len(CAP)))
+            if dv == "WH":
+                # E809 (GS E555/E312-A1, mau E759): the typed question must carry
+                # pham_vi loai_nhap (ontology mua) into the wh plan, so the
+                # planner turns it into _scope loai_nhap PURCHASE.
+                check(n + ": plan/phieu mang pham_vi loai_nhap mua -> PURCHASE",
+                      _co_loai_nhap(PLANS["wh"][-1]) if PLANS["wh"] else False,
+                      repr(PLANS["wh"][-1])[:300] if PLANS["wh"] else "khong co plan wh")
             CAP.clear()
             code, _ = hoi(cau, loc, fc, {"mesToken": B})
             check(n + ": B ngay sau A (giu cache) -> chi B", code == 200 and CAP and all(a == BB for a in auths()),
@@ -278,6 +321,17 @@ for fc in ("TMS", "DJVN"):
             code, _ = hoi(cau, loc, fc, {"mesToken": A})
             check(n + ": A ngay sau luot hong -> lai chay bang A (hong khong dau cache)",
                   code == 200 and CAP and all(a == BA for a in auths()), (code, set(auths())))
+
+# E809 pin (GS E555/E312-A1, mau E759): a bare receipt question states no
+# receipt type, so /analyze asks back (wh_hoi_loai) before any MES fetch,
+# even though MES would answer 200. One pinned case; the typed questions
+# above are the ones that must reach MES.
+reset()
+_code_g, _b_g = hoi("nhập kho hôm qua", "vi", "TMS", {"mesToken": A})
+check("E759 gate nhap kho khong loai: HTTP 200", _code_g == 200, (_code_g, _b_g.get("error")))
+check("E759 gate nhap kho khong loai: hoi lai loai (wh_hoi_loai)",
+      "Chưa rõ loại nhập / xuất kho" in str(_b_g.get("chat_text") or ""), str(_b_g.get("chat_text") or "")[:200])
+check("E759 gate nhap kho khong loai: khong goi MES", not CAP, [(c["host"], c["path"]) for c in CAP])
 
 # ======================================================================= F. fuzz token la
 LA = [("Bearer", "Bearer"), ("Bearer ", "Bearer "), ("bearer  ", "bearer  "), ("blank", "   "), ("int", 12345), ("zero", 0),
