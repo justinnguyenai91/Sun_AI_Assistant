@@ -1152,6 +1152,16 @@ UNIT = [
     ("B12-VET-V5 — generic object phrase (type name + determiner/count words from config, GS E118) counts as an empty slot and is filled from the data topic with a same-type object; V4 names renamed to English (data_topic)", ["tests/test_b12_vet_v5.py"], ""),
     ("B12-VET-V6 — data topic on the REAL path: full bct-1937 replay through /analyze with recorded frames and a cold context read (session cache rebuilt from the DB) between turns; the topic keeps its objects under its own cache key, follow-ups fill, B166 plan has no missing [may]", ["tests/test_b12_vet_v6.py"], ""),
     ("E849 — test trong Backend/tests khong duoc tro DB prod: quet tinh **/*.py, cam chuoi cong prod va setdefault DATABASE_URL tro DSN (GS E849)", ["tests/test_e849_no_prod_db_port.py"], ""),
+    # dot13 merge (S2, GS E867): suites of DAT rounds E808-E866 not yet listed; each checked with _verdict -> True
+    ("E808 — T1 prompt pins (dot 12)", ["tests/test_e808_t1_prompt.py"], ""),
+    ("E811/E797 — dot 12 fixture replay through /analyze", ["tests/test_e811_e797_dot12_fixture.py"], ""),
+    ("E814 — multi-year period on the real path (to_legacy_obj -> kiem_khung -> doi_moc)", ["tests/test_e814_nhieu_nam_den_that.py"], ""),
+    ("E828 — night shift on the real path", ["tests/test_e828_ca_dem_duong_that.py"], ""),
+    ("E846 — serial count grouped by line (dem_serial)", ["tests/test_e846_dem_serial_theo_line.py"], ""),
+    ("E854 — cut the open actual period before the range clamp in decide", ["tests/test_e854_cut_before_clamp.py"], ""),
+    ("E856 — disjoint periods ask back, no-year months unclear (GS E856)", ["tests/test_e856_disjoint_periods.py"], ""),
+    ("E863 R4 — LOI_KHAI_BAO re-raised before broad except (declaration errors surface)", ["tests/test_e863_r4_khai_bao_noi.py"], ""),
+    ("E866 K — parenthesis inside a token splits phrase tokens (tool_selector)", ["tests/test_e866_k_paren_token.py"], ""),
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),
     ("B12-VET-V10 — a clarify ticket that follows up, names a valid tool and misses only the object is equivalent to data with an empty object slot (GS E123): the checked frame is filled from the data topic and the plan loses missing [may]; any condition missing keeps the ask-back", ["tests/test_b12_vet_v10.py"], ""),
     ("B12-VET-V11 — R2.6 links the support question to R4.3 (GS E125/E126): asking if a quantity is supported is khai_niem only when R4.3 does not apply (no data topic); sentence_kind budget 3176 approved", ["tests/test_b12_vet_v11.py"], ""),
@@ -2144,6 +2154,9 @@ TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # Tran rieng tung bo (chi khi dung TIMEOUTS mac dinh; --timeout van ghi de tat ca). B65-4: test_b64_5c_tester chay
 # rieng 236 s, sat tran 300 s cua nhom "" -> may tai cao la QUA GIO gia. Chi nang tran, khong doi ca.
 TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
+              # 376 s solo on the merged tree 01:36 21/11, prod 319 s solo (1.18x, not a perf regression); prod also
+              # timed out at 300 s under load (GS E862)
+              "tests/test_bai54_v5b_tester.py": 10 * 60,
               # B98 tester: ~126 s rieng (7 dot bien, moi ban sao chay lai ca bo) -> may tai cao de QUA GIO gia
               "tests/test_b98_tester.py": 10 * 60,
               # BAI 49: 7 dot bien, moi ban sao chay lai A-C
