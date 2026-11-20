@@ -99,6 +99,36 @@ def _ky_mo(d_to: Any, now: Any) -> bool:
         return False
 
 
+# Frame-line labels (E799): ONE source for the label opening the frame line,
+# per entity and locale (vi, en, ko). Vietnamese / English are the exact bare
+# labels the frame line used before (no "data" word); Korean is the label the
+# product already served for the same entity. app.py reads this table only:
+# it keeps no local (vi, en) pair and strips no locale prefix or suffix.
+FRAME_LABELS = {
+    "production": ("sản lượng", "production", "\uc0dd\uc0b0\ub7c9"),
+    "oee": ("OEE", "OEE", "OEE"),
+    "serial_count": ("số serial", "serial count", "\uc2dc\ub9ac\uc5bc \uc218"),
+    "trace": ("truy vết", "trace", "\ucd94\uc801"),
+    "loss_time": ("loss time (thời gian dừng máy)", "downtime (loss time)",
+                  "\uc124\ube44 \uc815\uc9c0 \uc2dc\uac04"),
+    "defect": ("lỗi", "defects", "\ud488\uc9c8 \ubd88\ub7c9"),
+    "maintenance": ("lượt bảo trì", "maintenance records", "\ubcf4\uc804"),
+    "inspection": ("phiếu kiểm tra chất lượng", "inspection records",
+                   "\ud488\uc9c8 \uac80\uc0ac"),
+    "goods_receipt": ("phiếu nhập kho", "goods receipts", "\uc785\uace0"),
+    "goods_issue": ("phiếu xuất kho", "goods issues", "\ucd9c\uace0"),
+}
+
+
+def frame_label(entity: Any, locale: Any = "vi") -> Optional[str]:
+    """Bare frame-line label for an entity in the reply locale, or None for an
+    unknown entity (the frame line then opens with the factory / period)."""
+    trip = FRAME_LABELS.get(str(entity or ""))
+    if not trip:
+        return None
+    return trip[ngon_ngu(locale)]
+
+
 def dong_khung(chi_so: Optional[str], nha_may: Optional[str], d_from: Any, d_to: Any, locale: Any = "vi",
                now: Any = None, today: Optional[date] = None) -> str:
     """Dong 1 (khung): "**Sản lượng** · TMS · hôm nay 21/10/2026, tính đến 21:37 — kỳ đang mở".
