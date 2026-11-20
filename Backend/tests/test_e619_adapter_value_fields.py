@@ -249,6 +249,53 @@ check("inv khoang tu/den: adapter", _adapter.get("kieu") == "khoang"
 check("inv khoang tu/den: plan Oct 1 to today", (_out.get("args") or {}).get("from") == "2026-10-01"
       and (_out.get("args") or {}).get("to") == "2026-11-18", str(_out.get("args")))
 
+# ---------------------------------------------------------------- pin: the real tool_selector path
+# goi_tool_select:3456 passes question=user_input to to_legacy_obj. A fake
+# LLM returns the ticket; the question is the user's own sentence. Stray
+# day/month present in the question -> khung khong_ro; a day the model
+# invents (absent from the question) -> dropped silently, ky_lich kept.
+import asyncio  # noqa: E402
+import json as _json  # noqa: E402
+
+from app.ai import groq_keys as _gk  # noqa: E402
+
+
+def _fake_llm_ticket(tg, tool="loi"):
+    body = _json.dumps(_ticket(tg, tool))
+
+    async def _fake_chat(payload, timeout=None):
+        return {"choices": [{"message": {"content": body}, "finish_reason": "stop"}]}
+
+    return _fake_chat
+
+
+def _via_selector(cau, tg, tool="loi"):
+    _orig = (_gk.has_keys, _gk.chat_async)
+    _gk.has_keys = lambda: True
+    _gk.chat_async = _fake_llm_ticket(tg, tool)
+    try:
+        return asyncio.run(ts.goi_tool_select(cau, {"factory_code": "FAC01", "history": []}))
+    finally:
+        _gk.has_keys, _gk.chat_async = _orig
+
+
+def _selector_kieu(out):
+    kh = (out or {}).get("khung") or {}
+    return (kh.get("thoi_gian") or {}).get("kieu")
+
+
+_pin_out = _via_selector("l\u1ed7i ng\u00e0y 21 th\u00e1ng 10 th\u00e1ng tr\u01b0\u1edbc",
+                        {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+                         "vi_tri": "truoc", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"})
+check("pin selector stray day/month in question -> khung khong_ro",
+      _selector_kieu(_pin_out) == "khong_ro" and _pin_out.get("loi") is None, str(_pin_out.get("khung")))
+_pin_out = _via_selector("l\u1ed7i th\u00e1ng tr\u01b0\u1edbc",
+                        {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+                         "vi_tri": "truoc", "ngay_nguyen_van": "21"})
+check("pin selector invented day not in question -> khung ky_lich",
+      _selector_kieu(_pin_out) == "ky_lich" and _pin_out.get("loi") is None, str(_pin_out.get("khung")))
+
+
 # ---------------------------------------------------------------- mutations
 _real_stray = ta._stray_value_field
 ta._stray_value_field = lambda *a, **k: None
@@ -268,6 +315,38 @@ try:
     check("M2 silent fields in value list: inverse goes khong_ro", (_m_adapter or {}).get("kieu") == "khong_ro", str(_m_adapter))
 finally:
     ta._VALUE_FIELDS = _real_fields
+# M3: drop question at the tool_selector call (goi_tool_select:3456) by
+# wrapping to_legacy_obj so question is always None. The pin case must go
+# red: exactly 1 SAI (khung stays ky_lich instead of khong_ro).
+_pin_tg = {"kieu": "ky_lich", "nguyen_van": "th\u00e1ng tr\u01b0\u1edbc", "don_vi": "thang",
+           "vi_tri": "truoc", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}
+_pin_cau = "l\u1ed7i ng\u00e0y 21 th\u00e1ng 10 th\u00e1ng tr\u01b0\u1edbc"
+_real_legacy = ta.to_legacy_obj
+
+
+def _no_question(obj, tools_doc=None, ontology_doc=None, question=None, **k):
+    return _real_legacy(obj, tools_doc=tools_doc, ontology_doc=ontology_doc, question=None, **k)
+
+
+ta.to_legacy_obj = _no_question
+try:
+    _m_out = _via_selector(_pin_cau, _pin_tg)
+    _m_sai = 0 if _selector_kieu(_m_out) == "khong_ro" else 1
+    check("M3 question dropped at tool_selector: pin case goes red (1 SAI)", _m_sai == 1, str(_m_out.get("khung")))
+finally:
+    ta.to_legacy_obj = _real_legacy
+# M4: drop _la_chuoi_con, scoped to the adapter conversion where it gates
+# the E619 stray check (kiem_khung's own anchor uses belong to E721).
+# The pin case must go red: exactly 1 SAI.
+_real_lcc = hc._la_chuoi_con
+hc._la_chuoi_con = lambda *a, **k: None
+try:
+    _m_leg = ta.to_legacy_obj(copy.deepcopy(_ticket(_pin_tg, "loi")), question=_pin_cau)
+    _m_adapter = (_m_leg.get("khung") or {}).get("thoi_gian") or {}
+    _m_sai = 0 if _m_adapter.get("kieu") == "khong_ro" else 1
+    check("M4 _la_chuoi_con dropped: pin case goes red (1 SAI)", _m_sai == 1, str(_m_adapter))
+finally:
+    hc._la_chuoi_con = _real_lcc
 
 print("DAT — 0 loi / %d ca" % OK if BAD == 0 else "HONG — %d loi / %d ca" % (BAD, OK + BAD))
 sys.exit(1 if BAD else 0)
