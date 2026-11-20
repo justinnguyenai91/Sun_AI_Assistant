@@ -72,35 +72,40 @@ def _moc(fr):
     return kt.doi_moc(fr, _HN, _BG, "san_xuat") if isinstance(fr, dict) else None
 
 
-# E742 K2: ticket_adapter.py:459 — dung theo Q19 phai la khong_ro (bo ngay
-# 21/10 khoi ky_lich lam khung rong thanh ca thang 10, phai hoi lai).
+# E742 K2 -> E774: ticket_adapter.py _TIME_COPY_FIELDS/copy loop — dung
+# theo Q19 la khong_ro (bo ngay 21/10 khoi ky_lich lam khung rong thanh
+# ca thang 10, phai hoi lai). Tren goc E774 khung da ra khong_ro san qua
+# _stray_value_field (E619); ca nay ghim lai dung ky vong do.
 _fr_b = _via_ticket("loi ngay 21/10 thang truoc", _ticket(
     {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc",
      "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}))
 _moc_b = _moc(_fr_b)
-check("(K2) ticket ky_lich + ngay/thang phang -> giu ca thang 10",
-      isinstance(_fr_b, dict) and _fr_b.get("kieu") == "ky_lich" and isinstance(_moc_b, dict)
-      and (_moc_b.get("from"), _moc_b.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_b, _moc_b))
-# E742 K2: ticket_adapter.py:448 — dung theo Q19 phai la khong_ro (sub-frame
-# ngay 21/10 bi bo truoc khi E721 thay, khung rong thanh ca thang 10).
+check("(K2) ticket ky_lich + ngay/thang phang -> khong_ro, hoi lai",
+      isinstance(_fr_b, dict) and _fr_b.get("kieu") == "khong_ro"
+      and isinstance(_moc_b, kt.HoiLai), (_fr_b, _moc_b))
+# E742 K2 -> E774: ticket_adapter.py flat comprehension — dung theo Q19
+# la khong_ro (sub-frame ngay 21/10 bi bo truoc khi E721 thay, khung rong
+# thanh ca thang 10). E774: _stray_subframe xet sub-frame la tai adapter,
+# cung phan quyet khong_ro cua E721 loai 2.
 _fr_c = _via_ticket("loi ngay 21/10 thang truoc", _ticket(
     {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc",
      "ngay": {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21",
               "thang_nguyen_van": "10"}}))
 _moc_c = _moc(_fr_c)
-check("(K2) ticket ky_lich + sub-frame ngay long -> giu ca thang 10",
-      isinstance(_fr_c, dict) and _fr_c.get("kieu") == "ky_lich" and isinstance(_moc_c, dict)
-      and (_moc_c.get("from"), _moc_c.get("to")) == ("2026-10-01", "2026-10-31"), (_fr_c, _moc_c))
-# E742 K2: ticket_adapter.py:353 — dung theo Q19 phai la khong_ro (gio
-# 'sang' khong co trong cau, E721 (6) doi hoi lai neu thay no).
+check("(K2) ticket ky_lich + sub-frame ngay long -> khong_ro, hoi lai",
+      isinstance(_fr_c, dict) and _fr_c.get("kieu") == "khong_ro"
+      and isinstance(_moc_c, kt.HoiLai), (_fr_c, _moc_c))
+# E742 K2 -> E774: ticket_adapter.py _morning_start — dung theo Q19 la
+# khong_ro (gio 'sang' khong co trong cau, E721 (6) doi hoi lai neu thay
+# no). E774: _morning_start chi pop span khi span nam trong cum ky cua
+# khung; span la duoc giu lai cho E721 (6) quyet.
 _fr_d = _via_ticket("san luong hom nay", _ticket(
     {"kieu": "trong_ngay", "nguyen_van": "hom nay",
      "gio_bat_dau_nguyen_van": "sang", "ket_thuc": "bay_gio"}))
 _moc_d = _moc(_fr_d)
-check("(K2) ticket gio 'sang' la -> doi thanh dau_ca, giu ngay hom nay",
-      isinstance(_fr_d, dict) and _fr_d.get("bat_dau") == "dau_ca" and isinstance(_moc_d, dict)
-      and (_moc_d.get("from"), _moc_d.get("to"), _moc_d.get("gio_tu"), _moc_d.get("gio_den"))
-      == ("2026-11-17", "2026-11-17", "06:00", "17:00"), (_fr_d, _moc_d))
+check("(K2) ticket gio 'sang' la -> khong_ro, hoi lai",
+      isinstance(_fr_d, dict) and _fr_d.get("kieu") == "khong_ro"
+      and isinstance(_moc_d, kt.HoiLai), (_fr_d, _moc_d))
 # K1 doi chung: gio co so la thi E721 van bat (ticket_adapter.py:359).
 _fr_k1a = _via_ticket("san luong hom nay", _ticket(
     {"kieu": "trong_ngay", "nguyen_van": "hom nay", "bat_dau": "gio",
