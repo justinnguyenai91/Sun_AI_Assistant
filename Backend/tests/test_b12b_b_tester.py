@@ -151,7 +151,7 @@ OK2 = tagj(KQ2)
 def dem_khong_hong(name, rc, tot, st, tr, rec, loi=True):
     check("%s: ma 0, (tong) ma 0, hong None" % name, rc == 0 and tot["ma"] == 0 and tot["hong"] is None)
     check("%s: trang-thai.json DAT (%s)" % (name, st.get("ket_qua")), st.get("ket_qua") == "DAT")
-    check("%s: don_dep van chay (cuoi)" % name, tr[-1:] == ["don_dep"])
+    check("%s: don_dep la buoc cuoi CUA STEPS, keep la buoc cuoi cua dem DU" % name, tr[-2:] == ["don_dep", "load_raw"])
     if loi:
         check("%s: co canh bao 'canh bao sang:' va JSONL canh_bao_sang_loi" % name,
               [w for w in tot["canh_bao"] if w.startswith("canh bao sang: ")] and rec and rec.get("canh_bao_sang_loi"))
@@ -229,9 +229,10 @@ try:
     # ---- (2) BUOC_KHO hong -> khong chay canh bao, dem HONG bao dung buoc
     for bad in ("load_raw", "build_core", "build_sun_core_check"):
         rc, lines, rec, tot, st, rep, tr = e.run(OK2, ma={bad: 1})
-        check("BUOC_KHO %s hong: khong chay bat_thuong, ma 1, HONG dung buoc (%s)" % (bad, st.get("buoc_hong")),
+        check("BUOC_KHO %s hong: khong chay bat_thuong, khong don_dep, khong keep, ma 1, HONG dung buoc (%s)" % (bad, st.get("buoc_hong")),
               rc == 1 and "bat_thuong" not in tr and st.get("ket_qua") == "HONG" and bad.replace("_check", "") in
-              (st.get("buoc_hong") or "").replace(" --check", "").replace("_check", "") + "" and "Cảnh báo sáng" not in rep)
+              (st.get("buoc_hong") or "").replace(" --check", "").replace("_check", "") + "" and "Cảnh báo sáng" not in rep
+              and "don_dep" not in tr and tr.count("load_raw") == 1)
     # eq hong (khong thuoc BUOC_KHO): canh bao van chay, don_dep van chay, dem HONG bao eq
     rc, lines, rec, tot, st, rep, tr = e.run(OK2, ma={"load_eq": 1})
     check("load_eq hong: canh bao van chay, don_dep van chay, HONG buoc load_eq (%s)" % st.get("buoc_hong"),

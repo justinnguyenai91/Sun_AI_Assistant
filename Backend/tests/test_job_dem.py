@@ -169,15 +169,22 @@ try:
     rc, lines = e.run(tai="TMS_backup_2026-09-26_2210.sql", lm=True)
     tr = e.traces()
     check("du 14 buoc -> ma 0 (%s, %s)" % (rc, lines[-1:]), rc == 0 and lines[-1].startswith("KET QUA: DU 15 buoc"))
-    check("dung thu tu 15 buoc (%s)" % [t["buoc"] for t in tr], [t["buoc"] for t in tr] == ALL)
+    with open(e.vet + ".argv", encoding="utf-8") as f:
+        argv = [json.loads(x) for x in f if x.strip()]
+    keep = [a["args"] for a in argv if a["buoc"] == "load_raw" and a["args"] == ["--keep-newest-only"]]
+    check("dung thu tu 15 buoc + keep load_raw --keep-newest-only (%s)" % [t["buoc"] for t in tr],
+          [t["buoc"] for t in tr] == ALL + ["load_raw"] and len(keep) == 1)
     check("moi buoc: python -m app.dw.<buoc>, cwd = Backend", all(t["m"] == "-m" and t["cwd"] == jd.BACKEND for t in tr))
     check("DW_BACKUP_DIR tuyet doi = dest", all(t["dest"] == os.path.abspath(e.dest) and os.path.isabs(t["dest"])
                                                for t in tr))
     check("DW_READER_PASSWORD nap tu file (ky tu dac biet giu nguyen)", all(t["mk"] for t in tr))
     js = e.jsonl()
-    steps = [r for r in js if r["buoc"] != "(tong)"]
+    keep = [r for r in js if r["buoc"] == "load_raw --keep-newest-only"]
+    steps = [r for r in js if r["buoc"] != "(tong)" and r["buoc"] != "load_raw --keep-newest-only"]
     tot = [r for r in js if r["buoc"] == "(tong)"]
-    check("14 dong JSONL + 1 dong (tong) (%d, %d)" % (len(steps), len(tot)), len(steps) == 15 and len(tot) == 1)
+    check("15 dong JSONL buoc + 1 dong keep + 1 dong (tong) (%d, %d, %d)" % (len(steps), len(keep), len(tot)),
+          len(steps) == 15 and len(keep) == 1 and len(tot) == 1
+          and set(keep[0]) == {"run", "commit", "buoc", "ket_thuc", "ma", "ket_qua"} and keep[0]["ma"] == 0)
     keys = {"run", "commit", "so", "buoc", "bat_dau", "ket_thuc", "giay", "ma", "ket_qua"}
     check("dong JSONL du truong %s" % (keys - set(steps[0])), all(keys <= set(r) for r in steps))
     check("ket_qua = dong KET QUA / KIEM cuoi (%s | %s)" % (steps[1]["ket_qua"], steps[2]["ket_qua"]),
@@ -246,8 +253,8 @@ for idx, fake, name in ((1, "drive_fetch", "drive_fetch"), (4, "build_core", "bu
         # (4) chay lai sau hong an toan: du 14 buoc
         e.reset_trace()
         rc, lines = e.run()
-        check("chay lai sau hong buoc %d -> du 14 buoc (%s)" % (idx, lines[-1:]),
-              rc == 0 and [t["buoc"] for t in e.traces()] == ALL)
+        check("chay lai sau hong buoc %d -> du 14 buoc + keep (%s)" % (idx, lines[-1:]),
+              rc == 0 and [t["buoc"] for t in e.traces()] == ALL + ["load_raw"])
     finally:
         e.close()
 
@@ -274,12 +281,24 @@ try:
 finally:
     e.close()
 
+# (5) ghim keep: BUOC_KHO hong -> dem KHONG DU -> keep KHONG chay, don_dep KHONG chay
+e = Env()
+try:
+    rc, lines = e.run(ma={"build_core": 1})
+    tr = [t["buoc"] for t in e.traces()]
+    check("BUOC_KHO hong -> dem KHONG DU, khong keep, khong don_dep (%s)" % tr,
+          rc == 1 and "don_dep" not in tr and tr.count("load_raw") == 1
+          and not [r for r in e.jsonl() if r["buoc"] == "load_raw --keep-newest-only"]
+          and "keep_newest_only" not in " ".join(lines))
+finally:
+    e.close()
+
 # ============================================================================ (3) lich chup
 e = Env()
 try:
     rc, lines = e.run(chup=False)
     tr = [t["buoc"] for t in e.traces()]
-    check("--bo-chup -> khong goi chup_api, 14 buoc (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"])
+    check("--bo-chup -> khong goi chup_api, 14 buoc + keep (%s)" % tr, rc == 0 and tr == [x for x in ALL if x != "chup_api"] + ["load_raw"])
     skip = [r for r in e.jsonl() if r["buoc"] == "chup_api"]
     check("--bo-chup -> dong JSONL chup_api bo_qua", len(skip) == 1 and skip[0].get("bo_qua") is True)
     check("--bo-chup -> KET QUA ghi (bo chup)", "(bo chup)" in lines[-1])
@@ -291,7 +310,7 @@ try:
           and [x for x in lines if "chup_api: BO QUA (khong phai Chu nhat" in x])
     e.reset_trace()
     rc, lines = e.run(chup=None, now=CHU_NHAT)
-    check("mac dinh, Chu nhat VN -> chup_api", rc == 0 and [t["buoc"] for t in e.traces()] == ALL)
+    check("mac dinh, Chu nhat VN -> chup_api + keep", rc == 0 and [t["buoc"] for t in e.traces()] == ALL + ["load_raw"])
     # 20:00 UTC thu Bay = 03:00 Chu nhat gio VN -> van la Chu nhat (lich theo gio VN, khong theo gio may)
     e.reset_trace()
     rc, lines = e.run(chup=None, now=datetime(2026, 9, 26, 20, 0, tzinfo=jd.dt.timezone.utc))
@@ -436,7 +455,7 @@ try:
     old = time.time() - jd.LOCK_STALE_SECS - 60
     os.utime(lock, (old, old))
     rc, lines = e.run()
-    check("khoa mo coi -> chiem lai, du 15 buoc (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 15)
+    check("khoa mo coi -> chiem lai, du 15 buoc + keep (%s)" % lines[-1:], rc == 0 and len(e.traces()) == 16)
     check("khoa mo coi -> go khoa cua minh sau khi xong", not os.path.exists(lock))
     # Gac chiem khoa dang bi ben khac giu (moi) -> nhuong
     with open(lock, "w") as f:
@@ -470,7 +489,7 @@ try:
     rc1 = p.wait(timeout=120)
     check("job 2 khi job 1 dang chay -> ma 3 (%s, %s)" % (rc2, lines[-1:]), rc2 == jd.EXIT_LOCKED)
     check("job 2 khong chay buoc nao", not os.path.exists(e.vet + ".2"))
-    check("job 1 van du 15 buoc (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 15)
+    check("job 1 van du 15 buoc + keep (ma %s)" % rc1, rc1 == 0 and len(e.traces()) == 16)
 finally:
     e.close()
 
@@ -568,7 +587,7 @@ try:
           and "L|01" not in rep)
     check("cb: ghi chu loai (H22) moi loai mot lan", rep.count("*sự cố thật*:") == 1
           and rep.count("*bất thường số liệu*:") == 1 and "Luật chủ SP 07/10" in rep)
-    check("cb: don_dep van la buoc cuoi", tr[-3:] == ["bat_thuong", "quet_luoc_do", "don_dep"])
+    check("cb: don_dep van la buoc cuoi CUA STEPS, keep cuoi dem", tr[-4:] == ["bat_thuong", "quet_luoc_do", "don_dep", "load_raw"])
 
     # tong 0
     kq0 = bt.canh_bao([], NGAY_CB, co_du_lieu={"FAC01", "DJVN1"})
@@ -593,7 +612,7 @@ try:
     rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2), ma={"bat_thuong": 1})
     check("cb ma 1 -> dem DU 13 buoc (buoc tuy chon khong tinh xong) (%s)" % lines[-1:],
           rc == 0 and lines[-1].startswith("KET QUA: DU 14 buoc") and "canh bao sang: ma 1" in lines[-1])
-    check("cb ma 1 -> don_dep van chay", tr[-3:] == ["bat_thuong", "quet_luoc_do", "don_dep"])
+    check("cb ma 1 -> don_dep van chay (cuoi STEPS), keep cuoi dem", tr[-4:] == ["bat_thuong", "quet_luoc_do", "don_dep", "load_raw"])
     check("cb ma 1 -> (tong) ma 0, hong None, canh_bao co dong (%s)" % tot["canh_bao"],
           tot["ma"] == 0 and tot["hong"] is None and [w for w in tot["canh_bao"] if w.startswith("canh bao sang: ma 1")])
     check("cb ma 1 -> khong tin dong tag (khong luu canh_bao_sang)", "canh_bao_sang" not in rec)
@@ -611,9 +630,9 @@ try:
                     ('CANH_BAO_SANG: {"ngay": "x", "nguong": "5", "tong": NaN, "nha_may": {}}', "sai dang"),
                     ("CANH_BAO_SANG: []", "sai dang")):
         rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb)
-        check("cb tag %r -> DU, canh bao '%s', don_dep chay (%s)" % ((cb or "")[:30], why, tot["canh_bao"]),
+        check("cb tag %r -> DU, canh bao '%s', don_dep chay (cuoi STEPS), keep cuoi dem (%s)" % ((cb or "")[:30], why, tot["canh_bao"]),
               rc == 0 and [w for w in tot["canh_bao"] if w.startswith("canh bao sang: ") and why in w]
-              and tr[-1] == "don_dep" and "Không có số đo" in rep and "canh_bao_sang" not in rec)
+              and tr[-2:] == ["don_dep", "load_raw"] and "Không có số đo" in rep and "canh_bao_sang" not in rec)
 
     # Qua gio: han rieng (khong doi 4 gio), khong treo, dem DU, don_dep chay
     saved = (jd.CANH_BAO_TIMEOUT, jd.HEARTBEAT)
@@ -624,8 +643,8 @@ try:
         dt_s = time.time() - t0
     finally:
         jd.CANH_BAO_TIMEOUT, jd.HEARTBEAT = saved
-    check("cb qua gio -> dung sau ~1 s (%.1f s), dem DU, don_dep chay" % dt_s,
-          dt_s < 30 and rc == 0 and tr[-1] == "don_dep")
+    check("cb qua gio -> dung sau ~1 s (%.1f s), dem DU, don_dep chay (cuoi STEPS), keep cuoi dem" % dt_s,
+          dt_s < 30 and rc == 0 and tr[-2:] == ["don_dep", "load_raw"])
     check("cb qua gio -> canh bao 'qua gio' (%s)" % tot["canh_bao"],
           [w for w in tot["canh_bao"] if w.startswith("canh bao sang: qua gio")])
 
@@ -664,9 +683,9 @@ check("_canh_bao: lay dong tag cuoi", jd._canh_bao("CANH_BAO_SANG: {}\nx CANH_BA
 e = Env()
 try:
     rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2), ma={"quet_luoc_do": 6})
-    check("quet_luoc_do ma 6 (luoc do doi) -> DU 14 buoc + canh bao sang (%s)" % lines[-1:],
+    check("quet_luoc_do ma 6 (luoc do doi) -> DU 14 buoc + canh bao sang, don_dep cuoi STEPS + keep (%s)" % lines[-1:],
           rc == 0 and lines[-1].startswith("KET QUA: DU 14 buoc") and "canh bao sang: ma 6" in lines[-1]
-          and tr[-1] == "don_dep" and tot["hong"] is None)
+          and tr[-2:] == ["don_dep", "load_raw"] and tot["hong"] is None)
     rc, lines, rec, tot, rep, tr = run_cb(e, cb=cb_line(KQ2))
     check("quet_luoc_do ma 0 -> khong canh bao, DU 15 buoc (%s)" % lines[-1:],
           rc == 0 and lines[-1].startswith("KET QUA: DU 15 buoc") and not [w for w in tot["canh_bao"]
