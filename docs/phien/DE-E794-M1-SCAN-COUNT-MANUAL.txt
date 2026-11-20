@@ -1,0 +1,23 @@
+KHOAN-E794-M1-SCAN-MANUAL (M1, CODE, 0$; tiep khoanh E791 M3 DAT — sua 2+3; GS E794 DAT)
+
+BOI CANH (khoanh E791, S2 xac nhan doc ma): scan_count_service render (~151-184 tren goc) cho tram NGUOI (khong may) chi in (i) + 'khong co may nen chi co nguon (i)'; result source1 da co manual_rows/manual_qty (dw_reader tach MANUAL rieng) nhung KHONG in. Tram khong co du lieu quet in '(i) 0 serial' khong noi ro 'khong co du lieu'. khung_tra_loi.py khong co mau sc_manual.
+LUAT (docs/kho-du-lieu-MES.md:168-178, E46/M3/M5): tram nguoi -> chi (i), MANUAL TACH RIENG; tram khong co gi -> noi ro. So luon tu du lieu (luat cung 5); MANUAL khong cong vao (i).
+
+VIEC:
+1. scan_count_service render: tram co manual_rows>0 -> them 1 dong MANUAL rieng (so dong + so luong tu source1), so (i) giu nguyen; tram (i)=0, khong may, khong MANUAL -> cau 'khong co du lieu quet trong ky' thay cho '(i) 0 serial'.
+2. khung_tra_loi.py: them mau moi (vd sc_manual, sc_empty) vi/en/ko cung nguon chung nhu sc_s1/sc_s2/sc_gap; ko viet \u trong .py.
+3. Test moi Backend/tests/test_e794_scan_manual.py goi scan_count_service truc tiep (khung co doi_tuong tram gia, index/readers gia): tram nguoi manual 3 dong/30 -> co dong MANUAL, (i) khong doi; tram trong -> cau khong co du lieu; tram may -> (i)+(ii)+lech giu NGUYEN CHU tung dong (doi chung, GS E794: chu tram may khong doi); 3 ngon ngu.
+4. Dot bien (ban sao tam): bo dong MANUAL -> do; bo cau trong -> do.
+5. Truoc/sau: test_e794_scan_manual moi, test_e312_scan_from_ticket, test_44v2_g3_scan_count, test_scan_count_llm_tool, test_e622_scan_count_no_grouping, test_khung_tra_loi* (neu co), test_b93b.
+KET QUA: bang bo truoc|sau + dot bien.
+FILE SO HUU: Backend/app/adapters/scan_count_service.py (CHI render), Backend/app/ai/khung_tra_loi.py (CHI them mau sc_*), Backend/tests/test_e794_scan_manual.py.
+CAM: sua app.py (M3 vong song song), dw_reader/scan_compare, tools.yaml/prompt_spec/ontology; goi LLM/MES/DB that.
+CHONG FILE: M3 (app.py nhanh scan_count), M2 (prompt/ontology), M4 (test_e659 only).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
