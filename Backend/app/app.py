@@ -1603,6 +1603,28 @@ def _clarify_missing(source=None, field=None):
     return [slot] if slot else None
 
 
+def _restore_pending_serial_objects(record, tool_plan, frame):
+    """E622 (GS E608): restore the asked turn's objects into this frame.
+
+    The dem_serial branch of _analyze_chinh calls this with the previous
+    turn's record, this turn's plan and this turn's frame (which carries
+    no doi_tuong of its own; the caller checks that). The decision is
+    the adapters.serial_pending_objects.pending_objects contract: the
+    previous turn asked back for a slot, this turn answers one of those
+    slots (may, khung_gio via the frame thoi_gian, or factory via the
+    frame nha_may_nguyen_van), same tool. Returns True when the frame
+    received the objects. Only the record and the frame are read; the
+    question text is never read.
+    """
+    from app.adapters.serial_pending_objects import pending_objects
+
+    objs = pending_objects(record, tool_plan.get("tool") if isinstance(tool_plan, dict) else None, frame)
+    if isinstance(objs, list) and objs:
+        frame["doi_tuong"] = objs
+        return True
+    return False
+
+
 async def _nha_may_co_quyen(fac_api: str, tool_plan) -> list:
     """Ma API cac nha may KHAC fac_api ma token nguoi hoi co quyen — mot cho duy nhat: thuc_the.nha_may_co_quyen
     (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app. BAI 54 v5: nguoi hoi = khai bao, khong tham so."""
@@ -5531,6 +5553,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # own HoiLai for this turn (nhieu_may: the machine list and
             # missing 'may'), instead of the generic hoi_may raised when
             # the follow-up text alone names no machine.
+            # E622 / GS E608: the same restore now covers every asked
+            # slot, decided by serial_pending_objects below.
             _kh_ds0 = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
             if isinstance(_kh_ds0, dict) and not (_kh_ds0.get("doi_tuong") or []):
                 try:
@@ -5543,11 +5567,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _hist_ds:
                     from app.planner import turn_record as _tr_ds
                     _rec_ds = _tr_ds.record_of(_hist_ds[-1])
-                    if isinstance(_rec_ds, dict) and _rec_ds.get("question_type") == "ask_back" \
-                            and "may" in [str(_m) for _m in (_rec_ds.get("asked_back_missing") or [])] \
-                            and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
-                            and _rec_ds.get("doi_tuong"):
-                        _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
+                    # E622 (GS E608): the restore decision is the
+                    # serial_pending_objects contract (any asked slot
+                    # answered: may, khung_gio or factory), replacing
+                    # the hand-written 'may'-only condition here.
+                    _restore_pending_serial_objects(_rec_ds, tool_plan, _kh_ds0)
             _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},

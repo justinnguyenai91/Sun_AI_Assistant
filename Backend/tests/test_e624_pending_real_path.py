@@ -17,11 +17,12 @@ tickets (E54: no real chat, no LLM, no MES):
   Real chain for turn 2, in production order:
   ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung ->
   tool_selector.select (reconcile inside _validate) ->
-  serial_pending_objects.pending_objects
-  (Backend/app/adapters/serial_pending_objects.py:71), the real restore
-  helper. app.py has no _restore_pending_serial_objects (it never existed
-  in app.py); the only app.py restore is the inline 'may'-slot block at
-  app.py:5534-5550, which does not cover a khung_gio ask-back.
+  app._restore_pending_serial_objects (Backend/app/app.py), the real
+  app restore helper, delegating to serial_pending_objects.pending_objects
+  (Backend/app/adapters/serial_pending_objects.py:71). The app helper
+  came from KHOAN-E622 part B (287c207d), was dropped before production,
+  and is wired back by KHOAN-E844 (GS E844); it replaces the inline
+  'may'-only E201-1 restore block, which did not cover khung_gio.
   No object is ever attached to the turn-2 frame by hand; the only
   way the machine can appear in the turn-2 plan frame is the restore.
 
@@ -34,14 +35,14 @@ this turn's frame and not a stale one.
 
 pending_objects is the pure helper unit-tested by
 test_e312_serial_pending_objects (29/29 on this base); it returns the kept
-objects or None and never mutates the frame, so restore() below assigns
-the result to the plan frame. The groq_keys stub here is this file's own
-(lines 77-101); the stub never calls an LLM. The helper itself refuses
-when the turn frame carries doi_tuong of its own; restore() below keeps
-the same gate. Note: pending_objects has no production caller on this
-base (only the unit test imports it) and test_e622_serial_pending_wiring
-named in the brief does not exist in this tree; wiring it into the app.py
-dem_serial branch is M1 app.py work, recorded in CAN-S2.
+objects or None and never mutates the frame. restore() below calls the
+real app helper app._restore_pending_serial_objects, which assigns the
+kept objects to the plan frame, as the app.py dem_serial branch does.
+The groq_keys stub here is this file's own (lines 78-102); the stub
+never calls an LLM. The helper itself refuses when the turn frame
+carries doi_tuong of its own; restore() below keeps the same gate.
+test_e622_serial_pending_wiring covers the app helper directly
+(44 cases).
 
 Expectation (from the brief, not from the code): the turn-2 plan is a
 data dem_serial plan whose frame carries the turn-1 machine plus the
@@ -100,7 +101,7 @@ except ImportError:
     _stub.keys_overview = lambda: []
     sys.modules["app.ai.groq_keys"] = _stub
 
-from app.adapters.serial_pending_objects import pending_objects  # noqa: E402
+from app import app as appmod  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import hieu_cau as hc  # noqa: E402
 from app.planner import ticket_adapter as ta  # noqa: E402
@@ -191,21 +192,18 @@ def make_record(plan, payload):
 
 
 def restore(record, plan):
-    """The real restore helper + the frame gate, as the app branch gates it.
+    """The real app restore helper + the frame gate, as the branch gates it.
 
-    pending_objects(record, tool, frame) is pure: it returns the kept
-    objects or None and never mutates the frame, so this helper assigns
-    the result to the plan frame. The gate (frame carries no doi_tuong of
-    its own) mirrors the app.py dem_serial branch gate at app.py:5535.
+    app._restore_pending_serial_objects(record, plan, frame) delegates
+    the decision to pending_objects and assigns the kept objects to the
+    frame itself; no object is attached by hand here. The gate (frame
+    carries no doi_tuong of its own) mirrors the app.py dem_serial
+    branch gate.
     """
     frame = plan.get("khung") if isinstance(plan, dict) else None
     if not isinstance(frame, dict) or (frame.get("doi_tuong") or []):
         return False
-    kept = pending_objects(record, plan.get("tool") if isinstance(plan, dict) else None, frame)
-    if kept is None:
-        return False
-    frame["doi_tuong"] = kept
-    return True
+    return appmod._restore_pending_serial_objects(record, plan, frame)
 
 
 

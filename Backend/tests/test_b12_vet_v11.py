@@ -102,7 +102,8 @@ check("tong prompt 24095 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788)", len
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
-for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7813)):
+# GS E844: app.py +24 (E622 phan B) -> 7837 lines.
+for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7837)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)
