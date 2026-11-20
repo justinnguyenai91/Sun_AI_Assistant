@@ -7,14 +7,19 @@
 # "base") in <from>..<ref> (git log --full-history), where <from> defaults
 # to 5a134879 and refs default to muse/M1..M4-TICHHOP. A blob equal to the
 # target blob is skipped; a blob whose file does not exist on the target
-# is reported ABSENT and never run.
+# is reported ABSENT-HELD when its commit is in the hold file and ABSENT
+# otherwise (with the commit subject), and is never run. A superseding
+# candidate "C" is likewise only a non-merge commit with no standalone
+# "goc"/"base" subject word, and its blob must not equal the blob of any
+# older version of the same file (before the version commit).
 #
 # Every other version runs on a throwaway copy of the target tree (git
 # archive into a mktemp directory, run from that copy's Backend/). The
 # target tree itself is never modified. Counts in the summary line:
 # versions counts every listed blob (including ABSENT ones); pass/red
 # count runs; superseded counts pre-run plus post-run superseded
-# versions; held/dropped partition the remaining red runs.
+# versions; held/dropped partition the remaining red runs; absent_held
+# and absent_unheld partition the ABSENT versions.
 #
 # Usage:
 #   Tools/content_drop_tests.sh <target> [refs...] [--tu <commit>] [--py <python>]
@@ -106,18 +111,24 @@ patch_id_of() {
 }
 
 # successor_blobs <version-commit> <file>: print "blob commit" for every
-# later commit on an ancestry path from the version commit to a resolved
-# ref that touches the file, except cherry-picks / APs of an older commit
-# (a successor whose patch-id equals the patch-id of any commit of the
-# file before the version commit is a cherry-pick and is skipped).
+# later non-merge commit on an ancestry path from the version commit to a
+# resolved ref that touches the file, except cherry-picks / APs of an older
+# commit (a successor whose patch-id equals the patch-id of any commit of
+# the file before the version commit is a cherry-pick and is skipped),
+# except commits whose subject has a standalone word "goc" or "base"
+# (same rule as version enumeration), and except successors whose blob
+# equals the blob of any older version of the same file (before the
+# version commit): that is a return to old content (revert / cherry-pick
+# / merge carrying an old version), not a newer version.
 successor_blobs() {
     local version_commit="$1" file="$2"
-    local succ_list earlier_list c pid blob
+    local succ_list earlier_list older_list c pid blob subject
     succ_list="$TMP_DIR/succ_commits.txt"
     earlier_list="$TMP_DIR/earlier_patchids.txt"
+    older_list="$TMP_DIR/older_blobs.txt"
     : > "$succ_list"
     for ref in "${RESOLVED_REFS[@]}"; do
-        git log --ancestry-path --format='%H' "$version_commit..$ref" -- "$file" 2>/dev/null >> "$succ_list" || true
+        git log --ancestry-path --no-merges --format='%H' "$version_commit..$ref" -- "$file" 2>/dev/null >> "$succ_list" || true
     done
     sort -u "$succ_list" -o "$succ_list"
     : > "$earlier_list"
@@ -133,12 +144,27 @@ successor_blobs() {
         [ -n "$pid" ] && printf '%s\n' "$pid" >> "$earlier_list"
     done
     sort -u "$earlier_list" -o "$earlier_list"
+    # Blobs of older versions: every blob of the file at a commit before
+    # the version commit (git log lists the version commit first).
+    : > "$older_list"
+    git log --format='%H' "$version_commit" -- "$file" 2>/dev/null | tail -n +2 | while IFS= read -r c; do
+        blob="$(git rev-parse -q --verify "$c:$file" 2>/dev/null)" || continue
+        printf '%s\n' "$blob" >> "$older_list"
+    done
+    sort -u "$older_list" -o "$older_list"
     while IFS= read -r c; do
+        subject="$(git log -1 --format='%s' "$c" 2>/dev/null)"
+        if printf '%s' "$subject" | grep -qiE '(^|[^a-z])(goc|base)([^a-z]|$)'; then
+            continue
+        fi
         pid="$(patch_id_of "$c" "$file")"
         if [ -n "$pid" ] && grep -qx "$pid" "$earlier_list"; then
             continue
         fi
         blob="$(git rev-parse -q --verify "$c:$file" 2>/dev/null)" || continue
+        if [ -s "$older_list" ] && grep -qx "$blob" "$older_list"; then
+            continue
+        fi
         printf '%s %s\n' "$blob" "$c"
     done < "$succ_list"
 }
@@ -182,6 +208,8 @@ SUPERSEDED=0
 HELD=0
 DROPPED=0
 ABSENT=0
+ABSENT_HELD=0
+ABSENT_UNHELD=0
 
 while IFS=$'\t' read -r blob commit file; do
     idx="${#V_BLOB[@]}"
@@ -189,8 +217,17 @@ while IFS=$'\t' read -r blob commit file; do
     V_STATUS+=(""); V_DETAIL+=(""); V_ERRORS+=(0); V_SAI+=("")
     target_blob="$(git rev-parse -q --verify "$TARGET_HASH:$file" 2>/dev/null)" || target_blob=""
     if [ -z "$target_blob" ]; then
-        V_STATUS[$idx]="absent"
         ABSENT=$((ABSENT + 1))
+        reason="$(held_reason "$commit")" || reason=""
+        if [ -n "$reason" ]; then
+            V_STATUS[$idx]="absent-held"
+            V_DETAIL[$idx]="reason=$reason"
+            ABSENT_HELD=$((ABSENT_HELD + 1))
+        else
+            V_STATUS[$idx]="absent"
+            V_DETAIL[$idx]="$(git log -1 --format='%s' "$commit" 2>/dev/null)"
+            ABSENT_UNHELD=$((ABSENT_UNHELD + 1))
+        fi
         continue
     fi
     successor_blobs "$commit" "$file" > "$TMP_DIR/succ.txt"
@@ -281,10 +318,11 @@ for idx in "${!V_BLOB[@]}"; do
             echo "DROPPED $short ${V_FILE[$idx]} errors=${V_ERRORS[$idx]}"
             printf '%s\n' "${V_SAI[$idx]}" | sed 's/^/  /'
             ;;
-        absent) echo "ABSENT $short ${V_FILE[$idx]}" ;;
+        absent) echo "ABSENT $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
+        absent-held) echo "ABSENT-HELD $short ${V_FILE[$idx]} ${V_DETAIL[$idx]}" ;;
     esac
 done
 TARGET_SHORT="$(git rev-parse --short "$TARGET_HASH")"
-echo "CONTENT_DROP_TESTS target=$TARGET_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED held=$HELD DROPPED=$DROPPED ABSENT=$ABSENT"
+echo "CONTENT_DROP_TESTS target=$TARGET_SHORT versions=$VERSIONS pass=$PASS red=$RED superseded=$SUPERSEDED held=$HELD DROPPED=$DROPPED ABSENT=$ABSENT absent_held=$ABSENT_HELD absent_unheld=$ABSENT_UNHELD"
 [ "$DROPPED" -gt 0 ] && exit 1
 exit 0

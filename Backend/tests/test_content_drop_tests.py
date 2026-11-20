@@ -16,7 +16,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-SCRIPT = os.path.join(REPO_ROOT, "Tools", "content_drop_tests.sh")
+SCRIPT = os.environ.get(
+    "CONTENT_DROP_TESTS_SCRIPT",
+    os.path.join(REPO_ROOT, "Tools", "content_drop_tests.sh"))
 
 OK = 0
 BAD = 0
@@ -90,6 +92,12 @@ def summary_counts(output):
     return [int(group) for group in match.groups()]
 
 
+def summary_absent_unheld(output):
+    match = re.search(r"absent_unheld=(\d+)", output)
+    assert match, output
+    return int(match.group(1))
+
+
 def short(commit):
     return commit[:7]
 
@@ -121,6 +129,40 @@ def case_cherry_pick_drop():
         shutil.rmtree(repo, ignore_errors=True)
 
 
+def case_merge_drop():
+    # (e) V1 -> V2 on the lane branch; the integration branch has V1; a
+    # MERGE commit into integration (merging the lane tip) lands after V2
+    # and its merged blob is new, not an older blob, so only the
+    # non-merge rule can block it as a superseding candidate. V2 must be
+    # DROPPED. Mutation: allow merge commits as C -> V2 is superseded
+    # and this case fails.
+    repo = make_repo()
+    try:
+        rel = "Backend/tests/test_e704_sim.py"
+        keep = "Backend/tests/test_e704_keep.py"
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="pass"))
+        v1 = commit(repo, "sim v1")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        v2 = commit(repo, "sim v2")
+        lane = run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+        run_git(repo, "checkout", "-b", "integ", v1)
+        write(repo, rel, SIM_FILE.format(version="v2", mode="pass"))
+        commit(repo, "sim integ v2")
+        run_git(repo, "merge", "--no-ff", "-m", "sim merge lane", lane)
+        tip = run_git(repo, "rev-parse", "HEAD")
+        result = run_script(repo, tip, tip, root)
+        counts = summary_counts(result.stdout)
+        check("merge: exit 1", result.returncode == 1, result.stdout)
+        check("merge: counts", counts == [3, 2, 1, 0, 0, 1, 0], result.stdout)
+        check("merge: V2 dropped",
+              ("DROPPED %s" % short(v2)) in result.stdout, result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
 def case_superseded():
     # (b) V1 -> V2 is a genuine change and the target already has V2:
     # V1 is SUPERSEDED and must not run.
@@ -140,6 +182,35 @@ def case_superseded():
         check("superseded: exit 0", result.returncode == 0, result.stdout)
         check("superseded: counts", counts == [1, 0, 0, 1, 0, 0, 0], result.stdout)
         check("superseded: line", "SUPERSEDED" in result.stdout, result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
+def case_revert_drop():
+    # (f) V1 -> V2, then an ordinary commit reverts the file to the V1
+    # blob, and that revert tip is the target. The revert blob equals an
+    # older blob (V1, before V2), so it must not count as a superseding
+    # candidate and V2 must be DROPPED. Mutation: drop the older-blob
+    # condition -> V2 is superseded and this case fails.
+    repo = make_repo()
+    try:
+        rel = "Backend/tests/test_e705_sim.py"
+        keep = "Backend/tests/test_e705_keep.py"
+        write(repo, rel, SIM_FILE.format(version="v0", mode="pass"))
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="pass"))
+        v1 = commit(repo, "sim v1")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="fail"))
+        v2 = commit(repo, "sim v2")
+        write(repo, rel, SIM_FILE.format(version="v1", mode="pass"))
+        tip = commit(repo, "sim revert to v1")
+        result = run_script(repo, tip, tip, root)
+        counts = summary_counts(result.stdout)
+        check("revert: exit 1", result.returncode == 1, result.stdout)
+        check("revert: counts", counts == [1, 0, 1, 0, 0, 1, 0], result.stdout)
+        check("revert: V2 dropped",
+              ("DROPPED %s" % short(v2)) in result.stdout, result.stdout)
     finally:
         shutil.rmtree(repo, ignore_errors=True)
 
@@ -189,10 +260,48 @@ def case_absent():
         shutil.rmtree(repo, ignore_errors=True)
 
 
+def case_absent_held():
+    # (g) Two versions of files that do not exist on the target: one
+    # whose commit is in the hold file is ABSENT-HELD, the other is
+    # ABSENT with its one-line commit subject. Summary adds
+    # absent_unheld=1. Exit stays 0 (only DROPPED drives exit 1).
+    repo = make_repo()
+    try:
+        keep = "Backend/tests/test_e706_keep.py"
+        write(repo, keep, SIM_FILE.format(version="keep", mode="pass"))
+        root = commit(repo, "sim root")
+        write(repo, "Backend/tests/test_e706_sim.py",
+              SIM_FILE.format(version="v0", mode="fail"))
+        held_commit = commit(repo, "sim add held")
+        write(repo, "Backend/tests/test_e707_sim.py",
+              SIM_FILE.format(version="v1", mode="fail"))
+        unheld_commit = commit(repo, "sim add unheld")
+        write(repo, "Tools/content_drop_hold.txt",
+              "%s simulated hold reason\n" % held_commit)
+        result = run_script(repo, root, unheld_commit, root)
+        counts = summary_counts(result.stdout)
+        check("absent-held: exit 0", result.returncode == 0, result.stdout)
+        check("absent-held: counts", counts == [2, 0, 0, 0, 0, 0, 2],
+              result.stdout)
+        check("absent-held: unheld",
+              summary_absent_unheld(result.stdout) == 1, result.stdout)
+        check("absent-held: held line",
+              ("ABSENT-HELD %s" % short(held_commit)) in result.stdout,
+              result.stdout)
+        check("absent-held: unheld line",
+              ("ABSENT %s Backend/tests/test_e707_sim.py sim add unheld"
+               % short(unheld_commit)) in result.stdout, result.stdout)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+
+
 check("script exists", os.path.isfile(SCRIPT), SCRIPT)
 case_cherry_pick_drop()
+case_merge_drop()
 case_superseded()
+case_revert_drop()
 case_held()
 case_absent()
+case_absent_held()
 print("DAT - 0 loi / %d ca" % OK if BAD == 0 else "HONG - %d loi / %d ca" % (BAD, OK + BAD))
 sys.exit(1 if BAD else 0)
