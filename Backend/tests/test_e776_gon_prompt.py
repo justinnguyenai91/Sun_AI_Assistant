@@ -13,6 +13,9 @@ After: 23949 chars (24096 - 223 for the 8 cuts - 78 extra redundant
 words + 154 for the E786/E787 drill sentence in R3.3), sections
 932 / 3416 / 3524 / 1003 / 10027 / 1639 / 3402. No section over
 budget; total cap 24100 kept.
+KHOAN-E796 step 0 (GS E795): R3.7 ', with its exact words' restored
+(+22); step-0 trims R3.1 'only' and R3.10 'first' (-11). After step 0:
+23960 chars, sections 932 / 3416 / 3535 / 1003 / 10027 / 1639 / 3402.
 
 #2 note: the omit is matched by dedup key (_priority_key), so every
 spelling of the group (space, hyphen, double-space, slash, unaccented)
@@ -69,9 +72,10 @@ CUT = [
 for name, frag in CUT:
     check("cut %s gone" % name, frag not in PROMPT, frag)
 
-# --- extra redundant words (E788 item 2) are gone ----------------------
+# --- extra redundant words (E788 item 2) are gone, except R3.7 --------
+# KHOAN-E796 step 0 (GS E795): R3.7 keeps ", with its exact words" again.
+check("extra R3.7 kept (GS E795)", "with its exact words" in PROMPT, "with its exact words")
 for name, frag in [
-    ("R3.7", "with its exact words"),
     ("R3.9", "so the server can ask which one"),
 ]:
     check("extra %s gone" % name, frag not in PROMPT, frag)
@@ -100,9 +104,9 @@ DRILL = ("For more detail after a grouped table, keep `chia_theo` and the "
 check("drill sentence in prompt", DRILL in PROMPT, DRILL)
 
 # --- totals and section sizes -------------------------------------------
-check("total 23949 = 24096 - 223 - 78 + 154", len(PROMPT) == 23949, len(PROMPT))
+check("total 23960 = 24096 - 223 - 78 + 154 + 22 - 11", len(PROMPT) == 23960, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
-EXPECTED = {"role_context": 932, "sentence_kind": 3416, "parameters": 3524,
+EXPECTED = {"role_context": 932, "sentence_kind": 3416, "parameters": 3535,
             "history_askback": 1003, "tool_contracts": 10027,
             "priority_terms": 1639, "time_examples": 3402}
 for key, want in EXPECTED.items():

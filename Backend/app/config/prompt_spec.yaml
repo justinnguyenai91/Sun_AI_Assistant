@@ -85,7 +85,7 @@ sections:
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
-        text: "Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that only looks similar, because a near tool returns wrong figures."
+        text: "Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that looks similar, because a near tool returns wrong figures."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
         source: "lỗi DJVN bị hiểu là mã model, 04/11; H64; chu SP H62=a"
@@ -121,7 +121,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.10
         source: "GS E567"
-        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to. For example, a request for the lines that are 'not the highest' asks for the lowest first, so `sap_xep.chieu` is `tang`."
+        text: "A negated direction phrase ('not low' style, in any language) means the opposite direction: fill `sap_xep.chieu` with the direction the negation points to. For example, a request for the lines that are 'not the highest' asks for the lowest, so `sap_xep.chieu` is `tang`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 1027
