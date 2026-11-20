@@ -1,0 +1,21 @@
+KHOAN-E797-M4-M9-TRA-API (vong tiep, M4, CODE, 0$; S2 cham V1 = SUA)
+
+GIU tu V1: catalog_fallback dung chung (dw_reader), token B54 duong G3, chi tra API voi span doi_tuong tu PHIEU, cau M9 nguyen van (kg_not_in_catalog), test_e795 127 ca.
+SUA (S2 cham V1, 5 bo do moi): test_e201_station_suggest 0->5, test_31c_station_not_found 0/97 -> ValueError, test_kg_station_loi_dung 41->40/44, test_m9_line_san_luong 9->10, test_e794_scan_khung 0->2. Nhanh loi API dang THAY THE dau ra cu thay vi BO SUNG.
+LUAT vong nay (khong doi luat cu da duyet):
+1. Danh sach tram goi y E201 (GS E201, ten gan nhat tu KG, khong phai doan) GIU NGUYEN o moi cho truoc day co. M9 'khong co trong danh muc' -> cau M9 nguyen van ROI danh sach goi y E201 nhu cu. Loi API (khong toi/het gio/5xx) -> 1 dong loi nguon (khong noi 'khong co') ROI dau ra cu nhu truoc E797 (danh sach goi y / cau KG cu). API khong bao gio lam mat dau ra cu.
+2. API tim thay -> nhu V1 (dem tiep / scope). Rieng scan_count tim thay la MAY (equipment) nhung kho khong co ma tram: KHONG noi M9 (sai su that — no co trong danh muc). Tra: co trong danh muc MES (ma, ten, loai may) + chua co so quet theo tram cho may nay -> hoi lai tram/line (luat 6). Doi chung vi/en/ko.
+3. Test cu: KHONG xoa/doi ky vong. Them MES gia danh muc vao harness (that bai ket noi / tra 'khong co' / tim thay) va giu ky vong cu: e201 41/41, 31c 97/97, kg_station_loi_dung >=41/44 (3 do san giu), m9_line 9 do san giu (khong them), e794_scan_khung 58/58 (b-vi/b-en: MES gia tra 'khong co' -> M9; them ca loi ket noi -> dong loi nguon + dau ra cu). Moi ky vong buoc phai doi: liet ke file:dong + luat GS cho phep, neu khong co luat -> CAN-S2, khong doi.
+4. test_e795: them ca (1)(2) tren vi/en/ko; dot bien: bo 'dau ra cu' o nhanh loi API -> e201/31c do; bo nhanh may-tim-thay -> ca (2) do.
+TRUOC/SAU: test_e795_m9_mes_catalog, test_e794_scan_manual, test_e794_scan_khung, test_e201_station_suggest, test_31c_station_not_found, test_kg_station_loi_dung, test_kg_station_resolver, test_kg_station_resolver_real, test_m9_line_san_luong, test_e312_scan_from_ticket, test_44v2_g3_scan_count, test_e312_dem_serial_ticket, test_72_read_client, test_b66_dem_serial, test_b66_tester, test_b93b, test_danh_muc_tool_kept, test_dem_serial_detail_hien_thi, test_1b_ask_back_unclear. Bang truoc/sau DU 19 bo (khong bo bo nao).
+FILE SO HUU: nhu V1 (dw_reader, scan_count_service, danh_muc_service, station_scope, dem_serial_service, test_e795) + CHI harness MES gia trong test_e201_station_suggest/test_31c_station_not_found/test_kg_station_loi_dung/test_m9_line_san_luong/test_e794_scan_khung.
+CAM: app.py, khung_tra_loi.py (M1 E799), tools.yaml/prompt_spec (M2), MES/DB/LLM that, token moi.
+CHONG FILE: M1 E799 (khung_tra_loi, app.py), M3 E800 (app.py/ticket adapter pham_vi), M2 (tools.yaml).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
