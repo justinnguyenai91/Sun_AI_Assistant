@@ -137,7 +137,27 @@ try:
     got = asyncio.run(cm_mod.context_manager.recent_messages("sid-A", limit=12, exclude_request_id="rid-NOW"))
     check("2 bo tin cua request_id dang chay, thu tu cu -> moi",
           [m["content"] for m in got] == ["hoi 1", "tra loi 1", "hoi 2", "tra loi 2"], got)
-    check("2 khong lo request_id ra ngoai", all(set(m) == {"role", "content"} for m in got), got)
+    # E321-P1: recent_messages may carry number_checked on assistant rows,
+    # but never request_id. What really reaches the LLM is the _chat_lich_su
+    # payload: only {role, content}, no request_id, no number_checked; an
+    # assistant row marked number_checked=False is dropped, a checked one
+    # is kept. The fake DB rows carry no response_json, so they count as
+    # unchecked and _chat_lich_su drops both assistant rows here.
+    _payload = L(got)
+    _payload_in = [{"role": "user", "content": "hoi 1", "request_id": "rid-1"},
+                   {"role": "assistant", "content": "tra loi ok", "number_checked": True},
+                   {"role": "assistant", "content": "tra loi chua kiem", "number_checked": False},
+                   {"role": "assistant", "content": "tra loi cu", "request_id": "rid-9"}]
+    _payload_mix = L(_payload_in)
+    check("2 khong lo request_id ra ngoai",
+          all("request_id" not in m for m in got)
+          and all(set(m) <= {"role", "content", "number_checked"} for m in got)
+          and _payload == [{"role": "user", "content": "hoi 1"},
+                           {"role": "user", "content": "hoi 2"}]
+          and _payload_mix == [{"role": "user", "content": "hoi 1"},
+                               {"role": "assistant", "content": "tra loi ok"},
+                               {"role": "assistant", "content": "tra loi cu"}],
+          (got, _payload, _payload_mix))
     got = asyncio.run(cm_mod.context_manager.recent_messages("sid-A", limit=12, exclude_request_id=None))
     check("2 rid None -> khong loai tin rid None", len(got) == 5, got)
     got = asyncio.run(cm_mod.context_manager.recent_messages("sid-A", limit=2, exclude_request_id="rid-NOW"))
