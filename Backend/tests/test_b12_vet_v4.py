@@ -129,11 +129,14 @@ try:
               "filters": {"factoryCode": "TMS", "from": "2026-10-30", "to": "2026-10-30",
                           "lineCodes": ["CA01"]}},
          {"pham_vi": {"tram": {"gia_tri": "TRAM01", "nguyen_van": "tram 1"}}})
+    # GS E843: 9d78f496 (E138-R1 V4) — request factory without a factory span is not session context.
+    # Ky vong cu: data_topic.factory_code == 'TMS'; moi: khong co factory_code, factory_codes rong.
     check("luot du lieu: last_entity + scope + chu de duoc luu",
           STORE.get("last_entity") == "serial_count"
           and (STORE.get("last_scope_frame") or {}).get("pham_vi") == TRAM
           and (STORE.get("data_topic") or {}).get("pham_vi") == TRAM
-          and (STORE.get("data_topic") or {}).get("factory_code") == "TMS", STORE)
+          and (STORE.get("data_topic") or {}).get("factory_code") is None
+          and STORE.get("factory_codes") == [], STORE)
     snapshot_topic = dict(STORE.get("data_topic") or {})
     luot({}, {"entity": "catalogue", "filters": {"factoryCode": "TMS"}}, {})
     check("luot danh_muc: last_entity khong thanh catalogue", STORE.get("last_entity") == "serial_count",
