@@ -269,7 +269,9 @@ def _clamp_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
     if date(fy, fm, fd) < min_from:
         filters["from"] = min_from.isoformat()
         plan["filters"] = filters
-        plan["range_clamped"] = {"requested_from": f_raw, "applied_from": min_from.isoformat(), "months": months}
+        # E814: also carry the real 'to' the query keeps, so the note can
+        # name it instead of the hard-coded 'until now'.
+        plan["range_clamped"] = {"requested_from": f_raw, "applied_from": min_from.isoformat(), "months": months, "applied_to": str(filters.get("to") or t_raw)}
     return plan
 
 # ------------------------------------------------------------------

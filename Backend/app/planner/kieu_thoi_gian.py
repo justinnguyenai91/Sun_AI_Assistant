@@ -404,6 +404,20 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     if not isinstance(s, str) or not s.strip():
         return {}
     t = s.strip().lower()
+    # E814: several distinct years in ONE field name no single year.
+    # Consecutive years with no month/day named are one span, carried as
+    # nam + nam_cuoi for _ngay_ten_range; a month/day beside them, or
+    # years with a gap, cannot be assigned to one period, so ask back
+    # (HoiLai 'khong_ro') instead of silently keeping the first year.
+    # One year keeps the old path below ('thang 9 nam 2026' is C1).
+    _years = sorted({n for n in _ints(t) if n >= 1000})
+    if len(_years) >= 2:
+        if (_thang_tu_ten(t) is not None or re.search(r"\d{1,2}\s*/\s*\d", t)
+                or re.search(r"\d{4}[-/]\d{1,2}", t)):
+            raise HoiLai("khong_ro")
+        if all(_years[i + 1] == _years[i] + 1 for i in range(len(_years) - 1)):
+            return {"nam": _years[0], "nam_cuoi": _years[-1]}
+        raise HoiLai("khong_ro")
     # E158 V2 (general rule, no regex): an ISO date 'YYYY-MM-DD' / 'YYYY-MM'
     # (also 'YYYY/MM/DD' / 'YYYY/MM') is a full absolute date. Before, only
     # the year was read (the rest fell into the number path), so month/day
@@ -831,6 +845,14 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_
         return None
     gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    # E814: a consecutive-year span (nam_cuoi from _parse_truong) is the
+    # whole span 01/01 first year .. 31/12 last year, cut to today by the
+    # existing open-period law; a month/day beside it has no year to
+    # attach to, so ask back instead of guessing.
+    if gop.get("nam_cuoi") is not None:
+        if thang is not None or ngay is not None:
+            raise HoiLai("khong_ro")
+        return _cat_mo(date(nam, 1, 1), date(gop["nam_cuoi"], 12, 31), hom_nay, cat)
     if ngay is None:
         # GS E508: the whole phrase is one period shifted by a relative
         # year ('thang nay nam truoc', 'quy 4 nam truoc'): layer 1 has
@@ -1529,6 +1551,16 @@ def _khung_ngay_ten(frame: Any) -> Dict[str, Any]:
     y4 = [n for n in _ints(nv) if n >= 1000]
     if not y4:
         return {"nguyen_van": nv}
+    # E814: keep EVERY distinct year in nam_nguyen_van, so a span such as
+    # 'nam 2024, 2025' reaches _parse_truong whole instead of losing all
+    # but the first year here; one year keeps the old single-year shape.
+    distinct = sorted(set(y4))
+    if len(distinct) >= 2:
+        text = nv
+        for _y in distinct:
+            text = re.sub(r"(?<!\d)%d(?!\d)" % _y, " ", text, count=1)
+        return {"nguyen_van": text,
+                "nam_nguyen_van": ", ".join(str(_y) for _y in distinct)}
     text = re.sub(r"(?<!\d)%d(?!\d)" % y4[0], " ", nv, count=1)
     return {"nguyen_van": text, "nam_nguyen_van": str(y4[0])}
 

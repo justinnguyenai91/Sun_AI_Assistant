@@ -6982,7 +6982,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         rc = planner_response.get("range_clamped") if isinstance(planner_response, dict) else None
         if rc:
-            note = ktl.cau("cat_pham_vi", locale, thang=rc["months"], tu=rc["applied_from"], yeu_cau=rc["requested_from"])
+            note = ktl.cau("cat_pham_vi", locale, thang=rc["months"], tu=rc["applied_from"], den=rc["applied_to"], yeu_cau=rc["requested_from"])
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
