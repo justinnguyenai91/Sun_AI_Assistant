@@ -24,6 +24,7 @@ import sys
 # CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
 # cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
+from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
@@ -296,15 +297,35 @@ def ask(text, plan, saved=SV, factory="TMS", locale="vi"):
         return r.status_code, {}
 
 
+FACTORY_CONFIG_PATH = "/factory-configuration/search"
+
+
+def is_factory_config_call(url):
+    """GS E769: reading the Factory Configuration (shift configuration, cached
+    per factory) is legitimate configuration data, not a business-data call.
+    Match the exact endpoint path only: the parsed URL path must end with the
+    configuration path as its final segment, so a different endpoint such as
+    '.../factory-configuration/search-v2', a longer path, or the string
+    appearing inside a query string does NOT count as a configuration call."""
+    path = urlparse(str(url)).path
+    return path == FACTORY_CONFIG_PATH or path.endswith("/" + FACTORY_CONFIG_PATH.lstrip("/"))
+
+
+def data_mes_calls():
+    """MES calls that fetch business data (every recorded call except the
+    Factory Configuration read exempted by GS E769)."""
+    return [entry for entry in MES if not is_factory_config_call(entry[0])]
+
+
 def bi_chan(code, body):
     return (code == 200 and (body.get("intent") or {}).get("source") == "ca_chua_tach"
-            and (body.get("abstain") or {}).get("reason") == "ca_chua_tach" and not MES
+            and (body.get("abstain") or {}).get("reason") == "ca_chua_tach" and not data_mes_calls()
             and str(SO_MES) not in json.dumps(body, ensure_ascii=False)
             and not (body.get("planner_result") or {}).get("data"))
 
 
 def _mo_ta(code, body):
-    return "code=%s src=%s mes=%d" % (code, (body.get("intent") or {}).get("source"), len(MES))
+    return "code=%s src=%s mes=%d" % (code, (body.get("intent") or {}).get("source"), len(data_mes_calls()))
 
 
 def P(tool, gb=None):
@@ -369,6 +390,36 @@ def phan_b():
     code, body = ask("vẽ biểu đồ ca đêm", None)
     check("B8 ve bieu do ca dem khong lay bang cu (%s)" % _mo_ta(code, body),
           str(SO_MES) not in json.dumps(body, ensure_ascii=False) and (body.get("intent") or {}).get("source") != "chart")
+
+
+def phan_b1_config():
+    """GS E769 pin: the B1 block must still hold with 0 business-data calls
+    before the block, while a Factory Configuration read is exempt. A single
+    business-data call before the block must make the block check fail."""
+    blocked_body = {"intent": {"source": "ca_chua_tach"},
+                    "abstain": {"reason": "ca_chua_tach"}, "planner_result": {}}
+    config_url = "http://172.17.0.1:19083/api/rest/v1/factory-configuration/search"
+    MES.clear()
+    MES.append((config_url, {}, None))
+    check("B1C config-only call before block -> still blocked, 0 data calls", bi_chan(200, blocked_body))
+    MES.append(("http://172.17.0.1:19083/api/rest/v1/process-defect/search-v2", {}, None))
+    check("B1C config + process-defect data call before block -> not counted as blocked", not bi_chan(200, blocked_body))
+    MES.clear()
+    MES.append(("http://172.17.0.1:19084/api/rest/v1/production/search-v2", {}, None))
+    check("B1C production data call before block -> not counted as blocked", not bi_chan(200, blocked_body))
+    MES.clear()
+    MES.append(("http://172.17.0.1:19083/api/rest/v1/factory-configuration/search-v2", {}, None))
+    check("B1C search-v2 path is not the config endpoint -> counts as data", not bi_chan(200, blocked_body))
+    MES.clear()
+    MES.append(("http://172.17.0.1:19083/api/rest/v1/production/search-v2?next=/factory-configuration/search", {}, None))
+    check("B1C config string inside query -> counts as data", not bi_chan(200, blocked_body))
+    MES.clear()
+    # end to end: a real first-factory blocked ask, then an injected data call
+    code, body = ask("ca dem hom qua line MO01 ra bao nhieu", P("san_luong"), factory="TMS")
+    check("B1C e2e blocked ask has 0 data calls (%s)" % _mo_ta(code, body), bi_chan(code, body))
+    MES.append(("http://172.17.0.1:19083/api/rest/v1/process-defect/search-v2", {}, None))
+    check("B1C e2e injected data call -> block check fails", not bi_chan(code, body))
+    MES.clear()
 
 
 def phan_c():
@@ -735,7 +786,7 @@ def phan_g():
 phan_a()
 install()
 try:
-    for fn in (phan_b, phan_c, phan_d, phan_e, phan_f, phan_g):
+    for fn in (phan_b, phan_b1_config, phan_c, phan_d, phan_e, phan_f, phan_g):
         fn()
 finally:
     restore()
