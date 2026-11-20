@@ -654,7 +654,7 @@ def g6():
              "G6-7 before shift (04:30 < 05:00): no scan call, no number", "G6-8 half-open end: scan at 10:30 not counted",
              "G6-9 MANUAL serialQty>1 summed", "G6-10 finalYn=N never counted; params displayType=actual finalYn=Y reflect=Y",
              "G6-11 MES 5xx: error text, no number", "G6-12 truncated: stated in the answer",
-             "G6-13 group_by line: per-line numbers", "G6-14 group_by shift/process: asks, 0 scan call",
+             "G6-13 group_by line: per-line numbers", "G6-14 group_by shift: asks, 0 scan call",
              "G6-15 explicit hour start (06:00 ISO) ignores the calendar", "G6-16 no % rate in the answer (Q-R2)",
              "G6-17 en answer", "G6-18 ko answer", "G6-19 earliest start across lines (L2 07:00 is not 'dau ca')",
              "G6-20 token of the asker reaches the MES calls"]
