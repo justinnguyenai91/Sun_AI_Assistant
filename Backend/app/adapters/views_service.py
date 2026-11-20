@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 from app.adapters import supply_service as _sup
+from app.ai import khung_tra_loi as ktl
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so as _cs
 
@@ -402,9 +403,9 @@ class ViewsService:
         if not rows:
             from app.adapters import data_notes
             data_notes.mark_note(
-                "Không có biên bản IQC của mã %s trong kỳ." % wanted,
-                "There is no IQC inspection report for material %s in the period." % wanted,
-                "%s \uc790\uc7ac\uc758 IQC \uac80\uc0ac \ubcf4\uace0\uc11c\uac00 \ud574\ub2f9 \uae30\uac04\uc5d0 \uc5c6\uc2b5\ub2c8\ub2e4." % wanted,
+                ktl.cau("vw_iqc_no_report", "vi", wanted=wanted),
+                ktl.cau("vw_iqc_no_report", "en", wanted=wanted),
+                ktl.cau("vw_iqc_no_report", "ko", wanted=wanted),
             )
         return rows
 

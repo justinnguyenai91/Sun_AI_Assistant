@@ -831,6 +831,64 @@ for _f, _cnt in BASELINE_BO_SUNG_LEAD44.items():
         _b[_h] = _b.get(_h, 0) + _n
 
 # Supplementary baseline for MUSE-32S round 2 (owner law 02/11): 2 Korean strings in the
+# Supplementary baseline for KHOAN-E864 (M4): 37 Korean strings in the
+# shared answer-template source ai/khung_tra_loi.py (not scattered app code).
+# The 2 moved sentences (sc_equipment_found ko, vw_iqc_no_report ko) plus
+# 35 strings already living in the shared source whose counts were missing
+# or short in BASELINE_RATCHET (incl. the 2 sc_* ko strings LEAD-44 missed:
+# sc_manual, sc_empty). Each entry adds only the excess count (+1).
+BASELINE_BO_SUNG_E864 = {
+    'ai/khung_tra_loi.py': {
+        # ten_ko labels / short nouns already in the shared source.
+        'f51704a1c747': 1,  # production volume label (4th occurrence)
+        '149df7a8bd3e': 1,  # total label (2nd occurrence)
+        'f8ce959f8d03': 1,  # serial count label
+        'adcc56b19eaf': 1,  # tracking label
+        '65886f5901fc': 1,  # equipment downtime label
+        '0252b73c6959': 1,  # quality defect label
+        '6df140f0851b': 1,  # maintenance label
+        '37f463219ca5': 1,  # quality inspection label (2nd occurrence)
+        'abf4f911317e': 1,  # inbound label (3rd occurrence)
+        'b618f6fa2ea7': 1,  # outbound label (3rd occurrence)
+        # screen-view sentences (cau_man_hinh_duoc_xem_*).
+        '1e2a66228708': 1,
+        'ac48e246e63f': 1,
+        'b4cdf917f36e': 1,
+        '895829fbaf0a': 1,
+        'e8fd14fe1262': 1,
+        'c2c972f6f69d': 1,
+        # other shared-template sentences.
+        '88509364a8a1': 1,
+        '90b411005e86': 1,
+        'cfadb18c51c9': 1,
+        '1af2f4644686': 1,
+        '547cbeb32084': 1,
+        '7f0c2499e685': 1,
+        '77be1d48e61d': 1,
+        '84ac11161fe1': 1,
+        '250ae24c6655': 1,
+        '4f5153b8384a': 1,
+        '29f62419b53e': 1,
+        '37d366918637': 1,
+        'bdf46392bda6': 1,
+        'd581285ebafb': 1,
+        '00e50a3fc2b2': 1,
+        '139f62ed18fb': 1,
+        # sc_manual / sc_empty ko (LEAD-44 baseline missed these two sc_* keys).
+        'e78a80388256': 1,  # sc_manual
+        'f7bbaa35e64c': 1,  # sc_empty
+        # KHOAN-E864 moved sentences.
+        '2f60135469bc': 1,  # sc_equipment_found ko (ex scan_count_service)
+        '5a230c8bd6de': 1,  # vw_iqc_no_report ko (ex views_service)
+        '06af9ffaa161': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_E864.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
+
 # shared answer-template source ai/khung_tra_loi.py (not scattered app code).
 BASELINE_BO_SUNG_32S = {
     'ai/khung_tra_loi.py': {

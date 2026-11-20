@@ -2771,6 +2771,16 @@ _CAU: Dict[str, tuple] = {
           'The data warehouse is not reachable right now, so I cannot count scans yet. Please try again later.',
           '지금은 데이터 웨어하우스에 연결할 수 없어 스캔 횟수를 셀 수 없습니다. 나중에 다시 시도해 주세요.'),
 
+    # KHOAN-E864: equipment-found ask-back (ex scan_count_service._EQUIPMENT_FOUND_TEXT, 9b94da25
+    # KHOAN-E797-M4-V2) and no-IQC-report note (ex views_service.mark_note, 6e5dcdd1 KHOAN-E773-M3).
+    # Both live here now (BAI 56 single home); the adapters call ktl.cau.
+    'sc_equipment_found': ('M\u00e1y %(code)s (%(name)s) c\u00f3 trong danh m\u1ee5c MES, nh\u01b0ng m\u00ecnh ch\u01b0a c\u00f3 s\u1ed1 qu\u00e9t theo tr\u1ea1m cho m\u00e1y n\u00e0y. B\u1ea1n cho m\u00ecnh bi\u1ebft tr\u1ea1m ho\u1eb7c line c\u1ee7a m\u00e1y nh\u00e9.',
+          'Machine %(code)s (%(name)s) is in the MES catalogue, but I have no per-station scan count for this machine. Please tell me its station or line.',
+          '\uc124\ube44 %(code)s (%(name)s)\uc740(\ub294) MES \ubaa9\ub85d\uc5d0 \uc788\uc2b5\ub2c8\ub2e4. \uc774 \uc124\ube44\uc5d0 \ub300\ud55c \uc2a4\ud14c\uc774\uc158\ubcc4 \uc2a4\uce94 \uc218\ub294 \uc544\uc9c1 \uc5c6\uc2b5\ub2c8\ub2e4. \uc2a4\ud14c\uc774\uc158 \ub610\ub294 \ub77c\uc778\uc744 \uc54c\ub824 \uc8fc\uc138\uc694.'),
+    'vw_iqc_no_report': ('Không có biên bản IQC của mã %(wanted)s trong kỳ.',
+          'There is no IQC inspection report for material %(wanted)s in the period.',
+          '%(wanted)s \uc790\uc7ac\uc758 IQC \uac80\uc0ac \ubcf4\uace0\uc11c\uac00 \ud574\ub2f9 \uae30\uac04\uc5d0 \uc5c6\uc2b5\ub2c8\ub2e4.'),
+
 }
 
 

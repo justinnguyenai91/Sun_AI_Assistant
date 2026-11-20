@@ -217,20 +217,8 @@ class ScanClarify(Exception):
 # V2 rule 2: a machine found in the live MES catalogue is never called
 # missing. The warehouse count reads by station code and the hit carries
 # none, so the answer names the machine (code, name, machine type) and
-# asks back for its station / line instead of guessing (law 6). No new
-# khung_tra_loi key: that file is owned by another lane, so the three
-# sentences live here (Korean as \u escapes, per the task rules).
-_EQUIPMENT_FOUND_TEXT = {
-    "vi": "M\u00e1y %(code)s (%(name)s) c\u00f3 trong danh m\u1ee5c MES, nh\u01b0ng m\u00ecnh ch\u01b0a c\u00f3 s\u1ed1 qu\u00e9t theo tr\u1ea1m cho m\u00e1y n\u00e0y. B\u1ea1n cho m\u00ecnh bi\u1ebft tr\u1ea1m ho\u1eb7c line c\u1ee7a m\u00e1y nh\u00e9.",
-    "en": "Machine %(code)s (%(name)s) is in the MES catalogue, but I have no per-station scan count for this machine. Please tell me its station or line.",
-    "ko": "\uc124\ube44 %(code)s (%(name)s)\uc740(\ub294) MES \ubaa9\ub85d\uc5d0 \uc788\uc2b5\ub2c8\ub2e4. \uc774 \uc124\ube44\uc5d0 \ub300\ud55c \uc2a4\ud14c\uc774\uc158\ubcc4 \uc2a4\uce94 \uc218\ub294 \uc544\uc9c1 \uc5c6\uc2b5\ub2c8\ub2e4. \uc2a4\ud14c\uc774\uc158 \ub610\ub294 \ub77c\uc778\uc744 \uc54c\ub824 \uc8fc\uc138\uc694.",
-}
-
-
-def _equipment_found_text(lang, code, name):
-    """Ask-back sentence for a machine found in the MES catalogue."""
-    template = _EQUIPMENT_FOUND_TEXT.get(lang) or _EQUIPMENT_FOUND_TEXT["vi"]
-    return template % {"code": code, "name": name or code}
+# asks back for its station / line instead of guessing (law 6).
+# Sentence lives in khung_tra_loi ('sc_equipment_found', KHOAN-E864).
 
 
 _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_station",
@@ -447,8 +435,8 @@ async def chay(plan, index_loader=None):
                     "equipment": [], "parent": None}
         elif _fb.get("found") and _fb.get("node_type") == "equipment_id":
             raise ScanClarify("node_no_station_count",
-                              text=_equipment_found_text(_lang_sc, _fb["code"],
-                                                         _fb.get("name") or _fb["code"]))
+                              text=ktl.cau("sc_equipment_found", _lang_sc, code=_fb["code"],
+                                           name=_fb.get("name") or _fb["code"]))
         elif _fb.get("available"):
             raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
         else:

@@ -399,9 +399,12 @@ def sc_control_machine():
     rows = (b.get("planner_result") or {}).get("data") or []
     check("MAY machine reply counts that machine (%s)" % (rows,),
           code == 200 and len(rows) == 1 and rows[0].get("so_serial") == 3 and rows[0].get("may") == "PLASMA-1B")
-    q2 = "vay bao nhieu so serial di qua may plasma 1?"
-    check("MAY machine reply keeps the rerun title naming L2 (%s)" % _note(b)[:160],
-          b.get("rerun_question") == q2 and q2 in _note(b))
+    # GS E866 Q21 (docs/kho-du-lieu-MES.md): L2 was an ASK-BACK (no number
+    # answered yet), so this reply only fills the asked slot and completes
+    # that question - it is NOT a rerun, hence no rerun note/question. The
+    # old expectation ('keeps the rerun title naming L2') was a wrong pin (G).
+    check("MAY machine reply has no rerun title (GS E866 Q21: ask-back slot fill) (%s)" % _note(b)[:160],
+          not b.get("rerun_note") and "rerun_question" not in b)
 try:
     logging.getLogger().setLevel(logging.WARNING)
     install()

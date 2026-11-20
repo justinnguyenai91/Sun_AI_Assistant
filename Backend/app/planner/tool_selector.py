@@ -3796,25 +3796,34 @@ def _split_hangul_particle(tok):
 
 
 _TOK_PUNCT = "?!.,;:()[]\"'"
+_TOK_SPLIT = "()[]\"'"
 
 
 def _phrase_tokens(phrase):
     """Normalized tokens of a phrase (ten_goi_map.chuan, accent-stripped),
     split at Latin | Hangul script boundaries and at a trailing Korean
     particle of a Hangul part. Sentence punctuation glued to a token is
-    stripped from both ends first. The question and every span go through
-    this same split, so a stated span matches the question tokens."""
+    stripped from both ends first. Brackets and quotes glued INSIDE a
+    token are token boundaries too (E866): a name written as
+    'noun(Name)' or '[Name]' must yield the same tokens as the bare name,
+    while '.', ':', '-', '/' and ',' inside a token are NOT boundaries,
+    so codes and hour marks ('08:00', 'BA-01', '1.5') stay whole. The
+    question and every span go through this same split, so a stated span
+    matches the question tokens."""
     from .ten_goi_map import chuan as _chuan
     out = []
     for tok in _chuan(str(phrase or "")).split():
-        tok = tok.strip(_TOK_PUNCT)
-        if not tok:
-            continue
-        for part in _split_latin_hangul(tok):
-            if part and all(_is_hangul_char(c) for c in part):
-                out.extend(_split_hangul_particle(part))
-            else:
-                out.append(part)
+        for ch in _TOK_SPLIT:
+            tok = tok.replace(ch, " ")
+        for sub in tok.split():
+            sub = sub.strip(_TOK_PUNCT)
+            if not sub:
+                continue
+            for part in _split_latin_hangul(sub):
+                if part and all(_is_hangul_char(c) for c in part):
+                    out.extend(_split_hangul_particle(part))
+                else:
+                    out.append(part)
     return tuple(out)
 
 
