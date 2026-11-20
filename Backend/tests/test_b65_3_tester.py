@@ -87,7 +87,11 @@ def phan_x():
         client = TestClient(appmod.app, raise_server_exceptions=False)
         dbp = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}, "phep_tinh": {"loai": "du_bao_cuoi_ca"},
                "khung": _khung_that("san_luong", _TG_HOM_NAY, "hôm nay TMS đến cuối ca được bao nhiêu")}
-        code, b = ask2(client, "hôm nay TMS đến cuối ca được bao nhiêu", dbp, "tx1")
+        # E758: send the ticket (phieu=True), as pt3 in test_phep_tinh_noi
+        # does for this same question/plan. A raw legacy plan as the fake
+        # Groq answer never happens in prod (E158: the selector answers
+        # a ticket); the ticket path is the prod path.
+        code, b = ask2(client, "hôm nay TMS đến cuối ca được bao nhiêu", dbp, "tx1", phieu=True)
         ct = str(b.get("chat_text") or "")
         check("T1 data + Groq ban + hoi du bao -> khoi du bao van toi nguoi dung (%s %r)" % (code, ct[:200]),
               code == 200 and "4,125" in ct.replace(".", ",") or "4125" in ct)
