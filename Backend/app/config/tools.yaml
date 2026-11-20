@@ -47,7 +47,7 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra: ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; dem_serial counts serials and scans by station instead. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; scan_count reports output at a station instead. The detail flag lists orders; group_by splits totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true when the user asks to list single orders (list, details, raw data)"
@@ -175,7 +175,7 @@ tools:
     entity: scan_count
     metrics: [so_luot_quet]
     desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
-    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans were counted at a named node. Do not use it for serials, scans by shift or a closed period with no node, or production quantity, because dem_serial and san_luong answer those."
+    contract: "It returns how many were produced or output at one named node (line, process, station or machine) over a period, from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans a named node counted. Do not use it for serials, scans by shift or a closed period with no node, or factory-wide production quantity, because dem_serial and san_luong do."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
@@ -184,7 +184,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
-    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials one machine or station recorded in a time window. Do not use it for scan counts, defects, OEE, downtime or production quantity, because scan_count, loi, oee, dung_may and san_luong answer those. To list the serials behind the count, set detail to true (at most 1000 rows by scan time)."
+    contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials one machine or station recorded in a time window. Do not use it for scan counts, defects, OEE, downtime, production quantity or output at a station, because scan_count, loi, oee, dung_may and san_luong answer those. To list the serials, set detail to true (at most 1000 rows by scan time)."
     requires_one: [may]
     group_by: []
     extra:
