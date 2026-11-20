@@ -123,7 +123,7 @@ tools:
     metrics: [production_date]
     desc: "Danh sach BIEN BAN kiem tra kem file PDF de tai ve"
     extra:
-      material: "Ma vat tu neu nguoi dung neu ro"
+      material: "code if named"
     contract: "It returns the list of inspection reports with their report file for download. Use it when the question asks for the inspection report documents themselves, rather than their totals. Do not use it for inspection totals, because kiem_tra reports the inspected, passed and failed quantities instead."
     group_by: []
 

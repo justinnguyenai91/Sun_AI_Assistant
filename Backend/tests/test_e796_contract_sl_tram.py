@@ -10,6 +10,8 @@ never a whole verbatim sentence, and never an LLM call.
 
 Sizes (measured, not assumed): V1 total 23958, tool_contracts 10025;
 V2 scan_count +111 -> total 24069 (24096 - 27), tool_contracts 10136;
+E773 material +44 -> total 24113, tool_contracts 10180; E802 shortens the
+material extra by 18 -> total 24095 = 24069 + 26, tool_contracts 10162;
 cap 24100 kept, no section over budget. No Groq / MES / DB.
 Run: python tests/test_e796_contract_sl_tram.py (from the Backend directory).
 """
@@ -82,8 +84,8 @@ check("dem_serial contract has no two-source wording",
 check("real prompt carries the new station-output routing",
       "scan_count reports output at a station instead" in PROMPT
       and "number of scans" in PROMPT and "output of one named station or machine" in PROMPT and "output at a station" in PROMPT)
-check("tool_contracts 10136 = 10025 + 111 (V2 scan_count)", STATS["tool_contracts"]["chars"] == 10136, STATS["tool_contracts"])
-check("total 24069 = 23958 + 111 (V2 scan_count, -27 vs 24096)", len(PROMPT) == 24069, len(PROMPT))
+check("tool_contracts 10162 = 10136 + 26 (E773 material, E802)", STATS["tool_contracts"]["chars"] == 10162, STATS["tool_contracts"])
+check("total 24095 = 24069 + 26 E773 material", len(PROMPT) == 24095, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
 check("no section is over budget", not any(s["over_budget"] for s in STATS.values()), STATS)
 print("prompt sha256: %s" % hashlib.sha256(PROMPT.encode("utf-8")).hexdigest())

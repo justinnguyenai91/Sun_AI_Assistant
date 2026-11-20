@@ -134,5 +134,13 @@ for _cau in _CAULIST:
     check("KK: vat_tu object kept for %r" % _cau[:28],
           any(d.get("loai") == "vat_tu" and d.get("nguyen_van") == _code for d in _r.get("doi_tuong") or []), _r.get("doi_tuong"))
 
+# --- Prompt line for bien_ban_kiem_tra (E802): short English extra, no Vietnamese
+os.environ["PROMPT_BUILD"] = "spec"
+from app.planner import prompt_build as pb  # noqa: E402
+_PROMPT = pb.build_system_prompt()
+_LINE = next((ln for ln in _PROMPT.splitlines() if ln.startswith("- bien_ban_kiem_tra:")), "")
+check("PROMPT: bien_ban_kiem_tra line has 'material: code if named'", "material: code if named" in _LINE, _LINE)
+check("PROMPT: bien_ban_kiem_tra line has no unaccented Vietnamese extra", "Ma vat tu" not in _LINE and "neu ro" not in _LINE, _LINE)
+
 print("DAT - 0 loi / %d ca" % n_ca if not fails else "HONG - %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)
