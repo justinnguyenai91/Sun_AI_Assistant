@@ -199,4 +199,5 @@ check("S2 mutation (2): first DSN in one line is scanned (prod first, fake secon
 
 print("E849-NO-PROD-DB-PORT: %d/%d cases passed" % (total - fails, total))
 print("PASS - 0 failures / %d cases" % total if not fails else "FAIL - %d failures / %d cases" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)
