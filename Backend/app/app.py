@@ -5184,7 +5184,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "needs_factory": True}
             try:
                 _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
-                                          "text": user_input, "locale": locale})
+                                          "text": user_input, "locale": locale,
+                                          **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
                 _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
                 _sc_txt, _sc_rows, _sc_int, _sc_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
