@@ -22,7 +22,7 @@ Class cases (hand-written fixtures, fake LLM):
 Run: python tests/test_khoan_nhom2.py (from Backend).
 Last line "DAT — 0 loi / N ca".
 """
-import asyncio, io, json, os, sys
+import asyncio, calendar, io, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, BACKEND)
@@ -99,11 +99,24 @@ _FRAME = {"loai_cau": "du_lieu", "cong_cu": "nhu_cau", "chi_so": [], "y_dinh": "
 QUEUE.append(_FRAME)
 plan = run(ts.select("doi chieu nhu cau voi ke hoach tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
 check("C_khong_ro_select_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(plan)[:300])
-# C2: a stated period that never resolves (khoang with unusable bounds)
-_TG2 = dict(_TG, kieu="khoang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
+# C2: a stated period that never resolves (khoang with unusable bounds).
+# GS E808: both endpoints stay outside the GS E681 fallback -- the start
+# is no now/today word and the end does not name this month's end -- so a
+# stated khoang with these bounds still asks back instead of resolving.
+_TG2 = dict(_TG, kieu="khoang", nguyen_van="tu moc la toi giua thang", tu_nguyen_van="moc la", den_nguyen_van="giua thang")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG2, cong_cu="can_doi_vat_tu"))
-plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
+plan = run(ts.select("doi chieu vat tu tu moc la toi giua thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
 check("C2_stated_unresolved_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") in ("khong_ro", "khoang_la"), str(plan)[:300])
+# C2b (GS E681, pinned by GS E808): the now-to-month-end khoang DOES
+# resolve -- from today (read from this test's own today helper, never a
+# pinned date) to the last day of the current month (stdlib monthrange),
+# with no ask-back and no inheritance of the saved period.
+_TG2B = dict(_TG, kieu="khoang", nguyen_van="tu gio toi cuoi thang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG2B, cong_cu="can_doi_vat_tu"))
+plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
+_TD = gio_vn.hom_nay()
+_LAST = _TD.replace(day=calendar.monthrange(_TD.year, _TD.month)[1]).isoformat()
+check("C2b_now_to_month_end_resolves_e681", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY and (plan.get("args") or {}).get("to") == _LAST and not (plan.get("time_result") or {}).get("hoi_lai"), str(plan)[:300])
 # C3: a stated period that resolves stays data
 _TG3 = dict(_TG, kieu="ngay_ten", nguyen_van="hom nay", vi_tri="nay")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG3, cong_cu="san_luong", chi_so=["actual_production_qty"]))
