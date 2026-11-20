@@ -14,6 +14,7 @@ Ca kiem:
      khong co token (nguoi hoi, dich vu, query), khong query string, khong than MES, khong gia tri tham so.
   P. Trang 2 hong (trang 1 JSON totalPages=2, trang 2 HTML): GHI hanh vi tung cua (khong chot chinh sach) + nhan xet.
   D. >= 5 dot bien trong ban sao mkdtemp: moi dot bien phai lam do it nhat mot ca hanh vi (H/K/L).
+  G. Phieu xuat KHONG loai_doi_tac: hoi lai wh_hoi_loai, goi MES = 0 (ghim cong GS E555/E312-A1).
 
 Chay (tu Backend): ../.venv/bin/python tests/test_b93c_tester.py
 """
@@ -78,6 +79,10 @@ def danh_sach_ca():
         # che do "tokurl": base URL co token trong query (do log)
         for k in ("h404", "h503", "html", "ok"):
             ca.append(("log_%s_%s" % (k, c), c, "vi", [k], "tokurl"))
+    # Gate case (GS E555/E312-A1): the vi issue question with a plan that carries NO scope type
+    # must ask back (wh_hoi_loai) before any MES fetch, so the scoped fixtures above can never
+    # mask a missing gate. Mode "gate" makes the probe serve the scopeless plan for this case.
+    ca.append(("gate_xuat_khong_loai", "xuat", "vi", ["ok"], "gate"))
     return ca
 
 
@@ -152,7 +157,7 @@ def probe(backend, chon, che_do):
                  "grQty": 10 * (i + 1), "giQty": 5 * (i + 1), "lossTime": 30 * (i + 1),
                  "remark": BODY_MARK,
                  "material": {"code": "MAT-%d" % i, "name": "Vat tu %d" % i},
-                 "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i}} for i in range(3)]
+                 "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i, "type": {"name": "VENDOR"}}} for i in range(3)]
 
     HTML = ("<html><head><title>502 Bad Gateway</title></head><body>%s upstream %s Authorization: Bearer %s "
             "?token=%s svc=%s</body></html>")
@@ -246,7 +251,10 @@ def probe(backend, chon, che_do):
     # (app.py _needs_period_question, E138-R5C/E158) and reaches the MES data / broken-body path
     # this suite actually checks. Plan shapes mirror the sibling B93 probes: production / OEE /
     # downtime by equipment / defect rate by line with defect_percent / warehouse in-out with
-    # plan_qty; the purchase scope of the receipt questions is named in the vi/en questions only.
+    # plan_qty. Every receipt / issue plan also carries its scope type (GS E555/E312-A1: wh_service
+    # asks back before any MES fetch when a gr/gi plan has no scope type): purchase for receipts,
+    # vendor for issues, matching the fake rows' supplier (type VENDOR in _rows); each scope
+    # entry's verbatim is the question's own wording for that door.
     import _fake_selector as _fs
     import _mig_plan as _mp
     from app.planner import tool_selector as _ts
@@ -268,8 +276,16 @@ def probe(backend, chon, che_do):
                 _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}
             if _loai == "nhap" and _loc == "en":
                 _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "purchase"}}
+            if _loai == "nhap" and _loc == "ko":
+                _kw["pham_vi"] = {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "goods receipt"}}
+            if _loai == "xuat":
+                _kw["pham_vi"] = {"loai_doi_tac": {"gia_tri": "nha_cung_cap",
+                                                    "nguyen_van": "xuất kho" if _loc == "vi" else "goods issue"}}
             _PLANS[CAU[_loai][_loc]] = _mp.plan(_tool, "TMS", _T9[_loc], nm="TMS", **_kw)
-    _fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    # Gate case: same vi issue plan without the scope entry (see danh_sach_ca).
+    _PLAN_GATE = _mp.plan("xuat_kho", "TMS", _T9["vi"], nm="TMS", cs=["plan_qty"])
+    _GATE = [False]
+    _fs.install(lambda q: _PLAN_GATE if _GATE[0] else _PLANS.get(q))  # after the Groq stub: it wraps chat_async
     _ts.ENABLED = True
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
@@ -318,6 +334,7 @@ def probe(backend, chon, che_do):
     for ten, cua, loc, kich_ban, cd in danh_sach_ca():
         if cd != che_do or (chon and ten not in chon):
             continue
+        _GATE[0] = (cd == "gate")
         _xoa()
         luot_kq = []
         for i, luot in enumerate(kich_ban):
@@ -382,7 +399,7 @@ def chay(backend, che_do, chon=None):
 
 def chay_het(backend, chon=None):
     kq = {}
-    for cd in ("", "tokurl"):
+    for cd in ("", "tokurl", "gate"):
         ten_cd = [c[0] for c in danh_sach_ca() if c[4] == cd]
         if chon is not None:
             ten_cd = [t for t in ten_cd if t in chon]
@@ -452,7 +469,16 @@ def kiem(kq, goc_kq=None, ds=None):
             continue
         v = lk[-1]
         k = ten.split("_")[0]
-        if k in HONG:
+        if k == "gate":
+            # GS E555/E312-A1 gate: an issue plan with no partner type asks back (wh_hoi_loai)
+            # and never reaches MES, even though MES would have answered 200.
+            check("%s: HTTP 200 (duoc %s)" % (ten, v["http"]), v["http"] == 200, v["raw"][:200])
+            check("%s: hoi lai loai (wh_hoi_loai)" % ten, "Chưa rõ loại nhập / xuất kho" in v["chat_text"],
+                  v["chat_text"][:200])
+            check("%s: khong goi MES (goi %s)" % (ten, v["goi"]), len(v["goi"]) == 0, v["goi"])
+            check("%s: khong so (count %s)" % (ten, v["count"]), (v["count"] or 0) == 0, v["count"])
+            check("%s: luu tin assistant = cau tra loi" % ten, v["luu"] == [v["chat_text"]], v["luu"])
+        elif k in HONG:
             kiem_hong(ten, loc, v)
             check("%s: log khong traceback cua loi than hong" % ten,
                   "Traceback" not in v["log"] or not re.search(r"JSONDecodeError|MesKhongDocDuoc", v["log"]),
