@@ -1,0 +1,25 @@
+KHOAN-E813-M4-MANG-LAI-E619-V2 (M4, vong 2 cung de E813 = GS E813 DAT; TEST + test noi day, 0$)
+
+VONG 1: SUA. Patch V1 cua ban (08d3105) DA nam trong goc nay. S2 cham tren tich 46474bc1: ticket_adapter 3->0, e712 2->0, e619 69/69, e681 x2 / e808 / e312_ts_s1 / khoan_nhom2 xanh.
+CON 2 VIEC:
+(1) test_e774_k2_adapter_span 0->3 SAI va test_e742_e721_noi_doc_span 0->1 SAI (ban bo sot e742): ca hai dung helper goi ta.to_legacy_obj(ticket) KHONG question, nen V2 bo im. Duong that: tool_selector:~3456 to_legacy_obj(obj, question=user_input). S2 thu e774 _via_ticket truyen question=cau: en/ko DAT, chi 'K2-b vi' (ngay_nguyen_van='8', thang_nguyen_van='3' trong 'loi ngay 8/3 thang truoc') con do — gia tri 1 ky tu, _la_chuoi_con khong neo (gioi han V2 da duyet GS E621/E813; prod bo im ca ca nay -> khong lui).
+(2) Dot bien S2: bo question=user_input o tool_selector -> e619 / ticket_adapter / multi_metric deu XANH: day noi that chua ghim.
+
+VIEC:
+1. e774 + e742: helper truyen question=<cau cua ca> (dung duong that). KHONG doi gia tri/ky vong cac ca khac.
+2. Ca 'K2-b vi' 1 ky tu (va ca tuong tu trong e742 neu co): GIU ca, doi ky vong = hanh vi V2 hien tai (bo im, giu ky_lich) + comment tieng Anh: known gap — single-character values are not anchored by _la_chuoi_con (GS E621 V2 rule); asking back needs a wider anchor rule (GS decides). THEM 1 ca vi 2 chu so ('loi ngay 18/3 thang truoc', ngay_nguyen_van='18') -> khong_ro.
+3. Test ghim day noi: trong test_e619_adapter_value_fields (file so huu), 1-2 ca di qua duong tool_selector that (ham chua dong ~3456, LLM gia tra phieu co truong la-kieu CO trong cau) -> khung khong_ro; ca LLM bia (khong co trong cau) -> bo im. Dot bien: bo question=user_input -> ca nay DO. Ghi so SAI.
+4. Chay truoc/sau: test_e774_k2_adapter_span, test_e742_e721_noi_doc_span, test_e619_adapter_value_fields, test_ticket_adapter, test_e712_sang_nay_ket_thuc, test_hieu_cau_thoi_gian (1 do co san: prompt byte), test_e681_do_moi_du_lieu, test_multi_metric_acceptance.
+
+KET QUA: bang bo | truoc | sau + dot bien (2 cai: bo question o tool_selector; bo _la_chuoi_con).
+FILE SO HUU: Backend/tests/test_e774_k2_adapter_span.py, Backend/tests/test_e742_e721_noi_doc_span.py, Backend/tests/test_e619_adapter_value_fields.py.
+CAM: sua app/** (ca ticket_adapter/tool_selector — vong nay chi test); xoa/giam ca; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (kieu_thoi_gian, decision_engine, khung_tra_loi, app.py), M2 (Tools/content_drop_*, test_content_drop_tests).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
