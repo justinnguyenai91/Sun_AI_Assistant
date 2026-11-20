@@ -25,6 +25,44 @@ def _chia_nhieu_line(rows: Any, execution_plan: Any) -> Any:
     return ap_vao_ket_qua(rows, nl)
 
 
+def _doi_chieu_luot(request: Any, execution_plan: Any, data: Any) -> None:
+    """B107 (GS E816/E817): reconcile the ticket frame against the plan that
+    ran and the MES rows that came back; every mismatch becomes ONE data
+    note. Speech only: no figure, plan or tool call is changed. Runs right
+    after the data phase, so the notes the data phase already recorded
+    (nhieu_line, scope filters) are visible and never said twice."""
+    tp = request.get("_tool_plan") if isinstance(request, dict) else None
+    if not isinstance(tp, dict):
+        return
+    khung = tp.get("khung")
+    if not isinstance(khung, dict) or not khung:
+        return
+    rows: List[Any] = []
+    if isinstance(data, list):
+        rows = data
+    elif isinstance(data, dict):
+        for payload in data.values():
+            if isinstance(payload, dict) and isinstance(payload.get("rows"), list):
+                rows.extend(payload["rows"])
+    from . import reconcile as _rc
+    from ..adapters import data_notes as _dn
+
+    ctx = request.get("context") if isinstance(request, dict) else None
+    ctx = ctx if isinstance(ctx, dict) else {}
+    ep = execution_plan if isinstance(execution_plan, dict) else {}
+    plan = {"args": tp.get("args"), "time_result": tp.get("time_result"),
+            "filters": ep.get("filters"),
+            "session_factory": ctx.get("factoryCode") or ctx.get("factory")}
+    covered = set()
+    if ep.get("range_clamped"):
+        covered.add("cat_pham_vi")
+    if ep.get("time_defaulted"):
+        covered.add("mac_dinh_ky")
+    texts = [str(x) for note in _dn.snapshot().get("notes") or []
+             for x in (note if isinstance(note, (list, tuple)) else (note,))]
+    _rc.reconcile_turn(khung, plan, rows, covered=covered, note_texts=texts)
+
+
 def _factory_scope_codes(tool_plan: Any) -> List[str]:
     """API codes of a combined factory scope the model wrote in plan args.factory
     (\"FAC01+DJVN1\", factory_registry.scope_values / KHOAN-B8 round 1), in written
@@ -865,6 +903,7 @@ class Planner:
 
         # 3. Data access phase
         data = await self._data_phase(execution_plan)
+        _doi_chieu_luot(request, execution_plan, data)  # B107: one reconcile step, speech only
 
         # 4. Response (pass execution_plan so we can perform aggregations)
         response = self._response_phase(data, execution_plan)
