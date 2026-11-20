@@ -1,0 +1,24 @@
+KHOAN-E808-M1-SUA-T1-PROMPT (M1, CODE nho + TEST, 0$; GS E807 DAT de; sau khoanh KHOAN-E807-M1-KHOANH-T1-PROMPT DAT)
+
+VONG TRUOC (khoanh, DAT): 4 bo do tren ung vien ce7f2f5f, xanh prod 5a134879. Commit S2 tra tren lich su day du: do_moi_du_lieu f4122b06 (GS E682(3)) + 81619fb9; R2.12 dd682ec0 (GS E751(A)); loss_count 583f9c12 (KHOAN-E751) + 21824134; _span_in_phrase 0dadd490 (KHOAN-E774).
+
+VIEC:
+1. test_ticket_schema C1: loai_cau ghim 10 -> doc tu nguon app/planner/sentence_kind.py SENTENCE_KINDS (11, them do_moi_du_lieu cuoi). Khong viet tay danh sach moi; neu test can thu tu SCHEMA-TONG thi so voi SENTENCE_KINDS. Ghi trong XONG: doc SCHEMA-TONG muc 2 con 10 (S2 bao GS, khong sua doc).
+2. test_pr_prompt_build: CORE_IDS 29 -> doc tu prompt_spec.yaml (ids cua core theo thu tu), hoac 30 id co R2.12 (range(1,13)); uu tien doc tu nguon. KHONG sua prompt_spec.yaml.
+3. luoc_do 3.6-2: them loss_count vao Backend/app/config/mo_hinh_mien.yaml chi_so.dung_may_dung_line.metrics (cung nguon voi loss_minutes, oee_service.py:1211,1253). KHONG sua ontology.yaml / tools.yaml / prompt_spec.yaml. Do: prompt spec sha truoc/sau phai GIONG (PROMPT_BUILD=spec, ghi sha) = dieu kien DAT; khac -> DUNG, CAN-S2 (GS E807).
+4. mhm_p1_v4 'chuan hoa 1 cho': ticket_adapter._span_in_phrase (:328) dung lai dw/mo_hinh_mien.ten_chuan(strip_diacritics=True) thay fold tu viet. TRUOC KHI DOI: chung minh tuong duong — bang so sanh fold cu vs ten_chuan tren >=40 chuoi vi/en/ko (co dau/khong dau/Hoa thuong/khoang trang thua/Hangul/NFD) + moi nguyen_van trong fixture test cua ticket_adapter; lech DU 1 dong -> DUNG, ghi CAN-S2, khong doi (GS E807: day la kiem span chong bia). Dot bien bat buoc: span bia (chu khong co trong cau, vi/en/ko) van bi loai SAU khi doi.
+5. Test: them ca ghim cho 3 va 4 (loss_count thuoc dung 1 chi_so; _span_in_phrase cho cung ket qua tren bang so sanh). Dot bien: go tung sua -> bo tuong ung do lai; ghi so SAI.
+6. Truoc/sau: test_ticket_schema, test_pr_prompt_build, test_luoc_do, test_mhm_p1_v4_tester, test_ticket_adapter, test_e774* (neu co), test_morning*/bat_dau dau_ca (grep), test_e681*, test_e776_gon_prompt.
+
+KET QUA: bang bo | truoc | sau + sha prompt truoc/sau + bang so sanh fold (so dong lech).
+FILE SO HUU: Backend/tests/test_ticket_schema.py, test_pr_prompt_build.py, Backend/app/config/mo_hinh_mien.yaml, Backend/app/adapters/ticket_adapter.py (CHI _span_in_phrase), test moi Backend/tests/test_e808_t1_prompt.py.
+CAM: sua prompt_spec.yaml/tools.yaml/ontology.yaml; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M3 (tools.yaml, test_khoan_nhom2.py), M2/M4 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
