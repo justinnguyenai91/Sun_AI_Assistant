@@ -6,7 +6,8 @@ do vi tung test tu dung body /analyze va quen token. Gom ve MOT cho: goi_analyze
 
   A. Quet AST moi tests/**/*.py: Call nao co doi so la duong /analyze (chuoi "/analyze", "/analyze?...", "http://x/analyze",
      hoac ghep chuoi / f-string ket thuc bang /analyze) ma KHONG phai goi_analyze(...) -> DO, tru file trong CHO_PHEP
-     (duong day du tu Backend/ + ly do).
+     (duong day du tu Backend/ + ly do). E809: goi qua alias import ('from _goi_analyze import goi_analyze as X' ->
+     X(...) ) cung la goi qua helper; nhap alias nhung goi thang thi van DO.
   B. Helper dung luat gop: them token khi thieu, KHONG de token test tu dat (ke ca rong/khoang trang), khong sua dict goc,
      khong_token=True giu nguyen, body/context khong phai dict giu nguyen; bo khoa token = mes_token.USER_TOKEN_KEYS.
   C. Dot bien (mkdtemp): file moi goi thang /analyze theo 5 kieu -> quet bat du 5; file qua helper -> 0; file trong
@@ -101,9 +102,20 @@ def quet_file(duong):
             for t in (n.targets if isinstance(n, ast.Assign) else [n.target]):
                 if isinstance(t, ast.Name):
                     bien.add(t.id)
+    # E809: `from _goi_analyze import goi_analyze as X` binds the helper under
+    # the alias X, so X(...) is a helper call, not a direct /analyze call.
+    # Only importing goi_analyze itself aliases it; importing any other name
+    # does not whitelist the file, and a direct call in the same file is
+    # still caught (see the C self-checks).
+    helper = {"goi_analyze"}
+    for n in ast.walk(cay):
+        if isinstance(n, ast.ImportFrom) and (n.module or "").rsplit(".", 1)[-1] == "_goi_analyze":
+            for a in n.names:
+                if a.name == "goi_analyze" and a.asname:
+                    helper.add(a.asname)
     out = []
     for n in ast.walk(cay):
-        if not isinstance(n, ast.Call) or _ten_ham(n.func) == "goi_analyze":
+        if not isinstance(n, ast.Call) or _ten_ham(n.func) in helper:
             continue
         doi = list(n.args) + [k.value for k in n.keywords]
         if any(_la_duong_analyze(a, bien) for a in doi):
@@ -223,17 +235,23 @@ _mau = {
     "dot_bien_ghep.py": 'DUONG = BASE + "/analyze"\nr = client.request("POST", url=DUONG, json={})\n',
     "sach_bien_helper.py": 'from _goi_analyze import goi_analyze\nURL = "/analyze"\nr = goi_analyze(client, URL, json={})\n'
                            'H = "/history"\nr2 = client.post(H, json={})\n',
+    # E809: alias import (test_e722: from _goi_analyze import goi_analyze as _goi_e722).
+    "sach_alias.py": 'from _goi_analyze import goi_analyze as X\nr = X(client, "/analyze", json={"input": "x"})\n',
+    # E809: alias import alone does NOT whitelist the file: a direct call is still caught.
+    "dot_alias_goi_thang.py": 'from _goi_analyze import goi_analyze as X\nr = client.post("/analyze", json={"input": "x"})\n',
 }
 for ten, ma in _mau.items():
     with open(os.path.join(_tmp, ten), "w", encoding="utf-8") as fh:
         fh.write(ma)
 _vp = quet(_tmp, tien_to="khac")
 for ten in ("dot_post.py", "dot_testclient.py", "dot_query.py", "dot_ghep.py", "dot_fstr.py", "dot_bien_ten.py",
-            "dot_bien_ghep.py"):
+            "dot_bien_ghep.py", "dot_alias_goi_thang.py"):
     check("C1 dot bien %s -> canh bat" % ten, "khac/" + ten in _vp, repr(sorted(_vp)))
 check("C2 file qua helper (va chuoi ten ca co '/analyze') -> khong bi bat", "khac/sach_helper.py" not in _vp, repr(_vp.get("khac/sach_helper.py")))
 check("C2b duong trong bien nhung goi qua helper / bien duong khac -> khong bi bat", "khac/sach_bien_helper.py" not in _vp,
       repr(_vp.get("khac/sach_bien_helper.py")))
+check("C2c file dung alias import (goi_analyze as X; X(...) ) -> khong bi bat", "khac/sach_alias.py" not in _vp,
+      repr(_vp.get("khac/sach_alias.py")))
 check("C3 trung TEN file cho phep nhung khac duong -> van bi bat", "khac/test_b53a_hoithoai.py" in _vp)
 # dot bien that trong thu muc tests (ban sao): them file goi thang -> quet tests do
 _tmp2 = tempfile.mkdtemp(prefix="canh_ga_tests_")

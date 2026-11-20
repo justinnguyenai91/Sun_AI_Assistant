@@ -6,6 +6,9 @@ dot bien = ban sao trong mkdtemp). mes_gateway.request bi thay bang MES GIA bat 
 0 mang, 0 MES, 0 Groq, 0 DB. Token chi la chuoi gia TOKGIA-*.
 
   S1  token HOP LE (5 dang) x 4 adapter execute (oee/wh/supply/views): request (url, params, header) + ket qua Y HET a7b9c56
+      E809: wh cu tra ve 2 nhom loai (PURCHASE+PRODUCTION), wh moi chi 1 nhom PURCHASE (loc theo _scope), nen ket qua cu
+      loc theo loai truoc roi so bang nhau tuyet doi; tu kiem du lieu gia chay ca khi khong lay duoc a7b9c56 (CAN-S2: S2
+      chay so sanh that tren 113).
   S2  dong thoi (asyncio.gather): moi request mang dung token cua nguoi hoi; ket qua khong lan du lieu nguoi khac;
       khoa cache oee tach theo nguoi (cung nha may, cung tham so)
   S3  token HONG o 4 execute: khong request nao bang token dich vu / token nguoi khac
@@ -450,6 +453,49 @@ def chay_probe(root):
     raise RuntimeError("probe %s hong: %s" % (root, err))
 
 
+# E809 (GS E555/E312-A1): the old tree returns BOTH receipt groups (PURCHASE
+# + PRODUCTION) for a wh plan, the new tree filters to the plan's scope type
+# (1 group, PURCHASE). Comparing the raw results can never match, so the old
+# result is filtered to the same type first, then compared EXACTLY (no loose
+# comparison): rows whose "type" is the plan's scope type are kept, the rest
+# are dropped. The scope type is the plan's _scope loai_nhap (PLAN["wh"]).
+def _loc_wh_cu(kq_cu, loai="PURCHASE"):
+    """Old-tree wh result JSON, filtered to the scope type, in canonical form."""
+    try:
+        data = json.loads(kq_cu)
+    except Exception:  # noqa: BLE001 - non-JSON result (EXC:...) stays as-is
+        return kq_cu
+    if isinstance(data, list):
+        data = [r for r in data if not isinstance(r, dict) or r.get("type") == loai]
+    return json.dumps(data, sort_keys=True, default=str, ensure_ascii=True)
+
+
+def tu_kiem_loc_wh():
+    """Self-check of _loc_wh_cu on fake data (the old tree a7b9c56 is not in
+    this clone, so the real S1 comparison runs on 113; see CAN-S2)."""
+    _cu = json.dumps([
+        {"type": "PURCHASE", "month": "2026-08", "docs": 2, "docs_not_received": 1,
+         "plan_qty": 20.0, "actual_qty": 8.0, "fulfillment_pct": 40.0},
+        {"type": "PRODUCTION", "month": "2026-08", "docs": 1, "docs_not_received": 0,
+         "plan_qty": 10.0, "actual_qty": 8.0, "fulfillment_pct": 80.0},
+    ], sort_keys=True)
+    _moi = json.dumps([
+        {"type": "PURCHASE", "month": "2026-08", "docs": 2, "docs_not_received": 1,
+         "plan_qty": 20.0, "actual_qty": 8.0, "fulfillment_pct": 40.0},
+    ], sort_keys=True)
+    check("tu kiem loc wh: ket qua cu loc PURCHASE == ket qua moi (bang nhau tuyet doi)",
+          strip_unreceived_json(_loc_wh_cu(_cu)) == strip_unreceived_json(_moi))
+    check("tu kiem loc wh: KHONG loc thi cu != moi (loc la thu lam cho so sanh dung)",
+          strip_unreceived_json(_cu) != strip_unreceived_json(_moi))
+    _loc = json.loads(_loc_wh_cu(_cu))
+    check("tu kiem loc wh: loc giu dung 1 dong PURCHASE",
+          len(_loc) == 1 and _loc[0].get("type") == "PURCHASE", str(_loc)[:120])
+    check("tu kiem loc wh: ket qua khong phai JSON giu nguyen",
+          _loc_wh_cu("EXC:CauLoi") == "EXC:CauLoi")
+    check("tu kiem loc wh: cu chi co PRODUCTION -> loc ve rong",
+          json.loads(_loc_wh_cu(json.dumps([{"type": "PRODUCTION", "month": "2026-08"}]))) == [])
+
+
 def danh_gia(moi, cu, nhan=""):
     """Tra ve so loi (cung ghi FAILS) cua ban 'moi' so voi 'cu'."""
     truoc = len(FAILS)
@@ -460,7 +506,13 @@ def danh_gia(moi, cu, nhan=""):
         c = cu["S1"].get(k)
         check(p + "S1 %s request y het a7b9c56" % k, c is not None and v["reqs"] == c["reqs"],
               "moi=%s cu=%s" % ([x[2] for x in v["reqs"]][:3], [x[2] for x in (c or {}).get("reqs", [])][:3]))
-        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and strip_unreceived_json(v["kq"]) == strip_unreceived_json(c["kq"]), v["kq"][:80])
+        # E809: for wh, the old result is filtered to the plan's scope type
+        # first (2 groups -> 1 PURCHASE group), then compared EXACTLY; the
+        # other adapters still compare the raw old result. NOT a loose
+        # comparison: the filtered old result must equal the new one byte
+        # for byte after the shared unreceived-column strip.
+        _cu_kq = _loc_wh_cu(c["kq"]) if k.startswith("wh|") else c["kq"]
+        check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and strip_unreceived_json(v["kq"]) == strip_unreceived_json(_cu_kq), v["kq"][:80])
         if k.startswith("wh|"):
             _cot = collect_unreceived_values(v["kq"])
             # E759: the plan carries the PURCHASE scope, so both trees return
@@ -625,6 +677,14 @@ DOT_BIEN = [
 
 
 def main():
+    # E809: self-check of the wh old-result filter on fake data. It runs
+    # first, so it also runs where the old tree a7b9c56 is unavailable (this
+    # clone); the real S1 comparison still needs 113 (CAN-S2). check() is
+    # silent on success, so the self-check prints its own line here.
+    _n0, _f0 = N[0], len(FAILS)
+    tu_kiem_loc_wh()
+    _tot = N[0] - _n0
+    print("tu kiem loc wh (du lieu gia): %d/%d DAT" % (_tot - (len(FAILS) - _f0), _tot))
     tmp = tempfile.mkdtemp(prefix="b62x_tester_")
     try:
         cu_root = os.path.join(tmp, "cu")
