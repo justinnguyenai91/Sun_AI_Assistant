@@ -839,6 +839,22 @@ metrics:
     missing_as_zero: true
     source_fields: [docs_not_received]
 
+  production_date:
+    canonical: production_date
+    synonyms:
+      - ngày sản xuất
+      - ngay san xuat
+      - ngày sx
+      - ngay sx
+      - production date
+      - manufacturing date
+      - "\uc0dd\uc0b0\uc77c"
+      - "\uc81c\uc870\uc77c"
+    unit: date
+    rollup: count
+    entity: inspection_report
+    source_fields: [productionDate, production_date]
+
   actual_production_qty:
     canonical: actual_production_qty
     synonyms:
