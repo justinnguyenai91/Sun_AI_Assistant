@@ -86,14 +86,15 @@ check("san_luong contract has 4 sentences", len(_sl) == 4, len(_sl))
 _third = _sl[2].lower() if len(_sl) >= 3 else ""
 check("san_luong do-not-use covers station or process output",
       "output at a station or process" in _third, _third[:90])
-check("san_luong do-not-use names dem_serial and the missing station dimension",
-      "dem_serial" in _third and "no station dimension" in _third, _third[:90])
+check("san_luong do-not-use names scan_count and the missing station dimension",
+      "scan_count" in _third and "no station dimension" in _third, _third[:90])
 # V14 (GS E88): the missing dimension is san_luong's own; dem_serial counts serials
 # for one machine or station in a time window; scan_count reports how far apart its
 # two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
-check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
+# KHOAN-E796 (GS E796): station output now points to scan_count, not dem_serial.
+check("E796 san_luong do-not-use blames san_luong, scan_count reports station output",
       "because san_luong has no station dimension" in _third
-      and "dem_serial counts serials and scans by station instead" in _third, _third[:90])
+      and "scan_count reports output at a station instead" in _third, _third[:90])
 _second = _sl[1].lower() if len(_sl) >= 2 else ""
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _second, _second[:90])

@@ -63,7 +63,8 @@ check("prompt chua cau multi-value", "A multi-value scope key with several value
 check("prompt khong con cau hien_thi cu", "Fill display settings in `hien_thi`" not in _prompt)
 check("tong spec <= 24100", 0 < len(_prompt) <= 24100, "%d chars" % len(_prompt))
 _stats = pb.section_stats()
-check("parameters 3480/3539", _stats["parameters"]["chars"] == 3480 and not _stats["parameters"]["over_budget"], str(_stats["parameters"]))
+# E788: parameters 3480 -> 3524 (R3.8 -32, extra -78, drill +154).
+check("parameters 3524/3539", _stats["parameters"]["chars"] == 3524 and not _stats["parameters"]["over_budget"], str(_stats["parameters"]))
 
 # --- desc nhap_kho moi trong prompt that (_sys) ------------------------------
 _msgs = ts._build_messages("san luong hom qua", {"factory_code": "FAC01", "history": []}, "vi", khung=True, thoi_gian=True)

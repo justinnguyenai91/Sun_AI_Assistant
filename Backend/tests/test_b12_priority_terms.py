@@ -100,11 +100,13 @@ check("luat: cum uu tien khong bao gio la span chua hieu",
 ton_lines = [ln for ln in text.splitlines() if ln.startswith("- ton_kho:")]
 check("co dung mot dong ton_kho", len(ton_lines) == 1, ton_lines[:1])
 ton_line = ton_lines[0] if ton_lines else ""
-for phrase in ("nhập xuất tồn", "xuất nhập tồn", "nhập xuất kho", "nxt", "tồn kho",
+# E788 #2: the ton report forms left the prompt via priority_prompt_omit; the kho forms stay kept.
+for phrase in ("nhập xuất kho", "nxt", "tồn kho",
                "biến động tồn", "재고", "재고 현황"):
     check("dong ton_kho chua dang giu %r" % phrase, phrase in ton_line)
 for phrase in ("nhap xuat ton", "ton kho", "nhập-xuất-tồn", "xuất-nhập-tồn",
-               "nhập/xuất/tồn", "nhap xuat kho", "nhập-xuất-kho"):
+               "nhập/xuất/tồn", "nhap xuat kho", "nhập-xuất-kho",
+               "nhập xuất tồn", "xuất nhập tồn"):
     check("dong ton_kho da bo dang trung %r" % phrase, phrase not in ton_line)
 # Cum cua entity khac khong nam tren dong ton_kho
 check("dong ton_kho khong chua cum lich bao tri", "lịch bảo trì" not in ton_line)
@@ -128,12 +130,17 @@ for key, spec in (onto.get("entities") or {}).items():
         check("co dong cho tool %s (entity %s)" % (name, canon), len(mine) == 1)
         if mine:
             got = mine[0].split(": ", 1)[1].split(", ") if ": " in mine[0] else []
-            want = dang_giu(spec["priority_synonyms"])
+            # E788: phrases under priority_prompt_omit leave the listing by
+            # design; coverage is checked for the remaining forms only.
+            omit = {khoa(o) for o in (spec.get("priority_prompt_omit") or [])}
+            want = [f for f in dang_giu(spec["priority_synonyms"]) if khoa(f) not in omit]
             check("dong %s dung cac dang giu cua %s (E114)" % (name, canon),
                   got == want, got[:3])
             check("dong %s khong trung khoa" % name,
                   len({khoa(g) for g in got}) == len(got), got[:3])
             for phrase in spec["priority_synonyms"]:
+                if khoa(phrase) in omit:
+                    continue
                 check("khoa cua %r duoc phu tren dong %s" % (phrase, name),
                       khoa(phrase) in {khoa(g) for g in got}, str(phrase))
 

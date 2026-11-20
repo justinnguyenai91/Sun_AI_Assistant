@@ -53,6 +53,47 @@ def _scope_from_plan(plan: Any) -> Dict[str, Any]:
         if isinstance(src, dict) and isinstance(src.get("_scope"), dict):
             return src["_scope"]
     return {}
+_MATERIAL_KEYS = ("material", "materialCode", "material_code")
+_METRIC_KEYS = ("chi_so", "metrics", "provides")
+
+
+def _plan_carriers(plan: Any) -> List[Dict[str, Any]]:
+    """Dict carriers of a plan in scope order: filters, params, args, _scope, the plan itself."""
+    if not isinstance(plan, dict):
+        return []
+    out: List[Dict[str, Any]] = []
+    for src in (plan.get("filters"), plan.get("params"), plan.get("args")):
+        if isinstance(src, dict):
+            out.append(src)
+    scope = _scope_from_plan(plan)
+    if scope:
+        out.append(scope)
+    out.append(plan)
+    return out
+
+
+def _plan_material_code(plan: Any) -> str:
+    """Material code named by the plan, or '' when no carrier names one."""
+    for src in _plan_carriers(plan):
+        for key in _MATERIAL_KEYS:
+            v = src.get(key)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    return ""
+
+
+def _plan_has_metric(plan: Any, metric: str) -> bool:
+    """True when any plan carrier lists the metric (chi_so / metrics / provides)."""
+    for src in _plan_carriers(plan):
+        for key in _METRIC_KEYS:
+            v = src.get(key)
+            if isinstance(v, str) and v.strip().lower() == metric:
+                return True
+            if isinstance(v, (list, tuple)) and any(isinstance(x, str) and x.strip().lower() == metric for x in v):
+                return True
+    return False
+
+
 _PO_STATUS_VI = {"PLANNED": "Chưa chạy", "IN-PROCESSING": "Đang chạy", "COMPLETED": "Hoàn thành",
                  "PENDING": "Tạm dừng", "PARTIALLY COMPLETED": "Hoàn thành một phần",
                  "EXPIRED": "Hết hạn"}
@@ -328,6 +369,45 @@ class ViewsService:
         rows.sort(key=lambda x: str(x["receipt_date"] or ""), reverse=True)
         return rows
 
+    async def _production_dates(self, factory, common, d_from, d_to, material_code: str) -> List[Dict[str, Any]]:
+        # GS E773: production date of one material, read from the same
+        # /inspection/search fetch as _reports but WITHOUT the attachedFiles
+        # requirement (a report with no file still proves a production date).
+        # Only IQC rows (goodReceiptPlanType PURCHASE) carry a supplier
+        # production date (docs/api-mes-da-cung-cap.md:77); PQC/OQC rows are
+        # production plans, so they are not read here.
+        raw = await self._fetch(factory, "/inspection/search", {**common, "from": d_from, "to": d_to})
+        wanted = str(material_code or "").strip().upper()
+        rows = []
+        for r in raw:
+            if not isinstance(r, dict):
+                continue
+            grp = _dict(r.get("goodReceiptPlan"))
+            if str(grp.get("goodReceiptPlanType") or "").strip().upper() != "PURCHASE":
+                continue
+            mat = _dict(grp.get("material"))
+            if str(_code(mat) or "").strip().upper() != wanted:
+                continue
+            pdate = _d(r.get("productionDate")) or None
+            rows.append({
+                "material_code": _code(mat),
+                "material_name": _name(mat),
+                "production_date": pdate,
+                "production_date_note": "" if pdate else "khong co ngay SX",
+                "receipt_date": _d(grp.get("planDate")) or None,
+                "receipt_no": grp.get("grNo") or "",
+                "inspection_type": "IQC",
+            })
+        rows.sort(key=lambda x: str(x["receipt_date"] or ""), reverse=True)
+        if not rows:
+            from app.adapters import data_notes
+            data_notes.mark_note(
+                "Không có biên bản IQC của mã %s trong kỳ." % wanted,
+                "There is no IQC inspection report for material %s in the period." % wanted,
+                "%s \uc790\uc7ac\uc758 IQC \uac80\uc0ac \ubcf4\uace0\uc11c\uac00 \ud574\ub2f9 \uae30\uac04\uc5d0 \uc5c6\uc2b5\ub2c8\ub2e4." % wanted,
+            )
+        return rows
+
     # ----------------------------------------------------------------- entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # BAI 54 v4: khong chep token nguoi hoi vao _REQ_TOKEN cua supply nua; header MES dung o auth_plan.authorization
@@ -367,7 +447,11 @@ class ViewsService:
                 _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
                 rows = [r for r in rows if str(r.get("equipment") or "").strip().upper() in _keep]
         elif view == "reports":
-            rows = await self._reports(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
+            _mat = _plan_material_code(plan)
+            if _mat and _plan_has_metric(plan, "production_date"):
+                rows = await self._production_dates(factory, common, d_from, d_to, _mat)
+            else:
+                rows = await self._reports(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
         else:
             rows = []
         logger.info("[VIEWS] %s %s %s..%s -> %d dong", view, factory, d_from, d_to, len(rows))

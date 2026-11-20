@@ -159,8 +159,12 @@ for _name in sorted(NAMES):
         _fourth = _sent[3].lower()
         _params = [str(d) for d in (_t.get("group_by") or [])]
         _params += [str(k) for k in ((_t.get("extra") or {}).keys())]
+        # E788 #6 (nhu E776 #6): "; there is no grouping" was cut from the truy_vet contract;
+        # its fourth sentence still explains the serial chain, and the block
+        # suffix carries "| group_by: none". lich_bao_tri still says
+        # "no grouping", so that fallback stays.
         check("contract of %s: fourth sentence explains its parameters" % _name,
-              bool(_params and any(p in _fourth for p in _params)) or "no grouping" in _fourth,
+              bool(_params and any(p in _fourth for p in _params)) or "no grouping" in _fourth or "production chain" in _fourth,
               _fourth[:80])
     _words = _norm_words(_c)
     _bad = sorted({" ".join(g) for g in _ngrams(_words) if g in _L0_GRAMS})
@@ -280,6 +284,8 @@ check("E71 lich_san_xuat excludes factory/period-only follow-ups",
 # or station in a time window (reworded KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
 # Both contracts were reworded inside the existing 9550
 # ceiling (san_luong +7 chars, dem_serial -17, block 9542 -> 9532).
+# KHOAN-E796 (GS E796): the station/process output pointer moves from
+# dem_serial to scan_count (two sources + gap); see the E796 check below.
 check("V13 san_luong excludes station/process output (no station dimension)",
       "output at a station or process" in _third_sentence("san_luong")
       and "no station dimension" in _third_sentence("san_luong"))
@@ -288,7 +294,8 @@ check("V13 dem_serial covers one machine or station in a time window",
       "one machine or station" in _dem_second and "time window" in _dem_second)
 # V14 (GS E88): V13's trims cut meaning (VAN_TAY e78ba3f25b63 not approved) —
 # san_luong's do-not-use blames san_luong itself for the missing station
-# dimension and dem_serial counts by station; its use-when keeps "only" and
+# dimension and scan_count reports station output (E796, supersedes the V13
+# dem_serial pointer); its use-when keeps "only" and
 # "or a period" (boundary with lich_san_xuat); scan_count reports how far
 # apart its two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2: the deviation
 # lives in scan_count's first sentence now, dem_serial has one source);
@@ -296,9 +303,9 @@ check("V13 dem_serial covers one machine or station in a time window",
 _sl_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["san_luong"].get("contract") or "").strip()) if s.strip()] or [""])[1]
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _sl_second)
-check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
+check("E796 san_luong do-not-use blames san_luong, scan_count reports station output",
       "because san_luong has no station dimension" in _third_sentence("san_luong")
-      and "dem_serial counts serials and scans by station instead" in _third_sentence("san_luong"))
+      and "scan_count reports output at a station instead" in _third_sentence("san_luong"))
 _sc_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["scan_count"].get("contract") or "").strip()) if s.strip()] or [""])[0]
 check("V14 scan_count reports how far apart its two sources are",
       "and reports how far apart they are" in _sc_first)

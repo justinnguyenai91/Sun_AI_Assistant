@@ -88,13 +88,15 @@ check("contract van liet ke group_by cua nhap_kho",
       all(d in contract for d in ("material", "partner", "partner_type", "month", "date", "status")))
 
 # --- 4. Tran khoi contract: goc 9773 + 170 = 9943, ghim 9950 (CAN-S2 E129) -----
-check("khoi contract day du (moi cong cu) dai 9943 ky tu", len(block) == 9943, len(block))
-check("khoi contract trong prompt (cong cu duoc mo) dai 9413 va bang muc tool_contracts",
-      len(prompt_block) == 9413 and stats["tool_contracts"]["chars"] == len(prompt_block),
+# E788 #6: truy_vet contract -22, khoi contract 9943 -> 9921, trong prompt 9413 -> 9391.
+check("khoi contract day du (moi cong cu) dai 9921 ky tu", len(block) == 9921, len(block))
+check("khoi contract trong prompt (cong cu duoc mo) dai 9391 va bang muc tool_contracts",
+      len(prompt_block) == 9391 and stats["tool_contracts"]["chars"] == len(prompt_block),
       (len(prompt_block), stats["tool_contracts"]))
 check("ve ranh gioi co trong khoi contract cua prompt", VE in prompt_block)
-check("cac muc prompt khac giu nguyen (priority_terms 1751, sentence_kind 3168)",
-      stats["priority_terms"]["chars"] == 1751 and stats["sentence_kind"]["chars"] == 3168,
+# E788: priority_terms 1751 -> 1639.
+check("cac muc prompt khac giu nguyen (priority_terms 1639, sentence_kind 3168)",
+      stats["priority_terms"]["chars"] == 1639 and stats["sentence_kind"]["chars"] == 3168,
       {k: v["chars"] for k, v in stats.items()})
 
 # --- 5. Chi doi config prompt: khong nhanh code (tran dong giu nguyen) ---------
