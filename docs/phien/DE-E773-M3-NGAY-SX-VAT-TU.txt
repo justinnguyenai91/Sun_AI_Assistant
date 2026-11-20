@@ -1,0 +1,27 @@
+KHOAN-E773-M3-NGAY-SX-VAT-TU (M3, CODE dot 12, 0$; GS E773 chon (i) tra cuu that; tiep khoanh cua ban KHOAN-E770-M3-KHOANH-NGAY-SX-VAT-TU-V1 = DAT). KHONG vao ung vien dot 11; goc = tich hien tai (nhanh dot 12).
+
+MUC TIEU: cau 'ngay san xuat cua vat tu <MA>' (vi/en/ko) -> Sun tra ngay SX (productionDate, ngay SX cua NCC tren bien ban IQC, docs/api-mes-da-cung-cap.md:69) theo MA VAT TU (+ lot neu MES tra truong lot tren /inspection/search — kiem bang code/tai lieu/snapshot co san, KHONG goi MES that; khong co thi ghi CAN-S2, khong bia ten truong). Moi dong: material_code, material_name, production_date, receipt_date (planDate), receipt_no, (lot neu co). So/ngay tu du lieu, khong tu LLM.
+
+VIEC:
+1. Ontology (Backend/app/config/ontology.yaml): them metric production_date (vi/en/ko: ngay san xuat / production date / manufacturing date / tu Han dung \u) gan entity inspection_report — CHI THEM muc moi, khong sua muc cu. Doi tuong vat_tu (ma) phai loc duoc cho cong cu nay.
+2. Du lieu (Backend/app/adapters/views_service.py): nhanh tra ngay SX doc /inspection/search (cung _fetch, cung from/to), loc material_code == ma nguoi hoi (so khop chuan hoa nhu cac bo loc ma khac trong file, khong chuoi con long), KHONG bat buoc attachedFiles o nhanh nay (nhanh danh sach bien ban cu GIU NGUYEN hanh vi), chi lay IQC (PURCHASE) hoac ghi ro neu PQC/OQC cung co productionDate. Ma co dong nhung productionDate rong -> dong do ghi 'khong co ngay SX' (khong bo im). Ma khong co dong nao trong ky -> cau tra loi noi ro 'khong co bien ban IQC cua ma nay trong ky', KHONG hoi lai mo ho.
+3. Ky: theo dung co che ky hien co cua bien_ban_kiem_tra/kiem_tra (cau khong neu ky -> lam nhu cong cu do dang lam; KHONG them mac dinh moi; neu co che hien tai la hoi ky thi giu va hoi lai CO NOI thieu ky). Ghi file:dong trong XONG.
+4. Chon cong cu: uu tien dung bien_ban_kiem_tra + metric moi (0 sua tools.yaml). Neu BAT BUOC sua tools.yaml/contract hoac prompt de LLM chon dung -> CHI THEM muc/cau moi (khong sua dong cu, khong cham desc nhap_kho/xuat_kho — M4 so huu), ghi delta ky tu, de chung lan DUYET PROMPT dot 12; bao trong XONG (CAN-S2) truoc khi coi la xong.
+5. Test moi Backend/tests/test_e773_ngay_sx_vat_tu.py (MES gia, 0 LLM/MES/DB that, cau TU VIET, ma vat tu GIA): vi/en/ko moi ngon >=2 cau; ma A co 2 bien ban (2 ngay SX) -> ca 2 dong dung ngay; ma B co bien ban nhung productionDate rong -> 'khong co ngay SX'; ma C khong co dong -> cau 'khong co bien ban' (khong ask_back_mo); dong cua ma khac KHONG lot vao; nhanh danh sach bien ban cu van bo dong khong attachedFiles (ghim hanh vi cu). Doi chung kiem_khung: khung co chi_so production_date -> giu (truoc day bi bo).
+6. Dot bien (ban sao tam, xoa sau): bo loc material_code -> ca 'ma khac khong lot' DO; bo metric ontology -> ca kiem_khung DO; bat lai dieu kien attachedFiles o nhanh moi -> ca ma A/B DO.
+7. Chay truoc/sau: test moi + test_e622_onto_mo_ta + test_pr_tool_contracts + test_pr_prompt_build + test_pr_prompt_lint + cac test cua views_service/bien_ban (grep 'inspection/search' / '_reports' trong tests) + test_ton_khong_ky (giu).
+
+KET QUA: bang bo truoc|sau, dot bien, file:dong, delta prompt (neu co).
+FILE SO HUU: Backend/app/adapters/views_service.py, Backend/app/config/ontology.yaml (chi muc moi), Backend/tests/test_e773_ngay_sx_vat_tu.py; tools.yaml CHI muc moi va chi khi bat buoc (bao CAN-S2). Planner/tool_selector/khung_tra_loi: can sua -> CAN-S2 truoc, ghi ly do.
+CAM: goi MES/DB/LLM that; ma vat tu that; chay tang1/run_all; sua prompt_spec.yaml, desc nhap_kho/xuat_kho (M4).
+CHONG FILE: M4 (prompt_spec.yaml R3.5, tools.yaml desc kho), M2 (job_dem.py, test_e762*), M1 (4 file test job).
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
