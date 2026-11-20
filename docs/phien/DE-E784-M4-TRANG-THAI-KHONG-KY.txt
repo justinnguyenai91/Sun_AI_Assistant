@@ -1,0 +1,25 @@
+KHOAN-E784-M4-TRANG-THAI-KHONG-KY (M4, CODE dot 12, 0$; GS E784(b) — loi co tu truoc, khong do V2)
+
+LOI (DO E782, S2 viet lai): cau thi hien tai hoi PHIEU NHAP CHUA NHAN, khong neu ky (en/ko tu viet: 'co phieu nhap tu nha cung cap nao kho chua nhan khong'). Phieu LLM DUNG: cong_cu=nhap_kho, chi_so=[unreceived_docs], pham_vi.loai_nhap=mua, thoi_gian.kieu=khong_co -> app.py _needs_period_question (:1342-1371) tra True -> HOI KY.
+QUYET DINH DA CHOT (GS E784, khong hoi chu SP): cau trang thai hien tai khong ky = TRANG THAI HIEN TAI, nhu TON khong ky (chu SP 17/11, test_ton_khong_ky) + Q2 docs/kho-du-lieu-MES.md:212 (khong moc = hien tai) -> KHONG hoi ky; tra cac phieu ke hoach toi HOM NAY con chua nhan; cau tra loi ghi ro pham vi da dung.
+
+CO CHE HIEN CO (doc truoc): ton -> entity inventory period_optional (ontology.yaml:239) -> _PERIOD_OPTIONAL_ENTITIES (app.py:462, multi_metric.load_period_optional_entities) + decision_engine._ensure_time_range bo qua (:463-472). Nhap_kho KHONG the dat period_optional ca entity (luong nhap theo ky van phai hoi ky).
+
+VIEC:
+1. KHOANH (ghi XONG truoc khi sua): (a) MES GR view can ky nao de liet ke phieu chua nhan (wh_service.py :500-590, mes_cau_hinh): co the goi khong from, hay can from — neu can, tu dau lay 'from' (cau hinh co san / gioi han MES) — KHONG tu dat so ngay moi; khong co nguon -> DUNG, CAN-S2. (b) xuat_kho co chi_so trang thai tuong ung (chua xuat) trong ontology khong — hien chi co unreceived_docs (entity goods_receipt, ontology.yaml:816). Khong co -> KHONG them chi so (cham prompt/van tay), ghi CAN-S2.
+2. SUA: co che 'chi so trang thai khong can ky' o MUC CHI SO, mot nguon trong ontology (vd metrics.<ten>.period_optional: true, doc qua domain registry nhu entity), quyet dinh tu TRUONG PHIEU (cong_cu + khung.chi_so / plan metric) — KHONG doc cau tho, KHONG regex, KHONG danh sach tu. Cong _needs_period_question + _ensure_time_range: phieu chi hoi chi so trang thai -> khong hoi ky, pham vi = ke hoach toi hom nay (theo 1a). Phieu nhap_kho chi so khac (luong nhap) khong ky -> VAN hoi ky. Phieu co ky ro -> giu ky.
+3. Cau tra loi ghi ro pham vi (vd 'ke hoach den hom nay dd/mm'): dung cau co san trong khung_tra_loi neu co; can cau moi -> vi/en/ko trong nguon chung khung_tra_loi, ghi ro trong XONG.
+4. TEST test_e784_trang_thai_khong_ky.py, kieu test_ton_khong_ky (duong /analyze, MES gia, Groq gia tra phieu): vi/en/ko tu viet -> goi MES, khong hoi ky, khung ghi pham vi; doi chung: nhap_kho luong nhap khong ky -> hoi ky; unreceived_docs + 'thang 10' -> giu thang 10; ton khong ky van xanh. Dot bien (ban sao tam): bo co period_optional cua chi so -> ca vi/en/ko DO.
+5. Chay truoc/sau: test_ton_khong_ky, test_e312_* lien quan wh, test_unreceived_docs (neu co), b93, test_1b_ask_back_unclear, test_e771_wh_scope_prompt.
+
+BO SUNG GS E785: (1) period_optional CHI bo cau hoi KY; loai nhap/doi tac van theo E555 (khong ro -> hoi loai, wh_hoi_loai) — them ca test: unreceived_docs khong ky + khong loai -> VAN wh_hoi_loai. (2) Pham vi = phieu ke hoach <= hom nay con chua nhan; cau tra loi ghi ro pham vi (vd 'tinh cac phieu den hom nay'); (1a) MES bat buoc from ma khong co nguon cau hinh -> DUNG, CAN-S2, khong tu dat so ngay. (3) Van tay prompt doi -> DUNG.
+KET QUA: bang buoc | file:dong | truoc | sau + dot bien + CAN-S2.
+FILE SO HUU (M4 tu khoanh o buoc 1, ghi dung danh sach trong XONG; du kien): app.py CHI ham _needs_period_question/_PERIOD_OPTIONAL (khong cham nhanh rerun :4336-4365 — M3 doc), planner/multi_metric.py (loader), planner/decision_engine.py (_ensure_time_range), ontology.yaml CHI co metric-level period_optional (khong synonyms/mo ta), adapters/wh_service.py (neu 1a can), khung_tra_loi.py (neu buoc 3 can), tests/test_e784_trang_thai_khong_ky.py.
+CAM: production_intraday (M1); prompt_spec.yaml / tools.yaml (M2); chu prompt hien thi cho LLM (van tay) — neu sua ontology lam doi van tay prompt (kiem bang build_system_prompt truoc/sau) -> DUNG, CAN-S2.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
