@@ -1,0 +1,23 @@
+KHOAN-E759-M1-KHOANH-DEFECT-GIO (M1, CHI DOC / KHOANH, 0$; GS E759(3))
+
+QUYET DINH GS E759 (so do DW, ghi docs/kho-du-lieu-MES.md bo sung H59): lossDate = ngay lam viec (cat D..D+1 ve D luc 02:00 DUNG, KHONG sua); PO/GR/GI/IQC planDate, etaDate = ngay ke hoach ~ ngay lam viec (KHONG sua); OEE KHONG sua. **defectDate = NGAY LICH** (96.7% ban ghi nhap 00:00-05:59 mang ngay lich) -> chi DEFECT vao vong. Bang workDate cua ban (KHOAN-E755-M1-KHOANH-WORKDATE-V1) da AP ed8bfe55.
+
+CAU HOI KHOANH: nguon defect (API MES + kho DW) co LOC duoc theo moc gio ghi nhan khong?
+VIEC (chi doc + chay test le; KHONG sua Backend/):
+1. API: cac endpoint defect ma Sun goi (adapter file:dong, tham so gui di). Tim trong repo (check_api.py, docs/, tests/fixtures, ban ghi API da luu) xem request co tham so gio (fromTime/toTime/startDateTime...) hay chi ngay; response co truong gio (defectTime / regDate / createDate ...) khong — trich dong nguyen van (ten truong, KHONG chep gia tri that).
+2. Kho DW: bang/cot defect trong core (app/dw / dw_reader file:dong): co cot gio ghi nhan khong (S2 do: raw t_process_defect.defect_time gan nhu NULL, i_dte_log_i co gio, luu UTC; t_part_defect.defect_time gia tri gia 10:00). Core/loader co nap cot gio nao.
+3. Duong hien tai: khung ca/gio tu phieu -> cut_open_period_for_entity / _cut_open_period (file:dong) lam gi voi defect hom nay (D..D+1 -> D..D luc 02:00?).
+4. Ket luan: CO loc gio (nguon + truong) -> de xuat: cut_open_period_for_entity mang gio, loc theo moc gio tu khung phieu (khong doc cau tho) — file|ham|sua gi|test chung minh. KHONG loc duoc -> de xuat: khong tra so D..D+1 (dem du ca ngay D+1), khong lang le cat D..D; tra theo ngay ghi nhan + ghi chu pham vi (cau chu nguon chung khung_tra_loi vi/en/ko, vd 'so loi ghi nhan ngay D; ca dem qua 00:00 khong tach duoc theo gio') — file|ham|ma cau|test.
+5. Liet ke test dang ghim hanh vi cat defect hien tai (file:dong) se doi.
+
+KET QUA: bang nguon | loc gio? | truong | file:dong + ket luan + de xuat + danh sach test.
+FILE SO HUU: khong (vong chi doc; XONG chi gom XONG.txt; script/ban sao tam ngoai Backend/, khong vao patch).
+CAM: sua Backend/**; chay tang1/run_all; goi MES/DB/LLM that (chi doc code/fixture/tai lieu).
+CHONG FILE: M2 (test_b65_3_tester, test_phep_tinh_noi), M3 (test_b93c_tester, test_b93_tester), M4 (test_b09e_kho_nguon).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
