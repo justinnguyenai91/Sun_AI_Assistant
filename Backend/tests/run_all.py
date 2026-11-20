@@ -1762,6 +1762,7 @@ UNIT = [
     ("E312-XOA (GS E589(b)): decide never invents a defect metric.", ["tests/test_e312_de_xoa.py"], ""),
     ("E312 (M1): Planner._ten_goi_bo must NOT recompute set keys from the sentence.", ["tests/test_e312_m1_ten_goi.py"], ""),
     ("E312 — OEE loss kind is decided by ticket fields only, never by the", ["tests/test_e312_oee_loss_scope.py"], ""),
+    ("E312 CHI-RA-TOP SONG: fresh vi/en/ko cases per group (top-N, negation, scope/object, loss_count), control + frame-only proof", ["tests/test_e312_chi_ra_top_song.py"], ""),
     ("E312 — chon bao cao ton theo TRUONG PHIEU, khong theo cau hoi.", ["tests/test_e312_supply_ticket_only.py"], ""),
     ("E312/E554: hoi_sau selection is ticket-first.", ["tests/test_e312_ts_hoisau_ticket.py"], ""),
     ("K3 monthrange hub (GS E534): the two direct monthrange uses now go through", ["tests/test_k3_monthrange_hub.py"], ""),

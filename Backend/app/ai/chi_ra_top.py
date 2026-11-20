@@ -386,6 +386,7 @@ _METRIC_TU_KHUNG = {
     "oee": "oee_pct",
     "defect_count": "defect_count",
     "loss_minutes": "loss_minutes",
+    "loss_count": "loss_count",
 }
 _METRIC_SL = ("dat_ke_hoach", "giam", "san_luong")
 
@@ -400,13 +401,33 @@ def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]
     khong dung mot chi_so anh xa duoc -> None (de LLM lo nhu cu).
     entity == "production" (hoac None voi bang san luong) -> metric san luong;
     entity con lai (loss_time / defect / oee) -> metric chi so; bang dung may /
-    loi chi lam chieu giam."""
+    loi chi lam chieu giam.
+    The ticket states the meaning; the question is never re-read here. None when
+    the frame carries a limit this top-1 answer cannot honour: a stated count
+    (sap_xep.so_luong_nguyen_van, e.g. top-N / plural), a negation
+    (phep_tinh.phu_dinh), a scope (khung.pham_vi) or a named object
+    (khung.doi_tuong), or an unmapped scope / object span (khung.chua_hieu
+    with loai pham_vi / doi_tuong, e.g. a symptom or cause no ontology scope
+    key covers). A ticket that carries none of these behaves as before."""
     khung = plan.get("khung") if isinstance(plan, dict) else None
     if not isinstance(khung, dict):
         from app.planner import tool_selector as _ts
         khung = _ts.khung_luot() if _ts.ENABLED else None
     if not isinstance(khung, dict):
         return None
+    sx = khung.get("sap_xep") if isinstance(khung.get("sap_xep"), dict) else None
+    if isinstance(sx, dict):
+        _sl = sx.get("so_luong_nguyen_van")
+        if isinstance(_sl, str) and _sl.strip():
+            return None
+    for _pt in (khung.get("phep_tinh"), plan.get("phep_tinh") if isinstance(plan, dict) else None):
+        if isinstance(_pt, dict) and _pt.get("phu_dinh") is True:
+            return None
+    if khung.get("pham_vi") or khung.get("doi_tuong"):
+        return None
+    for _ch in (khung.get("chua_hieu") or []):
+        if isinstance(_ch, dict) and str(_ch.get("loai") or "").strip().lower() in ("pham_vi", "doi_tuong"):
+            return None
     group_by = (plan.get("args") or {}).get("group_by") if isinstance(plan, dict) else None
     sx = khung.get("sap_xep") if isinstance(khung.get("sap_xep"), dict) else None
     chieu = sx.get("chieu") if sx else None

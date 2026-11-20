@@ -962,11 +962,19 @@ def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
         missing.append("topic")
     out["missing"] = missing
     phep_tinh = ticket.get("phep_tinh") if isinstance(ticket.get("phep_tinh"), dict) else {}
+    # E312 dot 12: carry an explicit negation flag. A bare negation (no
+    # kind) still yields a phep_tinh so the flag is not lost; a False or
+    # absent flag changes nothing, keeping older pins byte-identical.
+    _phu_dinh = phep_tinh.get("phu_dinh") is True
     if _str(phep_tinh.get("loai")):
         num = _first_number_text(_str(phep_tinh.get("muc_tieu_nguyen_van")))
         out["phep_tinh"] = {"loai": _str(phep_tinh.get("loai")), "cot": "",
                              "dong": [],
                              "muc_tieu": float(num.replace(",", ".")) if num else None}
+        if _phu_dinh:
+            out["phep_tinh"]["phu_dinh"] = True
+    elif _phu_dinh:
+        out["phep_tinh"] = {"phu_dinh": True}
     out["khung"] = _build_frame(ticket, ontology_doc, question=question)
     return out
 

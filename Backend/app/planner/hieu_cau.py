@@ -1167,6 +1167,9 @@ def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str
     out: Dict[str, str] = {"chieu": c}
     if nv:
         out["nguyen_van"] = nv
+    sl = _la_chuoi_con(v.get("so_luong_nguyen_van"), cau_chuan, cau_bo_dau)
+    if sl:
+        out["so_luong_nguyen_van"] = sl
     return out
 
 
@@ -2655,6 +2658,15 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out = _kiem(gop, cau, ctx)
     if out is None:
         return None
+    # E312 live path: the ticket's negation flag rides the legacy object's
+    # phep_tinh, but _spec_phep_tinh rebuilds the spec from known keys only,
+    # so a bare negation (no calculation kind) would lose the flag here.
+    # Re-attach it verbatim when the raw object states it.
+    _pt_tho = obj.get("phep_tinh") if isinstance(obj, dict) else None
+    if isinstance(_pt_tho, dict) and _pt_tho.get("phu_dinh") is True:
+        _pt_giu = dict(out.get("phep_tinh")) if isinstance(out.get("phep_tinh"), dict) else {}
+        _pt_giu["phu_dinh"] = True
+        out["phep_tinh"] = _pt_giu
     # E138-R5C V2: the ticket's stated intent rides the validated frame to
     # the plan (D1 exempts khung.y_dinh == "kiem_tra_ke_hoach"). The ticket
     # contract already constrains the value; the frame only carries it, so
@@ -2679,6 +2691,17 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     cs = _loc_danh_sach(k.get("chi_so"), metric_ok | set(_chuoi_list(dm.get("chi_so_them"))))
     if cs is not None:
         out["chi_so"] = cs
+    # E312 live path: loss_count is a real downtime metric (chi_ra_top reads
+    # it) but ontology metrics has no loss_count entry yet (CAN-S2; the
+    # ontology file belongs to M3), so the generic metric filter drops it for
+    # every tool. Keep it only for the downtime tool, where the frame's
+    # entity is loss_time; other tools still drop it as before.
+    if out.get("tool") == "dung_may" and isinstance(k.get("chi_so"), list) and any(
+            isinstance(_m, str) and _m.strip().lower() == "loss_count" for _m in k["chi_so"]):
+        _cs_giu = list(out.get("chi_so")) if isinstance(out.get("chi_so"), list) else []
+        if "loss_count" not in _cs_giu:
+            _cs_giu.append("loss_count")
+        out["chi_so"] = _cs_giu
     loai_dt = dm.get("doi_tuong_loai")
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
