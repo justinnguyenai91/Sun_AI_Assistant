@@ -805,8 +805,11 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             # accepts this extra read) and takes the chain end of the
             # shift that starts at the start hour. No chain end in hand
             # -> the het_ca_la ask-back.
+            from . import auth_plan
             try:
                 _entry = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            except auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                raise
             except MesAuthError:
                 raise
             except Exception:

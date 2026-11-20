@@ -155,6 +155,8 @@ async def _dw_day_covered(code: Any, d_to: Any, table: str) -> bool:
     from . import dw_reader
     try:
         marker = await dw_reader.warehouse_day_marker(code, table)
+    except auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
     except Exception:  # noqa: BLE001 -- any marker failure is "unknown coverage" -> API, never a crash
         return False
     return marker is not None and marker >= d_to

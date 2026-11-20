@@ -1021,11 +1021,14 @@ async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
     # the old behaviour, and no new MES call path is added beyond
     # dem_serial_service.factory_day_start itself.
     _day_start_tv = None
+    from app.adapters import auth_plan as _auth_plan_tv
     try:
         from app.adapters import dem_serial_service as _dss_tv
         from app.adapters.oee_service import get_oee_service as _get_svc_tv
 
         _day_start_tv = await _dss_tv.factory_day_start(_get_svc_tv(), factory_goc)
+    except _auth_plan_tv.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
     except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
         _day_start_tv = None
     async with _ket_noi() as conn:

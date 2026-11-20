@@ -1258,6 +1258,8 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
             from app.adapters import dem_serial_service as _dss_shift
 
             day_start = await _dss_shift.factory_day_start(svc, factory, token)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
         except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
             day_start = None
     try:
