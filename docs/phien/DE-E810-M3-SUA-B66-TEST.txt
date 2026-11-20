@@ -1,0 +1,26 @@
+KHOAN-E810-M3-SUA-B66-TEST (M3, TEST-ONLY, 0$; GS E809 DAT de; sau khoanh KHOAN-E805-M4-KHOANH-B66-DO-SAN DAT)
+
+VONG TRUOC (khoanh, DAT): test_b66_tester 55/1021 + test_b66_dem_serial 3 do san, KHONG trong run_all; 0 hoi quy app.
+G1 (51): tester Env.run dung plan khong khung.doi_tuong -> HoiLai hoi_may (E138-R3/E312 khong doc text).
+G2 (1, ca 4 may 'abc xyz 99'): ky vong truoc M9/E797 -> DE LAI, KHONG sua vong nay (theo E797 dot sau).
+G3 (6): select() ky vong '0 LLM' qua duong luat dem_serial_plan da bi E516 xoa co chu dich.
+
+VIEC (chi test; KHONG sua app/**, config):
+1. G1: Env cua test_b66_tester dua khung.doi_tuong nhu phieu that (lay dang tu ticket_adapter / Env dem_serial dang DAT, KHONG tu che dang moi). Giu ca ky vong hoi_may CHI cho ca khong co doi_tuong (them 1 ca ghim neu chua co).
+2. G3: KHONG khoi phuc duong luat. Doi ky vong '0 LLM' sang duong LLM gia: stub goi_tool_select tra plan dem_serial (cung ham stub co san trong tests neu co — grep truoc), kiem plan -> dem_serial dung tham so. Ca 'khong key + khong stub' -> ky vong khong_key nhu thiet ke hien tai.
+3. G2 ca 4 (GS E809: SKIP KHONG vinh vien): SKIP co dieu kien trong test — chi khi app.adapters.scan_count_service CHUA co _equipment_found_text (ham E797-V2, muse c34988fd). Khi ham co mat (E797 vao tich) -> ca 4 tu chay lai va HONG voi thong bao 'E797 da vao: cap nhat ky vong ca 4' cho den khi duoc sua. In SKIP + ly do, khong tinh DAT gia; them ca tu kiem: gia lap co ham -> ca 4 khong con SKIP.
+4. Dot bien (ban sao tam): bo doi_tuong khoi Env -> G1 do lai; stub tra plan tool khac -> G3 do; xoa ca hoi_may ghim -> ghi. Ghi so SAI.
+5. Truoc/sau: test_b66_tester, test_b66_dem_serial, test_b66_noi, test_b66_noi_b, test_e312_ts_s1, test_khoan_nhom2 (giu xanh).
+
+KET QUA: bang bo | truoc | sau | ca doi + dot bien.
+FILE SO HUU: Backend/tests/test_b66_tester.py, Backend/tests/test_b66_dem_serial.py.
+CAM: sua app/**/config; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (ticket_adapter.py _span_in_phrase, test_e808_t1_prompt), M2 (test_bai54_*, test_canh_goi_analyze, test_b62x_tester), M4 (test_n9_registry_cold*, fixtures/n9_*, test_b86_b88_tester).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
