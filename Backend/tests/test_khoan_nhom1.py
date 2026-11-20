@@ -92,10 +92,13 @@ _CAU_239 = "ket qua san xuat cua 23/9 bo phan ASS nha may DJVN"
 _tg = _chuoi_kiem("23", "9", _CAU_239)
 check("C1 chain keeps ngay_ten frame for digit-string 23/9",
       bool(_tg) and _tg.get("ngay_nguyen_van") == "23" and _tg.get("thang_nguyen_van") == "9", _tg)
-check("C1 chain drops frame when the day digit is absent from the question",
-      _chuoi_kiem("25", "9", _CAU_239) is None)
-check("C1 chain drops frame when the month digit is absent from the question",
-      _chuoi_kiem("23", "7", _CAU_239) is None)
+# GS E721: unresolvable day/month -> khong_ro
+check("C1 chain returns khong_ro when the day digit is absent from the question",
+      _chuoi_kiem("25", "9", _CAU_239) == {"kieu": "khong_ro", "nguyen_van": "23/9"},
+      _chuoi_kiem("25", "9", _CAU_239))
+check("C1 chain returns khong_ro when the month digit is absent from the question",
+      _chuoi_kiem("23", "7", _CAU_239) == {"kieu": "khong_ro", "nguyen_van": "23/9"},
+      _chuoi_kiem("23", "7", _CAU_239))
 
 # ---------------------------------------------------------------- 1b: B2 new VN day
 check("B2 _ngay_vn UTC-naive 16:30 stays same VN day", cm._ngay_vn("2026-09-18T16:30:00") == date(2026, 9, 18), cm._ngay_vn("2026-09-18T16:30:00"))

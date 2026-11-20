@@ -9,6 +9,7 @@ Lich: 2020 (01/01 thu 4) co 53 tuan; 2025 (thu 4) 52 tuan; 2026 (thu 5) 53 tuan;
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+import asyncio
 import io
 import os
 import sys
@@ -337,7 +338,14 @@ def _e2e():
             return None
 
         async def merge_context_with_request(self, sid, request):
-            request["_saved_context"] = {"factory_code": "TMS"}
+            # Mirror the real merge (context_manager.py:795-796): fill
+            # factoryCode from the saved factory_code only when absent.
+            _saved = {"factory_code": "TMS"}
+            _req_context = request.get("context") or {}
+            if not _req_context.get("factoryCode") and _saved.get("factory_code"):
+                _req_context["factoryCode"] = _saved["factory_code"]
+            request["context"] = _req_context
+            request["_saved_context"] = _saved
             return request
 
         async def extract_and_save_context(self, *a, **kw):
@@ -380,6 +388,12 @@ def _e2e():
         ts.ENABLED = True
         ts.select = f_sel
         appmod.context_manager = Ctx()
+        # Stub merge is setdefault like the real merge: an existing
+        # factoryCode is kept, never overwritten with the saved one.
+        _pin = asyncio.run(Ctx().merge_context_with_request(
+            "t3-pin", {"context": {"factoryCode": "DJVN1"}}))
+        check("stub merge keeps an existing factoryCode DJVN1",
+              _pin.get("context", {}).get("factoryCode") == "DJVN1", _pin)
         history.record_exchange = _none
         llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
         synthesis.generate_analysis = f_an
