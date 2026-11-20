@@ -120,7 +120,8 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # duplicated factory / khung_rules clauses, short tool desc); pending
 # DUYET PROMPT dot 10 on this tree.
 # Re-pinned KHOAN-E771-M4-PROMPT-WH-SCOPE-V2 (GS E772): desc nhap_kho moi, bo '(mac dinh nhap mua)' (+46 ky tu).
-_PROMPT_HASH = "702ea7120e14a7b90cb6894a0ca15339c5855b4851de0923a011893330839fce"
+# GS E842 (GS E838): _build_messages system hash pinned to this tree.
+_PROMPT_HASH = "503adaf627df4a89e0edd4c37cc1d1ba442742f3a5d411097a1eae655498ff7b"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 # Re-pinned KHOAN-411A V2 (GS E228, thiet ke 4.8): new man_hinh tool behind HOI_MAN_HINH (tool count 20 -> 21); flag-off prompt unchanged (fingerprint 5b1b495875b4).
 # GS E228 + danh_sach_man_hinh (M1) + scan_count (M2, KHOAN-SCAN-COUNT-CONG-CU-LLM-V2):
@@ -319,9 +320,14 @@ check("V9 nhap_kho has no missed-load clause",
 def _first_sentence(name):
     parts = [s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME[name].get("contract") or "").strip()) if s.strip()]
     return parts[0] if parts else ""
+# GS E842: pin the verbatim ton_kho first sentence on the dot-13 tree
+# (introducing commit S2-traced; boundary rule GS E101). Old expectation
+# was "stock on hand at a point in time" + "not receipts over a period";
+# the tree sentence keeps the first clause, drops the second, and adds
+# the opening/receipt/issue/closing movement clause. (_first_sentence
+# lowercases, so the pin is lowercase too.)
 check("V2 ton_kho states on-hand-at-a-point-in-time boundary",
-      "stock on hand at a point in time" in _first_sentence("ton_kho")
-      and "not receipts over a period" in _first_sentence("ton_kho"))
+      _first_sentence("ton_kho") == "it returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, or the opening/receipt/issue/closing movement of stock in a month.") 
 check("V2 nhap_kho do-not-use names ton_kho for stock on hand at a point in time",
       "stock on hand at a point in time" in _third_sentence("nhap_kho")
       and "ton_kho" in _third_sentence("nhap_kho"))

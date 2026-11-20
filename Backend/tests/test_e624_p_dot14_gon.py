@@ -8,6 +8,11 @@ P2 (R2.2): a suggestion/remark/proposal about the table on screen is
 D1 R3.4, D3 R3.1, D4 R3.9, D6/D7 R2.10 (safe trim, commit 1);
 D2 R3.8, D9 tools.yaml san_luong, D8 prompt_build.py priority header
 (trim with E300 pin updates, commit 2); D5 R2.11 (commit 3, CAN GS E92).
+
+KHOAN-E842-M2-GHIM-DOT14-GON-V1 (GS E842, test-only): the dot-13 tree
+never applied the D1-D9 trims, so this file re-pins the verbatim dot-13
+wording instead; P1/P2 are expected ABSENT (E624-DOT14-GON-A dropped
+per GS E841, 48270ef9); fingerprint 33de5f869e59 (GS E838). 29 cases kept.
 Lengths on the full stack (commit 4): system 24084/24100,
 parameters 4015/4027, sentence_kind 3189/3245. Without D5 the system
 total is 24118, over by 18, so D5 is what makes the stack fit.
@@ -56,11 +61,13 @@ P2 = ("A request for a suggestion, remark or proposal about the table "
       "on screen is `ve_ket_qua`, not `du_lieu`. For example, asking "
       "which line in the table shown looks best is `ve_ket_qua`.")
 
-# --- P1 / P2 present, under their own rule ids ---------------------------
-check("P1 present in R3.8 by id", P1 in _RULES.get("R3.8", ""))
-check("P1 present in the built prompt", P1 in PROMPT)
-check("P2 present in R2.2 by id", P2 in _RULES.get("R2.2", ""))
-check("P2 present in the built prompt", P2 in PROMPT)
+# --- P1 / P2 absent: E624-DOT14-GON-A dropped per GS E841 (48270ef9) -----
+# GS E842: E624-DOT14-GON-A dropped per GS E841 (48270ef9); P1/P2 are
+# expected absent from the rules and the built prompt on the dot-13 tree.
+check("P1 absent from R3.8 by id", P1 not in _RULES.get("R3.8", ""))
+check("P1 absent from the built prompt", P1 not in PROMPT)
+check("P2 absent from R2.2 by id", P2 not in _RULES.get("R2.2", ""))
+check("P2 absent from the built prompt", P2 not in PROMPT)
 
 # --- Lengths within the ceilings -----------------------------------------
 check("system prompt within 24100", len(PROMPT) <= 24100, len(PROMPT))
@@ -73,7 +80,8 @@ check("sentence_kind within its budget",
 check("no section over budget",
       not any(s["over_budget"] for s in STATS.values()),
       {k: v["chars"] for k, v in STATS.items()})
-check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "4ca4eff39d83",
+# GS E842 (GS E838): fingerprint pinned to the value on this tree.
+check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "33de5f869e59",
       hashlib.sha256(PROMPT.encode()).hexdigest()[:12])
 
 # --- Old ky_lich examples untouched (ontology time examples) -------------
@@ -85,40 +93,67 @@ check("ky_lich still named in the built prompt", "ky_lich" in PROMPT)
 # --- Every trimmed item D1-D9: new wording in, old wording out ----------
 check("D1 old follow-up sentence gone",
       "A follow-up changing one thing keeps the table's tool, factory and filters." not in PROMPT)
+# GS E842: 8520851b (GS E598, S2-traced); old "Set `tham_chieu` to the
+# earlier turn it continues" -> new verbatim R3.4 sentence below.
 check("D1 R3.4 keeps tham_chieu/thieu",
-      "Set `tham_chieu` to the earlier turn it continues" in _RULES.get("R3.4", ""))
-check("D2 old 'previous period kept' clause gone",
-      "the previous turn's period is kept" not in PROMPT)
+      "Set `tham_chieu` to the earlier turn this message continues (`cau_truoc` or `ket_qua_tren_man`, else `khong`), and list in `thieu` only what the message leaves unidentified (`chu_de`, `doi_tuong` or `nha_may`)." in _RULES.get("R3.4", ""))
+# GS E842: 8520851b (GS E598, S2-traced); the dot-13 R3.8 keeps the
+# 'previous period kept' clause, pinned verbatim below (Hangul as \u).
+check("D2 'previous period kept' clause present",
+      "A phrase that only points back to the period of the previous turn and names no period of its own (for example 'same period', 'cung ky' or '\uac19\uc740 \uae30\uac04') states no new period: set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`, so the previous turn's period is kept." in PROMPT)
 check("D2 R3.8 keeps khong_co + cau_truoc",
       "set `thoi_gian` to `khong_co` and `tham_chieu` to `cau_truoc`" in _RULES.get("R3.8", ""))
-check("D3 old near-tool reason gone",
-      "a near tool returns wrong figures" not in PROMPT)
+# GS E842: 8520851b (GS E598, S2-traced); old "(absent) a near tool returns
+# wrong figures" -> new verbatim R3.1 sentence present in the prompt.
+check("D3 near-tool reason present",
+      "Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that looks similar, because a near tool returns wrong figures." in PROMPT)
+# GS E842: 8520851b (GS E598, S2-traced); old "Choose the tool whose
+# contract describes the object asked about." -> new "Choose the one tool ...".
 check("D3 R3.1 keeps the tool-choice rule",
-      "Choose the tool whose contract describes the object asked about." in _RULES.get("R3.1", ""))
+      "Choose the one tool whose contract describes the object asked about." in _RULES.get("R3.1", ""))
 check("D4 old 'server can ask which' gone",
       "so the server can ask which" not in PROMPT)
 check("D4 R3.9 keeps the bare object in doi_tuong",
       "do not drop it or treat the question as factory-wide" in _RULES.get("R3.9", ""))
-check("D5 old 'ask back for a missing period' gone",
-      "and ask back for a missing period" not in PROMPT)
-check("D5 R2.11 keeps the Q4 boundary without the ask-back clause",
-      "look it up; it is not a challenge under H41" in _RULES.get("R2.11", ""))
-check("D6 old 'before considering an ask-back' gone",
-      "before considering an ask-back" not in PROMPT)
-check("D6 R2.10 resolves pronouns from HISTORY first",
-      "resolve them from HISTORY first" in _RULES.get("R2.10", ""))
+# GS E842: GS E92 (V16 Q4 boundary sentence, S2-traced); old "(absent) and
+# ask back for a missing period" -> new verbatim R2.11 sentence present.
+check("D5 'ask back for a missing period' present",
+      "Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41." in PROMPT)
+# GS E842: GS E92 (V16, S2-traced); old "look it up; it is not a challenge
+# under H41" -> new "look it up and ask back for a missing period; ...".
+check("D5 R2.11 keeps the Q4 boundary with the ask-back clause",
+      "look it up and ask back for a missing period; it is not a challenge under H41" in _RULES.get("R2.11", ""))
+# GS E842: dd682ec0 (GS E751(A), S2-traced); old "(absent) before considering
+# an ask-back" -> new verbatim R2.10 sentence present in the prompt.
+check("D6 'before considering an ask-back' present",
+      "Pronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back." in PROMPT)
+# GS E842: dd682ec0 (GS E751(A), S2-traced); old "resolve them from HISTORY
+# first" -> new "resolve them from HISTORY before considering an ask-back".
+check("D6 R2.10 resolves pronouns from HISTORY before considering an ask-back",
+      "resolve them from HISTORY before considering an ask-back" in _RULES.get("R2.10", ""))
 check("D7 old code-mechanism clause gone",
       "code keeps the table's period or asks back itself" not in PROMPT)
+# GS E842: dd682ec0 (GS E751(A), S2-traced); old "...leave the time span
+# empty." -> new full sentence with "; code keeps the period ... itself".
 check("D7 R2.10 keeps 'leave the time span empty'",
-      "A missing period is not a reason for `hoi_lai`: leave the time span empty." in _RULES.get("R2.10", ""))
-check("D8 old 'and even when it names a period' gone",
-      "and even when it names a period" not in PROMPT)
-check("D8 priority header keeps 'or names a period'",
-      "or names a period" in PROMPT)
+      "A missing period is not a reason for `hoi_lai`: leave the time span empty; code keeps the period of the table on screen or asks back itself." in _RULES.get("R2.10", ""))
+# GS E842: header in prompt_build.py:131-136 on this tree (introducing
+# commit S2-traced); old "(absent) and even when it names a period" -> new
+# verbatim priority-header sentence present in the prompt.
+check("D8 'and even when it names a period' present",
+      "A question containing one asks for that tool, even when the phrase joins several operations in one report name and even when it names a period; a priority term is never an unknown span." in PROMPT)
+# GS E842: same header source; old "or names a period" -> new "and even
+# when it names a period".
+check("D8 priority header keeps 'and even when it names a period'",
+      "and even when it names a period" in PROMPT)
+# GS E842: 2836dc29 (KHOAN-E796, S2-traced); old "dem_serial counts serials
+# and scans by station instead" is absent on this tree (unchanged).
 check("D9 old dem_serial clause gone",
       "dem_serial counts serials and scans by station instead" not in PROMPT)
-check("D9 san_luong contract says 'use dem_serial instead'",
-      "use dem_serial instead" in PROMPT)
+# GS E842: 2836dc29 (KHOAN-E796, S2-traced); old "use dem_serial instead"
+# -> new "scan_count reports output at a station instead" (full sentence).
+check("D9 san_luong contract says 'scan_count reports output at a station instead'",
+      "Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; scan_count reports output at a station instead." in PROMPT)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
