@@ -204,4 +204,5 @@ if fails:
     print("SAI %d/%d" % (fails, total))
 else:
     print("DAT %d/%d" % (total, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)
