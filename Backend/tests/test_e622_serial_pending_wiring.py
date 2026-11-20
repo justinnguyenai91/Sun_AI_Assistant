@@ -143,9 +143,7 @@ check("src-no-regex", "import re" not in _seg and "re." not in _seg, True)
 check("src-no-question-text", "user_input" not in _seg and '"text"' not in _seg, True)
 
 if FAILS:
-    print("HONG — %d loi / %d ca" % (len(FAILS), TOTAL[0]))
     for fail in FAILS:
         print("  SAI: " + fail)
-else:
-    print("DAT — 0 loi / %d ca" % TOTAL[0])
+print("Passed: %d/%d" % (TOTAL[0] - len(FAILS), TOTAL[0]))
 

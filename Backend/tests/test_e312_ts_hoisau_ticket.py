@@ -133,6 +133,6 @@ check("10 bct-LO05-B150 shape -> chi_so loi, missing [line], no invented period"
 check("11 non-hoi_sau tool -> None",
       ts._rule_tool_params({"kind": "data", "tool": "san_luong", "args": {}}, "why?", {}) is None)
 
-print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)
 

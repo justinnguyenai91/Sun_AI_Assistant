@@ -129,7 +129,7 @@ def main():
         run_suite()
     finally:
         T.go_gia()
-    print("%s \u2014 %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), TOTAL[0]))
+    print("Passed: %d/%d" % (TOTAL[0] - len(FAILS), TOTAL[0]))
     return 1 if FAILS else 0
 
 

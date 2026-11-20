@@ -260,7 +260,7 @@ def main():
         check("W2 adapter received merged ticket with waiting object (%s)" % (plan2.get("khung"),), (plan2.get("khung") or {}).get("doi_tuong") == [{"nguyen_van": "may plasma 1", "loai": "may"}])
     finally:
         restore()
-    print("%s \u2014 %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
+    print("Passed: %d/%d" % (total - fails, total))
     sys.exit(1 if fails else 0)
 if __name__ == "__main__":
     main()

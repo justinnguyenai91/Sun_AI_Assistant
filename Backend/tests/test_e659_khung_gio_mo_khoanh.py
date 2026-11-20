@@ -377,5 +377,5 @@ _engine_case("engine current_shift no calendar day ended", _frame("ca hi\u1ec7n 
 _engine_case("engine current_shift running shift control", _frame("ca hi\u1ec7n t\u1ea1i", "current_shift"),
              {"10:30": ("win", DAY, DAY, "08:00", "10:30", "lich")})
 
-print(("DAT" if fails == 0 else "HONG") + " - %d loi / %d ca" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

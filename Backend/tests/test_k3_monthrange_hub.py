@@ -69,5 +69,5 @@ for rel in ("app/planner/kieu_thoi_gian.py", "app/planner/semantic_resolver.py")
     src = open(_path, encoding="utf-8").read() if os.path.exists(_path) else ""
     check("khong monthrange truc tiep o %s" % rel, "monthrange" not in src)
 
-print("test_k3_monthrange_hub: %d/%d failed" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 raise SystemExit(1 if fails else 0)

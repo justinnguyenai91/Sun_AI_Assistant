@@ -13,9 +13,11 @@ from app.dw import drive_fetch  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 
 FAILS = []
+TOTAL = [0]
 
 
 def check(name, ok, got=None):
+    TOTAL[0] += 1
     print(("OK   " if ok else "SAI  ") + name + ("" if ok else "  -> %r" % (got,)))
     if not ok:
         FAILS.append(name)
@@ -74,5 +76,5 @@ dbs, ev = night(False)
 check("load failed -> old copy kept", "raw_tms_20261117" in dbs and not any(e.startswith("drop raw_tms_20261117") for e in ev), (dbs, ev))
 
 print("TONG: %d loi" % len(FAILS))
-print(("DAT" if not FAILS else "HONG") + " — %d loi" % len(FAILS))
+print("Passed: %d/%d" % (TOTAL[0] - len(FAILS), TOTAL[0]))
 sys.exit(1 if FAILS else 0)

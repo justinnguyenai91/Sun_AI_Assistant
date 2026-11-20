@@ -105,5 +105,5 @@ if plan_metrics is not None:
     check("V3 variant: 4 genuine base metrics (not computed) -> still too_many", variant(["plan_qty", "actual_production_qty", "defect_count", "loss_minutes"], "san_luong") == {"runs": [], "unsupported": [], "clarify": "too_many_metrics"})
     check("V4 variant: listed key NOT running on chosen tool -> old E264 (both ask_separately)", variant(["plan_qty", "variance_qty"], "nhap_kho", runnable={"production"}) == {"runs": [], "unsupported": [("plan_qty", "ask_separately"), ("variance_qty", "ask_separately")], "clarify": None})
     check("V4b variant: multi-object frame deactivates chosen tool -> old entity routing, variance runs on san_luong", variant(["unreceived_docs", "variance_qty", "defect_count"], "nhap_kho") == {"runs": [("unreceived_docs", "nhap_kho"), ("variance_qty", "san_luong"), ("defect_count", "loi")], "unsupported": [], "clarify": None})
-print("KHOAN-MM-VARIANCE-V1 test_mm_variance: %d/%d DAT" % (total - fails, total) if fails == 0 else "KHOAN-MM-VARIANCE-V1 test_mm_variance: HONG %d/%d" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

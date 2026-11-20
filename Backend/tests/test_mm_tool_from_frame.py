@@ -174,5 +174,5 @@ runs, pm = _runs(khung, plan)
 check("C8 plan_metrics 2 runs on own tools",
       runs == [("actual_production_qty", "san_luong"), ("defect_count", "loi")] and pm["clarify"] is None, runs)
 
-print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

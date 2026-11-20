@@ -92,5 +92,5 @@ phai_hoi_lai("ke span chieu", KO3, "7\uc2dc\ubd80\ud130 9\uc2dc\uae4c\uc9c0", "7
 LINE = "\uc624\ud6c4 \ub77c\uc778 7\uc2dc\ubd80\ud130 9\uc2dc\uae4c\uc9c0 \uc0dd\uc0b0\ub7c9"
 phai_giu("buoi ten line giu", LINE, "7\uc2dc\ubd80\ud130 9\uc2dc\uae4c\uc9c0", "7\uc2dc", "9\uc2dc")
 
-print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

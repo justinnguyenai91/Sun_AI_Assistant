@@ -113,5 +113,5 @@ run_case("a_real_module_kept", CASE_A, "CASE_A_OK")
 run_case("b_missing_module_stubbed", CASE_B, "CASE_B_OK")
 run_case("c_other_import_error_reraised", CASE_C, "CASE_C_OK")
 
-print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

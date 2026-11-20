@@ -144,5 +144,5 @@ r = KT.doi_moc({"kieu": "ky_lich", "nguyen_van": "h\u00f4m nay", "don_vi": "ngay
 check("doi chung hom nay gio_tu 06:00", isinstance(r, dict) and r.get("gio_tu") == "06:00" and (r["from"], r["to"]) == ("2026-10-13", "2026-10-13"), r)
 
 print("TONG: %d kiem, %d sai" % (total, fails))
-print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
+print("Passed: %d/%d" % (total - fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)

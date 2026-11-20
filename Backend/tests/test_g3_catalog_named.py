@@ -256,6 +256,5 @@ def sentence_cases():
 if __name__ == "__main__":
     named_cases()
     sentence_cases()
-    print("test_g3_catalog_named: DAT — 0 loi / %d ca" % total if fails == 0
-          else "test_g3_catalog_named: HONG — %d loi / %d ca" % (fails, total))
+    print("Passed: %d/%d" % (total - fails, total))
     sys.exit(1 if fails else 0)

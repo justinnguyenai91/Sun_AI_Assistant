@@ -130,5 +130,5 @@ check("glued span kept vs glued+particle question", (_rp.get("args") or {}).get(
 _rp = drop(K4_CAU, "PLASMA9")
 check("fabricated PLASMA9 dropped + missing may", "may" in (_rp.get("missing") or []) and "equipment" not in (_rp.get("args") or {}), _rp.get("missing"))
 
-print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

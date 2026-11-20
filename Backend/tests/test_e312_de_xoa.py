@@ -177,6 +177,6 @@ _src = open(os.path.join(BACKEND, "app", "planner", "decision_engine.py"), encod
 check("source: decision_engine never assigns defect_percent as a default",
       'metrics = ["defect_percent"]' not in _src, "D1 assignment still present")
 
-print("DAT \u2014 0 loi / %d ca" % CA[0] if not LOI else "HONG \u2014 %d loi / %d ca" % (len(LOI), CA[0]))
+print("Passed: %d/%d" % (CA[0] - len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)
 

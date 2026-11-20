@@ -274,8 +274,7 @@ check("E7 hour still ahead today keeps the old ask-back shape",
 
 # ---------------------------------------------------------------- report
 if LOI:
-    print("HONG — %d loi / %d ca" % (len(LOI), TONG[0]))
     for l in LOI:
         print("SAI", l)
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % TONG[0])
+print("Passed: %d/%d" % (TONG[0] - len(LOI), TONG[0]))
+sys.exit(1 if LOI else 0)

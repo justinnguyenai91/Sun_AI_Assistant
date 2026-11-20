@@ -290,5 +290,5 @@ check("C2_loai_tru_key_gone", isinstance(_tools_doc, dict) and "dem_serial_loai_
 check("C3_scan_count_triggers_kept", isinstance(_tools_doc, dict) and bool(_tools_doc.get("scan_count_triggers"))
       and any(t.get("name") == "dem_serial" for t in (_tools_doc.get("tools") or [])))
 
-print("DAT \u2014 0 loi / %d ca" % CA[0] if not LOI else "HONG \u2014 %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
+print("Passed: %d/%d" % (CA[0] - len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)

@@ -80,7 +80,5 @@ with open(_src, encoding="utf-8") as _f:
 check("d1 app.py never calls dem_serial_plan", "dem_serial_plan" not in _src_text)
 check("d2 app.py has no _ts_ds import alias left", "_ts_ds" not in _src_text)
 
-if fails:
-    print(f"HONG — {fails} loi / {total} ca")
-    sys.exit(1)
-print(f"DAT — 0 loi / {total} ca")
+print("Passed: %d/%d" % (total - fails, total))
+sys.exit(1 if fails else 0)

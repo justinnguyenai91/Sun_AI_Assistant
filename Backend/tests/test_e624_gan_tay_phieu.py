@@ -159,7 +159,7 @@ check("hien_thi adapter", frame(_o).get("hien_thi", {}).get("bieu_do") == "bar",
 check("hien_thi kiem_khung", isinstance(_k, dict) and _k.get("hien_thi", {}).get("bieu_do") == "bar", _k)
 check("hien_thi reconcile", isinstance(_p, dict) and frame(_p).get("hien_thi", {}).get("bieu_do") == "bar", _p)
 
-print("cases=%d fails=%d" % (cases, fails))
+print("Passed: %d/%d" % (cases - fails, cases))
 if __name__ == "__main__":
     sys.exit(1 if fails else 0)
 

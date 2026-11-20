@@ -140,5 +140,5 @@ def parse_cases():
 
 sql_shape()
 parse_cases()
-print("%s \u2014 %d loi (%d ca)" % ("DAT" if fails == 0 else "CO LOI", fails, n_checks))
+print("Passed: %d/%d" % (n_checks - fails, n_checks))
 sys.exit(1 if fails else 0)

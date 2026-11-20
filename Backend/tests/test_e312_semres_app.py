@@ -226,7 +226,7 @@ def main():
         check("B6 debug execution plan entity matches the tool plan entity", ((dbg or {}).get("execution_plan") or {}).get("entity") == tp.get("entity"))
     finally:
         restore()
-    print("%s \u2014 %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
+    print("Passed: %d/%d" % (total - fails, total))
     sys.exit(1 if fails else 0)
 if __name__ == "__main__":
     main()

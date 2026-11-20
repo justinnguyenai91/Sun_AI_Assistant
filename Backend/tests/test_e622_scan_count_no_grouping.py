@@ -287,8 +287,6 @@ check("add-ticket-dims-verbatim", _args2.get("group_by"), ["shift"])
 check("no-real-mes", State.mes_calls, [])
 
 if FAILS:
-    print("HONG \u2014 %d loi / %d ca" % (len(FAILS), TOTAL[0]))
     for fail in FAILS:
         print("  SAI: " + fail)
-else:
-    print("DAT \u2014 0 loi / %d ca" % TOTAL[0])
+print("Passed: %d/%d" % (TOTAL[0] - len(FAILS), TOTAL[0]))

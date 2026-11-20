@@ -169,7 +169,7 @@ def main():
     check("(7b) stated period + context fill -> no inherited mark",
           (out.get("args") or {}).get("from") == AUG[0]
           and not (out.get("_inherited") or {}).get("period"))
-    print("%s \u2014 %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+    print("Passed: %d/%d" % (total - fails, total))
     sys.exit(1 if fails else 0)
 
 
