@@ -1,0 +1,22 @@
+KHOAN-E808-M3-SUA-T1-PLANNER (M3, CONFIG + TEST, 0$; GS E807 DAT de; sau khoanh KHOAN-E807-M3-KHOANH-T1-PLANNER DAT)
+
+VONG TRUOC (khoanh, DAT): e312_ts_s1 C2_loai_tru_key_gone: key chet dem_serial_loai_tru (tools.yaml:17-27) — 70690943 da bo, dd682ec0 (GS E751(A) dua prompt files ve dot-11) mang lai; khong code nao doc (dem_serial_plan da xoa E516). S2 do: bo key -> prompt spec sha khong doi (cefc9bd38a44). khoan_nhom2 C2_stated_unresolved_marks_hoi_lai: fixture 'tu gio'..'cuoi thang' nay da resolve co chu dich (GS E681).
+
+VIEC:
+1. Xoa khoi dem_serial_loai_tru + comment B66 di kem (tools.yaml:17-27). Khong dong dong nao khac cua tools.yaml. Do: prompt spec sha truoc/sau GIONG (PROMPT_BUILD=spec, ghi sha) = dieu kien DAT, khac -> DUNG, CAN-S2 (GS E807); grep app+tests 'dem_serial_loai_tru' sau = chi test ghim 'key gone'.
+2. test_khoan_nhom2 C2: doi fixture sang khoang KHONG thuoc E681 (tu khong phai bay_gio/hom_nay, den khong phai cuoi thang nay) de con 'stated unresolved -> hoi_lai'; giu y nghia ca. Them 1 ca ghim: 'tu gio den cuoi thang' -> resolve (theo E681), so ngay doc tu ham ngay hom nay cua test (khong ghim 20/11).
+3. Dot bien: tra key lai -> e312_ts_s1 C2 do; fixture cu -> ca ghim E681 dung. Ghi so SAI.
+4. Truoc/sau: test_e312_ts_s1, test_khoan_nhom2, test_e681_tu_gio_cuoi_thang, test_e776_gon_prompt, test_e796_contract_sl_tram, test_pr_tools (neu co), test_b66_noi*.
+
+KET QUA: bang bo | truoc | sau + sha prompt truoc/sau.
+FILE SO HUU: Backend/app/config/tools.yaml (CHI khoi dem_serial_loai_tru), Backend/tests/test_khoan_nhom2.py.
+CAM: sua prompt_spec.yaml/ontology.yaml/code app; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (mo_hinh_mien.yaml, ticket_adapter.py, test_ticket_schema.py, test_pr_prompt_build.py), M2/M4 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
