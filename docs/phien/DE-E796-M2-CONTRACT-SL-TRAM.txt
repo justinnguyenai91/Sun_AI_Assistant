@@ -1,0 +1,24 @@
+KHOAN-E796-M2-CONTRACT-SL-TRAM (M2, PROMPT/CONTRACT, 0$; khoanh E791 muc (c); GS E796 DAT; GS E795 sua chua_hieu — vao goi DUYET PROMPT dot 12)
+
+BOI CANH (khoanh E791, S2 xac nhan tools.yaml tren goc): cau 'san luong / output cua 1 tram/may' bi contract day sai: san_luong noi 'output at a station ... dem_serial counts serials and scans by station instead'; scan_count cam 'production quantity'; dem_serial chi 1 nguon (i), khong (ii)/lech.
+LUAT (docs/kho-du-lieu-MES.md:168-178, E46/M5): 'san luong 1 tram/may' = HAI SO (i) san luong scan + (ii) DISTINCT serial moi thiet bi tai tram + muc lech; tram nguoi chi (i). Cong cu tra du 2 so = scan_count (scan_count_service: 2 nguon + lech).
+
+BUOC 0 (GS E795): goc = lane M2 8c51e727 (E788) + commit S2 a7650315 khoi phuc R3.7 chua_hieu ', with its exact words' (LUAT: nguyen van cho kiem span + cau hoi lai trich dung chu nguoi dung — KHONG cat lai). Hau qua tren goc: section parameters 3546 > budget 3539 (+7), tong 23971; do: e788 1, e776 4, pr_prompt_build +1, b12_vet v3/v9/v11 +1. Viec: (a) gon >=7 ky tu CHU THUA trong section parameters (khong cat luat, khong dong cac cau GS E795 da DAT; liet ke tung cat file:dong truoc|sau cho GS); (b) sua ghim e776 ('extra R3.7 gone' -> R3.7 giu, tong moi) va e788/b12_vet/pr_prompt_build theo delta, KHONG nang budget. 1 commit rieng cho buoc 0 (E300).
+VIEC (chi tools.yaml contract 3 muc, khong doi code dinh tuyen, khong doi ontology):
+1. san_luong.contract: cau 'output at a station or machine' -> chi sang scan_count (khong con dem_serial). Giu 'no station dimension'.
+2. scan_count.contract: cho phep 'how many were produced/output at one named station or machine' (2 nguon + lech); van cam serial list, ca/ky dong khong nut.
+3. dem_serial.contract: giu cho 'how many serials one machine/station recorded in a time window'; KHONG nhan 'output/production at a station'.
+4. Tong prompt KHONG tang: delta cua vong <= 0 ky tu (gon chu trong chinh 3 contract), tran 24100 giu; bao delta tung section.
+5. Test moi Backend/tests/test_e796_contract_sl_tram.py: prompt dung that (prompt_build) chua 3 y tren (kiem cum khoa, khong nguyen van ca cau); doi chung: test_pr_tool_contracts, test_e622_scan_count_no_grouping, test_scan_count_llm_tool, test_e312_dem_serial_ticket, test_b09c2b5_nxt, test_n9_registry_cold, test_b12_vet_v3/v9/v11/v13 (re-pin chi theo delta), test_1b_ask_back_unclear.
+6. Ra: van tay sha256 prompt moi + delta tung section + tong, tach buoc 0 va contract (GS chay gs_van_tay_prompt.sh, khong deploy). 2 commit.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (CHI section parameters, buoc 0), Backend/tests/test_e776_gon_prompt.py, test_e788_prompt_omit.py, test_pr_prompt_build.py (chi ghim), Backend/app/config/tools.yaml (CHI 3 contract tren), Backend/tests/test_e796_contract_sl_tram.py, test_b12_vet_* (re-pin), test_pr_tool_contracts (neu ghim chu contract).
+CAM: prompt_spec.yaml ngoai section parameters, ontology.yaml, prompt_build.py, app/** code; regex cau tho; goi LLM/MES/DB that.
+CHONG FILE: M1 (scan_count_service render, khung_tra_loi), M3 (app.py scan_count), M4 (khoanh chi doc). Luu y E788 (truy_vet contract, lane M2) giu ngoai tich: KHONG dong vao muc truy_vet.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 2 commit (buoc 0 rieng), 1 file patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
