@@ -974,11 +974,6 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
                 out[khoa] = {"gia_tri": g, "nguyen_van": nvs[0] if isinstance(g, str) else nvs}
             elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
                 out[khoa] = {"gia_tri": g}
-            elif khoa != "ca" and not [x for x in _chuoi_list(nv_raw) if isinstance(x, str) and x.strip()]:
-                # GS E800: same rule as the single-value branch below: a
-                # catalogue value set the ticket stated with no verbatim
-                # span is kept as the ticket's own value.
-                out[khoa] = {"gia_tri": g}
             continue
         if khoa == "ca":
             # PR-S2 (E39): the shift key is derived from the verbatim phrase by code (ontology ca_dau_hieu),
@@ -1007,14 +1002,6 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if nv:
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
-            out[khoa] = {"gia_tri": g}
-        elif khoa != "ca" and not (isinstance(gt.get("nguyen_van"), str) and gt.get("nguyen_van").strip()):
-            # GS E800: the ticket stated a catalogue code (gia_tri already
-            # checked against this key's own gia_tri table above) but no
-            # verbatim span. The value is the ticket's, not a guess from the
-            # wording, so it is kept without nguyen_van, like the inherited
-            # entry above; a stated span that is absent from the question
-            # still drops the value. The shift key keeps its phrase law.
             out[khoa] = {"gia_tri": g}
     # 1B-G6b (S2): the LLM sometimes drops a scope key the question states (optional field). For a key of this
     # tool that the frame does not state at all, ontology pham_vi.<key>.phrases {value: [phrases]} is matched on

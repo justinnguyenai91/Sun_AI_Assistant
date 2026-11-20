@@ -214,26 +214,6 @@ if _E2E_ERR is None:
     for _tag in ("vi", "en", "ko"):
         run_case(_tag)
 
-    # GS E800: the REAL ticket (spec shape, pham_vi item with no
-    # nguyen_van span) must answer the same way: the scope comes from
-    # the ticket, not from the question wording.
-    LLM.xoa()
-    LLM.dat("phieu nhap mua hang nao chua nhan",
-            {"loai_cau": "du_lieu", "cong_cu": "nhap_kho", "chi_so": ["unreceived_docs"],
-             "thoi_gian": {"kieu": "khong_co"},
-             "pham_vi": [{"khoa": "loai_nhap", "gia_tri": "mua"}]})
-    r = _hoi_lib("Co phieu nhap mua hang nao chua nhan khong?",
-                 loc="vi", fac="TMS", khung="bat", sid="e784-phieu-that")
-    body = r.get("body") or {}
-    text = str(body.get("chat_text") or "")
-    data = ((body.get("planner_result") or {}).get("data")) or []
-    check("e2e phieu that: status 200", r["status"] == 200, r["status"])
-    check("e2e phieu that: khong hoi ky", not is_clarify(body), body.get("decision"))
-    check("e2e phieu that: data docs_not_received = 3",
-          any(isinstance(d, dict) and d.get("docs_not_received") == 3 for d in data), data)
-    check("e2e phieu that: chat_text ghi so (wh_unreceived_docs)", SENT["vi"] in text, text[:300])
-    check("e2e phieu that: khung ghi pham vi thang-toi-nay", MTD in first_para(text), first_para(text)[:200])
-
 
     # E785(1): no period + no receipt type -> still asks back wh_hoi_loai.
     LLM.xoa()
