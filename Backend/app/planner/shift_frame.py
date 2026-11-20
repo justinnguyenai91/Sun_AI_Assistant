@@ -596,18 +596,43 @@ def _resolve_het(rows, day, moment):
             continue
         start, end = _as_datetime(r.get("fixed_start_at")), _as_datetime(r.get("fixed_end_at"))
         usable.append((start, end, str(r.get("shift") or ""), _as_date(r.get("date")), r))
+
+    def _chain(chosen):
+        # GS E828 (D): one shift may be stored as several contiguous raw
+        # segments (a night shift split at midnight). het_ca means the
+        # shift's REAL frame, so walk the same shift's segments on the
+        # same line in both directions while they touch exactly; the raw
+        # bounds of a single segment are not the shift's bounds.
+        start, end = chosen[0], chosen[1]
+        line = str(chosen[4].get("line_id") or "")
+        for _ in range(len(usable)):
+            nxt = [u for u in usable if u[2] == chosen[2] and u[0] == end
+                   and str(u[4].get("line_id") or "") == line and u[1] > end]
+            if not nxt:
+                break
+            end = min(u[1] for u in nxt)
+        for _ in range(len(usable)):
+            prv = [u for u in usable if u[2] == chosen[2] and u[1] == start
+                   and str(u[4].get("line_id") or "") == line and u[0] < start]
+            if not prv:
+                break
+            start = max(u[0] for u in prv)
+        return start, end
+
     day_rows = [u for u in usable if u[3] == day]
     if day_rows:
         containing = [u for u in day_rows if u[0] <= moment < u[1]]
         chosen = min(containing or day_rows, key=lambda u: (u[0], u[2]))
-        return {"start": chosen[0], "end": chosen[1], "segment_end": chosen[1], "name": chosen[2],
+        start, end = _chain(chosen)
+        return {"start": start, "end": end, "segment_end": end, "name": chosen[2],
                 "level": "factory" if _is_factory_row(chosen[4]) else "line"}
     prev_rows = [u for u in usable if u[3] == day - timedelta(days=1)]
     containing = [u for u in prev_rows if u[0] <= moment < u[1]]
     if not containing:
         return None
     chosen = min(containing, key=lambda u: (u[0], u[2]))
-    return {"start": chosen[0], "end": chosen[1], "segment_end": chosen[1], "name": chosen[2],
+    start, end = _chain(chosen)
+    return {"start": start, "end": end, "segment_end": end, "name": chosen[2],
             "level": "factory" if _is_factory_row(chosen[4]) else "line"}
 
 
