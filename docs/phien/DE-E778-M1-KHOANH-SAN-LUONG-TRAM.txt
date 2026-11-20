@@ -1,0 +1,28 @@
+KHOAN-E778-M1-KHOANH-SAN-LUONG-TRAM (M1, CHI DOC / KHOANH, 0$; GS E778(3a) — loi chat that 19/11, hang A dot 12)
+
+BOI CANH (ra_soat 19/11, S2 viet lai cau, KHONG phai nguyen van): 2 luot that cung 1 nguoi:
+- L1 (TMS, vi): hoi san luong hom nay cua 1 TRAM dat ten theo cong doan (kieu 'tram han <ten linh kien>') -> Sun khong nhan ra ten tram, khong tra so (job phan loai: tu_dong_nghia).
+- L2 (tiep noi): 'vay san luong cua 1 tram cung khong ho tro a?' -> Sun tra loi ve DEM SERIAL qua may thay vi san luong tram (job phan loai: y_dinh_sai).
+Cau mau tu viet de tai hien (dung nhu nhau): vi 'san luong tram ep nhua sang nay bao nhieu', en 'output of the crimping station today', ko '오늘 압착 공정 생산량' (Hangul trong .py viet \u).
+
+CAU HOI KHOANH:
+1. San luong theo TRAM / cong doan / workstation co nguon that khong (tool nao trong tools.yaml, metric nao trong ontology.yaml, endpoint MES nao trong adapters; DW co fact theo tram khong)? Phan biet: tram (process/workstation) vs may (equipment) vs line.
+2. Ten tram trong cau di qua dau (node_resolver / station_scope / danh_muc) — vi sao ten kieu '<cong doan> <linh kien>' khong khop; danh muc tram lay tu dau, co ten tieng Viet/alias khong.
+3. L2: vi sao phieu chon dem serial (scan_count) — luat/vi du nao day sang do; tiep noi L1 mang gi sang.
+4. Phan loai: (a) co nguon, thieu nhan dien ten/alias -> sua resolver/danh muc; (b) co nguon, thieu metric/tool theo tram -> them; (c) khong co nguon -> cau 'chua ho tro san luong theo tram' ro rang thay vi doi sang serial; (d) khac.
+5. De xuat sua + test gia (vi/en/ko, cau tu viet) + uoc file cham; ghi ro co cham prompt_spec/tools.yaml khong (neu co -> de lan DUYET PROMPT dot 12, KHONG sua).
+VIEC: chi doc + chay le ham voi stub (KHONG goi MES/DB/LLM that). Repro 0 LLM bang to_legacy_obj/kiem_khung/tool_selector neu duoc.
+KET QUA: bang cau hoi | file:dong | ket luan | loai a-d | de xuat + test.
+FILE SO HUU: khong (vong chi doc; XONG chi gom XONG.txt; script tam ngoai Backend/).
+CAM: sua Backend/**; chay tang1/run_all; goi MES/DB/LLM that; chep cau chat that.
+CHONG FILE: M2 (prompt_spec.yaml, tools.yaml), M4 (test_e771, test_ton_multi_scope_v3), M3 (vong E778-M3).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+BO SUNG GS E779 (lam TRUOC cau hoi 1-5): goc (ung vien tich-dot11-m, co prod 5a134879) DA CO cac vong khop tram: 0b1df2bc E663 quet cum tram (cong cu + mau gia), 58efb957 E666 test dac ta khop tram, 80b61312 E667 khop tram co trong so danh muc (dem_serial_service; dat lai sach o 430d48a0), f38caa91 E672 luat so KG (selector chi chon trong nhom khop ten). Doi chieu: neu ca L1 (ten tram '<cong doan> <linh kien>') DA duoc cac vong do xu ly tren goc -> ghi 'TRUNG GOC' + commit + test ghim hien co (hoac de xuat 1 test ghim), KHONG mo sua moi. Chi khi con lech that moi phan loai a-d.
+L2 (doi sang dem serial) TACH RIENG: do phieu LLM (a, prompt -> de dot 12, KHONG sua) hay do code (b, file:dong).
+GOC: (S2 dien)
