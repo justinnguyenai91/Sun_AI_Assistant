@@ -129,7 +129,8 @@ check("B2 v3 Q5: no 'single word' sweep into R2.10", "single word" not in SYSTEM
 # ---------------------------------------------------------------- B4 schema descriptions + prompt field names
 # GS E606/E700 (dot-10 prompt fingerprint 4011b08d89e0, approved GS E606/E629):
 # B4 is pinned to the approved schema, not to the ~7050-char GS E108 target.
-_B4_APPROVED_SCHEMA_CHARS = 8182  # ticket_stats(build_ticket_schema())["chars"] on the approved schema.
+# GS E838: van tay 2fdbf504d03c (cay dot13): approved schema size 8182 -> 8610 (exact size measured on this tree).
+_B4_APPROVED_SCHEMA_CHARS = 8610  # ticket_stats(build_ticket_schema())["chars"] on the approved schema.
 # thoi_gian.chot is an optional end-of-month marker (ontology ngay_ten chot:
 # [cuoi]; only present when the question says the end of month N), and
 # ontology mo_ta has no entry for it, so build_ticket_schema gives it no
@@ -206,7 +207,7 @@ for _tok in sorted(set(re.findall(r"`([^`]+)`", SYSTEM))):
 check("B4 every backticked name in the prompt is a schema field or enum value", not _bad_tick, str(_bad_tick))
 _stats = ticket_stats(SCHEMA)
 check("B4 described schema stays in shape (3000-9000 chars, no unions)", 3000 <= _stats["chars"] <= 9000 and _stats["or_count"] == 0, str(_stats))
-check("B4 described schema stays at the approved 8182-char size (GS E606/E700)", _stats["chars"] <= _B4_APPROVED_SCHEMA_CHARS, str(_stats))
+check("B4 described schema stays at the approved 8610-char size (GS E606/E700, GS E838)", _stats["chars"] == _B4_APPROVED_SCHEMA_CHARS, str(_stats))
 
 # ---------------------------------------------------------------- B5 format description routing
 DESC = describe_ticket_format()

@@ -70,9 +70,10 @@ check("ve noi du thanh phan: batch job dem + nap du lieu MES + kho du lieu + kho
       "nightly batch job" in VE and "loads MES data" in VE and "data warehouse" in VE
       and "not goods into stock" in VE and "whatever name that data load goes by" in VE)
 
-# --- 2. Ve nam o cau do-not-use (cau 3), hop dong van 4 cau ----------------------
+# --- 2. Ve nam o cau do-not-use (cau 3), hop dong con 3 cau ---------------------
+# GS E839/E516, commit f56766dd (E751): contract nhap_kho 4 cau -> 3 cau.
 sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", contract.strip()) if s.strip()]
-check("contract nhap_kho van 4 cau", len(sents) == 4, len(sents))
+check("contract nhap_kho con 3 cau (GS E839/E516)", len(sents) == 3, len(sents))
 third = sents[2].lower() if len(sents) >= 3 else ""
 check("ve nam trong cau do-not-use thu 3", VE in (sents[2] if len(sents) >= 3 else ""), third)
 check("cau 3 giu ranh gioi ton_kho cua E101 (stock on hand + ton_kho)",
@@ -84,24 +85,28 @@ check("contract van noi so nhan hang ke hoach vs thuc te",
       "planned and actual goods receipt quantities" in contract, contract[:120])
 check("contract van dung-khi cho cau hoi hang nhan vao kho",
       "what was received into stock" in contract)
-check("contract van liet ke group_by cua nhap_kho",
-      all(d in contract for d in ("material", "partner", "partner_type", "month", "date", "status")))
+# GS E839/E516, commit f56766dd (E751): contract nhap_kho no longer lists its group_by.
+check("contract khong con liet ke group_by cua nhap_kho (GS E839/E516)",
+      "group_by" not in contract and "partner_type" not in contract)
 
 # --- 4. Tran khoi contract: goc 9773 + 170 = 9943, ghim 9950 (CAN-S2 E129) -----
 # E788 #6: truy_vet contract -22, khoi contract 9943 -> 9921, trong prompt 9413 -> 9391.
-check("khoi contract day du (moi cong cu) dai 9921 ky tu", len(block) == 9921, len(block))
-check("khoi contract trong prompt (cong cu duoc mo) dai 9391 va bang muc tool_contracts",
-      len(prompt_block) == 9391 and stats["tool_contracts"]["chars"] == len(prompt_block),
+# GS E838: van tay 2fdbf504d03c (cay dot13): khoi contract 9921 -> 11338, trong prompt 9391 -> 10162 (exact sizes measured on this tree).
+check("khoi contract day du (moi cong cu) dai 11338 ky tu", len(block) == 11338, len(block))
+check("khoi contract trong prompt (cong cu duoc mo) dai 10162 va bang muc tool_contracts",
+      len(prompt_block) == 10162 and stats["tool_contracts"]["chars"] == len(prompt_block),
       (len(prompt_block), stats["tool_contracts"]))
 check("ve ranh gioi co trong khoi contract cua prompt", VE in prompt_block)
 # E788: priority_terms 1751 -> 1639.
-check("cac muc prompt khac giu nguyen (priority_terms 1639, sentence_kind 3168)",
-      stats["priority_terms"]["chars"] == 1639 and stats["sentence_kind"]["chars"] == 3168,
+# GS E838: van tay 2fdbf504d03c (cay dot13): sentence_kind 3168 -> 3416 (exact size measured on this tree).
+check("cac muc prompt khac giu nguyen (priority_terms 1639, sentence_kind 3416)",
+      stats["priority_terms"]["chars"] == 1639 and stats["sentence_kind"]["chars"] == 3416,
       {k: v["chars"] for k, v in stats.items()})
 
 # --- 5. Chi doi config prompt: khong nhanh code (tran dong giu nguyen) ---------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
+# GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
+for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7813)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

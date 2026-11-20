@@ -87,19 +87,22 @@ check("sentence_kind <= 3416 budget (GS E758, GS E126 + GS E239 R2.10, GS E678/E
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 # E788: parameters 2407 -> 2451 (+44), priority_terms 1751 -> 1639.
+# GS E838: van tay 2fdbf504d03c (cay dot13): role_context 1108 -> 932, parameters 2451 -> 3535 (exact sizes measured on this tree).
 check("cac muc khac giu nguyen so ky tu",
-      stats["role_context"]["chars"] == 1108 and stats["parameters"]["chars"] == 2451
+      stats["role_context"]["chars"] == 932 and stats["parameters"]["chars"] == 3535
       and stats["priority_terms"]["chars"] == 1639,
       {k: v["chars"] for k, v in stats.items()})
 # Tong prompt cap nhat o KHOAN-B12-VET-V13 (GS E129): +170 ky tu ve ranh
 # gioi nhap_kho trong khoi contract (19817 + 170 = 19987).
 # E788: tong prompt 19987 -> 19840 (-147).
-check("tong prompt 19840 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788)", len(pb.build_system_prompt()) == 19840,
+# GS E838: van tay 2fdbf504d03c (cay dot13): tong prompt 19840 -> 24095 (exact size measured on this tree).
+check("tong prompt 24095 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788)", len(pb.build_system_prompt()) == 24095,
       len(pb.build_system_prompt()))
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
+# GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
+for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7813)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

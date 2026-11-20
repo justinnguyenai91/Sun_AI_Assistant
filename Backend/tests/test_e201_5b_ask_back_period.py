@@ -414,14 +414,15 @@ def sc_scan():
     _reset(sid)
     SVC["sc"] = "missing_period"
     c1, b1 = ask("Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?", reply_for, sid)
-    check("SC payload missing == [period] (%s %s)" % (c1, b1.get("missing")),
-          c1 == 200 and b1.get("missing") == ["period"])
-    check("SC record asked_back_missing == [period] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
-          _rec(sid, 0).get("asked_back_missing") == ["period"])
+    # GS E838 (2), per GS E668/E673: the scan ask-back slot is khung_gio, not period ([period] -> [khung_gio]).
+    check("SC payload missing == [khung_gio] (%s %s)" % (c1, b1.get("missing")),
+          c1 == 200 and b1.get("missing") == ["khung_gio"])
+    check("SC record asked_back_missing == [khung_gio] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
+          _rec(sid, 0).get("asked_back_missing") == ["khung_gio"])
     SVC["sc"] = "node_not_found"
     c2, b2 = ask("Lượt quét ở line L1 ngày 2026-10-01 là bao nhiêu?", reply_for, sid)
-    check("SC node_not_found payload missing is None, no existing slot (%s %s)" % (c2, b2.get("missing")),
-          c2 == 200 and b2.get("missing") is None)
+    check("SC node_not_found payload missing == [khung_gio], the pending slot (%s %s)" % (c2, b2.get("missing")),
+          c2 == 200 and b2.get("missing") == ["khung_gio"])
     SVC["sc"] = None
 def sc_intraday():
     sid = "e2015b-pi"

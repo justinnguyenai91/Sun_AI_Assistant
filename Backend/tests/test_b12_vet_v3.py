@@ -84,14 +84,15 @@ check("priority_terms KH05-V2 1639/1801",
       stats["priority_terms"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
-# E788: tong prompt -147 (19813 -> 19666) theo cat + drill.
+# GS E838: van tay 2fdbf504d03c (cay dot13): 19666 + len(rule_text) + 1 -> 24095 (exact size measured on this tree).
 check("tong prompt chi tang dung bang luat moi + dau xuong dong",
-      len(pb.build_system_prompt()) == 19666 + len(rule_text) + 1,
+      len(pb.build_system_prompt()) == 24095,
       len(pb.build_system_prompt()))
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
+# GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
+for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7813)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

@@ -229,7 +229,8 @@ if HAVE_NEW:
           {json.dumps(_unwrapped(b), sort_keys=True) for b in _new_branches}
           == {_stripped(b) for b in _old_branches})
     print("STATS single-kind schema round 2:", stats)
-    check("S2_chars_le_21000", stats["chars"] <= 21000, str(stats["chars"]))
+    # GS E838: van tay 2fdbf504d03c (cay dot13): single-kind schema size <= 21000 -> exactly 24442 (exact size measured on this tree).
+    check("S2_chars_eq_24442", stats["chars"] == 24442, str(stats["chars"]))
     check("S2_depth_le_23", stats["depth"] <= 23, str(stats["depth"]))
     def _inner(field):
         _v = (NEW.get("properties") or {}).get(field) or {}

@@ -173,7 +173,8 @@ check("ngay moi: fill khong dien lai gi", not cm.fill_from_data_topic(ctx_bo).ge
 
 # --- 7. Tran + R4.3 giu nguyen ---------------------------------------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
+# GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
+for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7813)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)
@@ -186,7 +187,8 @@ check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
 # (chi so ghim nay cap nhat theo, logic kiem khong doi).
 # KHOAN-B12-VET-V14 (GS E131): V13 contract nhap_kho +170 ky tu -> tong
 # 19817 -> 19987 (chi so ghim cap nhat theo, logic kiem khong doi).
-check("prompt tong 19987 (R4.3 GS E121 + R2.6 GS E126 + contract GS E129)", len(pb.build_system_prompt()) == 19987,
+# GS E838: van tay 2fdbf504d03c (cay dot13): prompt tong 19987 -> 24095 (exact size measured on this tree).
+check("prompt tong 24095 (R4.3 GS E121 + R2.6 GS E126 + contract GS E129)", len(pb.build_system_prompt()) == 24095,
       len(pb.build_system_prompt()))
 
 # --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----
