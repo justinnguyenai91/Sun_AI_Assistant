@@ -88,9 +88,11 @@ EXPECTED = {
     "khai_bao": ("chat", "khai_bao", "khong_ro"),
     "lenh_nguong": ("data", "lenh_nguong", "san_xuat"),
     "ngoai_pham_vi": ("chat", "chat", "khong_ro"),
+    # GS E838 V2: f4122b06 (GS E682(3)) + 81619fb9 (GS E751(A)): old 10 values -> new 11 values, adding 'do_moi_du_lieu' (route do_moi_du_lieu -> data_freshness.answer).
+    "do_moi_du_lieu": ("chat", "do_moi_du_lieu", "san_xuat"),
 }
 if HAVE_NEW:
-    check("M_enum_is_the_proposed_ten", list(SENTENCE_KINDS) == list(EXPECTED))
+    check("M_enum_is_the_proposed_eleven", list(SENTENCE_KINDS) == list(EXPECTED))
     for value, triple in EXPECTED.items():
         check("M_map_%s" % value, resolve_sentence_kind(value) == triple)
         check("M_map_%s_case_space" % value, resolve_sentence_kind("  " + value.upper() + " ") == triple)

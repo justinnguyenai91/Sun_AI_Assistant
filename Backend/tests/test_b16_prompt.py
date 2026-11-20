@@ -106,7 +106,8 @@ check("B1 dem_serial contract says 'for one machine or station'", "for one machi
 # keeps one machine/station + production results and routes scans to scan_count.
 check("B1 scan_count counts at one named node; dem_serial no longer counts by station or by machine", "at one named node" in _scan and "by station or by machine" not in _dem)
 check("B1 scan_count names both sources", "from station scans and raw device data" in _scan and "how far apart they are" in _scan and "raw device data" not in _dem)
-check("B1 dem_serial excludes scan counts, defects, OEE, downtime, production quantity", "Do not use it for scan counts, defects, OEE, downtime or production quantity" in _dem)
+# GS E838 V2: 8520851b (GS E598) + 2836dc29 (KHOAN-E796): old 'Do not use it for scan counts, defects, OEE, downtime or production quantity' -> new 'Do not use it for scan counts, defects, OEE, downtime, production quantity or output at a station, because scan_count, loi, oee, dung_may and san_luong answer those.'
+check("B1 dem_serial excludes scan counts, defects, OEE, downtime, production quantity or output at a station", "Do not use it for scan counts, defects, OEE, downtime, production quantity or output at a station, because scan_count, loi, oee, dung_may and san_luong answer those." in _dem)
 check("B1 dem_serial no longer routes multi-station names by process", "by process, when the name matches several stations" not in _dem)
 
 # ---------------------------------------------------------------- B2 Q5 + B3
@@ -118,11 +119,13 @@ check("B2 Q5: after a failed turn restate the failure", "After a turn that faile
 check("B2 Q5: a new day starts without the previous day", "A new day starts without the previous day's turns" in SYSTEM)
 # GS E496/E498; 137facd (KHOAN-TRAM-CHUNG-PROMPT-SUA-V1): R2.10 now speaks only
 # when no object at all is named, so a bare station-type word is an object (R3.9).
-check("B3 R2.10 asks about the whole factory only with no object at all", "A question that names a period but no object at all asks about the whole factory" in SYSTEM)
+# GS E838 V2: dd682ec0 (GS E751(A)): old 'A question that names a period but no object at all asks about the whole factory' -> new 'A question naming a period but no object asks about the whole factory, not a missing object.'
+check("B3 R2.10 asks about the whole factory with no object, not a missing object", "A question naming a period but no object asks about the whole factory, not a missing object." in SYSTEM)
 # ---------------------------------------------------------------- B2 v3: Q5 only for bare questions
 check("B2 v3 Q5: bare question follows the previous turn", "A bare question with no content, such as a bare question mark or interrogative word, follows the previous turn" in SYSTEM)
 check("B2 v3 Q5: bare-question bullet only", "it is a bare question with no content to continue from" in SYSTEM)
-check("B2 v3 Q5: acknowledgement alone is chao_hoi, never hoi_lai", "An acknowledgement alone is not a question: `chao_hoi` (R2.4), never `hoi_lai`" in SYSTEM)
+# GS E838 V2: de9465c6 (GS E239/E257): old 'An acknowledgement alone is not a question: `chao_hoi` (R2.4), never `hoi_lai`' -> new 'A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4.'
+check("B2 v3 Q5: plain acknowledgement is chao_hoi, never hoi_lai; go-ahead confirmation follows R4.4", "A plain acknowledgement or thanks, with no request, is `chao_hoi` (R2.4), never `hoi_lai`; a confirmation asking to go ahead after a data turn follows R4.4." in SYSTEM)
 check("B2 v3 Q5: R2.4 only bare mark/interrogative goes to R2.10", "Only a bare question mark or interrogative word on its own is not decided here" in SYSTEM)
 check("B2 v3 Q5: no 'single word' sweep into R2.10", "single word" not in SYSTEM)
 
