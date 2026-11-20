@@ -328,6 +328,55 @@ def phan_c():
 
 
 # ============================================================== D. /analyze
+# E758: 'hom nay' here is a ky_lich calendar day (E674: "'hom nay'
+# (ky_lich ngay nay)"), NOT the trong_ngay window of test_b66_noi.py:91
+# (TG_HOMNAY, for dem_serial). A trong_ngay frame with bat_dau
+# dau_ngay_lam_viec / ket_thuc bay_gio makes select() add args.time_window,
+# and app.py:5190 (intraday branch) then returns before _phep_tinh runs,
+# so no forecast ever reaches the user. Same value as
+# fs.calendar("hom nay", "ngay", "nay").
+_TG_HOM_NAY = {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"}
+
+
+def _khung_that(tool, tg, text):
+    """KHOAN-E674 (GS E312/E554), restored KHOAN-E758 from
+    Backend/tests/test_b65_7_luot2.py:65 (verbatim copy, not an import:
+    test_b65_3_tester.py execs a text slice of this file, and every E674
+    test file keeps its own copy of this helper; it must sit inside the
+    D slice that test_b65_3_tester.py execs, i.e. after the D header and
+    before def phan_d). Old-shape frame for a fake legacy LLM plan. Same
+    real path as test_b65_7_luot2._khung_that: the period comes from
+    ticket_adapter.to_legacy_obj on an LLM-shaped ticket, validated by
+    hieu_cau.kiem_khung on that legacy obj. The ticket's thoi_gian
+    nguyen_van is in the question's own language. No hand-written
+    thoi_gian. The raw adapter frame is carried (not the validated
+    frame): hieu_cau._kiem_khung reads a legacy plan's period only when
+    its khung carries loai_cau, and select() then validates it with
+    kiem_khung. The loai_cau tag is the validated frame's own kind. The
+    ticket's flat period fields are hoisted back onto thoi_gian: the
+    adapter folds them into a nested moc, but the ticket schema carries
+    them flat, and the fake-Groq round trip (to_ticket) copies only flat
+    str fields -- without thang_nguyen_van the adapter cannot rebuild
+    the moc and doi_moc answers HoiLai('moc_la')."""
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ticket = {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": ["x"],
+               "thoi_gian": copy.deepcopy(tg)}
+    _legacy = _ta.to_legacy_obj(_ticket)
+    _frame = _kk(_legacy, text, {})
+    if not _frame:
+        raise AssertionError("E674: ticket frame does not validate: %r" % (tg,))
+    _khung = dict(_legacy.get("khung") or {})
+    _khung["loai_cau"] = _frame["kind"]
+    _tg = _khung.get("thoi_gian") if isinstance(_khung.get("thoi_gian"), dict) else {}
+    for _f in ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
+               "thang_nguyen_van", "nam_nguyen_van", "bat_dau", "ket_thuc",
+               "tu_nguyen_van", "den_nguyen_van"):
+        if isinstance(tg.get(_f), str) and tg[_f]:
+            _tg[_f] = tg[_f]
+    return _khung
+
+
 CAP = {"about": [], "analysis": []}
 
 
