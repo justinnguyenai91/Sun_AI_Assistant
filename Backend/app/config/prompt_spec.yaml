@@ -113,7 +113,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
-        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`."
+        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `chua_hieu`, with its exact words."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
