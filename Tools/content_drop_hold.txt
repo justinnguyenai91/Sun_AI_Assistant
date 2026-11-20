@@ -4,3 +4,4 @@ fe5feae9608b633910ecfdd925b4f33bf20ca282 dot 12 prompt package held for after de
 0ecda8a708022e516885276d3b4b69ab1ae75e38 dot 12 prompt package held for after deploy (GS E804)
 8c51e7276906f8f46a364dfa4ecb338b33b51cb8 E788 dot 12 package held for after deploy (GS E804)
 1dbd1ebda6d8ba5a36f8c52af5535c39e892f8f1 E800-V1 removed from candidate by S2 after E803 (broad scope rule)
+c34988fd KHOAN-E797-M4-M9-TRA-API-V2 dot sau cung dot 12 (GS E805)
