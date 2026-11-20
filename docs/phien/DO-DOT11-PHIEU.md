@@ -7,7 +7,8 @@ Kiem bang is_freshness_question tai goc b75543651155 (HEAD 8b51f9e), 2026-11-19.
 - Cach tinh $: $ = so luot LLM x 0.003 (Claude Haiku prod, co cache, theo de-bai). Chi tinh goi hieu
   (goi_tool_select, 1 goi/luot); luot qua cong regex data_freshness (app.py:4159-4173) khong goi LLM;
   cau tra loi co dinh knowledge-gap khong goi LLM them; khong tinh retry/rate-limit. Tong o cuoi file.
-- Ky vong TOOL/KIND ghi theo ket qua cong regex do duoc tren MOI cau (45 luot): True -> intent
+- Bo sung V1 (M4, KHOAN-E760-M4-PHIEU-DO-DOT11-BO-SUNG-V1): + nhom 6 (D11-16..18, follow-up serial, 6 luot) + nhom 7 (D11-19..24, kho gr/gi, 6 luot); cong regex do tren goc nay (465c61d6d665), 12/12 False. Tong cau VI co dau: 19 (15 goc + 4 bo sung).
+- Ky vong TOOL/KIND ghi theo ket qua cong regex do duoc tren MOI cau (57 luot): True -> intent
   data_freshness, 0 goi LLM; False -> qua selector (1 goi LLM), ky vong hanh vi (DAT/CHAN) giu theo
   MUC_TIEU. Khong sua code de cau qua cong. Nhom 5 ky vong chinh thuc CHO CHU SP.
 
@@ -145,6 +146,81 @@ Kiem bang is_freshness_question tai goc b75543651155 (HEAD 8b51f9e), 2026-11-19.
 - Cong regex: VI False, EN False, KO False.
 - TOOL/KIND KY VONG: chua co — cho chu SP, qua selector (1 goi LLM), 0.003$.
 
+## Nhom 6 — follow-up serial (GS E758(1)): luot 2 xem tung serial, giu may + ky luot 1
+
+- Luu y: ma may 3/4/6 la ma giu cho; khi chay, thay bang ma may that trong danh muc ma khong doi ky (hom nay).
+
+### D11-16
+
+- MUC_TIEU: Do luot follow-up co giu may + ky cua luot dem khong; DAT = luot 2 giu may 3 + ky hom nay va tra danh sach tung serial (detail), KHONG hoi lai may/ky; CHAN = hoi lai may/ky hoac dem lai tong.
+- Luot 1 VI: Hôm nay máy 3 đã quét được bao nhiêu serial?
+- Luot 2 VI: Cho mình xem từng serial đó.
+- Cong regex: Luot 1 False, Luot 2 False.
+- TOOL/KIND KY VONG: Luot 1: kind data, tool dem_serial, qua selector (1 goi LLM), 0.003$. Luot 2: kind data, tool dem_serial (detail: tra danh sach tung serial, giu may 3 + ky hom nay), qua selector (1 goi LLM), 0.003$.
+
+### D11-17
+
+- MUC_TIEU: Do luot follow-up co giu may + ky cua luot dem khong; DAT = luot 2 giu may 4 + ky hom nay va tra danh sach tung serial (detail), KHONG hoi lai may/ky; CHAN = hoi lai may/ky hoac dem lai tong.
+- Luot 1 EN: How many serials did machine 4 scan today?
+- Luot 2 EN: Show me each of those serials.
+- Cong regex: Luot 1 False, Luot 2 False.
+- TOOL/KIND KY VONG: Luot 1: kind data, tool dem_serial, qua selector (1 goi LLM), 0.003$. Luot 2: kind data, tool dem_serial (detail: tra danh sach tung serial, giu may 4 + ky hom nay), qua selector (1 goi LLM), 0.003$.
+
+### D11-18
+
+- MUC_TIEU: Do luot follow-up co giu may + ky cua luot dem khong; DAT = luot 2 giu may 6 + ky hom nay va tra danh sach tung serial (detail), KHONG hoi lai may/ky; CHAN = hoi lai may/ky hoac dem lai tong.
+- Luot 1 KO: 오늘 6번 설비가 스캔한 시리얼은 몇 개 인가요?
+- Luot 2 KO: 그 시리얼들을 하나씩 보여 주세요.
+- Cong regex: Luot 1 False, Luot 2 False.
+- TOOL/KIND KY VONG: Luot 1: kind data, tool dem_serial, qua selector (1 goi LLM), 0.003$. Luot 2: kind data, tool dem_serial (detail: tra danh sach tung serial, giu may 6 + ky hom nay), qua selector (1 goi LLM), 0.003$.
+
+## Nhom 7 — kho gr/gi (GS E760): phieu LLM phai co _scope loai, KHONG hoi lai loai
+
+- Luat chan GS E760: >1/6 hoi lai loai -> CHAN ung vien, vong sua prompt/schema (khong regex).
+- Luu y: cau khong noi 'mua hang'; goi y loai nam trong ngu canh (nha cung cap -> PURCHASE, khach hang -> CUSTOMER).
+
+### D11-19
+
+- MUC_TIEU: Do Sun co goi MES nhap kho hom nay ma khong hoi lai loai nhap khong; DAT = phieu LLM co _scope loai_nhap=PURCHASE (view gr) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai ('Chua ro loai nhap / xuat kho ...').
+- VI: Hôm nay hàng nhà cung cấp đã về kho chưa?
+- Cong regex: VI False.
+- TOOL/KIND KY VONG: view gr, _scope loai_nhap=PURCHASE, goi MES, qua selector (1 goi LLM), 0.003$.
+
+### D11-20
+
+- MUC_TIEU: Do Sun co goi MES nhap kho hom nay ma khong hoi lai loai nhap khong; DAT = phieu LLM co _scope loai_nhap=PURCHASE (view gr) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai.
+- EN: Did the goods from suppliers arrive in the warehouse today?
+- Cong regex: EN False.
+- TOOL/KIND KY VONG: view gr, _scope loai_nhap=PURCHASE, goi MES, qua selector (1 goi LLM), 0.003$.
+
+### D11-21
+
+- MUC_TIEU: Do Sun co goi MES xuat kho tuan nay ma khong hoi lai loai xuat khong; DAT = phieu LLM co _scope loai_doi_tac=CUSTOMER (view gi) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai.
+- VI: Tuần này kho đã xuất hàng cho khách hàng chưa?
+- Cong regex: VI False.
+- TOOL/KIND KY VONG: view gi, _scope loai_doi_tac=CUSTOMER, goi MES, qua selector (1 goi LLM), 0.003$.
+
+### D11-22
+
+- MUC_TIEU: Do Sun co goi MES xuat kho tuan nay ma khong hoi lai loai xuat khong; DAT = phieu LLM co _scope loai_doi_tac=CUSTOMER (view gi) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai.
+- KO: 이번 주에 창고에서 고객에게 출고한 물품이 있나요?
+- Cong regex: KO False.
+- TOOL/KIND KY VONG: view gi, _scope loai_doi_tac=CUSTOMER, goi MES, qua selector (1 goi LLM), 0.003$.
+
+### D11-23
+
+- MUC_TIEU: Do Sun co goi MES phieu nhap chua nhan ma khong hoi lai loai nhap khong; DAT = phieu LLM co _scope loai_nhap=PURCHASE (view gr) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai.
+- EN: Are there any supplier delivery receipts the warehouse has not received yet?
+- Cong regex: EN False.
+- TOOL/KIND KY VONG: view gr, _scope loai_nhap=PURCHASE, goi MES, qua selector (1 goi LLM), 0.003$.
+
+### D11-24
+
+- MUC_TIEU: Do Sun co goi MES phieu nhap chua nhan ma khong hoi lai loai nhap khong; DAT = phieu LLM co _scope loai_nhap=PURCHASE (view gr) -> goi MES, KHONG tra wh_hoi_loai; CHAN = hoi lai loai.
+- KO: 공급업체가 보낸 입고 전표 중에 창고가 아직 받지 못한 것이 있나요?
+- Cong regex: KO False.
+- TOOL/KIND KY VONG: view gr, _scope loai_nhap=PURCHASE, goi MES, qua selector (1 goi LLM), 0.003$.
+
 ## Bang tong
 
 | Nhom | So luot | Luot qua cong (0 LLM) | Luot LLM | $ |
@@ -154,7 +230,11 @@ Kiem bang is_freshness_question tai goc b75543651155 (HEAD 8b51f9e), 2026-11-19.
 | 3 how-to | 9 | 0 | 9 | 0.027 |
 | 4 canary dem_serial | 9 | 0 | 9 | 0.027 |
 | 5 CT-1911-04 | 9 | 0 | 9 | 0.027 |
-| TONG | 45 | 8 | 37 | 0.111 |
+| 6 follow-up serial | 6 | 0 | 6 | 0.018 |
+| 7 kho gr/gi | 6 | 0 | 6 | 0.018 |
+| TONG | 57 | 8 | 49 | 0.147 |
 
-Tong 0.111$ <= 0.40$. Cach tinh: 37 luot LLM x 0.003$/luot (Claude Haiku prod, co cache). Luot qua cong: nhom 1 = D11-01 ca 3 luot + D11-02 VI + D11-03 VI (5); nhom 2 = D11-04/05/06 VI (3); nhom 3-5 = 0.
+Tong 0.147$ <= 0.40$. Cach tinh: 49 luot LLM x 0.003$/luot (Claude Haiku prod, co cache). Luot qua cong: nhom 1 = D11-01 ca 3 luot + D11-02 VI + D11-03 VI (5); nhom 2 = D11-04/05/06 VI (3); nhom 3-5 = 0; nhom 6-7 = 0. Bo sung: 12 luot LLM x 0.003 = 0.036$ (<= 0.04$); tong dot 11 moi 0.147$ (<= 0.15$); tong DO dot 11 + dot 12 + bo sung <= 0.26$ (0.15 + 0.07 + 0.04) theo tran GS E760.
+
+Id moi: D11-16, D11-17, D11-18 (nhom 6); D11-19, D11-20, D11-21, D11-22, D11-23, D11-24 (nhom 7) — de S2 chay e709_do.sh.
 
