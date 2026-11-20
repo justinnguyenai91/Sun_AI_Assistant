@@ -175,7 +175,7 @@ tools:
     entity: scan_count
     metrics: [so_luot_quet]
     desc: "SCAN COUNT tai MOT nut: 2 nguon, kem do lech"
-    contract: "It returns how many were produced or output at one named node (line, process, station or machine) over a period, from station scans and raw device data, and reports how far apart they are. Use it when the question asks how many scans a named node counted. Do not use it for serials, scans by shift or a closed period with no node, or factory-wide production quantity, because dem_serial and san_luong do."
+    contract: "It returns the number of scans at one named node (line, process, station or machine) over a period from station scans and raw device data, and the output of one named station or machine, and reports how far apart they are. Use it when the question asks how many scans a named node counted or the output of one named station or machine. Do not use it for serials, scans by shift or a closed period with no node, because dem_serial does, or production quantity of a line, model or the factory, because san_luong does."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat

@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-E796-M2-CONTRACT-SL-TRAM-V1: station/machine output routing (GS E796).
+"""KHOAN-E796-M2-CONTRACT-SL-TRAM-V2 (GS E799): station/machine output routing.
 
 The 'output of one station or machine' question is answered by scan_count
-(two sources + gap), not by dem_serial (one source: serials recorded) and
-not by san_luong (no station dimension). Checks use key phrases from the
-real built prompt (prompt_build), never a whole verbatim sentence.
+(number of scans at a named node + that output, two sources + gap), not by
+dem_serial (one source: serials recorded) and not by san_luong (no station
+dimension; san_luong takes production quantity of a line, model or the
+factory). Checks use key phrases from the real built prompt (prompt_build),
+never a whole verbatim sentence, and never an LLM call.
 
-Sizes (measured, not assumed): base total 23971 -> step 0 23960 (R3.7
-restore +22, trims -11) -> contracts -2 (san_luong -15, scan_count +9,
-dem_serial +4) -> total 23958; tool_contracts 10027 -> 10025; round
-delta -13, cap 24100 kept. No Groq / MES / DB.
+Sizes (measured, not assumed): V1 total 23958, tool_contracts 10025;
+V2 scan_count +111 -> total 24069 (24096 - 27), tool_contracts 10136;
+cap 24100 kept, no section over budget. No Groq / MES / DB.
 Run: python tests/test_e796_contract_sl_tram.py (from the Backend directory).
 """
 import hashlib
@@ -56,14 +57,18 @@ check("san_luong use-when keeps only + day or period plan",
 
 _sc = _sentences("scan_count")
 check("scan_count contract has 3 sentences", len(_sc) == 3, len(_sc))
-check("scan_count first sentence allows produced/output at a named station or machine",
-      "produced or output" in _sc[0] and "station or machine" in _sc[0], _sc[0][:90])
+check("scan_count first sentence returns the number of scans at a named node",
+      "number of scans" in _sc[0] and "one named node" in _sc[0] and "station or machine" in _sc[0], _sc[0][:90])
 check("scan_count first sentence keeps the two sources and the gap",
       "station scans and raw device data" in _sc[0] and "how far apart they are" in _sc[0], _sc[0][:90])
 check("scan_count contract names its boundaries, never tra_kho",
       "dem_serial" in " ".join(_sc) and "san_luong" in " ".join(_sc) and "tra_kho" not in " ".join(_sc))
-check("scan_count do-not-use still bans serials and shift scans, scopes production quantity to factory-wide",
-      "serials" in _sc[2] and "scans by shift" in _sc[2] and "factory-wide production quantity" in _sc[2], _sc[2][:90])
+check("scan_count do-not-use still bans serials and shift scans, scopes production quantity to a line, model or the factory",
+      "serials" in _sc[2] and "scans by shift" in _sc[2] and "production quantity of a line, model or the factory, because san_luong does" in _sc[2] and "because dem_serial does" in _sc[2], _sc[2][:90])
+check("contrast LINE output: san_luong receives it, scan_count bans it",
+      "production quantity of a line" in _sc[2] and "how much was produced" in _sl[1] and "production quantity of a line" in PROMPT, _sc[2][:90])
+check("contrast STATION/MACHINE output: scan_count receives it, use-when names no line",
+      "output of one named station or machine" in _sc[0] and "output of one named station or machine" in _sc[1] and "line" not in _sc[1] and "output of one named station or machine" in PROMPT, _sc[1][:90])
 
 _dm = _sentences("dem_serial")
 check("dem_serial contract has 4 sentences", len(_dm) == 4, len(_dm))
@@ -76,9 +81,9 @@ check("dem_serial contract has no two-source wording",
 
 check("real prompt carries the new station-output routing",
       "scan_count reports output at a station instead" in PROMPT
-      and "produced or output" in PROMPT and "output at a station" in PROMPT)
-check("tool_contracts 10025 = 10027 - 2", STATS["tool_contracts"]["chars"] == 10025, STATS["tool_contracts"])
-check("total 23958 = 23971 - 13 (step 0 -11, contracts -2)", len(PROMPT) == 23958, len(PROMPT))
+      and "number of scans" in PROMPT and "output of one named station or machine" in PROMPT and "output at a station" in PROMPT)
+check("tool_contracts 10136 = 10025 + 111 (V2 scan_count)", STATS["tool_contracts"]["chars"] == 10136, STATS["tool_contracts"])
+check("total 24069 = 23958 + 111 (V2 scan_count, -27 vs 24096)", len(PROMPT) == 24069, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
 check("no section is over budget", not any(s["over_budget"] for s in STATS.values()), STATS)
 print("prompt sha256: %s" % hashlib.sha256(PROMPT.encode("utf-8")).hexdigest())
