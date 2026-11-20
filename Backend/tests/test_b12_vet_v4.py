@@ -177,8 +177,9 @@ check("ngay moi: fill khong dien lai gi", not cm.fill_from_data_topic(ctx_bo).ge
 # --- 7. Tran + R4.3 giu nguyen ---------------------------------------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
+# GS E863 (E828/E842): tool_selector.py 4975 -> 5010 lines (tang do E828/E842 da duyet); app.py giu 7837.
 # GS E844: app.py +24 (E622 part B, KHOAN-E844-M3) -> 7837 lines; re-pinned by S2 at the dot13 merge.
-for rel, want in (("app/planner/tool_selector.py", 4975), ("app/app.py", 7837)):
+for rel, want in (("app/planner/tool_selector.py", 5010), ("app/app.py", 7837)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)
@@ -276,5 +277,5 @@ except Exception as e:  # noqa: BLE001
     check("kiem_khung chay duoc cho muc 9", False, "%s: %s" % (type(e).__name__, e))
 
 print("B12_VET_V4: %d/%d ca dung" % (total - fails, total))
-print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

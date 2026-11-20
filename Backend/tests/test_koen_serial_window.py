@@ -4,7 +4,9 @@
 When the LLM picks dem_serial, _rule_tool_params keeps the ticket instead of dropping it when the
 Vietnamese regex gate (dem_serial_plan / scan_count_plan) does not match. The machine is resolved
 downstream by the service (KG resolver, then catalogue) and asked back when unresolvable; the window
-comes from reconcile_with_text. No regex was widened: dem_serial_plan still matches only vi.
+comes from reconcile_with_text. E312-TS-S2 (tool_selector.py:2896): that window is the ticket frame's
+period (khung.thoi_gian, read from the turn frame), never the question text; the QS loop below pins
+it with a 'today' turn frame. No regex was widened: dem_serial_plan still matches only vi.
 
 Item 1 (V4): a day-part phrase standing alone ('this morning' / '오늘 오전') reads as today, like
 'sáng nay' (whole day today); with an hour range ('between 7 and 9 this evening') it must not
@@ -32,7 +34,7 @@ trailing punctuation. A span in none of those sources is still fabricated.
 """
 import os
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -58,7 +60,8 @@ def ticket():
             "args": {"factory": "FAC01"}, "missing": ["may"]}
 
 
-# (label, question, machine named, dated window expected in kept args)
+# (label, question, machine named, window expected from the turn frame:
+#  True = the frame's day, None = none or the frame's day -- never the text)
 QS = [
     ("vi may+gio", "bao nhiêu serial qua máy plasma 1 từ 8h đến 10h hôm nay", True, True),
     ("ko may+gio", "오늘 8시부터 10시까지 플라즈마 1호기 시리얼 몇 개", True, True),
@@ -74,29 +77,49 @@ QS = [
     ("en no may no gio", "how many serials passed today", False, True),
 ]
 
+# E312-TS-S2: the window is the turn frame's period, never the question text.
+# Production puts that frame on the _khung_luot contextvar (goi_tool_select
+# sets it from kiem_khung, tool_selector.py:3508); the QS loop pins the same
+# shape -- a "today" frame -- so the window is the frame's day in every
+# language. The frame resolves against the real clock, so the expected day
+# is real VN today (stdlib only, not the product code). The frame's surface
+# text (nguyen_van) is the question's own word for today: the E296 drop
+# (tool_selector.py:4108) keeps a frame time only when the question states
+# it, and production's kiem_khung writes that word in the question's
+# language. The contextvar is reset after every case, so the P cases below
+# run with no turn frame, as before.
+_VN = timezone(timedelta(hours=7))
+_TODAY = datetime.now(_VN).date().isoformat()
+_DAY_WORD = {"vi": "hôm nay", "ko": "오늘", "en": "today"}
 for label, q, has_may, has_window in QS:
-    rp = ts._rule_tool_params(ticket(), q, {})
-    check(label + " keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
-    if not isinstance(rp, dict):
-        continue
-    check(label + " keeps factory", (rp.get("args") or {}).get("factory") == "FAC01", rp.get("args"))
-    if has_window is True:
-        check(label + " window is today", (rp.get("args") or {}).get("from") == DAY and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
-    elif has_window is False:
-        check(label + " no window", "from" not in (rp.get("args") or {}) and "to" not in (rp.get("args") or {}), rp.get("args"))
-    else:
-        # en date+hour: the shared layer does not combine it yet, so no window
-        # is the current outcome; a real window (from/to today) is equally
-        # acceptable. Neither outcome is pinned as the correct one.
-        _a = rp.get("args") or {}
-        check(label + " window is none or today only",
-              ("from" not in _a and "to" not in _a) or (_a.get("from") == DAY and _a.get("to") == DAY), _a)
-    if label.startswith("vi may"):
-        # vi machine cases come from the rule-parser plan, which carries no missing;
-        # select() merges the ticket's missing back, so the ask-back marker survives.
-        pass
-    else:
-        check(label + " keeps missing may", rp.get("missing") == ["may"], rp.get("missing"))
+    _tok = ts._khung_luot.set({"thoi_gian": {"kieu": "ky_lich", "don_vi": "ngay",
+                                             "vi_tri": "nay",
+                                             "nguyen_van": _DAY_WORD[label.split()[0]]}})
+    try:
+        rp = ts._rule_tool_params(ticket(), q, {})
+        check(label + " keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
+        if not isinstance(rp, dict):
+            continue
+        check(label + " keeps factory", (rp.get("args") or {}).get("factory") == "FAC01", rp.get("args"))
+        if has_window is True:
+            check(label + " window is today", (rp.get("args") or {}).get("from") == _TODAY and (rp.get("args") or {}).get("to") == _TODAY, rp.get("args"))
+        elif has_window is False:
+            check(label + " no window", "from" not in (rp.get("args") or {}) and "to" not in (rp.get("args") or {}), rp.get("args"))
+        else:
+            # en date+hour: the window comes from the frame either way, so a real
+            # window (from/to = the frame's day) is the expected outcome; no window
+            # stays acceptable, but never another day.
+            _a = rp.get("args") or {}
+            check(label + " window is none or today only",
+                  ("from" not in _a and "to" not in _a) or (_a.get("from") == _TODAY and _a.get("to") == _TODAY), _a)
+        if label.startswith("vi may"):
+            # vi machine cases come from the rule-parser plan, which carries no missing;
+            # select() merges the ticket's missing back, so the ask-back marker survives.
+            pass
+        else:
+            check(label + " keeps missing may", rp.get("missing") == ["may"], rp.get("missing"))
+    finally:
+        ts._khung_luot.reset(_tok)
 
 # HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
 # HAM-CHET V2 (GS E516): scan_count_plan removed, no production caller
@@ -292,5 +315,5 @@ check("settled time asks nothing back", not (rp.get("time_result") or {}).get("h
 # text or from the frame the rule plan carries, and the rule branch drops the
 # ticket frame -- the settled time is proven by the two _drop checks above.
 
-print("%s — %d loi / 121 ca" % ("DAT" if not fails else "CO LOI", fails))
+print("Passed: %d/%d" % (121 - fails, 121))
 sys.exit(1 if fails else 0)

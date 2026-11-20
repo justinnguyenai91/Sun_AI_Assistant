@@ -3,7 +3,8 @@
 
 Ky vong viet tay tu de-bai, khong lay tu code dang kiem:
 (a) khung_tu_args: time_window start dau_ca/current_shift/ISO -> bat_dau,
-    end bay_gio/ISO -> ket_thuc; thieu mot dau / het_ca / ISO hong -> None;
+    end bay_gio/het_ca/ISO -> ket_thuc (E828: het_ca is a real tier-1 end
+    symbol, thoi_gian_ghep.py:186); thieu mot dau / ISO hong -> None;
     duong bat_dau cu khong doi.
 (b) day_so_far_from_args: from = to = hom nay, khong gio -> dau_ca/bay_gio;
     ngay qua khu / nhieu ngay / co gio / co time_window -> None.
@@ -72,7 +73,8 @@ check("tw ISO Z",
       TG.khung_tu_args({"time_window": tw("2026-11-11T23:00:00Z", "2026-11-12T03:30:00Z")}) ==
       {"bat_dau": "2026-11-11T23:00:00Z", "ket_thuc": "2026-11-12T03:30:00Z"},
       TG.khung_tu_args({"time_window": tw("2026-11-11T23:00:00Z", "2026-11-12T03:30:00Z")}))
-check("tw end het_ca -> None", TG.khung_tu_args({"time_window": tw("dau_ca", "het_ca")}) is None,
+check("tw end het_ca -> ket_thuc het_ca (E828)",
+      TG.khung_tu_args({"time_window": tw("dau_ca", "het_ca")}) == {"bat_dau": "dau_ca", "ket_thuc": "het_ca"},
       TG.khung_tu_args({"time_window": tw("dau_ca", "het_ca")}))
 check("tw thieu start -> None", TG.khung_tu_args({"time_window": {"end": "bay_gio"}}) is None)
 check("tw thieu end -> None", TG.khung_tu_args({"time_window": {"start": "dau_ca"}}) is None)
@@ -234,5 +236,5 @@ r = e.run(args={"from": "2026-11-11", "to": "2026-11-11"}, khung=KHUNG_MAY)
 check("args hom qua: HoiLai, 0 MES", isinstance(r.get("loi"), D.HoiLai) and not e.calls, r.get("chat_text"))
 
 print("DAT %d/%d ca" % (total - fails, total))
-print("DAT — 0 loi" if fails == 0 else "HONG — %d loi" % fails)
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

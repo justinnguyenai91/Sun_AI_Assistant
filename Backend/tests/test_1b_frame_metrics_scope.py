@@ -11,7 +11,9 @@ Cases:
   A3 defect + [actual_production_qty, defect_percent] -> [defect_percent] (other entity's metric dropped)
   A4 defect + [defect_count, defect_percent] -> [defect_percent] (provided one does not ride along)
   A5 production + [actual_production_qty] -> [actual_production_qty] (prod parity)
-  A6 production + [defect_ppm] -> None (no production template provides it)
+  A6 production + [defect_ppm] -> [defect_ppm] (no production template provides it, but the computed
+       metric belongs to production: its formula depends on actual_production_qty, a production metric
+       -- _metric_belongs_to_entity, decision_engine.py:420; ontology.yaml:1013-1028)
   A7 inventory + [stock_qty] -> None
   U1 one day -> date   U2 Mon..Sun -> week   U3 whole month -> month   U4 inventory metric -> None
   M  mutation: return the full frame list -> A3 red
@@ -48,7 +50,7 @@ def cases():
         "A3": (M("defect", ["actual_production_qty", "defect_percent"]), ["defect_percent"]),
         "A4": (M("defect", ["defect_count", "defect_percent"]), ["defect_percent"]),
         "A5": (M("production", ["actual_production_qty"]), ["actual_production_qty"]),
-        "A6": (M("production", ["defect_ppm"]), None),
+        "A6": (M("production", ["defect_ppm"]), ["defect_ppm"]),
         "A7": (M("inventory", ["stock_qty"]), None),
         "U1": (U(["defect_percent"], "2026-11-04", "2026-11-04"), ["date"]),
         "U2": (U(["defect_percent"], "2026-11-02", "2026-11-08"), ["week"]),
@@ -65,5 +67,5 @@ de._metrics_beyond_default = lambda e, a, g, fm: list(fm) if _real(e, a, g, fm) 
 check("M", cases()["A3"][0] != ["defect_percent"], "mutation not caught")
 de._metrics_beyond_default = _real
 
-print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca" % (len(LOI), CA[0]))
+print("Passed: %d/%d" % (CA[0] - len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)

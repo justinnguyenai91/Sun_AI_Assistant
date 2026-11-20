@@ -183,11 +183,13 @@ _block = ts.tool_contract_block()
 _dm_line = next((ln for ln in _block.splitlines() if ln.startswith("- danh_muc:")), "")
 check("f: rendered prompt line carries the chia_theo instruction", "chia_theo" in _dm_line.lower(), _dm_line[:120])
 
-# (g) V4 ticket chain (brief E151): a fake ticket's chia_theo becomes
-# args.list only for danh_muc (priority line > work_station > equipment,
-# mapped line->line, work_station->tram, equipment->may); a named line /
-# station object becomes args.parent. Other tools keep the old group_by
-# path, so a work_station split changes nothing in their plan.
+# (g) V4 ticket chain (brief E151) as superseded by E158-D-V2
+# (ticket_adapter.py:779): a fake ticket's chia_theo becomes args.list
+# only for danh_muc (priority line > work_station > equipment, mapped
+# line->line, work_station->tram, equipment->may); a named line /
+# station object becomes args.parent. Other tools keep EVERY dimension
+# the ticket asks for in group_by (no filtering against the tool's own
+# group_by list), so a work_station split rides along in their plan.
 from app.planner import ticket_adapter as _ta  # noqa: E402
 from app.planner import ticket_schema as _tsch  # noqa: E402
 
@@ -216,13 +218,14 @@ _r = _a(_tk("danh_muc", ["equipment"], [("tram", "ST01")]))
 check("g: machine listing under a named station -> list may + parent",
       _r.get("list") == "may" and _r.get("parent") == "ST01", _r)
 _r = _a(_tk("san_luong", ["work_station", "line"]))
-check("g: san_luong keeps group_by path, no list/parent",
-      _r.get("group_by") == ["line"] and "list" not in _r and "parent" not in _r, _r)
+check("g: san_luong keeps every group_by dimension (E158-D-V2), no list/parent",
+      _r.get("group_by") == ["work_station", "line"] and "list" not in _r and "parent" not in _r, _r)
 _r = _a(_tk("dem_serial", ["work_station"]))
-check("g: dem_serial plan unchanged by work_station",
-      "group_by" not in _r and "list" not in _r and "parent" not in _r, _r)
+check("g: dem_serial keeps work_station in group_by (E158-D-V2)",
+      _r.get("group_by") == ["work_station"] and "list" not in _r and "parent" not in _r, _r)
 _r = _a(_tk("loi", ["work_station", "line"]))
-check("g: loi keeps group_by path", _r.get("group_by") == ["line"] and "list" not in _r, _r)
+check("g: loi keeps every group_by dimension (E158-D-V2)",
+      _r.get("group_by") == ["work_station", "line"] and "list" not in _r, _r)
 _enums = _tsch._collect_enums(_ta._tools_doc(), _ta._ontology_doc(), False)
 check("g: chia_theo enum gains work_station from group_by", "work_station" in _enums["chia_theo"], _enums["chia_theo"])
 
@@ -247,5 +250,5 @@ check("h: a bare type label leaves no parent, listing stays", "parent" not in _r
 _r = _a(_tk("san_luong", ["line"], [("line", "LX01 라인")]))
 check("h: another tool keeps the phrase unstripped, no parent", _r.get("line") == "LX01 라인" and "parent" not in _r, _r)
 
-print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
+print("Passed: %d/%d" % (n - fails, n))
 sys.exit(1 if fails else 0)

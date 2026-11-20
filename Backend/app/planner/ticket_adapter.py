@@ -562,6 +562,317 @@ def _stray_subframe(thoi_gian: dict, kieu: str) -> Optional[str]:
     return None
 
 
+def _single_period_subframe(text: str) -> Optional[Dict[str, Any]]:
+    """One named period as a legacy sub-frame, engine-verified.
+
+    _parse_time_span first: a period the legacy grammar has a slot for
+    (a named month, a relative span) comes back with its field. A named
+    quarter has no slot there, but the legacy range reader still reads
+    it from the verbatim alone (_ngay_ten_range through
+    _relative_period_range), so a verbatim-only ngay_ten sub-frame is
+    accepted ONLY when the time engine reads the whole text as exactly
+    one moc span AND _frame_range reproduces that same range. Anything
+    else returns None: no frame is fabricated from the text's
+    characters, and a quarter the range reader cannot place (no year,
+    like the E687 'quy 3' endpoint) stays unreadable.
+    """
+    sub = _parse_time_span(text)
+    if sub is not None:
+        return sub
+    text = text.strip()
+    today = _today()
+    if not text or today is None:
+        return None
+    try:
+        from .time_expressions import hieu_thoi_gian
+        spans = [x for x in hieu_thoi_gian(text, today)
+                 if isinstance(x, dict) and x.get("loai") == "moc"
+                 and tuple(x.get("span") or ()) == (0, len(text))]
+        if len(spans) != 1:
+            return None
+        want = (spans[0].get("from"), spans[0].get("to"))
+        cand = {"kieu": "ngay_ten", "nguyen_van": text}
+        if _frame_range(cand, today) == want:
+            return cand
+        return None
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi doc mot ky %r: %s", safe_log_text(text), exc)
+        return None
+
+
+def _endpoint_subframe(token_text: str, year: Optional[int], year_text: str) -> Optional[Dict[str, Any]]:
+    """One listed period as a sub-frame: its own token text plus the year.
+
+    The year rides in the form the ticket itself uses (the year field's
+    own words), tried after the token and before it, because Korean
+    writes the year first ('2025... 1...') while Vietnamese and English
+    write it after ('quy 1 nam 2025', 'Q1 2025'). A token that already
+    carries its year ('11/2025') is tried bare. Every candidate must
+    verify through _single_period_subframe; the first that does wins,
+    otherwise None.
+    """
+    cands = []
+    try:
+        from .time_expressions import _DUOI_NAM_KY
+        has_year = _DUOI_NAM_KY.search(token_text) is not None
+    except Exception:
+        has_year = False
+    if not has_year:
+        if year_text:
+            cands.append(token_text + " " + year_text)
+            cands.append(year_text + " " + token_text)
+        elif year is not None:
+            cands.append(token_text + " " + str(year))
+            cands.append(str(year) + " " + token_text)
+    cands.append(token_text)
+    for cand in cands:
+        sub = _single_period_subframe(cand)
+        if sub is not None:
+            return sub
+    return None
+
+
+
+def _contiguous_endpoint(token_text: str, year: Optional[int], year_text: str,
+                         unit: str, verified: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """One listed period rebuilt from contiguous substrings (GS E856 V2).
+
+    kiem_khung (contract C1) drops a khoang whose endpoint verbatim is
+    not a continuous substring of the question, so an endpoint verified
+    as 'thang 2 nam 2025' cannot ride the merged khoang: its pieces
+    live on both sides of the other endpoint in the ticket phrase. The
+    rebuild keeps only ticket-phrase substrings: the token text itself,
+    the unit field for a month token (a quarter is not a month, so no
+    thang_nguyen_van is written for it), and the ticket's year field
+    (or the bare year when the ticket carries no year words). A token
+    already carrying its year keeps its verified sub-frame: its verbatim
+    is the token itself. The caller checks the rebuilt frame computes
+    exactly the verified range; anything else asks back.
+    """
+    try:
+        from .time_expressions import _DUOI_NAM_KY
+        has_year = _DUOI_NAM_KY.search(token_text) is not None
+    except Exception:
+        has_year = False
+    if has_year:
+        return verified
+    sub: Dict[str, Any] = {"kieu": "ngay_ten", "nguyen_van": token_text}
+    if unit == "thang":
+        sub["thang_nguyen_van"] = token_text
+    if year_text:
+        sub["nam_nguyen_van"] = year_text
+    elif year is not None:
+        sub["nam_nguyen_van"] = str(year)
+    return sub
+
+
+def _ask_back_frame(flat: Dict[str, str]) -> Dict[str, Any]:
+    """{"kieu": "khong_ro"} carrying the ticket phrase, as the stray branch does."""
+    out: Dict[str, Any] = {"kieu": "khong_ro"}
+    if flat.get("nguyen_van"):
+        out["nguyen_van"] = flat["nguyen_van"]
+    return out
+
+
+def _listed_periods(flat: Dict[str, str]):
+    """Distinct (year, number) pairs of one unit named in the ticket fields.
+
+    Returns one entry per unit with at least two distinct periods:
+    (unit, pairs, phrase, tokens), where pairs maps (year, n) to the
+    token text first seen for it, phrase is the field text holding the
+    most tokens of that unit, and tokens are that phrase's matches in
+    written order. A unit naming only one period, or a period repeated
+    in two fields, yields no entry. Per-token year comes from a year
+    written inside the token ('11/2025'), then from a year right after
+    it ('Q1 2025'), then from the shared year of nam_nguyen_van (else
+    the phrases), read with the engine's own year parser. Reads only
+    the ticket's nguyen_van / thang_nguyen_van / nam_nguyen_van.
+    """
+    try:
+        from .time_expressions import _DUOI_NAM_KY, _NAM_SAU_TOK, _TOK_QUY, _TOK_THANG, _so_ky
+        from . import kieu_thoi_gian as kt
+    except Exception as exc:
+        logger.warning("[TicketAdapter] khong doc duoc cau hinh ky: %s", exc)
+        return []
+    try:
+        shared_year = None
+        for src in (flat.get("nam_nguyen_van", ""), flat.get("nguyen_van", ""), flat.get("thang_nguyen_van", "")):
+            if not src:
+                continue
+            try:
+                year = kt._parse_truong(src, "nam").get("nam")
+            except Exception:
+                year = None
+            if isinstance(year, int):
+                shared_year = year
+                break
+        texts = [flat.get("nguyen_van", ""), flat.get("thang_nguyen_van", "")]
+        found = []
+        for unit, pat, limit in (("quy", _TOK_QUY, 4), ("thang", _TOK_THANG, 12)):
+            pairs = {}
+            per_text = []
+            for text in texts:
+                toks = []
+                for m in pat.finditer(text):
+                    n = _so_ky(m, unit)
+                    if not isinstance(n, int) or not 1 <= n <= limit:
+                        continue
+                    year = None
+                    ym = _DUOI_NAM_KY.search(m.group(0))
+                    if ym:
+                        year = int(ym.group("y"))
+                    else:
+                        ym = _NAM_SAU_TOK.match(text, m.end())
+                        if ym:
+                            year = int(ym.group("y"))
+                    if year is None:
+                        year = shared_year
+                    pairs.setdefault((year, n), m.group(0))
+                    toks.append((m, n, year))
+                per_text.append(toks)
+            if len(pairs) < 2:
+                continue
+            phrase, toks = max(zip(texts, per_text), key=lambda tp: len(tp[1]))
+            found.append((unit, pairs, phrase, toks))
+        return found
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi dem ky trong phieu: %s", exc)
+        return []
+
+
+def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, Any]]:
+    """A named-period ticket naming several quarters or months (GS E856).
+
+    Reads ONLY the ticket's own field values (nguyen_van,
+    thang_nguyen_van, nam_nguyen_van): the question is never consulted.
+    The count comes from _listed_periods (distinct periods of one unit;
+    the same period in two fields counts once); a single period keeps
+    the base behavior. A range marker between two periods (config
+    _GAP_KHOANG, plus a leading 'between') makes the ticket a
+    mislabeled khoang, not a list.
+
+    - Disjoint periods, a mixed range/list shape, or endpoints the
+      existing mechanisms cannot build become {"kieu": "khong_ro"}
+      carrying the ticket phrase, so doi_moc asks back instead of
+      answering for a period never stated.
+    - A consecutive run merges into one khoang with engine-verified
+      tu/den sub-frames: first/last in time order for a list, written
+      order for a range (a reversed range asks back, never silently
+      fixed). When the source phrase carries a year, the engine must
+      also read it as one merged span with the same ends. GS E856 V2:
+      the endpoints are rebuilt from contiguous substrings of the
+      ticket phrase (token + unit field + year field) and must compute
+      exactly the verified ranges, so the khoang survives kiem_khung
+      on the real path; a rebuild that reads another period (a quarter
+      reads as a whole year) asks back instead.
+    - ky_lich only ever asks back here; khoang never reaches this
+      function (its periods are endpoints, not a list).
+    """
+    if kieu not in ("ngay_ten", "ky_lich"):
+        return None
+    listed = _listed_periods(flat)
+    if not listed:
+        return None
+    # GS E856 V4: a listed month/quarter with no year anywhere (no token
+    # carries a year and the ticket carries no nam_nguyen_van) asks back
+    # in every language. The year is decided here, where _listed_periods
+    # assigns each token its year, before any _frame_range call: a range
+    # reader that defaults a missing year (English reads the current
+    # year, Vietnamese/Korean read year 2) would otherwise let both
+    # endpoints default to the same year and merge into a khoang for a
+    # year the user never stated.
+    if not flat.get("nam_nguyen_van", "").strip() and not any(
+            year is not None
+            for _unit, pairs, _phrase, _toks in listed
+            for year, _n in pairs):
+        return _ask_back_frame(flat)
+    if len(listed) > 1 or kieu == "ky_lich":
+        return _ask_back_frame(flat)
+    unit, pairs, phrase, toks = listed[0]
+    try:
+        from .time_expressions import (
+            _BETWEEN_TRUOC, _DUOI_NAM_KY, _GAP_KHOANG, _ke_tiep, hieu_thoi_gian,
+        )
+        ordered = sorted(pairs, key=lambda p: (p[0] is None, p[0] or 0, p[1]))
+        gaps = [bool(_GAP_KHOANG.fullmatch(phrase[toks[i][0].end():toks[i + 1][0].start()]))
+                for i in range(len(toks) - 1)]
+        head = phrase[max(0, toks[0][0].start() - 16):toks[0][0].start()] if toks else ""
+        between = _BETWEEN_TRUOC.search(head) is not None
+        written = []
+        for _, n, year in toks:
+            if (year, n) in pairs and (year, n) not in written:
+                written.append((year, n))
+
+        def _le(a, b):
+            if a[0] is not None and b[0] is not None:
+                return (a[0], a[1]) <= (b[0], b[1])
+            if a[0] is None and b[0] is None:
+                return a[1] <= b[1]
+            return False
+
+        def _next(a, b):
+            if a[0] is not None and b[0] is not None:
+                return _ke_tiep(a, b, unit)
+            if a[0] is None and b[0] is None:
+                return b[1] == a[1] + 1
+            return False
+
+        if len(pairs) == 2 and len(written) == 2 and (between or (len(gaps) == 1 and gaps[0])):
+            first, last = written[0], written[1]
+            if not _le(first, last):
+                return _ask_back_frame(flat)
+            tu_pair, den_pair = first, last
+        else:
+            if any(gaps) or between:
+                return _ask_back_frame(flat)
+            if not all(_next(ordered[i], ordered[i + 1]) for i in range(len(ordered) - 1)):
+                return _ask_back_frame(flat)
+            tu_pair, den_pair = ordered[0], ordered[-1]
+        year_text = flat.get("nam_nguyen_van", "")
+        tu = _endpoint_subframe(pairs[tu_pair], tu_pair[0], year_text)
+        den = _endpoint_subframe(pairs[den_pair], den_pair[0], year_text)
+        if tu is None or den is None:
+            return _ask_back_frame(flat)
+        today = _today()
+        tu_rg = _frame_range(tu, today) if today is not None else None
+        den_rg = _frame_range(den, today) if today is not None else None
+        if tu_rg is None or den_rg is None:
+            return _ask_back_frame(flat)
+        # GS E856 V2: a khoang built from joined endpoint verbatims does
+        # not survive kiem_khung on the real path, so each endpoint is
+        # rebuilt from contiguous substrings and must compute exactly
+        # the verified range. A quarter cannot be rebuilt: its bare token
+        # plus the year reads as the whole year (or as a month when
+        # written into thang_nguyen_van), so consecutive quarters ask
+        # back here instead of answering for a wrong period. A month
+        # whose rebuilt endpoint infers another year asks back the same
+        # way. No hieu_cau.py change; a C1 change would be a CAN-S2 item.
+        tu = _contiguous_endpoint(pairs[tu_pair], tu_pair[0], year_text, unit, tu)
+        den = _contiguous_endpoint(pairs[den_pair], den_pair[0], year_text, unit, den)
+        if tu is None or den is None:
+            return _ask_back_frame(flat)
+        tu_rg2 = _frame_range(tu, today) if today is not None else None
+        den_rg2 = _frame_range(den, today) if today is not None else None
+        if tu_rg2 != tu_rg or den_rg2 != den_rg:
+            return _ask_back_frame(flat)
+        tu_rg, den_rg = tu_rg2, den_rg2
+        if _DUOI_NAM_KY.search(phrase) is not None and today is not None:
+            spans = [x for x in hieu_thoi_gian(phrase, today)
+                     if isinstance(x, dict) and x.get("loai") == "moc"
+                     and tuple(x.get("span") or ()) == (0, len(phrase))]
+            if len(spans) == 1 and (spans[0].get("from"), spans[0].get("to")) != (tu_rg[0], den_rg[1]):
+                return _ask_back_frame(flat)
+        out: Dict[str, Any] = {"kieu": "khoang"}
+        if flat.get("nguyen_van"):
+            out["nguyen_van"] = flat["nguyen_van"]
+        out["tu"] = tu
+        out["den"] = den
+        return out
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi gop ky liet ke: %s", exc)
+        return _ask_back_frame(flat)
+
+
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                       co_chi_so: bool = False, tiep_noi: bool = False,
                       question: Optional[str] = None) -> Dict[str, Any]:
@@ -581,7 +892,10 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
     the time engine (_moc_subframe); khoang carries tu/den sub-frames
     parsed from each endpoint's own verbatim by the same engine
-    (_parse_time_span) — never guessed from the text's characters."""
+    (_parse_time_span) — never guessed from the text's characters. A
+    ticket naming several quarters or months in its own fields is
+    settled by _period_list_frame just after the stray branch: disjoint
+    periods ask back, consecutive ones merge into one khoang."""
     flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
     kieu = flat.get("kieu", "")
     if not kieu:
@@ -594,6 +908,12 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
         return out
+    # GS E856: a ticket naming several quarters or months in its own
+    # fields (ngay_ten / ky_lich) is settled here, from those field
+    # values only — disjoint periods ask back, consecutive ones merge.
+    listed_frame = _period_list_frame(flat, kieu)
+    if listed_frame is not None:
+        return listed_frame
     out: Dict[str, Any] = {"kieu": kieu}
     if flat.get("nguyen_van"):
         out["nguyen_van"] = flat["nguyen_van"]

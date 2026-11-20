@@ -463,9 +463,14 @@ def kiem_his(his, ghi=None):
 
 kiem_his(HIS, ghi=check)
 hsrc = open(os.path.join(BACKEND, "app", "history.py"), encoding="utf-8").read()
+# Law in code (history.py:115, :125, :482-485): /history messages build
+# blocks via _blocks_hien_thi and the preview via _chu_hien_thi, locale
+# resolved by _turn_locale -- the old identifiers (item["response"],
+# conv.locale) were renamed in a refactor, the single-source rule stands.
 check("C /history messages + preview cung dung _blocks_hien_thi / _chu_hien_thi",
-      'item["response"]["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)' in hsrc
-      and "_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)" in hsrc)
+      'out["blocks"] = _blocks_hien_thi(m.content, m.response_json, locale)' in hsrc
+      and "_chu_hien_thi(last_msg[0], last_msg[2]," in hsrc
+      and "_turn_locale(last_msg[2], last_question, cv.locale)" in hsrc)
 
 # _assistant_text (luu tin assistant / ngu canh luot sau) khong doi: chat_text truoc, khong co thi cau hoi clarify
 
@@ -702,5 +707,5 @@ for ten_db, sua in DOT_BIEN_H.items():
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
-print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

@@ -550,10 +550,10 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None,
         return {"runs": [], "unsupported": [], "clarify": "too_many_metrics"}
     if mixed:
         return {"runs": [], "unsupported": [], "clarify": "mixed_periods"}
-    # GS E439 / SUA-V2: a plan whose every metric is exempt — the metric
+    # GS E439 / SUA-V2: a plan whose every metric is exempt - the metric
     # itself period-optional (ontology metrics.<name>.period_optional) or
     # every entity period-optional (ontology
-    # entities.<name>.period_optional) — needs no period ONLY when this
+    # entities.<name>.period_optional) - needs no period ONLY when this
     # turn's frame explicitly says it has no period (kieu khong_co):
     # its runs proceed with no period in args and the handler defaults the
     # period (current stock for inventory). A period lost upstream leaves

@@ -49,10 +49,12 @@ def r2():
         out = ts.reconcile_with_text(json.loads(json.dumps(plan)), c, {})
         gb = (out.get("args") or {}).get("group_by") or []
         check("R2 reconcile %r giu shift=%s (gb=%s)" % (c, giu, gb), ("shift" in gb) == giu)
-    # chieu thoi gian khac van bi bo khi khong noi ro
+    # 1B.5 (tool_selector.py:3061-3072): the LLM's dimensions stand, cut to at most 2;
+    # the old text-based override that dropped a day dimension is retired.
     plan2 = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["shift", "day", "line"]}}
     out = ts.reconcile_with_text(plan2, "sản lượng theo ca hôm qua", {})
-    check("R2b chieu ngay LLM them van bi bo (%s)" % out["args"]["group_by"], "day" not in out["args"]["group_by"])
+    check("R2b chieu ngay LLM them van duoc giu, cat toi da 2 (%s)" % out["args"]["group_by"],
+          out["args"]["group_by"] == ["shift", "day"])
 
 
 def r3():
@@ -80,5 +82,5 @@ try:
         fn()
 finally:
     restore()
-print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)
