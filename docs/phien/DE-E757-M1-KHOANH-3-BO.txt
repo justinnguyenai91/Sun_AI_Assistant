@@ -1,0 +1,26 @@
+KHOAN-E757-M1-KHOANH-3-BO (M1, CHI DOC / KHOANH, 0$; GS E757(2)(3); tiep XONG-BO KHOAN-E755-M1-KHOANH-WORKDATE-V1)
+
+KET QUA VONG TRUOC: DAT/AP M1-TICHHOP ed8bfe55 (bang workDate/moc gio da chuyen GS; CAN-S2 (1)(2)(3) cho GS — ban KHONG lam tiep phan do trong vong nay).
+
+BOI CANH (S2 chay le .venv tren goc nay = tich dot 11; prod = 5a134879):
+A. tests/test_loi_thang_dims.py: 15/16 — 'FAIL no frame verdict -> defect_percent default' (:95, DEC.decide khong co phan quyet khung -> metrics mong doi ['defect_percent']). Prod 16/16. Test doi lan cuoi e13318df / f9ccf285.
+B. tests/test_k3_monthrange_hub.py: ModuleNotFoundError app.planner.semantic_resolver (:18 import _hint_for_frame_result). semantic_resolver da xoa (E312-XOA, GS E589(b)). File test khong co tren prod.
+C. tests/test_b65_3_tester.py: NameError _khung_that (:89). fbc56d34 (KHOAN-E674) ghi 'dung lai helper test_phep_tinh_noi' nhung tests/test_phep_tinh_noi.py tren goc khong co _khung_that (co o test_1b_ask_back_unclear.py:105, test_ton_khong_ky.py:253, test_b65_7_luot2.py:65). Prod: b65_3_tester DAT 0/47.
+
+VIEC (chi doc + chay test le; KHONG sua file nao trong Backend/):
+1. A: in metrics that cua p2; tim duong code (file:dong) + commit doi (git log -S/-L tu 5a134879 den goc; nhanh co merge -s ours -> so NOI DUNG, khong tin is-ancestor). Ket luan DO THAT (app sai theo docs/kho-du-lieu-MES.md / GS-QUYET — ghi muc) hay TEST CU (quyet dinh GS nao bo default defect_percent — ghi E + dong GS-QUYET-0411.md). Neu prod cung do thi ghi 'P' (prod 16/16 theo S2 — kiem lai bang git show 5a134879 file + chay ban sao tam ngoai ws neu can).
+2. B: xac nhan semantic_resolver xoa o commit nao + _hint_for_frame_result con hay da thay bang ham nao (git grep). Ket luan TEST CU / bo file / viet lai test tren ham moi — de xuat diff test cu the.
+3. C: tim ban test_phep_tinh_noi.py co _khung_that (git log -S '_khung_that' --all -- Backend/tests/test_phep_tinh_noi.py) — commit nao them, co tren TICHHOP nao, vi sao goc khong co (rot?). De xuat: mang lai helper (commit nguon) hay import tu file khac — diff test cu the; xac nhan sau sua b65_3_tester DAT 47/47 bang ban sao tam (ngoai ws, xoa sau).
+4. Moi bo: de xuat vong sua test-only hoac app (KHONG lam), file | ham | diff | test chung minh.
+
+KET QUA: bang bo | loi | file:dong | commit | DO THAT / TEST CU / P + can cu | de xuat sua (diff).
+FILE SO HUU: khong (vong chi doc; XONG chi gom XONG.txt; script/ban sao tam ngoai Backend/, khong vao patch).
+CAM: sua bat ky file Backend/**; chay tang1/run_all day du; goi MES/DB/LLM that.
+CHONG FILE: M2 (test_b99_serial_tu_sang), M3 (prompt_spec, ticket_schema, tools.yaml, ontology.yaml, test_e622_onto_mo_ta, test_e312_p_dot13_gon, test_ticket_schema), M4 (test_b09e_kho_nguon — chi doc).
+TIEN: 0$ (khong DO/LLM/MES that).
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
