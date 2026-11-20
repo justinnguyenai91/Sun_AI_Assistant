@@ -337,8 +337,8 @@ check("V15 R2.11 H41 challenge rule present as gop_y (GS E90)",
       "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41)." in _spec_text)
 _spec_doc_v15 = yaml.safe_load(_spec_text)
 _sk_v15 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "sentence_kind"][0]
-check("sentence_kind budget is 3245 (GS E239 for R2.10, supersedes GS E126 3176)",
-      _sk_v15.get("budget_chars") == 3245, str(_sk_v15.get("budget_chars")))
+check("sentence_kind budget is 3416 (GS E758 rule 4206, supersedes GS E239 3245)",
+      _sk_v15.get("budget_chars") == 3416, str(_sk_v15.get("budget_chars")))
 # KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved for
 # the narrow R3.8 sentence (E104); the section measures 2407 chars, so the
 # old budget left both prompt tests red on number alone. V4 changes the
