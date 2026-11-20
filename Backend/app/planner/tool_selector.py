@@ -513,6 +513,14 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
     if frm and to and frm <= today < to:
         gio_den = str(period.get("gio_den") or "")[:5]
         if gio_den:
+            if str(period.get("nguon") or "") == "lich" and period.get("gio_tu"):
+                # GS E828 (B): this end hour was resolved from the shift
+                # calendar itself (a doi_moc mark with nguon 'lich'), so
+                # it IS the real chain end of the frame's shift: the
+                # frame is kept whole, never cut at the fixed 06:00 mark.
+                # A period whose hours did not come from the calendar
+                # keeps the E750 rule below unchanged.
+                return period
             limit = date.fromordinal(work_day.toordinal() + 1).isoformat()
             if (to, gio_den) <= (limit, "06:00"):
                 return period
@@ -2816,7 +2824,24 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                                        "nguyen_van": phrase, "phrase": phrase}
                         logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
                     else:
-                        time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
+                        # GS E828 (A, choice (ii)): a NUMBERED shift frame
+                        # whose only failure is that tier 1 has no shift
+                        # calendar (ca_chua_co_lich) is kept intact: no
+                        # ask-back and no D..D period is written, so the
+                        # adapter that owns the MES calendar resolves the
+                        # shift there (and asks ca_chua_co_lich itself when
+                        # its calendar is truly empty). No extra MES call
+                        # is made on this path. An un-numbered shift name
+                        # keeps the ask-back exactly as before (known gap,
+                        # GS E814 territory).
+                        _keep_ca = (reason == "ca_chua_co_lich" and isinstance(tg, dict)
+                                    and tg.get("kieu") == "ca"
+                                    and any(ch.isdigit() for ch in str(tg.get("ca_nguyen_van") or "")))
+                        if _keep_ca:
+                            time_result = {"do_chi_tiet": "ca", "nguon": "ky_hieu",
+                                           "nguyen_van": phrase, "phrase": phrase}
+                        else:
+                            time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
                         # KHOAN-K6-C7B (GS E552(2)(b)): the HoiLai may
                         # carry the period span in tham_so (C7a: a whole
                         # future calendar period); forward from/to so
@@ -2883,7 +2908,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                                  and (not time_result.get("hoi_lai") or time_result.get("hoi_lai") == "tuong_lai")
                                  and not time_result.get("loi")) else None
     if _tr_period is not None and not _dm_no_period:
-        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10], **{k: str(_tr_period[k])[:5] for k in ("gio_tu", "gio_den") if _tr_period.get(k)}}, plan, tool, reg)
+        _cut = _cut_open_period({"from": str(_tr_period["from"])[:10], "to": str(_tr_period["to"])[:10], **{k: str(_tr_period[k])[:5] for k in ("gio_tu", "gio_den") if _tr_period.get(k)}, **({"nguon": str(_tr_period["nguon"])} if _tr_period.get("nguon") else {})}, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (_cut["from"], _cut["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         time_expressions.safe_log_text(str(_tr_period.get("nguyen_van") or _tr_period.get("phrase") or "")),
