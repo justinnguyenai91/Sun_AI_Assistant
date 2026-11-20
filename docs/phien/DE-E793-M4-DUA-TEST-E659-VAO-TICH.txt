@@ -1,0 +1,23 @@
+KHOAN-E793-M4-TEST-E659-TICH (M4, TEST-ONLY, 0$; tiep GS E790; GS E793 DAT)
+
+BOI CANH (S2 kiem 20/11): Backend/tests/test_e659_khung_gio_mo_khoanh.py (commit 6de23f91 -> eda9d11b -> dcf2129e, nhanh lan cu) KHONG co tren goc. Code no ghim (shift_frame E668 SOURCE_NO_SHIFT, E671 hoi lai chua_vao_ca, E703 K1) CO tren goc. Chay ban dcf2129e tren tich: 19/20, 1 SAI 'engine current_shift no calendar day ended' -> code tra ('ask','chua_vao_ca'), test cu ky vong cua so 06:00-09:00 mac_dinh. Luat hien hanh = E671 (GS E668 (2)): khong co ca dang chay -> hoi lai chua_vao_ca.
+NOI DUNG FILE (S2 da dua vao goc: commit base 43550f92 'base E793'): Backend/tests/test_e659_khung_gio_mo_khoanh.py = ban dcf2129e nguyen van.
+
+VIEC:
+1. COMMIT RIENG (GS E300): giu file, sua DUY NHAT ky vong ca 'current_shift no calendar day ended' theo E671: ('ask','chua_vao_ca'), 0 lan goi quet MES; ghi chu tieng Anh dan dong luat (docs/kho-du-lieu-MES.md:149 H69 + 'GS E668 (2)/E671'). Commit nay CHI chua doi ky vong do. Cac ca khac giu NGUYEN VAN, khong giam ca.
+2. Commit thu 2: them 1 ca doi chung: current_shift khi CO ca dang chay -> van ra cua so ca (khong hoi).
+2b. Dang ky bo vao Backend/tests/run_all.py (them 1 bo dang (mo ta, ["tests/test_e659_khung_gio_mo_khoanh.py"], "") canh bo E668/E671 neu co, cung kieu cac bo khac).
+3. Dot bien (ban sao tam app, xoa sau): bo nhanh SOURCE_NO_SHIFT trong shift_frame -> ca (1) DO.
+4. Chay truoc/sau: test_e659 (20->21 ca, 0 do), test_e668_shift_ended, test_e671_no_shift_caller, test_e703_k1_chong_ca_dem, test_thoi_gian_chung, test_32r_acceptance (giu 33 SAI san, khong them).
+KET QUA: bang bo truoc|sau, ca doi/them, dot bien.
+FILE SO HUU: Backend/tests/test_e659_khung_gio_mo_khoanh.py, Backend/tests/run_all.py (CHI them 1 bo).
+CAM: sua app/**; goi LLM/MES/DB that; tang1/run_all.
+CHONG FILE: M1 (khoanh dau ca, chi doc), M2 (prompt/ontology priority), M3 (khoanh 1 tram, chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 2 commit (E300: ky vong rieng), 1 file patch chua ca 2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
