@@ -1,0 +1,28 @@
+KHOAN-E818-M4-NEO-1-KY-TU (M4, vong 2 cung de E818 = GS E819 DAT; CHI TEST, 0$; DOT SAU)
+
+VONG 1: SUA nho. Patch V1 cua ban (7f9ed1f) DA nam trong goc nay. S2 cham: e774 15->20, e619 73->95, 10 bo gac khac y het truoc/sau, Hangul 0 dong +; 3 dot bien cua ban do dung.
+LO HONG (dot bien cua S2): ticket_adapter._standalone_digit bo bien PHAI '(?!\d)' -> e774 20/20 va e619 95/95 VAN DAT. Luat GS E819: 2 ben KHONG phai chu so — bien phai chua ghim (chi co '18/3' ghim bien trai).
+Ghi chu ban da tu neu: ca ko '8' chi co ngay='8' — dot bien (ii) khong bat duoc qua duong thang='3월'; vong nay them ca ko co lap ngay neu chua co.
+
+VIEC (CHI TEST, khong sua app/**):
+1. Them ca bien phai (cau TU VIET, MES/LLM gia), vi + en + ko:
+   - vi 'loi ngay 81 khu A thang truoc' gia tri ngay='8' -> KHONG neo ('8' dinh '1' ben phai) -> bo im nhu V2.
+   - en 'defects in lot 82 last month' gia tri '8' -> KHONG neo -> bo im.
+   - ko cau co '83일'-kieu token so dai hon (vd '호기 83 불량') gia tri '8' -> KHONG neo.
+   - Doi chung: '8' dung rieng ('ngay 8 thang truoc') -> neo -> khong_ro.
+2. Neu chua co: ca ko CHI co ngay='8' (khong co thang) -> neo -> khong_ro, de dot bien (ii) bat duoc.
+3. Dot bien (ban sao tam, xoa sau): (i) bo bien phai -> cac ca muc 1 DO; (ii) bien \w (cam chu cai) -> ca ko muc 2 DO; (iii) bo bien trai -> '18/3' DO. Ghi so SAI.
+4. Chay truoc/sau: test_e774_k2_adapter_span, test_e619_adapter_value_fields, test_e742_e721_noi_doc_span, test_ticket_adapter, test_ticket_schema, test_multi_metric_acceptance.
+
+KET QUA: bang ca | truoc | sau + dot bien + bo truoc/sau.
+FILE SO HUU: Backend/tests/test_e774_k2_adapter_span.py, Backend/tests/test_e619_adapter_value_fields.py (chi them ca).
+CAM: sua Backend/app/** (ke ca ticket_adapter.py) — ca nao lo loi code -> CAN-S2; sua hieu_cau.py / tool_selector.py / prompt_spec / tools.yaml / ontology; xoa/giam ca cu; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 (kieu_thoi_gian, decision_engine, khung_tra_loi, app.py), M3 (planner.py, reconcile.py, test_b107_reconcile), M2 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
