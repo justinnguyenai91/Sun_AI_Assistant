@@ -1,0 +1,26 @@
+KHOAN-E759-M2-SUA-WH-FIXTURE-B62 (M2, TEST-ONLY, 0$; vong tiep cung loai KHOAN-E759-M2-SUA-WH-FIXTURE-6-BO = DAT/AP 137b1670, de GS E760 da duyet)
+
+VONG TRUOC: DAT/AP — bai53/54/55/b62_token_gia/unreceived ve 0, bai59 1 (=prod), dot bien S2 bo cong gr -> do dung.
+BOI CANH: tang 1 tich + chay le S2 tren tich: 4 bo token con do VI CUNG cong E555 (wh_service gr/gi thieu _scope loai -> CauLoi wh_hoi_loai truoc MES); prod 5a134879 cac bo nay xanh. S2 do nguyen van:
+- test_b62x_tester HONG 52/808: 'LOI: S1 wh|mes request y het a7b9c56 moi=[] cu=[Bearer TOKGIA...]', 'S1 wh|mes ket qua y het a7b9c56 EXC:CauLoi', 'docs_not_received dung luat (PURCHASE 1 chua nhan, PRODUCTION 0) []'
+- test_b62x_tester2 HONG 344/22920; test_b62y_tester HONG 202/15312; test_b62y_tester2 HONG 194/16536 (cua kho trong ma tran token).
+Mau sua: patch vong truoc cua ban (test_b62_token_gia: phieu/plan wh mang pham_vi loai nhu b93c).
+
+VIEC (chi sua 4 file tren + helper test rieng cua chung neu SAI nam o do; KHONG sua app/**):
+1. Moi bo: tim noi tao plan/phieu/args cua cua kho (gr/gi, docs_not_received) (file:dong), them loai dung (nhap -> mua/PURCHASE; xuat -> loai doi tac theo dong gia) theo cach cua vong truoc. Ca so voi ban cu (a7b9c56/16eff9e...) phai so cung dau vao co loai. Dong gia MES phai khop bo loc loai.
+2. KHONG xoa/giam ca, KHONG doi y nghia (token/cache/loi van kiem nhu cu). Neu bo co cua kho trong ma tran -> 1 ca ghim cong (thieu loai -> wh_hoi_loai, MES 0) neu chua co o bo nao cung ho; ghi neu khong them.
+3. Dot bien (ban sao tam, xoa sau): bo cong gr/gi -> ca ghim DO; bo loai khoi 1 plan -> ca kho bo do DO. Ghi so SAI.
+4. Chay truoc/sau 4 bo + test_b62_token_gia + test_b62y (dang DAT) + test_ton_khong_ky (giu).
+
+KET QUA: bang bo | truoc | sau | ca doi/them + dot bien.
+FILE SO HUU: Backend/tests/test_b62x_tester.py, test_b62x_tester2.py, test_b62y_tester.py, test_b62y_tester2.py (+ helper rieng neu bat buoc — ghi ten).
+CAM: sua app/**; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M3 (test_b93_mes_loi_http, test_b10g_nha_may, _b93_*), M1 (mes_api_adapter.py, decision_engine.py, khung_tra_loi.py, test_e759b*), M4 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
