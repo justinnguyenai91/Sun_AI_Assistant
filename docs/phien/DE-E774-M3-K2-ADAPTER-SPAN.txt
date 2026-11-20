@@ -1,0 +1,29 @@
+KHOAN-E774-M3-K2-ADAPTER-SPAN (M3, CODE dot 12, 0$; GS E774 'M3 lay hang A tiep theo' — S2 chon: 3 ca K2 cua khoanh E742 (docs/phien/E742-NOI-DOC-SPAN.md:18-20, 54-78; test san Backend/tests/test_e742_e721_noi_doc_span.py ghim hanh vi HIEN TAI). Dieu kien E728(c) da du: E619 973f7801, ADAPTER-DOT12 31d2f54b, E681 V3 72a5bea1 deu co tren goc.
+
+VAN DE: 3 cho trong app/planner/ticket_adapter.py (_legacy_thoi_gian, chay TRUOC kiem E721 _e721_decide_frame) lam mat bang chung truoc khi E721 kip xet -> Sun tra ca ky thay vi hoi lai (khong_ro), trai GS E721 'khong bao gio ca thang 10':
+- K2-a (flat comprehension ~:448, chi giu gia tri str): sub-frame `ngay` (dict) cua ky_lich bien mat.
+- K2-b (_TIME_COPY_FIELDS loc owned-fields ~:459): ngay/thang/nam_nguyen_van tren ky_lich bi bo.
+- K2-c (_morning_start ~:353 (nay :320+)): span gio_bat_dau_nguyen_van 'sang' KHONG co trong cau bi pop roi bat_dau=dau_ca, khong kiem span.
+(So dong la theo E742; tim lai tren goc, ghi so dong that.)
+
+VIEC:
+1. Sua tan goc: truong la / sub-frame la tren mot kieu thoi_gian phai DEN DUOC E721 (hoac duoc E721 xet tai cho) truoc khi bi loc — KHONG va tung ca. Chon 1 cho: chuyen buoc loc/copy sau quyet dinh E721, hoac goi cung ham quyet dinh E721 truoc khi loc. Khong them luat moi; dung quyet dinh E721 hien co (loai 1 giu ky / loai 2 hoi lai — test_hieu_cau_thoi_gian:141-190).
+2. K2-c: chi pop span sang khi span LA chuoi con cua cau (nguyen van that); span khong co trong cau -> khong_ro (E721 (6)). GIU GS E714: 'sang nay' co trong cau -> dau_ca..bay_gio y nhu cu (ghim E712: test_e712*).
+3. test_e742: doi DUNG 3 ca K2 sang ky vong dung (khong_ro / hoi lai), giu 7 ca K1 y het. Them test moi Backend/tests/test_e774_k2_adapter_span.py: moi K2 >=2 cau tu viet (vi + en/ko), duong that ticket -> to_legacy_obj -> kiem_khung -> doi_moc ngay co dinh; doi chung: ky_lich hop le khong truong la -> giu ky; 'sang nay' that -> dau_ca..bay_gio.
+4. Dot bien (ban sao tam): khoi phuc tung cho loc cu -> ca K2 tuong ung DO.
+5. Chay truoc/sau (bo canh thoi gian theo luat cham): test_e742_e721_noi_doc_span, test_e721*, test_e712*, test_hieu_cau_thoi_gian, test_kiem_khung*, test_e619*, test_e681*, test_e693*, test_b64_1_tester, test_b64_4*, test_b65_4b*, test_b93_tester, test_b93b*, test_e138c0*, test_thoi_gian_chung*, test_ton_khong_ky (giu). Moi do moi -> giai thich hoac sua.
+
+KET QUA: bang bo truoc|sau, 3 ca K2 truoc|sau (dau ra khung), dot bien, file:dong.
+FILE SO HUU: Backend/app/planner/ticket_adapter.py (chi _legacy_thoi_gian / _morning_start va helper rieng cua chung), Backend/tests/test_e742_e721_noi_doc_span.py (chi 3 ca K2), Backend/tests/test_e774_k2_adapter_span.py (moi). Can sua hieu_cau.py hoac file khac -> CAN-S2 truoc.
+CAM: goi LLM/MES/DB that; chay tang1/run_all; sua prompt/ontology/tools.yaml.
+CHONG FILE: M4 (prompt_spec R3.5, tools.yaml desc kho, test_1b_ask_back_unclear, test_ton_multi_scope_v3), M2 (khoanh chi doc), M1 (4 test job). Vong E773 cua ban (views_service/ontology/tools.yaml) khac file.
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
