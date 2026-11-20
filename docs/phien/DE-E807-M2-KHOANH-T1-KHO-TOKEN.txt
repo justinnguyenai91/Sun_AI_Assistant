@@ -1,0 +1,29 @@
+KHOAN-E807-M2-KHOANH-T1-KHO-TOKEN (M2, CHI DOC / KHOANH, 0$; GS E806(5) mien soat)
+
+BOI CANH: tang 1 ung vien ce7f2f5f (dot 10+11, goc nay = ce7f2f5f + E799) so voi prod 5a134879: 4 bo duoi DO tren ung vien, XANH tren prod (S2 chay le 2 lan, lap lai). Nguyen van:
+- test_bai54_v5_tester HONG 12/234: 'SAI E WH vi TMS | nhap kho hom qua: token A -> moi luot A, dung host, co luot cua dich vu | (200, set(), 0)', 'SAI E WH en TMS | goods receipt yesterda: token A -> ...'
+- test_bai54_quet_dong HONG 1/1646: 'SAI S (1) MOI loi goi ham doc trong Backend da duoc quet dong tiem / thay qua /analyze (khong mien ngam) | [app/adapters/wh_service.py:_headers@206]'
+- test_canh_goi_analyze HONG 1/80: 'SAI A1 moi file test goi /analyze qua goi_analyze (vi pham: 1 file)'
+- test_b62x_tester HONG 8/841: 'LOI: S1 wh|mes ket qua y het a7b9c56 [{"actual_qty": 8.0, "docs": 2, "docs_not_received": 1, ...', cung kieu wh|token, wh|strip, wh|bearer.
+Goi y S2 (CHUA kiem): ca 4 deu o cua kho (wh) — co the cong E555 (gr/gi thieu loai -> CauLoi wh_hoi_loai truoc MES, 0 luot MES) hoac hang docs_not_received moi; vong E759 (DAT) da sua fixture 6 bo cung loai.
+
+CAU HOI KHOANH: moi bo, do vi app doi co chu dich (test cu) hay hoi quy that? Commit nao?
+VIEC (chi doc + chay test le; KHONG sua Backend/):
+1. Moi bo: chay tren goc, lay 2-3 ca SAI, lan theo code (file:dong) toi diem quyet dinh (wh_service gate, _headers, goi_analyze).
+2. Commit gay lech: git log -S / -L; ghi hash + tieu de + GS/vong.
+3. Phan loai: (a) app hoi quy -> de xuat sua app; (b) test cu, app doi co chu dich -> de xuat sua test (theo mau E759); (c) moi truong.
+4. bai54_quet_dong: diem doc _headers@206 moi hay doi dong? co duong /analyze toi duoc no khong (neu co -> phai them vao quet, neu khong -> ly do)? canh_goi_analyze: file nao vi pham, tu commit nao.
+5. Moi bo: uoc so ca doi neu sua; bo khac dung cung fixture (grep).
+
+KET QUA: bang bo | ca SAI mau | file:dong | commit | loai a/b/c | de xuat.
+FILE SO HUU: khong (vong chi doc; XONG chi gom XONG.txt; script tam ngoai Backend/).
+CAM: sua Backend/**; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M3 (test_e312_ts_s1, test_khoan_nhom2 — chi doc), M1/M4 trong.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
