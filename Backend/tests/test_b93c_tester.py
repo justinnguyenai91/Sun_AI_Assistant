@@ -15,6 +15,7 @@ Ca kiem:
   P. Trang 2 hong (trang 1 JSON totalPages=2, trang 2 HTML): GHI hanh vi tung cua (khong chot chinh sach) + nhan xet.
   D. >= 5 dot bien trong ban sao mkdtemp: moi dot bien phai lam do it nhat mot ca hanh vi (H/K/L).
   G. Phieu xuat KHONG loai_doi_tac: hoi lai wh_hoi_loai, goi MES = 0 (ghim cong GS E555/E312-A1).
+  E758-V2: ok_nhap_ko count vs 16eff9e is a named exception (GS E555), see NGOAI_LE_E758_OK_NHAP_KO_COUNT.
 
 Chay (tu Backend): ../.venv/bin/python tests/test_b93c_tester.py
 """
@@ -417,6 +418,21 @@ NGOAI = {"vi": ("The MES", "MES가"), "en": ("MES đã", "MES가"), "ko": ("MES 
 # Cua ma dong gia (_rows) du de ra so; OEE (can lich + san luong + dung may) va loi (schema process-defect) ra 0 dong
 # voi dong gia -> chi kiem khong loi + y het ban goc, khong doi count > 0.
 CO_SO = ("sl", "dung", "nhap", "xuat")
+# E758-V2 named exception, option (b) (GS E555/E312-A1): the ok_nhap_ko count vs the 16eff9e pin.
+# Why vi/en still match the pin but ko does not: the fake handler serves the same _rows() (3 rows)
+# for every GR path, and wh_service fetches BOTH /gr/purchase/search and /gr/production/search,
+# labelling the two copies PURCHASE and PRODUCTION (wh_service.py, WhService.execute). In 16eff9e
+# the receipt scope came from the question wording (ontology pham_vi phrases of loai_nhap): the vi
+# question carries the mua phrase and the en one "purchase", so both were already PURCHASE-only
+# (1 view group); the ko question ("goods receipt" wording, no purchase phrase in any language)
+# carried no loai_nhap scope, so nothing was filtered and both types counted (2 groups) -- the
+# sibling suite records exactly this split (test_b93_mes_loi_http.py, _hang_ok). Since GS E555
+# the ticket scope is authoritative: the ko ticket now carries loai_nhap=mua, the PRODUCTION copies
+# are filtered out, and the 3 PURCHASE rows of _rows (no planDate, so a single (type, month="")
+# view group) count as 1. The 2 -> 1 change is the intended E555 filtering, not a fixture
+# artefact (the fake rows are identical for every locale), so option (a) -- bending the shared
+# fake rows until the unfiltered pin also says 1 -- is rejected: it would weaken every door.
+NGOAI_LE_E758_OK_NHAP_KO_COUNT = 1
 TB = re.compile(r"Traceback|JSONDecodeError|MesKhongDocDuoc|HTTPStatusError")
 
 
@@ -498,6 +514,12 @@ def kiem(kq, goc_kq=None, ds=None):
                   v["http"] == 200 and v["error"] is None, v["chat_text"][:200])
             if cua in CO_SO:
                 check("%s: co du lieu (count %s)" % (ten, v["count"]), (v["count"] or 0) > 0, v["chat_text"][:200])
+            if ten == "ok_nhap_ko":
+                # E758-V2 exception, current-tree half: the count must equal the purchase-group
+                # count of _rows under the E555 filter (see NGOAI_LE_E758_OK_NHAP_KO_COUNT), not
+                # merely be > 0; this check runs even when the 16eff9e archive is unavailable.
+                check("%s: count = so nhom mua cua _rows (ngoai le E758, duoc %s)" % (ten, v["count"]),
+                      v["count"] == NGOAI_LE_E758_OK_NHAP_KO_COUNT, v["chat_text"][:200])
             if goc_kq is not None:
                 g = (goc_kq.get(ten) or [{}])[-1]
                 # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau 16eff9e (quet ngoai ky, lenh thieu KH, dung khong HL);
@@ -520,9 +542,20 @@ def kiem(kq, goc_kq=None, ds=None):
                     if ten == "ok_loi_ko":
                         _vi = (kq.get("ok_loi_vi") or [{}])[-1]
                         cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[3])
-                    check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
-                          cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
-                          _ok_info(moi, cu))
+                    if ten == "ok_nhap_ko":
+                        # E758-V2 named exception (GS E555): http / error still match the pin
+                        # exactly; the count may differ ONLY as documented (pin 2 unfiltered ->
+                        # NGOAI_LE_E758_OK_NHAP_KO_COUNT purchase-only). Any other pin or current
+                        # count turns this check red.
+                        check("%s: ko -> http / error y het %s, count ngoai le E758 (pin 2 -> mua %d), cau tieng Han (BAI56)" % (
+                            ten, GOC, NGOAI_LE_E758_OK_NHAP_KO_COUNT),
+                            cu[:2] == moi[:2] and cu[2] == 2 and moi[2] == NGOAI_LE_E758_OK_NHAP_KO_COUNT
+                            and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
+                            _ok_info(moi, cu))
+                    else:
+                        check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
+                              cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
+                              _ok_info(moi, cu))
                 else:
                     check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
                           _ok_info(moi, cu))
