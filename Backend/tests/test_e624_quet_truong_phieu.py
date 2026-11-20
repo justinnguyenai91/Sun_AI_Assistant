@@ -10,7 +10,7 @@ build_ticket_schema; see the guard at the end). Each case pins where
 the field lands after the adapter and after kiem_khung, so a later
 round that fixes a ROT field must move its expectation on purpose.
 
-Counts by verdict: 40 DI_TOI, 3 TIEU_THU_CO_CHU_DICH, 1 ROT (detail
+Counts by verdict: 41 DI_TOI, 2 TIEU_THU_CO_CHU_DICH, 1 ROT (detail
 only; nha_may flipped to DI_TOI in round 2 via the env stub below).
 Factory routing keys (DJVN, TMS) only count when MES_FACTORY_BASE_URLS
 lists them (stubbed below before the first import); without that env
@@ -60,7 +60,7 @@ thoi_gian.ket_thuc | khung.thoi_gian.ket_thuc | frame.thoi_gian.ket_thuc | tool_
 # dims_mode | khung.dims_mode | frame.dims_mode | tool_selector.py:2972 | DI_TOI
 # detail | (nowhere: adapter drops it) | MAT | dem_serial_service.py:1373 args.detail | ROT (CAN-S2, no case: fixed on M3 branch, flips at dot-14 merge)
 # sap_xep.chieu | khung.sap_xep.chieu | frame.sap_xep.chieu | tool_selector.py:4538 | DI_TOI
-# sap_xep.so_luong_nguyen_van | args.top + khung.sap_xep.nguyen_van + khung.sap_xep.so_luong_nguyen_van | frame.args.top + frame.sap_xep.nguyen_van (literal key dropped) | tool_selector.py:4538 | TIEU_THU_CO_CHU_DICH
+# sap_xep.so_luong_nguyen_van | args.top + khung.sap_xep.nguyen_van + khung.sap_xep.so_luong_nguyen_van | frame.args.top + frame.sap_xep.nguyen_van + frame.sap_xep.so_luong_nguyen_van (GS E834: digits keep the key, a bare comparative word drops it) | tool_selector.py:4538 | DI_TOI
 # phep_tinh.loai | obj.phep_tinh.loai | frame.phep_tinh.loai | tool_selector.py:1688 | DI_TOI
 # phep_tinh.muc_tieu_nguyen_van | obj.phep_tinh.muc_tieu (float) | frame.phep_tinh.muc_tieu | tool_selector.py:1688 | DI_TOI
 # hien_thi.ten_ma | khung.hien_thi.ten_ma | frame.hien_thi.ten_ma | tool_selector.py:1261 | DI_TOI
@@ -323,11 +323,20 @@ _t = base_ticket()
 _t["sap_xep"] = {"chieu": "giam", "so_luong_nguyen_van": "top 5"}
 _obj, _fr = run_path(_t, "loi top 5 tuan truoc")
 check("sap_xep.chieu", ((_fr or {}).get("sap_xep") or {}).get("chieu"), "giam")
-# so_luong_nguyen_van: its content survives as args.top and as
-# frame.sap_xep.nguyen_van, but the literal key is dropped (TIEU_THU_CO_CHU_DICH).
+# so_luong_nguyen_van: GS E834 — "top 5" states a count (digits), so the
+# literal key is kept on the validated frame, and its content also survives
+# as args.top and as frame.sap_xep.nguyen_van.
 check("sap_xep.so_luong-args-top", frame_args(_fr).get("top"), 5)
 check("sap_xep.so_luong-frame-nguyen_van", ((_fr or {}).get("sap_xep") or {}).get("nguyen_van"), "top 5")
-check("sap_xep.so_luong-literal-key-dropped", "so_luong_nguyen_van" not in ((_fr or {}).get("sap_xep") or {}), True)
+check("sap_xep.so_luong-literal-key-kept", ((_fr or {}).get("sap_xep") or {}).get("so_luong_nguyen_van"), "top 5")
+
+# GS E834: a bare comparative word states no count, so the literal key is
+# dropped and no args.top is set.
+_t = base_ticket()
+_t["sap_xep"] = {"chieu": "giam", "so_luong_nguyen_van": "nhi\u1ec1u nh\u1ea5t"}
+_obj, _fr = run_path(_t, "loi nhieu nhat tuan truoc")
+check("sap_xep.so_luong-superlative-args-top", frame_args(_fr).get("top"), None)
+check("sap_xep.so_luong-superlative-literal-key-dropped", "so_luong_nguyen_van" not in ((_fr or {}).get("sap_xep") or {}), True)
 
 _t = base_ticket()
 _t["phep_tinh"] = {"loai": "tong", "muc_tieu_nguyen_van": "100"}

@@ -80,6 +80,24 @@ check("topN ko", _spec("\uac00\uc7a5 \uc624\ub798 \uc815\uc9c0\ud55c \uae30\uacc
                        ["loss_minutes"], "giam", "\uac00\uc7a5 \uc624\ub798",
                        "loss_time", ["equipment"], so_luong="3\ub300") is None)
 
+# ---------------------------------------------------------------- GS E834: digits limit, bare comparative does not
+check("top3 vi", _spec("top 3 máy dừng lâu nhất", ["loss_minutes"], "giam", "lâu nhất",
+                       "loss_time", ["equipment"], so_luong="top 3") is None)
+check("superlative vi", _spec("máy nào dừng lâu nhất", ["loss_minutes"], "giam", "lâu nhất",
+                               "loss_time", ["equipment"], so_luong="lâu nhất")
+      == ("equipment", "desc", "loss_minutes"))
+check("top1 vi", _spec("top 1 line OEE thấp nhất", ["oee"], "tang", "thấp nhất", "oee",
+                       ["line"], so_luong="top 1") == ("line", "asc", "oee_pct"))
+check("top5 en", _spec("top 5 lines with the lowest OEE", ["oee"], "tang", "lowest", "oee",
+                       ["line"], so_luong="top 5") is None)
+check("superlative en", _spec("which machine stopped the most?", ["loss_minutes"],
+                               "giam", "the most", "loss_time", ["equipment"], so_luong="the most")
+      == ("equipment", "desc", "loss_minutes"))
+check("top3 ko", _spec("\uc0c1\uc704 3 \uae30\uacc4\uc911 \uac00\uc7a5 \uc624\ub798 \uc815\uc9c0\ud55c \uae30\uacc4\ub294?",
+                       ["loss_minutes"], "giam", "\uac00\uc7a5 \uc624\ub798",
+                       "loss_time", ["equipment"], so_luong="\uc0c1\uc704 3") is None)
+
+
 # ---------------------------------------------------------------- negation -> None
 check("neg vi", _spec("máy nào không dừng lâu nhất", ["loss_minutes"], "giam", "lâu nhất",
                       "loss_time", ["equipment"], phu_dinh=True) is None)
