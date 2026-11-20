@@ -1036,6 +1036,30 @@ def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = No
             "manual_dong": md, "manual_qty": int(mq) if mq == int(mq) else mq, "bo_dong": bo}
 
 
+# Records without a lineCode form their own group with an empty line key
+# (E846); the user-visible label for that group lives in khung_tra_loi
+# ('ds_line_unknown'), never as a literal here (BAI56).
+
+
+def _dem_theo_line(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """Count the passing scans per line, from the records themselves: group the
+    rows _loc_dong passes by their own lineCode, then dem() each group, so every
+    per-line count (distinct serials, scans, MANUAL rows) comes from that line's
+    records only. Records without a lineCode form their own group with an empty
+    line key. Groups sort by line code, the unknown group last. Empty input
+    yields no groups (the caller then keeps the single total row)."""
+    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    theo_line: Dict[str, List[Dict[str, Any]]] = {}
+    for r, _t, _q in qua:
+        theo_line.setdefault(_txt(r.get("lineCode")), []).append(r)
+    out = []
+    for line in sorted(theo_line, key=lambda c: (c == "", c)):
+        d = dem(theo_line[line], ngay, gio_tu, gio_den, line_windows)
+        out.append({"line": line, "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                    "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]})
+    return out
+
+
 # ----------------------------------------------------------------------------- cau tra loi
 def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     """Soan cau tra loi tu ket qua `dem` + thong tin may / khung. Chi in lai so da co trong kq. Moi cau o khung_tra_loi."""
@@ -1748,6 +1772,20 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
+    # E846: split by line ONLY when the ticket's group_by field asks for it
+    # (plan/args, never the question text). group_by reaches chay() in args
+    # (ticket_adapter chia_theo -> args, _validate/_align keep the known
+    # dimension 'line', app.py passes args through untouched).
+    _nhom_line = False
+    _theo_line: List[Dict[str, Any]] = []
+    _gb = args.get("group_by")
+    if _gb is None:
+        _gb = plan.get("group_by")
+    if isinstance(_gb, str):
+        _gb = [_gb]
+    if isinstance(_gb, list) and any(str(g).strip() == "line" for g in _gb):
+        _nhom_line = True
+        _theo_line = _dem_theo_line(items, ngay, gio_tu, gio_den, line_windows)
     chi_tiet = None
     bi_cat_chi_tiet = False
     if args.get("detail") is True:
@@ -1760,11 +1798,25 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
         kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
     chat = soan_tra_loi(kq, locale)
+    if _nhom_line and _theo_line:
+        # Total sentence above stays; one line per line, counts from that line.
+        # Every per-line row goes through khung_tra_loi in the turn locale
+        # (BAI56); the rows below keep the raw line code ("" when unknown).
+        _lg = _lang(locale)
+        chat += "\n" + "\n".join(
+            ktl.cau("ds_line_row", _lg,
+                    line=ktl.cau("ds_line_unknown", _lg) if not d["line"] else d["line"],
+                    so=d["so_serial"]) for d in _theo_line)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
         return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
                 "ngay": ngay.isoformat()}
+    if _nhom_line and _theo_line:
+        return {"chat_text": chat,
+                "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                          "line": d["line"], "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                          "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_line]}
     return {"chat_text": chat,
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],

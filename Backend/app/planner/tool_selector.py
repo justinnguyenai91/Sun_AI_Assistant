@@ -3558,8 +3558,9 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
     other criteria), the chosen tool already covers at least one key, or
     the frame keys are covered by zero or several tools (ambiguous: keep
     the model's choice). No metric list is typed here: every list comes
-    from tools.yaml. A switch also drops group_by dimensions the new tool
-    does not allow."""
+    from tools.yaml. A switch keeps group_by dimensions the new tool
+    allows or that are known dimensions (E158-D-V2), for QueryBuilder to
+    decide on; only dimensions outside the known vocabulary are dropped."""
     if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() != "data":
         return plan
     if not isinstance(frame, dict):
