@@ -219,6 +219,23 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
         return {"kind": "clarify", "reason": "suggest", "typed": query, "suggestions": suggestions,
                 "text": ktl.cau("kg_station_suggest", lang, typed=query, suggestion=", ".join(suggestions))}
     if explicit:
+        # M9 law (GS E796): the KG is last night's snapshot, so a typed
+        # name it misses gets one shared live-catalogue check with the
+        # ticket's own span before the M9 sentence. A hit returns a scope
+        # built from the API node itself; a catalogue error is a source
+        # error, never 'not in the catalogue'.
+        _fb = await dw_reader.catalog_fallback(factory, query, ("work_station", "equipment_id"))
+        if _fb.get("found"):
+            _node = {"node_type": _fb["node_type"], "code": _fb["code"],
+                     "name": _fb.get("name") or _fb["code"]}
+            return {"kind": "scope", "status": "single", "nodes": [_node],
+                    "station_codes": kg.station_codes(index, [_node]),
+                    "equipment_codes": kg.equipment_codes(index, [_node]),
+                    "process_codes": kg.process_codes(index, [_node]),
+                    "typed": query}
+        if not _fb.get("available"):
+            return {"kind": "clarify", "reason": "mes_unreachable", "typed": query,
+                    "text": ktl.cau_loi_mes_unreachable(lang)}
         return {"kind": "clarify", "reason": "not_found", "typed": query,
                 "text": ktl.cau("kg_not_in_catalog", lang)}
     return None
@@ -281,6 +298,12 @@ def note_clarify(scope: Dict[str, Any]) -> None:
                            options=", ".join(scope.get("options") or []), dau=True)
     elif reason == "not_found":
         data_notes.ghi_cau("kg_not_in_catalog", dau=True)
+    elif reason == "mes_unreachable":
+        # The catalogue source itself failed: note the source-error
+        # sentence in all three languages (no new sentence key).
+        data_notes.mark_note(ktl.cau_loi_mes_unreachable("vi"),
+                             ktl.cau_loi_mes_unreachable("en"),
+                             ktl.cau_loi_mes_unreachable("ko"), dau=True)
 
 
 def filter_rows(rows, scope, station_key="workstation_code", equipment_key="equipment_code",

@@ -408,7 +408,25 @@ async def chay(plan, index_loader=None):
         raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
                                                          suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))
     if _res["status"] == "not_found":
-        raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+        # M9 law (GS E796): the KG is last night's snapshot, so a node it
+        # misses gets one shared live-catalogue check with the ticket's own
+        # span (args node_code, else the frame station / machine phrase).
+        # Only a work_station hit can be counted on: the warehouse count
+        # reads by station code, and a machine / line / process hit carries
+        # no DW station code or equipment id to count from, so it stays
+        # the nightly-catalogue sentence (CAN-S2) instead of a made-up 0.
+        _span = code if code else _phrase
+        _kind = _wanted if code else ("equipment_id" if _only_machine else "work_station")
+        _fb = await dw_reader.catalog_fallback(factory, _span, _kind)
+        if _fb.get("found") and _fb.get("node_type") == "work_station":
+            _node = {"node_type": "work_station", "code": _fb["code"],
+                     "name": _fb.get("name") or _fb["code"]}
+            _res = {"status": "single", "nodes": [_node], "stations": [_node],
+                    "equipment": [], "parent": None}
+        elif _fb.get("available"):
+            raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+        else:
+            raise ScanClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(_lang_sc))
     if _res["status"] == "ambiguous":
         raise ScanClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", _lang_sc, typed=_res["query"],
                                                          options=", ".join(_kg.describe(n) for n in _res["nodes"][:5])))

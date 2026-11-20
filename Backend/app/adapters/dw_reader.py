@@ -1622,3 +1622,63 @@ async def lookup_catalog_element(factory: str, code: str, adapter: Any = None, *
                     "name": str(row.get("name") or ""), "reason": ""}
     return {"found": False, "available": True, "source": "mes_api", "code": code_str, "name": None, "reason": ""}
 
+
+# One shared MES-catalogue fallback (M9 law, GS E796): the warehouse KG is
+# last night's snapshot, so a node it misses may still exist in the live
+# MES catalogue. Every not_found path calls this one function; no path
+# invents its own lookup, endpoint or token route.
+_CATALOG_FALLBACK_TYPES = ("work_station", "equipment_id", "line", "process")
+
+
+async def catalog_fallback(factory: str, code: str, node_types: Any = None, *, timeout_s: float = CATALOG_TIMEOUT_S) -> Dict[str, Any]:
+    """Look a KG-missing code up in the live MES catalogue, once per type.
+
+    ``node_types`` is one catalogue type, several in try order, or None
+    (the four KG node types, station and machine first). The lookup runs
+    through the mes_catalog adapter bound to each type, so the B54
+    service token travels on the adapter's existing headers and no new
+    endpoint or token path is added. Matching is by exact code only,
+    through lookup_catalog_element (short timeout per type, awaited, so
+    the event loop is never blocked).
+
+    Returns {found, available, source, code, name, node_type, reason}:
+    found -> the code is in the catalogue under node_type (the matched
+    type, in the same values as the KG node types); available and not
+    found -> the catalogue answered and holds no such code; available
+    False -> an error, a timeout, or no configured endpoint for any
+    tried type, which is never evidence the code is absent.
+    """
+    from app.adapters import mes_catalog
+
+    if isinstance(node_types, str):
+        wanted = (node_types,)
+    elif node_types is None:
+        wanted = _CATALOG_FALLBACK_TYPES
+    else:
+        wanted = tuple(node_types)
+    code_str = str(code or "").strip()
+    base = {"found": False, "available": False, "source": "unavailable",
+            "code": code_str, "name": None, "node_type": None}
+    if not code_str:
+        return dict(base, reason="empty_code")
+    answered = False
+    first_error = None
+    for node_type in wanted:
+        if not mes_catalog.has_endpoint(node_type):
+            continue
+        result = await lookup_catalog_element(
+            factory, code_str, adapter=mes_catalog.adapter_for(node_type), timeout_s=timeout_s)
+        if result.get("found"):
+            return {"found": True, "available": True, "source": "mes_api",
+                    "code": code_str, "name": result.get("name") or "",
+                    "node_type": node_type, "reason": ""}
+        if result.get("available"):
+            answered = True
+        elif first_error is None:
+            first_error = str(result.get("reason") or "unavailable")
+    if first_error is not None:
+        return dict(base, reason=first_error)
+    if answered:
+        return dict(base, available=True, source="mes_api", reason="")
+    return dict(base, reason="no_catalog_endpoint")
+
