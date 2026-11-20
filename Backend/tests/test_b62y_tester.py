@@ -300,7 +300,12 @@ def con_token():
     def plan(cua, auth):
         p = {
             "oee": {"filters": dict(F), "fixed_params": {"view": "oee"}, "raw_query": "oee line"},
-            "wh": {"filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho"},
+            # E759 (GS E555/E312-A1): a gr plan without the receipt type asks
+            # back (wh_hoi_loai) before any MES fetch; the direct plan carries
+            # the type itself as _scope (wh_service.execute reads it from the
+            # plan). Receipts are purchase.
+            "wh": {"filters": dict(F), "fixed_params": {"view": "gr"}, "raw_query": "nhap kho",
+                   "_scope": {"loai_nhap": "PURCHASE"}},
             "supply": {"filters": {"factoryCode": "TMS", "from": "2026-08-01"}, "fixed_params": {"view": "stock"},
                        "raw_query": "ton kho"},
             "views": {"filters": dict(F), "fixed_params": {"view": "inbound"}, "raw_query": "hang ve"},

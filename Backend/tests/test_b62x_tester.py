@@ -198,8 +198,10 @@ def probe(root):
             "qty": 5, "quantity": 5, "planQty": 10, "actualQty": 8, "goodQty": 7, "status": "DONE", "note": tag}]
         if rows and "/gr/purchase/search" in (url or ""):
             # One unreceived fixture row (actualQty 0, same group as the
-            # received row) so the new-column rule is checked on both sides:
-            # the PURCHASE group counts 1, the PRODUCTION group counts 0.
+            # received row): the PURCHASE group counts 1. The PRODUCTION
+            # endpoint still returns its received row, but the PURCHASE scope
+            # filters it out before aggregation, so no PRODUCTION group is
+            # returned for a typed plan.
             rows.append(dict(rows[0], actualQty=0, note=tag + "-UNRECV"))
         return Resp(200, json.dumps({"data": rows, "totalPages": 1, "totalElements": len(rows)}))
 
@@ -223,8 +225,14 @@ def probe(root):
     PLAN = {
         "oee": lambda a, f="TMS": {"filters": {"factoryCode": f, "from": "2026-08-01", "to": "2026-08-05"},
                                    "fixed_params": {"view": "oee"}, "raw_query": "oee line", "auth": a},
+        # E759 (GS E555/E312-A1): a gr plan without the receipt type asks back
+        # (wh_hoi_loi) before any MES fetch; the direct plan carries the type
+        # itself as _scope (wh_service.execute reads it from the plan, like
+        # the planner's frame_scope_params does for tickets), so the wh door
+        # is exercised here on the direct-adapter path. Receipts are purchase.
         "wh": lambda a, f="TMS": {"filters": {"factoryCode": f, "from": "2026-08-01", "to": "2026-08-05"},
-                                  "fixed_params": {"view": "gr"}, "raw_query": "nhap kho", "auth": a},
+                                  "fixed_params": {"view": "gr"}, "raw_query": "nhap kho", "auth": a,
+                                  "_scope": {"loai_nhap": "PURCHASE"}},
         "supply": lambda a, f="TMS": {"filters": {"factoryCode": f, "from": "2026-08-01"},
                                       "fixed_params": {"view": "stock"}, "raw_query": "ton kho", "auth": a},
         "views": lambda a, f="TMS": {"filters": {"factoryCode": f, "from": "2026-08-01", "to": "2026-08-05"},
@@ -261,6 +269,16 @@ def probe(root):
                 r, msg = kq(lambda: s.execute(PLAN[ad](a)), a)
                 out["msgs"].append(msg)
                 out[nhom]["%s|%s" % (ad, lab)] = {"kq": r, "reqs": [(x["url"], x["params"], x["auth"]) for x in reqs]}
+
+    # ---- E759 gate: a wh plan without a receipt type asks back (wh_hoi_loai)
+    # before any MES fetch. Pinned once for this family; the other three
+    # suites share the same door (wh_service.execute) and add no second copy.
+    clear()
+    del reqs[:]
+    _pg = PLAN["wh"]({"mes_token": TA})
+    _pg.pop("_scope", None)
+    _gr, _gm = kq(lambda: svcs()["wh"][0].execute(_pg), {"mes_token": TA})
+    out["gate_wh"] = {"exc": _gr, "n_req": len(reqs)}
 
     # ---- S2: dong thoi
     async def mot(ad, a, ai, f):
@@ -445,8 +463,12 @@ def danh_gia(moi, cu, nhan=""):
         check(p + "S1 %s ket qua y het a7b9c56" % k, c is not None and strip_unreceived_json(v["kq"]) == strip_unreceived_json(c["kq"]), v["kq"][:80])
         if k.startswith("wh|"):
             _cot = collect_unreceived_values(v["kq"])
-            check(p + "S1 %s docs_not_received dung luat (PURCHASE 1 chua nhan, PRODUCTION 0)" % k,
-                  sorted(_cot) == [0, 1], str(_cot)[:80])
+            # E759: the plan carries the PURCHASE scope, so both trees return
+            # only the PURCHASE group (the PRODUCTION rows are fetched but
+            # filtered out before aggregation); the column rule is checked on
+            # the group in scope: 1 unreceived purchase document.
+            check(p + "S1 %s docs_not_received dung luat (PURCHASE 1 chua nhan)" % k,
+                  sorted(_cot) == [1], str(_cot)[:80])
         lab = k.split("|")[1]
         if lab in ("khong_gui", "mes_none"):
             check(p + "S1 %s khong gui -> chi token dich vu (nhu cu)" % k,
@@ -457,6 +479,11 @@ def danh_gia(moi, cu, nhan=""):
                   str(sorted({x[2] for x in v["reqs"]}))[:120])
             check(p + "S1 %s ket qua khong co du lieu dich vu / nguoi khac" % k,
                   "TAGDV" not in v["kq"] and "TAGBBB" not in v["kq"])
+    # E759 gate (one pinned case for this family): a wh plan with no receipt
+    # type asks back (wh_hoi_loai) and never reaches MES.
+    _g = moi.get("gate_wh") or {}
+    check(p + "E759 gate wh khong loai -> CauLoi, 0 luot MES",
+          _g.get("exc") == "EXC:CauLoi" and _g.get("n_req") == 0, str(_g))
     # S2
     for i, vong in enumerate(moi["S2"]):
         for ai, auth in vong["reqs"]:
