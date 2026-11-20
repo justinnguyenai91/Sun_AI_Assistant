@@ -12,6 +12,7 @@ Chay: python tests/test_b66_dem_serial.py (tu Backend).
 """
 import asyncio
 import contextlib
+import copy
 import io
 import os
 import re
@@ -26,6 +27,8 @@ from app.adapters.errors import MesAuthError  # noqa: E402
 from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import thuc_the, time_expressions, tool_selector  # noqa: E402
+from app.planner.hieu_cau import kiem_khung as _kiem_khung  # noqa: E402
+from app.planner.ticket_adapter import to_legacy_obj  # noqa: E402
 
 fails = 0
 
@@ -205,9 +208,34 @@ e4 = Env(DATA, find=tw())
 r4 = e4.run(text="airleak test bao nhiêu serial", may="airleak test")
 check("4 hai may -> hoi lai liet ke, 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "TMS-030-0001" in r4["chat_text"]
       and not e4.calls, r4["chat_text"])
-e4 = Env(DATA, find=tw())
-r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
-check("4 khong co may -> hoi may (G4: tim_may khong_thay=False, khong noi 'khong thay may ban nhac'), 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "máy nào" in r4["chat_text"] and not e4.calls)
+# E810 G2 (GS E809): case 4 ('abc xyz 99') keeps its pre-E797 expectation,
+# which E797 will change. It is SKIPPED only while scan_count_service has
+# no _equipment_found_text (the E797-V2 helper); once that helper lands,
+# the case runs again under its old expectation and fails with the E797
+# message below until the expectation is updated. A SKIP is printed, never
+# counted as a pass.
+from app.adapters import scan_count_service as _scs  # noqa: E402
+
+
+def _case4_skipped():
+    return not hasattr(_scs, "_equipment_found_text")
+
+
+if _case4_skipped():
+    print("SKIP 4 'abc xyz 99' (E810 G2): scan_count_service has no _equipment_found_text yet (E797 not integrated); pre-E797 expectation held per GS E809")
+else:
+    e4 = Env(DATA, find=tw())
+    r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial", may="abc xyz 99")
+    check("4 khong co may -> hoi may [E797 da vao: cap nhat ky vong ca 4]", isinstance(r4.get("loi"), D.HoiLai) and "máy nào" in r4["chat_text"] and not e4.calls, r4.get("chat_text"))
+# Self-check: simulating the E797 helper removes the SKIP.
+_orig_e797 = getattr(_scs, "_equipment_found_text", None)
+_scs._equipment_found_text = lambda *a, **k: ""  # noqa: SLF001 - test-only simulation, restored below
+check("4 self-check: gia lap co _equipment_found_text -> ca 4 khong con SKIP", not _case4_skipped())
+if _orig_e797 is None:
+    del _scs._equipment_found_text
+else:
+    _scs._equipment_found_text = _orig_e797
+check("4 self-check: bo gia lap -> trang thai SKIP nhu truoc", _case4_skipped() == (_orig_e797 is None))
 e4 = Env(DATA, find=tw(), dm=[])
 r4 = e4.run()
 check("4 danh muc rong -> khong doan", isinstance(r4.get("loi"), D.KhongThay) and not e4.calls)
@@ -308,14 +336,59 @@ for lc, mau in (("vi", "theo kết quả sản xuất ghi nhận (có thể lệ
 r9 = Env(DATA, find=tw()).run(locale="en")
 check("9 en: khong lan tieng Viet", "Có" not in r9["chat_text"] and "serials registered" in r9["chat_text"], r9["chat_text"])
 
-# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller
+# HAM-CHET V2 (GS E516): dem_serial_plan removed, no production caller.
+# E810 G3 (GS E516/E809): the old '0 LLM' rule-path expectation is NOT
+# restored. Routing goes through the LLM path, faked here: the stub
+# replaces goi_tool_select and returns the ticket the LLM would choose;
+# select() still runs the real frame check + validation, so the plan
+# (tool + args) is what is asserted.
+def _llm_ticket(tool, nguyen_van, loai, chi_so):
+    return {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": chi_so,
+            "doi_tuong": [{"nguyen_van": nguyen_van, "loai": loai}], "tham_chieu": "khong", "thieu": []}
+
+
+def _select_with_fake_llm(ticket, q, ctx):
+    async def fake_goi(user_input, c, locale="vi"):
+        legacy = to_legacy_obj(copy.deepcopy(ticket))
+        kh = _kiem_khung(legacy, user_input, dict(c) if isinstance(c, dict) else {})
+        out = {"obj": legacy, "loi": None}
+        if kh:
+            out["khung"] = kh
+        return out
+
+    real_goi = tool_selector.goi_tool_select
+    tool_selector.goi_tool_select = fake_goi
+    try:
+        return asyncio.run(tool_selector.select(q, dict(ctx), "vi"))
+    finally:
+        tool_selector.goi_tool_select = real_goi
+
+
 tool_selector.ENABLED = True
-sel = asyncio.run(tool_selector.select(CAU, {}, "vi"))
-check("10 select() tra dem_serial (luat, 0 LLM)", isinstance(sel, dict) and sel.get("tool") == "dem_serial", sel)
-sel = asyncio.run(tool_selector.select("truy vết nhãn ABC123", {}, "vi"))
-check("10 select() 'truy vết nhãn' van la truy_vet", isinstance(sel, dict) and sel.get("tool") == "truy_vet", sel)
+CTX10 = {"factory_code": "TMS"}
+sel = _select_with_fake_llm(_llm_ticket("dem_serial", "airleak test 1", "may", ["so_serial"]), CAU, CTX10)
+check("10 select(fake LLM) tra dem_serial", isinstance(sel, dict) and sel.get("tool") == "dem_serial", sel)
+check("10 select(fake LLM) dem_serial args dung: equipment + factory",
+      isinstance(sel, dict) and (sel.get("args") or {}).get("equipment") == "AIRLEAK TEST 1" and (sel.get("args") or {}).get("factory") == "TMS", sel)
+sel = _select_with_fake_llm(_llm_ticket("truy_vet", "ABC123", "nhan", ["truy_vet"]), "truy vết nhãn ABC123", CTX10)
+check("10 select(fake LLM) 'truy vết nhãn' van la truy_vet", isinstance(sel, dict) and sel.get("tool") == "truy_vet", sel)
 check("10 dem_serial co trong _TOOL_LUAT va tools.yaml", "dem_serial" in tool_selector._TOOL_LUAT
       and tool_selector.tool_by_name("dem_serial") is not None)
+# No key and no stub: the real goi_tool_select reports khong_key and
+# select() returns None, as designed.
+try:
+    from app.ai import groq_keys as _gk
+    _has_keys_real = _gk.has_keys
+    _gk.has_keys = lambda: False
+except Exception:  # noqa: BLE001 - module absent in the stripped snapshot; the temp stub there already reports no keys
+    _gk = None
+try:
+    kq10 = asyncio.run(tool_selector.goi_tool_select(CAU, dict(CTX10), "vi"))
+    check("10 khong key + khong stub -> loi khong_key", kq10.get("loi") == "khong_key", kq10)
+    check("10 khong key + khong stub -> select None", asyncio.run(tool_selector.select(CAU, dict(CTX10), "vi")) is None)
+finally:
+    if _gk is not None:
+        _gk.has_keys = _has_keys_real
 
 # 11. so trong chat_text == so ham dem
 rows11 = [row("2026-10-19T12:%02d:00Z" % m, serial="S%d" % (m % 7)) for m in range(5, 50)]

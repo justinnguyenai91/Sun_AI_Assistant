@@ -8,6 +8,7 @@ Ca dat tag [LOI PHAI] / [LOI NEN] la loi san pham da tai hien (tester khong sua 
 Chay: python tests/test_b66_tester.py (tu Backend). Thoat 1 neu co SAI.
 """
 import contextlib
+import copy
 import asyncio
 import io
 import itertools
@@ -24,6 +25,8 @@ from app.adapters.errors import MesAuthError  # noqa: E402
 from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import thuc_the, time_expressions, tool_selector  # noqa: E402
+from app.planner.hieu_cau import kiem_khung as _kiem_khung  # noqa: E402
+from app.planner.ticket_adapter import to_legacy_obj  # noqa: E402
 
 fails = 0
 n_ca = 0
@@ -117,14 +120,22 @@ class Env:
     async def co_quyen(self, fac, args=None):
         return list(self.quyen)
 
-    def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia"):
+    def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia", khung=None, may="airleak test 1"):
         # E300 (V2): the window the old find stub used to supply now arrives
         # through args (a valid single-day time_window stub -> gio_tu/gio_den/
         # ngay). Outputs unchanged; ask-back results keep rows=[] and the
         # checks below read rows[0] only through guarded helpers.
-        if args is None and isinstance(self.find, dict) and self.find.get("key") == "time_window" \
+        if args is None and khung is None and isinstance(self.find, dict) and self.find.get("key") == "time_window" \
                 and self.find.get("gio_tu") and self.find.get("gio_den") and self.find.get("from") == self.find.get("to"):
             args = {"gio_tu": self.find["gio_tu"], "gio_den": self.find["gio_den"], "ngay": self.find["from"]}
+        # E810 G1 (E312): the machine the question names arrives the same way
+        # a real ticket carries it, as khung.doi_tuong (shape copied from the
+        # passing Env in test_b66_dem_serial.py) — the service never reads it
+        # from the text. `may` is the ticket's own phrase for this turn,
+        # written out by the case that wrote the question; None means the
+        # ticket names no machine (the pinned hoi_may case).
+        if may is not None:
+            khung = dict(khung or {}, doi_tuong=[{"nguyen_van": may, "loai": "may"}])
         svc = get_oee_service()
         sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen,
               gio_vn.bay_gio, time_expressions.find)
@@ -135,6 +146,8 @@ class Env:
         try:
             plan = {"filters": {"factoryCode": fac}, "args": args or {}, "text": text, "locale": locale,
                     "auth": {"mes_token": token}}
+            if khung is not None:
+                plan["khung"] = khung
             try:
                 return _chay_dich_vu(D.chay(plan))
             except D._CauCoDinh as e:
@@ -418,21 +431,26 @@ for fac in ("XYZ", "FAC99"):
     e = Env(TRONG, find=tw())
     r = e.run(fac=fac)
     check("C3 nha may la %r khong sap (hoi lai / khong thay / so dung, khong lan nha may)" % fac, "sap" not in r, r.get("sap"))
-for q in ("máy airleak test 2 bao nhiêu serial", "máy air leak test 2 bao nhiêu serial", "AIRLEAK TEST 2 mấy serial", "máy TMS-030-0001"):
+for q, may_q in (("máy airleak test 2 bao nhiêu serial", "airleak test 2"), ("máy air leak test 2 bao nhiêu serial", "air leak test 2"),
+                 ("AIRLEAK TEST 2 mấy serial", "AIRLEAK TEST 2"), ("máy TMS-030-0001", "TMS-030-0001")):
     e = Env(TRONG + [row("2026-10-19T12:30:00Z", proc="AIRLEAK2")], find=tw())
-    r = e.run(text=q)
+    r = e.run(text=q, may=may_q)
     if "loi" in r:
         check("C3 '%s' hoi lai/khong thay thi 0 MES" % q, not e.calls, r["chat_text"])
     else:
         check("C3 '%s' -> may 030 / cong doan 78 / dem 1" % q, "TMS-030-0001" in r["chat_text"] and e.calls[0][2]["processPks"] == "FAC01-78" and tien(e, r) == 1, (r["chat_text"], e.calls))
 for q in ("máy nào cũng được bao nhiêu serial", "bao nhiêu serial", "serial", "máy"):
     e = Env(TRONG, find=tw())
-    r = e.run(text=q)
+    r = e.run(text=q, may=None)
     check("C3 khong chi may ('%s') -> hoi lai/khong thay, khong dua so" % q, "loi" in r and not e.calls, r.get("chat_text"))
+# E810 G1 pin: hoi_may is expected ONLY when the ticket names no machine.
+e = Env(TRONG, find=tw())
+r = e.run(may=None)
+check("C3 pin: ticket khong doi_tuong -> HoiLai hoi_may, 0 MES", isinstance(r.get("loi"), D.HoiLai) and r["loi"].ly_do == "hoi_may" and not e.calls, r.get("chat_text"))
 # hai may cung ten -> hoi lai
 DM2 = DM + [{"equipment_code": "TMS-031-0001", "equipment_name": "CAS01-110 (Air Leak Test)", "equipment_class_name": "Air Leak Tester", "line_id": 2, "state": "RUNNING"}]
 e = Env(TRONG, find=tw(), dm=DM2, cd=dict(CONG_DOAN, **{"TMS-031-0001": {"process_id": 79, "so_may": 1}}))
-r = e.run(text="máy air leak test bao nhiêu serial")
+r = e.run(text="máy air leak test bao nhiêu serial", may="air leak test")
 check("C3 ba may khop ten -> hoi lai liet ke, 0 MES", isinstance(r.get("loi"), D.HoiLai) and not e.calls, r.get("chat_text"))
 # cong doan nhieu may
 for sm in (2, 5, 99):
@@ -549,12 +567,46 @@ DEM = ["máy airleak test 1 từ 19h04 đến 20h04 có bao nhiêu serial lên h
 for q in ("máy airleak test 1 có bao nhiêu serial", "how many serials on air leak test 1"):
     r = Env(TRONG, find=None).run(text=q)
     check("E thieu moc gio '%s' -> hoi lai khung gio, 0 MES" % q, isinstance(r.get("loi"), D.HoiLai) and r["loi"].ly_do == "thieu_khung", r.get("chat_text"))
-# select(): dem_serial + truy_vet khong lan
+# E810 G3 (GS E516/E809): the rule path that used to route these questions
+# with 0 LLM calls was removed on purpose and is NOT restored. Routing now
+# goes through the LLM path, faked here: the stub replaces goi_tool_select
+# and returns the ticket the LLM would choose for the question; select()
+# still runs the real frame check + validation, so the plan (tool + args)
+# is what is asserted.
+def _llm_ticket(tool, nguyen_van, loai, chi_so):
+    return {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": chi_so,
+            "doi_tuong": [{"nguyen_van": nguyen_van, "loai": loai}], "tham_chieu": "khong", "thieu": []}
+
+
+def _select_with_fake_llm(ticket, q, ctx):
+    async def fake_goi(user_input, c, locale="vi"):
+        legacy = to_legacy_obj(copy.deepcopy(ticket))
+        kh = _kiem_khung(legacy, user_input, dict(c) if isinstance(c, dict) else {})
+        out = {"obj": legacy, "loi": None}
+        if kh:
+            out["khung"] = kh
+        return out
+
+    real_goi = tool_selector.goi_tool_select
+    tool_selector.goi_tool_select = fake_goi
+    try:
+        return asyncio.run(tool_selector.select(q, dict(ctx), "vi"))
+    finally:
+        tool_selector.goi_tool_select = real_goi
+
+
 tool_selector.ENABLED = True
-for q, ten in [("truy vết nhãn ABC123", "truy_vet"), (DEM[0], "dem_serial"), (DEM[3], "dem_serial"), (DEM[5], "dem_serial")]:
-    sel = asyncio.run(tool_selector.select(q, {}, "vi"))
-    check("E select(%s) -> %s" % (q[:40], ten), isinstance(sel, dict) and sel.get("tool") == ten, sel)
-sel = asyncio.run(tool_selector.select("truy vết serial AB12345 và bao nhiêu máy", {}, "vi"))
+CTX_E = {"factory_code": "TMS"}
+for q, ticket, ten, eq in [("truy vết nhãn ABC123", _llm_ticket("truy_vet", "ABC123", "nhan", ["truy_vet"]), "truy_vet", None),
+                           (DEM[0], _llm_ticket("dem_serial", "airleak test 1", "may", ["so_serial"]), "dem_serial", "AIRLEAK TEST 1"),
+                           (DEM[3], _llm_ticket("dem_serial", "air leak tester", "may", ["so_serial"]), "dem_serial", "AIR LEAK TESTER"),
+                           (DEM[5], _llm_ticket("dem_serial", "airleak test 1", "may", ["so_serial"]), "dem_serial", "AIRLEAK TEST 1")]:
+    sel = _select_with_fake_llm(ticket, q, CTX_E)
+    check("E select(fake LLM) (%s) -> %s" % (q[:40], ten), isinstance(sel, dict) and sel.get("tool") == ten, sel)
+    if eq is not None:
+        check("E select(fake LLM) (%s) args dung: equipment + factory" % q[:40],
+              isinstance(sel, dict) and (sel.get("args") or {}).get("equipment") == eq and (sel.get("args") or {}).get("factory") == "TMS", sel)
+sel = _select_with_fake_llm(_llm_ticket("truy_vet", "AB12345", "nhan", ["truy_vet"]), "truy vết serial AB12345 và bao nhiêu máy", CTX_E)
 check("E select(truy vet serial co ma) khong thanh dem_serial", not (isinstance(sel, dict) and sel.get("tool") == "dem_serial"), sel)
 # co dinh tuyen vao tools.yaml
 import yaml  # noqa: E402
