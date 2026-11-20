@@ -190,8 +190,11 @@ class DecisionEngine:
         qb = QueryBuilder()
         plan = qb.build(plan)
         plan = _ensure_time_range(plan)
-        plan = _clamp_time_range(plan)
+        # E854: cut an open actual period at today BEFORE clamping, so the
+        # clamp anchors on the post-cut 'to' and range_clamped names the
+        # final range actually sent to MES.
         plan = _cut_open_actual_period(plan)
+        plan = _clamp_time_range(plan)
 
         # ============================================================
         # (REMOVED) Defect-by-dimension override to /productionOrder/search.
@@ -270,7 +273,9 @@ def _clamp_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
         filters["from"] = min_from.isoformat()
         plan["filters"] = filters
         # E814: also carry the real 'to' the query keeps, so the note can
-        # name it instead of the hard-coded 'until now'.
+        # name it instead of the hard-coded 'until now'. E854: this runs
+        # after the open-period cut, so applied_from/applied_to are the
+        # final filters range actually sent to MES.
         plan["range_clamped"] = {"requested_from": f_raw, "applied_from": min_from.isoformat(), "months": months, "applied_to": str(filters.get("to") or t_raw)}
     return plan
 
