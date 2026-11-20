@@ -1,0 +1,28 @@
+KHOAN-E829-M2-DO-CAY-DOT13 vong 3 (M2, tiep V2; GS E834 chot nghia so_luong; DOT SAU; 0$)
+
+GOC vong nay = cay gop dot13 + patch V2 cua ban (carry c8bce0ce) — V2 da nam trong goc.
+S2 CHAM V2: carry dung, NHUNG them 11 do do nghia so_luong: b53b5 0->4 (E1 x2, E2, E3), b53e1 0->6 (D1 x2, D2-D5), e624_quet_truong_phieu 0->1.
+
+LUAT GS E834 (kho-du-lieu muc Q20): sap_xep.so_luong_nguyen_van la GIOI HAN SO LUONG chi khi GIA TRI TRUONG PHIEU doi ra duoc 1 so nguyen (chu so; KHONG them danh sach tu so dem moi — repo chua co bo doi tu so dem nen chi chu so). Chi la tu so sanh ('nhieu nhat','cao nhat','lau nhat'...) -> coi nhu KHONG co gioi han. Guard chi_ra_top + khoa o adapter dung CHUNG 1 ham, chi doc truong phieu (chuan hoa gia tri truong), KHONG doc lai cau. Khong doi prompt.
+
+VIEC:
+1. Mot ham chung (ten tieng Anh, vd stated_count_limit(value) -> Optional[int]) dat canh _first_number_text o Backend/app/planner/ticket_adapter.py, dung lai cach doc chu so san co (_first_number_text; ticket_args.py:443 co vong doc chu so trung y — CHI ghi, khong sua file do). So nguyen; khong co chu so -> None.
+2. chi_ra_top.py guard so_luong: goi ham chung; None -> khong chan. Co so: top-1 nay chi tra 1 dong -> chan khi so != 1 (so == 1 = top-1, tra loi duoc) — ghi ro trong comment, S2 dien giai GS E834 ('gioi han ma top-1 khong dap ung duoc').
+3. ticket_adapter (khoa sap_xep.so_luong_nguyen_van o khung, ~:880-887): giu khoa CHI khi ham chung tra so; tu so sanh -> bo khoa. Cung 1 ham, 1 luat.
+4. Ghim: test_e312_adapter_dot12 ca 'keep so_luong' + test_e624_quet_truong_phieu ca 'sap_xep.so_luong-literal-key-dropped' thong nhat theo luat (chu so -> giu; chi tu so sanh -> bo); doi ky vong ca nao mau thuan, comment 'GS E834'. KHONG xoa ca. Them ca: 'top 3' -> giu + chi_ra_top None (ve LLM); 'nhieu nhat' -> bo khoa + chi_ra_top tra tat dinh; 'top 1' -> khong chan; en 'top 5' / 'the most'; ko '상위 3' (co chu so) giu.
+5. b53b5 E1/E2/E3 + b53e1 D1-D5 phai ve 0 (tat dinh, 0 LLM) MA KHONG sua file b53.
+
+BANG TRUOC (GS E831 — S2 do tren goc nay, .venv): test_e312_chi_ra_top_song 0/22 DAT; test_e312_adapter_dot12 0/19 DAT; test_b53b5_cot_computed HONG 4/48 (E1 'tat dinh CA01 82,24%', E1 '0 luot LLM', E2 SA01, E3 PR01); test_b53e1_chi_so_nhat HONG 6/78 (D1 x2, D2 'may dung nhieu nhat', D3, D4 'loi nhieu nhat', D5); test_b53e1_tester 0 DAT; test_e624_quet_truong_phieu HONG 1/68 ('sap_xep.so_luong-literal-key-dropped got False want True'); test_ticket_adapter 0/76; test_multi_metric_acceptance 0/439; test_e619_adapter_value_fields 0/112. Muse CHI chay SAU cac bo nay + test_e312_ke_thua_chieu, test_e624_dims_mode_real_path, test_khoan_nhom2.
+DOT BIEN: (i) guard coi moi so_luong khac rong la gioi han -> b53 DO; (ii) adapter giu khoa voi tu so sanh -> quet DO; (iii) chan ca so 1 -> ca 'top 1' DO. Ghi so SAI.
+VAN TAY prompt sau vong PHAI = 2fdbf504d03c (doi -> CAN-S2).
+FILE SO HUU: Backend/app/ai/chi_ra_top.py, Backend/app/planner/ticket_adapter.py, Backend/tests/test_e312_chi_ra_top_song.py, Backend/tests/test_e312_adapter_dot12.py, Backend/tests/test_e624_quet_truong_phieu.py.
+CAM: doi prompt / tools.yaml / ontology / ticket_schema; sua hieu_cau.py, ticket_args.py, test_b53*; xoa/giam ca; noi long assert; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE (chi ghi): M1 E814 — kieu_thoi_gian.py, decision_engine.py, khung_tra_loi.py, app.py; M3 E832 — Tools/content_drop_*, test_content_drop_tests; M4 E825 — test_b62x_tester, _bai56_hanh_vi, test_bai56*, multi_metric.py.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
