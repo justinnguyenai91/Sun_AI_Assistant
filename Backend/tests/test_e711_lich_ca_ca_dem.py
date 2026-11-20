@@ -8,11 +8,15 @@ Hand-written expectations from the ticket (GS E711, E703, E694):
 carried separately (lich_ca key `ket_ca_ngay_lich`) and
 dem_serial_service._shift_rows_by_line restores it on the shift row.
 Then (a) at 07:30 the running shift is still the night shift started
-20:00 the day before, and (b) at 09:00 on a no-calendar day the direct
-K1 frame starts at 08:00, the same number as shift_frame (E703). A
-night shift ending 05:00 (not crossing 06:00) is unchanged, the
-production-day `doan` minutes are unchanged, and a segment with no
-endDateTime stays open-ended (E694).
+20:00 the day before. (b) at 09:00 on a no-calendar day no shift is
+running, so the old K1 pin (08:00, the night-shift end) is replaced by
+the E671 law (E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2)):
+the direct path raises HoiLai('chua_vao_ca') and shift_frame reports
+the 'khong_co_ca' frame instead of a K1 frame. The same law replaces
+the (c) 09:00 K1 pin (night shift ended 05:00). A night shift ending
+05:00 (not crossing 06:00) is otherwise unchanged, the production-day
+`doan` minutes are unchanged, and a segment with no endDateTime stays
+open-ended (E694) — its 07:30 call still falls back to K1 06:00.
 
 Run: python3 tests/test_e711_lich_ca_ca_dem.py (from Backend).
 No network, no DB.
@@ -42,6 +46,26 @@ def check(name, cond, detail=""):
     if not cond:
         FAILS.append(name)
         print("SAI:", name, "->", detail)
+
+
+def check_hoi_lai(name, fn, ly_do):
+    """Expect fn() to raise dss.HoiLai with exactly `ly_do` (E671 ed575e08
+    / GS E668(2), GS E837-E838 (S2 E836-V2)). Any other raise, or a
+    normal return, fails the case; nothing is swallowed."""
+    COUNT[0] += 1
+    try:
+        got = fn()
+    except dss.HoiLai as e:
+        if e.ly_do != ly_do:
+            FAILS.append(name)
+            print("SAI:", name, "->", "HoiLai ly_do=%r, expected %r" % (e.ly_do, ly_do))
+        return
+    except Exception as e:  # noqa: BLE001 - any other raise is a failure, reported not swallowed
+        FAILS.append(name)
+        print("SAI:", name, "->", "raised %s instead of HoiLai(%r)" % (type(e).__name__, ly_do))
+        return
+    FAILS.append(name)
+    print("SAI:", name, "->", "returned %r instead of HoiLai(%r)" % (got, ly_do))
 
 
 PREV = date(2026, 11, 18)
@@ -107,19 +131,22 @@ check("(a) 07:30 current_shift = night shift, starts 20:00 PREV",
       and m.get("gio_tu") == "20:00" and m.get("nguon") == "lich" and not m.get("k1"), m)
 
 # ------------------------------------------------ (b) 09:00 DAY, no
-# calendar today: direct K1 starts 08:00, same as shift_frame (E703).
-m = dss.current_shift_start(entries(NIGHT), DAY, at_vn(DAY, "09:00"), CFG)
-check("(b) 09:00 direct K1 starts 08:00 (night end), not 06:00",
-      m.get("k1") is True and m.get("gio_tu") == "08:00"
-      and m.get("bat_dau_dt") == at_vn(DAY, "08:00"), m)
+# calendar today: OLD K1 pin was 'direct K1 starts 08:00 (night end)'.
+# E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2): no shift is
+# running, so there is no K1 fallback — the direct path asks back and
+# shift_frame reports 'khong_co_ca'.
+check_hoi_lai("(b) 09:00 no shift running: direct path raises HoiLai chua_vao_ca",
+              lambda: dss.current_shift_start(entries(NIGHT), DAY, at_vn(DAY, "09:00"), CFG),
+              "chua_vao_ca")
 hand = [{"factory_code": "TMS", "line_id": "L1", "process_id": None,
          "date": PREV.isoformat(), "shift": "SHIFT 2",
          "fixed_start_at": datetime(2026, 11, 18, 20, 0),
          "fixed_end_at": datetime(2026, 11, 19, 8, 0), "excluded": False}]
 f = shift_frame.current_shift_frame(hand, factory="TMS", day=DAY,
                                     now=datetime(2026, 11, 19, 9, 0), day_start=CFG)
-check("(b) shift_frame on hand rows agrees: K1 start 08:00",
-      f["start"] == datetime(2026, 11, 19, 8, 0) and f["level"] == "k1", f)
+check("(b) shift_frame on hand rows agrees: khong_co_ca frame, no K1",
+      f["start"] is None and f["end"] is None and f["name"] is None
+      and f["source"] == shift_frame.SOURCE_NO_SHIFT and f["level"] is None, f)
 
 # ------------------------------------------------ (c) night shift ends
 # 05:00 (does not cross 06:00): nothing changes.
@@ -132,9 +159,13 @@ check("(c) row SHIFT 2 still ends 05:00 DAY",
 m = dss.current_shift_start(entries(EARLY), DAY, at_vn(DAY, "04:30"), CFG)
 check("(c) 04:30 current_shift = night shift from 20:00 PREV",
       m.get("ten_ca") == "SHIFT 2" and m.get("bat_dau_dt") == at_vn(PREV, "20:00"), m)
-m = dss.current_shift_start(entries(EARLY), DAY, at_vn(DAY, "09:00"), CFG)
-check("(c) 09:00 K1 keeps 06:00 (05:00 end is before the configured hour)",
-      m.get("k1") is True and m.get("gio_tu") == "06:00", m)
+# OLD K1 pin was '09:00 K1 keeps 06:00 (05:00 end is before the
+# configured hour)'. E671 ed575e08 / GS E668(2), GS E837-E838
+# (S2 E836-V2): no shift is running at 09:00, so the direct path asks
+# back instead of a K1 frame.
+check_hoi_lai("(c) 09:00 no shift running: direct path raises HoiLai chua_vao_ca",
+              lambda: dss.current_shift_start(entries(EARLY), DAY, at_vn(DAY, "09:00"), CFG),
+              "chua_vao_ca")
 
 # ------------------------------------------------ (d) production-day
 # `doan` minutes of PREV are exactly the hand-computed ones: SHIFT 1

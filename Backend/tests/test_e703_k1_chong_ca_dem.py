@@ -3,14 +3,19 @@
  yesterday's night shift.
 
 Hand-written expectations from the ticket and the laws it cites (GS E703,
-GS E694): on a day with no shift calendar the K1 frame starts at
+GS E694): the K1 *start* itself (k1_frame_start, pure) is still
 max(factory-configuration hour, end of the last shift of the previous day
 in the same scope, line -> factory). The S2 scenario: yesterday's calendar
 20:00-08:00 counted until 08:00, so a 09:00 count on the no-calendar day
-starting K1 at 06:00 would count 06:00-08:00 twice. Previous day with no
-calendar, or with no shift ending after the configured hour, keeps the
-configured hour; a previous-day calendar whose last shift has no end
-keeps it too (E694); a calendar read failure is unchanged.
+starting K1 at 06:00 would count 06:00-08:00 twice. But the E671 law
+(E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2)) replaces the old
+K1 pins on every no-shift-running call: when a calendar exists for the
+previous day (or the day) but no shift is running now, there is no K1
+fallback — current_shift_frame reports the 'khong_co_ca' frame, the
+dem_serial path raises HoiLai('chua_vao_ca') and the intraday path
+raises HoiLai('no_shift_running'). A day with no calendar at all, or a
+calendar read failure, keeps the configured hour (E694); a previous-day
+calendar whose last shift has no end keeps it too (E694).
 
 Run: python3 tests/test_e703_k1_chong_ca_dem.py (from Backend).
 No network, no DB.
@@ -26,6 +31,7 @@ sys.path.insert(0, os.getcwd())
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 os.environ.setdefault("HIEU_CAU_THOI_GIAN", "bat")
 
+from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.ai import lich_ca  # noqa: E402
 from app.adapters import auth_plan  # noqa: E402
 from app.adapters import dem_serial_service as dss  # noqa: E402
@@ -45,6 +51,33 @@ def check(name, cond, detail=""):
     if not cond:
         FAILS.append(name)
         print("SAI:", name, "->", detail)
+
+
+def check_hoi_lai(name, fn, ly_do):
+    """Expect fn() to raise dss.HoiLai with exactly `ly_do` (E671 ed575e08
+    / GS E668(2), GS E837-E838 (S2 E836-V2)). Any other raise, or a
+    normal return, fails the case; nothing is swallowed."""
+    COUNT[0] += 1
+    try:
+        got = fn()
+    except dss.HoiLai as e:
+        if e.ly_do != ly_do:
+            FAILS.append(name)
+            print("SAI:", name, "->", "HoiLai ly_do=%r, expected %r" % (e.ly_do, ly_do))
+        return
+    except Exception as e:  # noqa: BLE001 - any other raise is a failure, reported not swallowed
+        FAILS.append(name)
+        print("SAI:", name, "->", "raised %s instead of HoiLai(%r)" % (type(e).__name__, ly_do))
+        return
+    FAILS.append(name)
+    print("SAI:", name, "->", "returned %r instead of HoiLai(%r)" % (got, ly_do))
+
+
+def check_khong_co_ca(name, f):
+    """Expect a current_shift_frame result to be the 'khong_co_ca' frame
+    (E671 ed575e08 / GS E668(2)): no running shift, no K1 fallback."""
+    check(name, f["start"] is None and f["end"] is None and f["name"] is None
+          and f["source"] == shift_frame.SOURCE_NO_SHIFT and f["level"] is None, f)
 
 
 PREV = date(2026, 11, 18)
@@ -75,23 +108,26 @@ def frame(rows, day, hhmm, **kw):
 
 
 # ------------------------------------------------ (a) today no calendar,
-# yesterday night shift 20:00-08:00: the 09:00 K1 frame starts at 08:00.
+# yesterday night shift 20:00-08:00. OLD K1 pins were '09:00 K1 starts
+# 08:00 (end of yesterday's night shift)' and '20:30 K1 still starts
+# 08:00'. E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2): a
+# calendar exists for the previous day but no shift is running now, so
+# there is no K1 fallback — the frame reports 'khong_co_ca'.
 CAL_PREV = [row("SHIFT 1", "2026-11-18 08:00", "2026-11-18 20:00"),
             row("SHIFT 2", "2026-11-18 20:00", "2026-11-19 08:00")]
-f = frame(CAL_PREV, DAY, "09:00")
-check("(a) 09:00 K1 starts 08:00 (end of yesterday's night shift), not 06:00",
-      f["name"] == "SHIFT 1" and f["start"] == datetime(2026, 11, 19, 8, 0)
-      and f["source"] == "factory_config" and f["level"] == "k1", f)
-f = frame(CAL_PREV, DAY, "20:30")
-check("(a) 20:30 K1 still starts 08:00",
-      f["start"] == datetime(2026, 11, 19, 8, 0) and f["level"] == "k1", f)
+check_khong_co_ca("(a) 09:00 no shift running: khong_co_ca frame, no K1 08:00",
+                    frame(CAL_PREV, DAY, "09:00"))
+check_khong_co_ca("(a) 20:30 no shift running: khong_co_ca frame, no K1 08:00",
+                    frame(CAL_PREV, DAY, "20:30"))
 
 # ------------------------------------------------ (b) yesterday has no
-# night shift (day shift 08:00-17:00): K1 keeps the configured 06:00.
+# night shift (day shift 08:00-17:00). OLD K1 pin was 'K1 starts 06:00'.
+# E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2): a calendar
+# exists for the previous day but no shift is running at 09:00, so the
+# frame reports 'khong_co_ca', no K1 fallback.
 DAY_ONLY = [row("SHIFT 1", "2026-11-18 08:00", "2026-11-18 17:00")]
-f = frame(DAY_ONLY, DAY, "09:00")
-check("(b) yesterday day shift only: K1 starts 06:00",
-      f["start"] == datetime(2026, 11, 19, 6, 0) and f["level"] == "k1", f)
+check_khong_co_ca("(b) yesterday day shift only, 09:00: khong_co_ca frame, no K1 06:00",
+                    frame(DAY_ONLY, DAY, "09:00"))
 
 # ------------------------------------------------ (c) yesterday has no
 # calendar at all: K1 keeps 06:00.
@@ -128,12 +164,14 @@ check("(e) line without yesterday rows falls back to the factory scope end 07:30
       == datetime(2026, 11, 19, 7, 30))
 
 # ------------------------------------------------ (h) yesterday's night
-# shift ended 05:00, before the configured hour: K1 keeps 06:00.
+# shift ended 05:00, before the configured hour. OLD K1 pin was 'K1
+# starts 06:00'. E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2):
+# a calendar exists for the previous day but no shift is running at
+# 09:00, so the frame reports 'khong_co_ca', no K1 fallback.
 EARLY_END = [row("SHIFT 1", "2026-11-18 08:00", "2026-11-18 20:00"),
              row("SHIFT 2", "2026-11-18 20:00", "2026-11-19 05:00")]
-f = frame(EARLY_END, DAY, "09:00")
-check("(h) night shift ended 05:00 < 06:00: K1 starts 06:00",
-      f["start"] == datetime(2026, 11, 19, 6, 0) and f["level"] == "k1", f)
+check_khong_co_ca("(h) night shift ended 05:00 < 06:00, 09:00: khong_co_ca frame, no K1 06:00",
+                    frame(EARLY_END, DAY, "09:00"))
 
 # ------------------------------------------------ previous day's last
 # shift has no calendar end (open-ended): configured hour kept (E694);
@@ -144,16 +182,24 @@ OPEN_PREV = [row("SHIFT 1", "2026-11-18 08:00", "2026-11-18 20:00"),
               "fixed_start_at": datetime(2026, 11, 18, 20, 0),
               "fixed_end_at": None, "open_end": True,
               "is_valid": True, "fixed_is_valid": True, "excluded": False}]
-f = frame(OPEN_PREV, DAY, "09:00")
-check("open-ended last shift yesterday: K1 keeps 06:00 (E694)",
-      f["start"] == datetime(2026, 11, 19, 6, 0) and f["source"] == "factory_config", f)
+# OLD K1 pin was 'open-ended last shift yesterday: K1 keeps 06:00
+# (E694)'. E671 ed575e08 / GS E668(2), GS E837-E838 (S2 E836-V2): a
+# calendar exists for the previous day but no shift is running at 09:00
+# (the open-ended last shift does not count as running here), so the
+# frame reports 'khong_co_ca', no K1 fallback. (E694 still governs the
+# K1 *start* value itself, used by k1_frame_start.)
+check_khong_co_ca("open-ended last shift yesterday, 09:00: khong_co_ca frame, no K1 06:00",
+                    frame(OPEN_PREV, DAY, "09:00"))
 f = shift_frame.current_shift_frame(None, factory="TMS", day=DAY, now=at(DAY, "10:00"),
                                     day_start=("07:00", "factory_config"))
 check("calendar read failure: K1 07:00 with source loi_lich, as before",
       f["start"] == datetime(2026, 11, 19, 7, 0) and f["source"] == "loi_lich", f)
 
 # ------------------------------------------------ (f) the dem_serial and
-# production_intraday paths give the same K1 start as shift_frame in (a).
+# production_intraday paths on the no-shift-running day. OLD pins gave
+# them the same K1 start as shift_frame in (a) (08:00). E671 ed575e08 /
+# GS E668(2), GS E837-E838 (S2 E836-V2): no shift is running at 09:00,
+# so both ask back instead of counting a K1 window.
 def _utc(day, hhmm):
     h, m = int(hhmm[:2]), int(hhmm[3:5])
     return datetime(day.year, day.month, day.day, h, m, tzinfo=VN).astimezone(UTC)
@@ -186,10 +232,13 @@ entries = [{"doan": [{"line": "L1", "ten_ca": "SHIFT 1",
                      {"line": "L1", "ten_ca": "SHIFT 2",
                       "bat_dau": at_vn(PREV, "20:00"), "ket_thuc": at_vn(DAY, "08:00")}]},
            {"doan": []}]
-m = dss.current_shift_start(entries, DAY, at_vn(DAY, "09:00"), CFG)
-check("(f) dem_serial current_shift_start 09:00: K1 start 08:00, same as shift_frame",
-      m.get("gio_tu") == "08:00" and m.get("bat_dau_dt") == at_vn(DAY, "08:00")
-      and m.get("k1") is True, m)
+# OLD K1 pin was 'dem_serial current_shift_start 09:00: K1 start 08:00,
+# same as shift_frame'. E671 ed575e08 / GS E668(2), GS E837-E838
+# (S2 E836-V2): no shift is running at 09:00, so the direct path asks
+# back instead of a K1 frame.
+check_hoi_lai("(f) dem_serial current_shift_start 09:00: raises HoiLai chua_vao_ca, no K1 08:00",
+              lambda: dss.current_shift_start(entries, DAY, at_vn(DAY, "09:00"), CFG),
+              "chua_vao_ca")
 
 
 class MesCfg:
@@ -220,8 +269,10 @@ async def run_pi(mes, window, now):
                 return "ok", await pi.run({"filters": {"factoryCode": "TMS"},
                                            "args": {"time_window": window},
                                            "text": "x", "locale": "vi"}), ""
-            except Exception as e:  # noqa: BLE001 - reported as a failed check below
+            except dss.HoiLai as e:
                 return "raise", type(e).__name__, getattr(e, "ly_do", "")
+            except Exception as e:  # noqa: BLE001 - any other raise is a different failure
+                return "raise-other", type(e).__name__, getattr(e, "ly_do", "")
     finally:
         svc._fetch_all = saved
         gio_vn.bay_gio = REAL_BAY
@@ -234,15 +285,20 @@ def pscan(day, hhmm, qty, line="L1"):
             "productionTime": t.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "actualDate": day.isoformat()}
 
 
-# Scans at 06:30 and 07:30 fall in the overlap (already counted by the
-# night shift); only the 08:30 scan belongs to the K1 window [08:00, 09:00).
+# OLD pin was 'production_intraday 09:00: K1 window starts 08:00, total 3
+# (overlap scans out)'. E671 ed575e08 / GS E668(2), GS E837-E838
+# (S2 E836-V2): no shift is running at 09:00, so the intraday path asks
+# back (HoiLai 'no_shift_running') instead of counting a K1 window —
+# the scans are never counted. The ask-back question itself is checked
+# through the real khung_tra_loi function, not a hand-copied string.
 kind, res, why = asyncio.run(run_pi(
     MesCfg(PREV_SEGS, [pscan(DAY, "06:30", 4), pscan(DAY, "07:30", 2), pscan(DAY, "08:30", 3)],
            cfg=[{"code": "ST00000001", "paramValue": "06:00:00"}]),
     {"start": "current_shift", "end": "bay_gio", "day": DAY.isoformat()}, at_vn(DAY, "09:00")))
-check("(f) production_intraday 09:00: K1 window starts 08:00, total 3 (overlap scans out)",
-      kind == "ok" and res.get("rows") and res["rows"][0]["total"] == 3
-      and res["rows"][0]["start"] == "08:00", (kind, why, str(res)[:300]))
+check("(f) production_intraday 09:00: raises HoiLai no_shift_running, no K1 count",
+      kind == "raise" and res == "HoiLai" and why == "no_shift_running", (kind, res, why))
+check("(f) ask-back question is the real ds_no_shift_running text (khung_tra_loi)",
+      dss.HoiLai("no_shift_running").text("vi") == ktl.cau("ds_no_shift_running", "vi"))
 
 print(("CO LOI - %d loi / %d ca" % (len(FAILS), COUNT[0])) if FAILS else ("DAT - 0 loi / %d ca" % COUNT[0]))
 sys.exit(1 if FAILS else 0)
