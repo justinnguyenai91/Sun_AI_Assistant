@@ -384,6 +384,36 @@ def _number_by_unit_span(s: str, don_vis: List[str], truoc: bool):
     return None
 
 
+_SO_CHU = "0123456789"
+
+
+def _co_gach_ngay_thang(t: str) -> bool:
+    # E814 V2: a slash or dash date beside several years, read from the
+    # separator characters only (plain string scan, no pattern search
+    # on the string): 'd/m' has a digit on both sides of '/' (spaces
+    # allowed), and 'YYYY-MM' / 'YYYY/MM' has four digits before '-'
+    # or '/' and a digit after it. Same shapes the two removed searches
+    # matched, so '8/3', '2024-01' and '2024/2025' beside the years
+    # still ask back, while plain '2024, 2025' stays a span.
+    for i, ch in enumerate(t):
+        if ch == "/":
+            j = i - 1
+            while j >= 0 and t[j].isspace():
+                j -= 1
+            k = i + 1
+            while k < len(t) and t[k].isspace():
+                k += 1
+            if j >= 0 and t[j] in _SO_CHU and k < len(t) and t[k] in _SO_CHU:
+                return True
+        if ch in "-/":
+            if (i >= 4 and t[i - 4] in _SO_CHU and t[i - 3] in _SO_CHU
+                    and t[i - 2] in _SO_CHU and t[i - 1] in _SO_CHU
+                    and i + 1 < len(t) and t[i + 1] in _SO_CHU):
+                return True
+    return False
+
+
+
 def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     # C1 (KHOAN-LUAT-0811-V4): the LLM sometimes copies a date as two bare
     # numbers (ngay_nguyen_van=23, thang_nguyen_van=9). A bare number is a
@@ -409,11 +439,13 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     # nam + nam_cuoi for _ngay_ten_range; a month/day beside them, or
     # years with a gap, cannot be assigned to one period, so ask back
     # (HoiLai 'khong_ro') instead of silently keeping the first year.
+    # A month/day beside them is a month name (_thang_tu_ten), a field
+    # of its own (caught by _ngay_ten_range from the merged gop), or a
+    # slash/dash date read by _co_gach_ngay_thang from the separators.
     # One year keeps the old path below ('thang 9 nam 2026' is C1).
     _years = sorted({n for n in _ints(t) if n >= 1000})
     if len(_years) >= 2:
-        if (_thang_tu_ten(t) is not None or re.search(r"\d{1,2}\s*/\s*\d", t)
-                or re.search(r"\d{4}[-/]\d{1,2}", t)):
+        if _thang_tu_ten(t) is not None or _co_gach_ngay_thang(t):
             raise HoiLai("khong_ro")
         if all(_years[i + 1] == _years[i] + 1 for i in range(len(_years) - 1)):
             return {"nam": _years[0], "nam_cuoi": _years[-1]}
