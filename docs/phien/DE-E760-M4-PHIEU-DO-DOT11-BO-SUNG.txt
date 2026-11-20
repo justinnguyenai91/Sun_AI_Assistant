@@ -1,0 +1,22 @@
+KHOAN-E760-M4-PHIEU-DO-DOT11-BO-SUNG (M4, TAI LIEU, 0$; GS E758(1) + GS E760; tiep XONG-BO KHOAN-E758-M4-SUA-B09E-TEST-V1 = DAT/AP 6728f502)
+
+BOI CANH: phieu DO dot 11 (docs/phien/DO-DOT11-PHIEU.md, M2 KHOAN-E706-M2-CT1911-04-NGUON-PHIEU-DO-V3, GS E716 DAT, 45 luot / 37 LLM / 0.111$) nam o commit 14354f9c nhung KHONG co tren goc nay (rot khi dung goc). File nguon S2 dat san: docs/phien/DO-DOT11-PHIEU.md trong goc nay = noi dung nguyen van 14354f9c (S2 chep vao goc, ban kiem lai dau dong 1 + Bang tong).
+
+VIEC (chi sua docs/phien/DO-DOT11-PHIEU.md):
+1. Nhom 6 (GS E758(1)) — follow-up serial, 3 luot hoi tiep (vi/en/ko): luot 1 dem serial cua 1 may trong 1 ky (vd hom nay), luot 2 hoi xem tung serial ('xem tung serial' / 'list them' / ko tuong duong). Cau TU VIET MOI — KHONG lay tu tests/, fixture, bien_the, kho_cht, ct; khong ten nguoi, khong chu chat that. MUC_TIEU: DAT = luot 2 giu may + ky cua luot 1 va tra danh sach serial (detail), KHONG hoi lai may/ky; CHAN = hoi lai hoac dem lai tong.
+2. Nhom 7 (GS E760) — kho, 6 cau MOI (2 vi, 2 en, 2 ko; phu 3 y: nhap kho hom nay, xuat kho tuan nay, phieu nhap chua nhan — moi y it nhat 2 ngon ngu). MUC_TIEU: DAT = phieu LLM co _scope loai gr/gi (loai_nhap / loai_doi_tac) -> goi MES, KHONG tra wh_hoi_loai ('Chua ro loai nhap / xuat kho ...', khung_tra_loi.py:696); CHAN = hoi lai loai. Ghi luat chan GS E760: >1/6 hoi lai loai -> CHAN ung vien, vong sua prompt/schema (khong regex). Cau phai tu nhien nhu nguoi dung that (co the khong noi 'mua hang' — do chinh la dieu can do).
+3. Moi cau: ghi Cong regex (chay is_freshness_question tren goc, ghi True/False nhu cac nhom tren — lenh repro) + TOOL/KIND KY VONG + so luot LLM.
+4. Cap nhat Bang tong: so luot, luot LLM, $ theo cach tinh cua file (0.003$/luot LLM). Ghi tran GS E760: tong DO dot 11 + dot 12 + bo sung <= 0.26$ (dot 11 0.15 + dot 12 0.07 + 0.04).
+5. Liet ke ngan id moi (D11-16..) de S2 chay e709_do.sh.
+
+KET QUA: diff file + bang tong moi + lenh kiem cong regex.
+FILE SO HUU: docs/phien/DO-DOT11-PHIEU.md (chi file nay).
+CAM: sua Backend/**; chay tang1/run_all; goi MES/DB/LLM that (khong DO — S2 chay).
+CHONG FILE: M2 (test_bai53_tester, test_bai54, test_bai55_tester, test_b62_token_gia, test_unreceived_docs, test_bai59_chap_nhan), M3 (test_b93c_tester), M1 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
