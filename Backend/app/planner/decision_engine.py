@@ -230,7 +230,13 @@ def _cut_open_actual_period(plan: Dict[str, Any]) -> Dict[str, Any]:
         import logging
 
         logging.getLogger(__name__).info("[H67] open period of actual figures cut at today: %s..%s -> %s", frm, to, new_to)
-        plan["filters"] = dict(filters, to=new_to)
+        # E759: record the real cut so adapters can note the scope without
+        # re-deriving the cut rule (no time inference downstream). The marker
+        # only records before/after values; the cut itself is unchanged.
+        # Adapters read filters["_open_period_cut"]; it is never sent to MES
+        # (_apply_fixed_and_mapped only sends mapped params plus from/to).
+        plan["filters"] = dict(filters, to=new_to,
+                               _open_period_cut={"from": frm, "to_before": to, "to_after": new_to})
     return plan
 
 

@@ -1833,6 +1833,10 @@ _CAU: Dict[str, tuple] = {
     "mes_defect_no_measure": ("%(nm)s: kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi; kết quả này KHÔNG có nghĩa là không có lỗi.",
                               "%(nm)s: the plan does not declare a defect measure, so the defect rate cannot be calculated; this result does NOT mean there were no defects.",
                               "%(nm)s: 계획이 불량 측정 항목을 선언하지 않아 불량률을 계산할 수 없습니다. 이 결과는 불량이 없다는 뜻이 아닙니다."),
+    "mes_loi_ngay_ghi_nhan": ("Số lỗi tính theo ngày ghi nhận %(ngay)s; phần ca đêm sau 00:00 không tách được theo giờ nên chưa gồm.",
+                               "Defect counts are by record date %(ngay)s; the night-shift part after 00:00 cannot be split by hour, so it is not included yet.",
+                               "\ubd88\ub7c9 \uc218\ub294 \uae30\ub85d\uc77c %(ngay)s \uae30\uc900\uc73c\ub85c \uc9d1\uacc4\ub429\ub2c8\ub2e4; 00:00 \uc774\ud6c4 \uc57c\uac04 \ubd80\ubd84\uc740 \uc2dc\uac04\ubcc4\ub85c \ubd84\ub9ac\ud560 \uc218 \uc5c6\uc5b4 \ud3ec\ud568\ub418\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4."),
+
     "mes_loi_kho": ("Lỗi thành phẩm từ %(d0)s đến %(d1)s (ngày lịch, các tháng đã đóng), chỉ lỗi nhập tay (MANUAL) như màn hình MES. Nguồn: kho bản sao %(snap)s (%(code)s, MES production).",
                     "Finished-product defects from %(d0)s to %(d1)s (calendar days, closed months), manual entries (MANUAL) only, as on the MES screen. Source: data warehouse copy of %(snap)s (%(code)s, MES production).",
                     "%(d0)s부터 %(d1)s까지의 완제품 불량 (달력 기준 일, 마감된 월), MES 화면과 같이 수기 입력(MANUAL) 불량만 포함합니다. 출처: %(snap)s 데이터 웨어하우스 사본(%(code)s, MES production)."),
