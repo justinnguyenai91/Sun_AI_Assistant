@@ -1,0 +1,26 @@
+KHOAN-E771-M4-PROMPT-WH-SCOPE vong 2 (M4, PROMPT, 0$; GS E771 + GS E772). Goc moi CHUA co V1 (3f9e1be): lam lai R3.5 MOI cua V1 + them viec duoi, 1 commit.
+
+V1 (S2 doc, chua do — job dem giu khoa): R3.5 MOI 414 ky tu cua ban giu lam nen:
+"Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Infer from meaning: loai_nhap supplier=mua, production=san_xuat; loai_doi_tac customer=khach_hang, supplier-return=nha_cung_cap, internal=noi_bo; unstated empty. Fill `hien_thi` only when asked. A multi-value scope key with several values stated gets one pham_vi item per value (same khoa), each with its own nguyen_van."
+Luu y: ban da rut 'Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them' -> 'Fill `hien_thi` only when asked'. Neu con cho trong tran -> khoi phuc cum '(names or codes, chart type, hidden columns)' va 'this message'; khong du cho -> giu ban gon, ghi ro trong XONG (S2 trinh GS).
+
+VIEC THEM (GS E772: hai nguon trai nhau day LLM sai):
+1. Backend/app/config/tools.yaml:86 nhap_kho desc: bo '(mac dinh nhap mua)' (code KHONG mac dinh, wh_service hoi lai — E555). Thay bang y: loai nhap dien tu nghia cau; khong ro de trong, he thong hoi lai — viet NGAN NHAT con du y (desc vao prompt). xuat_kho :93 chi sua neu can dong bo, giu ngan.
+2. Ghim cu phai doi (chi dung ca do, khong noi long ca khac): tests/test_1b_ask_back_unclear.py:295 G_prompt_nhap_mua ('(mac dinh nhap mua)' in _sys) -> kiem desc moi CO + '(mac dinh nhap mua)' KHONG con; tests/test_ton_multi_scope_v3.py:251-255 ghim nguyen van R3.5 -> doi sang R3.5 moi (ghim van la nguyen van, dung cau moi; giu y cua ca do: muc multi-value). grep them moi test chua '(mac dinh nhap mua)' hoac nguyen van R3.5 cu; test_hieu_cau_thoi_gian GOC_PROMPT la ban chup legacy — chi sua neu test so voi prompt dung that, ghi ly do.
+3. test_e771: them ca desc moi co trong prompt dung that; tong <= 24100.
+4. TRAN: tong spec V1 = 24084/24100. Do lai sau desc moi. Neu > 24100 du da viet ngan nhat: DUNG sua budget/tran, ghi CAN-S2 so ky tu chinh xac (tong, parameters, tool_contracts) + 2 phuong an — S2 trinh GS.
+CHAY truoc/sau: test_e771, test_pr_prompt_build, test_pr_prompt_lint, test_pr_tool_contracts, test_ct1411_cungky_prompt, test_e624_p_dot14_gon, test_e622_onto_mo_ta, test_1b_ask_back_unclear, test_ton_multi_scope_v3, test_ton_khong_ky (giu). Dot bien: bo cau R3.5 moi -> e771 DO; khoi phuc '(mac dinh nhap mua)' -> test_1b + e771 DO.
+KET QUA XONG: R3.5 + desc cu|moi nguyen van, delta ky tu (parameters/tool_contracts/tong truoc|sau), bang bo, dot bien, grep.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (chi R3.5), Backend/app/config/tools.yaml (CHI desc nhap_kho/xuat_kho), Backend/tests/test_e771_wh_scope_prompt.py, tests/test_1b_ask_back_unclear.py (chi G_prompt_nhap_mua), tests/test_ton_multi_scope_v3.py (chi ca ghim R3.5).
+CAM: sua ontology/app/**/.py/budget_chars/tran 24100; goi LLM/MES/DB that; DO.
+CHONG FILE: M3 dot 12 them metrics/extra.material vao muc bien_ban_kiem_tra cua tools.yaml (khac muc, khong cham cua ban). M1 (4 test job), M2 (job_dem.py, test_e762).
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
