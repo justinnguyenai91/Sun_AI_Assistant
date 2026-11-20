@@ -218,12 +218,17 @@ expect_drop("DROP trong_ngay with from", "lỗi bây giờ",
 expect_drop("DROP trong_ngay ket_thuc gio", "lỗi bây giờ",
             dict(trong_now("bây giờ"), ket_thuc="gio"), "bây giờ",
             khung_truoc=PREV)
-# A one-ended hour span (bat_dau "gio") is not the empty-start shape.
-expect_drop("DROP trong_ngay one-ended hour span", "sản lượng từ 8h tới giờ",
-            {"kieu": "trong_ngay", "nguyen_van": "từ 8h tới giờ",
-             "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
-             "gio_bat_dau_nguyen_van": "9h", "ket_thuc": "bay_gio"},
-            "từ 8h tới giờ", khung_truoc=PREV)
+# Q19 / GS E721 (S2 chot E835-V2): old expectation DROP -> new khong_ro.
+# A one-ended hour span (bat_dau "gio") with a bad start hour ("9h" not
+# in the sentence) is not the empty-start shape, but dropping the hour
+# would widen the frame to the whole day, so rule 6 asks back khong_ro
+# with the remaining anchored phrase (checked exactly by expect_unclear:
+# kieu + nguyen_van, not just not drop).
+expect_unclear("KEEP trong_ngay one-ended hour span", "sản lượng từ 8h tới giờ",
+                {"kieu": "trong_ngay", "nguyen_van": "từ 8h tới giờ",
+                 "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
+                 "gio_bat_dau_nguyen_van": "9h", "ket_thuc": "bay_gio"},
+                "từ 8h tới giờ", "từ 8h tới giờ", khung_truoc=PREV)
 # A valid trong_ngay frame (hour start present) is kept with its own
 # kind, not turned into khong_ro.
 expect_keep("KEEP valid trong_ngay one-ended", "sản lượng từ 8 giờ đến giờ",

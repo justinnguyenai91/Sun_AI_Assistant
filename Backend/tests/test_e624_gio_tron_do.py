@@ -9,7 +9,10 @@ Pinned status (GS E628): kept (moc 08:00-10:00) vi1-vi4, en1-en5,
 ko1-ko3 - the five bare one-digit start hours ('8') now anchor when
 the digit is a standalone token with range context; the counter-cases
 below pin the refusals (fabricated digit, digit inside '18'/'CA08'/'line8',
-line code 'line 8' claimed as an hour).
+line code 'line 8' claimed as an hour). Q19 / GS E721 (S2 chot E835-V2):
+neg_fab/neg_18/neg_ca08 no longer drop - a bad hour asks back khong_ro
+(dropping it would widen to the whole day); neg_line8glue/neg_line8
+ask back khong_ro as before.
 
 Run: python3 tests/test_e624_gio_tron_do.py
 """
@@ -71,12 +74,17 @@ CASES = [
     ("pos_twice", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 t\u1eeb 8 \u0111\u1ebfn 10 gi\u1edd, m\u00e1y 8 h\u00f4m nay",
      "t\u1eeb 8 \u0111\u1ebfn 10 gi\u1edd", "8", "10", True),
     # GS E628 counter-cases: the bare digit must not become an hour.
+    # Q19 / GS E721 (S2 chot E835-V2): old expectation 'drop' -> new False
+    # (khong_ro ask-back). A bad start hour must not become an hour, but
+    # dropping it would widen the frame to the whole day, so the real
+    # chain asks back khong_ro with the remaining period phrase as
+    # nguyen_van (checked by the False branch: hoi_lai + nguyen_van).
     ("neg_fab", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay",
-     "t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay", "8", "10", "drop"),
+     "t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay", "8", "10", False),
     ("neg_18", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 t\u1eeb 18 \u0111\u1ebfn 20 gi\u1edd h\u00f4m nay",
-     "t\u1eeb 18 \u0111\u1ebfn 20 gi\u1edd h\u00f4m nay", "8", "20", "drop"),
+     "t\u1eeb 18 \u0111\u1ebfn 20 gi\u1edd h\u00f4m nay", "8", "20", False),
     ("neg_ca08", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 CA08 t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay",
-     "t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay", "8", "10", "drop"),
+     "t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay", "8", "10", False),
     ("neg_line8glue", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 line8 t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay",
      "t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay", "8", "10", False),
     ("neg_line8", "vi", "\u0110\u1ebfm s\u1ed1 serial \u0111i qua m\u00e1y EOLE 1 line 8 t\u1eeb 9 \u0111\u1ebfn 10 gi\u1edd h\u00f4m nay",
