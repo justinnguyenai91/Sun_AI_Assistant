@@ -815,6 +815,10 @@ metrics:
 
   unreceived_docs:
     canonical: unreceived_docs
+    # A status metric: the count of planned documents not yet received even
+    # once is a current state (plans up to today), not a flow over a period,
+    # so a question stating no period never asks for one (GS E784).
+    period_optional: true
     synonyms:
       - chưa nhập
       - chua nhap
