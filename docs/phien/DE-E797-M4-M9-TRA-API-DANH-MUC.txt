@@ -1,0 +1,24 @@
+KHOAN-E797-M4-M9-TRA-API (M4, CODE, 0$; tiep khoanh E795 M4 DAT; GS E796 DAT)
+
+LUAT M9 (docs/kho-du-lieu-MES.md:185, nguyen van): "KG dung moi dem. Nut chua co trong KG thi tra danh muc qua API MES; khong co thi bao 'chua co trong danh muc toi toi qua'. Khong doan."
+KHOANH E795 (S2 xac nhan): 4 duong bao khong-thay-nut chi doc KG dem truoc: scan_count_service.chay (not_found), danh_muc_service (_nodes_tu_cum/_chay_theo_khung), station_scope.resolve_scope, dem_serial_service._station_decision 'none'. Da co ham chung dw_reader.lookup_catalog_element(timeout 5s) -> {found, available,...} + mes_catalog.lookup_code (search-v2, CHI khop MA, token dich vu B54); tien le G3 app.py ~2021-2061.
+
+VIEC:
+1. 1 ham dung chung (vd catalog_fallback trong dw_reader hoac module nho canh no) goi lookup_catalog_element; cac duong o tren goi ham do TAI DIEM not_found, khong vá rieng tung cho bang logic khac nhau.
+2. GS E796: chi tra API voi span doi_tuong lay tu PHIEU (khung.doi_tuong / args node_code), KHONG quet cau tho; token dich vu B54 dung dung duong G3 co san, KHONG them duong token moi.
+3. found -> dung nut tu API, dem tiep binh thuong; available & not found -> cau M9 NGUYEN VAN kg_not_in_catalog (GS E796, moi duong); available=False/loi/timeout -> cau loi nguon (cau_loi_mes_unreachable), KHONG noi 'khong co' / KHONG bao M9.
+4. dem_serial: thu work_station roi equipment_id. Sync/async: khong chan event loop (theo cach G3 dang goi).
+5. Test moi Backend/tests/test_e795_m9_mes_catalog.py, API gia (khong MES that), vi/en/ko, moi duong o tren: (a) KG khong co + API co -> dem tiep; (b) API khong co -> M9; (c) API loi -> loi nguon; (d) phieu khong co span doi_tuong -> khong goi API (dem so lan goi = 0). Kiem so/truong/khoa cau, khong nguyen van.
+6. Dot bien: bo goi ham chung o 1 duong -> (a) do duong do.
+7. Truoc/sau: test_e795 moi, test_31c_station_not_found, test_e794_scan_khung, test_e794_scan_manual, test_e312_scan_from_ticket, test_44v2_g3_scan_count, test_e312_dem_serial_ticket, test_b66_dem_serial, test_72_read_client, test_b93b.
+FILE SO HUU: dw_reader.py (ham chung), scan_count_service.py, danh_muc_service.py, station_scope.py, dem_serial_service.py (CHI diem not_found), test moi.
+CAM: app.py, khung_tra_loi.py/ontology (khoa cau moi -> CAN-S2), mes_catalog.yaml endpoint moi, goi MES/LLM/DB that.
+CHONG FILE: M2 (tools.yaml/prompt_spec E796). M1/M3 ranh.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
