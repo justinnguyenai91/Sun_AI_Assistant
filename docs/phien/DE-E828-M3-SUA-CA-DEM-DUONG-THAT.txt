@@ -1,0 +1,45 @@
+KHOAN-E828-M3-CA-DEM-DUONG-THAT (M3, CODE + TEST, 0$; tiep KHOAN-E826-M4-CA-DEM-E2E = DAT; GS E825(3); GS E826 DAT; ung vien hay dot sau: S2 quyet theo cong deploy)
+
+LUAT (GS E825, ghi kho-du-lieu-MES.md muc Ca, dong GS E825 + GS E726 + H59/H67/H69):
+- Ngay lam viec 06:00 -> 06:00. 'dem nay'/'het ca dem nay' luc 02:00 = ca dem cua NGAY LAM VIEC hien tai (ca dang chay). 'hom qua' = ngay lam viec - 1.
+- Gioi han cat ky dang mo theo ca = gio ket thuc ca THAT theo lich (vd 08:00 D+1), KHONG co dinh 06:00. So THUC TE van cat tai bay gio (H67).
+- Ca chua bat dau -> bao chua toi (H69), khong tra so.
+
+GS E826 (bat buoc): (1) A chon (i) CHI KHI lich DA co tren duong do; khong co -> (ii); KHONG them goi MES. (2) 02:00 'tu dau ca dem toi gio' = [20:00 D, 02:00 D+1) (luat 02/11 'dau ca' = ca dang chay).
+
+KHOANH E826 (goc 09eba5de, S2 da kiem 2 cho) — duong that sai, E744 chi sua muc ham:
+1. tool_selector.py:~2785 reconcile goi doi_moc(tg, ngay, bay_gio, loai_so) KHONG truyen lich (doi_moc da co tham so lich=, kieu_thoi_gian.py:2126) -> kieu ca luon HoiLai ca_chua_co_lich (:2249).
+2. tool_selector._cut_open_period (~484-520) chi giu gio_den <= 06:00 -> 08:00 D+1 bi cat ve D.
+3. dem_serial: het_ca khong qua khung_tu_args (thoi_gian_ghep.py:~186-196, _window_end tra None) -> thieu_khung; giai_khung het_ca -> khung_hong (dem_serial_service.py:~642-647).
+4. current->het_ca lay counting end 20:00 D+1 thay vi segment_end 08:00 D+1 (shift_frame.py:~482-488; dem_serial_service.py:~556-562).
+
+VIEC (CHI FILE SO HUU):
+A. (1) Ca trong reconcile: chon 1 trong 2, ghi ly do trong XONG: (i) truyen lich vao doi_moc tu NGUON LICH SAN CO cua duong do (lich ca MES ma adapter dang dung — lich_ca.doan_tu_api / production_intraday._calendar_rows); KHONG goi MES them ngoai cac goi duong do da co, KHONG doc lich tu kho (sun_dw) cho cau thoi gian thuc; hoac (ii) khi chua co lich: reconcile GIU khung ca nguyen (khong HoiLai, khong doi thanh D..D), de adapter co lich giai. Tieu chi chon: khong them goi MES, khong hoi lai sai khi lich co san.
+B. (2) _cut_open_period: gioi han = gio ket thuc ca that cua khung (chain-end tu lich), bo hang so 06:00. Khung khong co gio_den tu lich -> giu hanh vi cu.
+C. (3) dem_serial: het_ca di qua cung duong giai ca (moc_tu_sang/ket_ca_ngay_lich theo lich line), dung segment_end; khong co lich -> hanh vi cu (hoi/K1 theo luat 02/11 'Khong co lich').
+D. (4) current->het_ca o shift_frame/dem_serial_service: ket thuc = segment_end cua ca dang chay. Phan nam trong kieu_thoi_gian (:~1814) KHONG sua — ghi CAN-S2 (doi E814 xong, vong sau).
+NGOAI PHAM VI vong nay (kieu_thoi_gian, doi E814): 'ca dem' khong so (q3, _doi_ca :~1934) va dong :~1814 — test ghim dang known gap (ghi ro), KHONG sua.
+
+TEST moi Backend/tests/test_e828_ca_dem_duong_that.py (MES/LLM gia, phieu ghi tay, cau TU VIET vi/en/ko, Hangul viet \u): D=2026-10-21, line CA01 lich gia ca dem 20:00 D -> 08:00 D+1 (2 doan) + ca ngay 08:00->20:00; them 1 line lich ca dem 22:00 -> 07:00 (ghim 'gio that theo lich', khong phai 08:00 co dinh). Moc 22:00 D, 02:00 D+1, 14:00 D. Ky vong (from/to den MES gia):
+- 'het ca dem nay': 22:00 -> 20:00 D..08:00 D+1; 02:00 -> 20:00 D..08:00 D+1 (so thuc te cat 02:00); 14:00 -> chua toi.
+- 'ca dem hom qua': ca 3 moc -> 20:00 D-1..08:00 D (02:00 D+1 thuoc ngay lam viec D).
+- 'tu dau ca dem toi gio': 22:00 -> 20:00 D..22:00 D; 02:00 -> 20:00 D..02:00 D+1; 14:00 -> chua toi.
+- line 22:00->07:00: 'het ca dem nay' luc 02:00 -> ..07:00 D+1.
+- Duong dem_serial (dem lan quet) cung 3 cau o 22:00/02:00: khung dung nhu tren, khong thieu_khung/khung_hong.
+Dung ha tang probe E826 (test_e744_het_ca_gio_that + probe cua M4 la mau, viet lai trong file test).
+
+DOT BIEN (ban sao tam, xoa sau): (i) bo lich/giu khung o A -> ca 'ca dem hom qua' DO; (ii) tra hang so 06:00 o B -> ca 08:00 DO; (iii) dat 09:00 co dinh o B -> ca line 07:00 DO; (iv) bo C -> ca dem_serial DO. Ghi so SAI.
+CHAY TRUOC/SAU: test_e744_het_ca_gio_that (51/51 giu), test_e750*, test_b107_reconcile (neu co tren goc), test_e624_dims_mode_real_path, test_e312_ke_thua_chieu, test_ticket_adapter, test_multi_metric_acceptance, test_hieu_cau_thoi_gian (1 do san: prompt byte), + grep tests/test_*ca*dem* tests/test_*dau_ca* tests/test_*shift* — bo nao do moi phai giai thich theo luat tren.
+
+KET QUA: bang cau x moc | truoc | sau + dot bien + bo truoc/sau + lua chon A(i)/(ii).
+FILE SO HUU: Backend/app/planner/tool_selector.py (chi reconcile goi doi_moc + _cut_open_period), Backend/app/planner/thoi_gian_ghep.py, Backend/app/adapters/dem_serial_service.py, Backend/app/planner/shift_frame.py, Backend/tests/test_e828_ca_dem_duong_that.py.
+CAM: sua kieu_thoi_gian.py / decision_engine.py / khung_tra_loi.py / app.py / ticket_adapter.py / hieu_cau.py / prompt_spec / tools.yaml / ontology; doi ky vong test cu (do moi -> CAN-S2); xoa/giam ca; them goi MES; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M1 E814 (kieu_thoi_gian, decision_engine, khung_tra_loi cat_pham_vi, app.py), M2 E827 (test_b64_5_tester, test_khoan_nhom1), M4 (ticket_adapter).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
