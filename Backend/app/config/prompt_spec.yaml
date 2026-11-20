@@ -105,7 +105,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"
-        text: "Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them. When a multi-value scope key has several values stated, add one pham_vi item per stated value (same khoa), each with its own nguyen_van."
+        text: "Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). Infer from meaning: loai_nhap supplier=mua, production=san_xuat; loai_doi_tac customer=khach_hang, supplier-return=nha_cung_cap, internal=noi_bo; unstated empty. Fill `hien_thi` only when asked. A multi-value scope key with several values stated gets one pham_vi item per value (same khoa), each with its own nguyen_van."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.6
         source: "CLAUDE.md luật 5"

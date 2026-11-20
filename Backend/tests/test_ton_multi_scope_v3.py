@@ -250,8 +250,9 @@ def _find_rule(node):
 _r35 = _find_rule(_spec)
 check("c: R3.5 states one pham_vi item per stated value",
       _r35 == "Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). "
-               "Fill display settings in `hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them. "
-               "When a multi-value scope key has several values stated, add one pham_vi item per stated value (same khoa), each with its own nguyen_van.",
+               "Infer from meaning: loai_nhap supplier=mua, production=san_xuat; loai_doi_tac customer=khach_hang, supplier-return=nha_cung_cap, internal=noi_bo; unstated empty. "
+               "Fill `hien_thi` only when asked. "
+               "A multi-value scope key with several values stated gets one pham_vi item per value (same khoa), each with its own nguyen_van.",
       _r35)
 check("c: R3.5 no longer uses the word array", "array" not in _r35.lower(), _r35)
 

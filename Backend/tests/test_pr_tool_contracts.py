@@ -119,7 +119,8 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # Re-pinned dot-10 merge (M1..M4) + GS E514 legacy cut (PROMPT-CAT V1/V2:
 # duplicated factory / khung_rules clauses, short tool desc); pending
 # DUYET PROMPT dot 10 on this tree.
-_PROMPT_HASH = "2ea28cb317e4e2b7bc8eb6cfee914764eca8c54e1e1a552642475e68157d5002"
+# Re-pinned KHOAN-E771-M4-PROMPT-WH-SCOPE-V2 (GS E772): desc nhap_kho moi, bo '(mac dinh nhap mua)' (+46 ky tu).
+_PROMPT_HASH = "702ea7120e14a7b90cb6894a0ca15339c5855b4851de0923a011893330839fce"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 # Re-pinned KHOAN-411A V2 (GS E228, thiet ke 4.8): new man_hinh tool behind HOI_MAN_HINH (tool count 20 -> 21); flag-off prompt unchanged (fingerprint 5b1b495875b4).
 # GS E228 + danh_sach_man_hinh (M1) + scan_count (M2, KHOAN-SCAN-COUNT-CONG-CU-LLM-V2):
