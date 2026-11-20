@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import os
 import asyncio, calendar, io, json, logging, os, re, sys, time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
@@ -157,10 +157,16 @@ def _khoang(f, t):
 
 def phan_1():
     qb = QueryBuilder()
-    goc = gio_vn.hom_nay
+    goc_hom = gio_vn.hom_nay
+    goc_bay = gio_vn.bay_gio
     try:
         for today in NGAY:
             gio_vn.hom_nay = lambda now=None, t=today: t
+            # _cut_open_period reads the real clock through gio_vn.bay_gio:
+            # pin it to the same pinned day (10:00, past the 06:00
+            # working-day boundary in GS E750), restored after each day.
+            gio_vn.bay_gio = lambda now=None, t=today: datetime(
+                t.year, t.month, t.day, 10, 0, tzinfo=timezone(timedelta(hours=7)))
             def tr_res(q):
                 return _live_range(q)  # khung khoang da dat o ts._khung_luot phia tren
             def qq(tr):
@@ -196,8 +202,11 @@ def phan_1():
             for n in (1, 2):
                 check("qb N_years %s %d" % (today, n), qq("%d_years" % n) == iso(tay_thang(today, 12 * n), today))
                 check("po N_years %s %d" % (today, n), adapter_po("%d_years" % n) == iso(tay_thang(today, 12 * n), today))
+            gio_vn.hom_nay = goc_hom
+            gio_vn.bay_gio = goc_bay
     finally:
-        gio_vn.hom_nay = goc
+        gio_vn.hom_nay = goc_hom
+        gio_vn.bay_gio = goc_bay
 
 
 def phan_2():

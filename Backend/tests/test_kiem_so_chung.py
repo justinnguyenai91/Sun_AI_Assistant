@@ -325,7 +325,34 @@ def phan_d():
 
     rec = contextvars.copy_context().run(_chay)
     logs = _kiemso_log()
-    check("D1 mot dong [KiemSo] JSON", len(logs) == 1 and logs[0] == json.loads(json.dumps(rec, default=str)))
+    # 6c1ca3ea: the log line carries the safe form of the scrubbed FULL
+    # question, the record carries the raw question cut to 80 chars, so the
+    # log field cannot be rebuilt from rec['cau_hoi'] alone (here 86 chars
+    # scrubbed vs 80 kept). Compare the log against the record with only
+    # that field replaced by safe_log_text of the scrubbed question actually
+    # passed to ban_ghi; every other field must still match exactly.
+    log_mong = json.loads(json.dumps(rec, default=str))
+    log_mong["cau_hoi"] = te.safe_log_text(mt.scrub_secrets(cau, [tok]))
+    check("D1 mot dong [KiemSo] JSON", len(logs) == 1 and logs[0] == log_mong)
+    # New case (6c1ca3ea): the log line must not carry the raw question,
+    # even when it holds digits and a line name; it carries only its safe form.
+    BatLog.dong = []
+    cau_tho = "sản lượng line FC01 tháng 9 là 1234 sản phẩm?"
+    payload_tho = {"chat_text": "Kết quả ổn.", "intent": {"source": "b65-2"},
+                   "planner_result": {"data": []}}
+
+    def _chay_tho():
+        kiem_so.begin()
+        return kiem_so.ban_ghi(payload_tho, cau_tho, request_id="r-tho", answer_kind="analysis")
+
+    rec_tho = contextvars.copy_context().run(_chay_tho)
+    logs_tho = _kiemso_log()
+    dong_tho = "\n".join(BatLog.dong)
+    check("D1b log khong chua cau tho (so/ten line)",
+          rec_tho is not None and len(logs_tho) == 1
+          and logs_tho[0]["cau_hoi"] == te.safe_log_text(cau_tho)
+          and "FC01" not in dong_tho and "1234" not in dong_tho
+          and "sản lượng line" not in dong_tho)
     check("D2 khoa log", set(rec) >= {"request_id", "answer_kind", "nguon", "cau_hoi", "so_la", "so_cau"}
           and rec["request_id"] == "r1" and rec["answer_kind"] == "analysis" and rec["nguon"] == "b65-2")
     check("D3 cau hoi <= 80 ky tu", len(rec["cau_hoi"]) <= 80)
@@ -622,8 +649,18 @@ def _so_sanh(client, ten, text, plan, saved=None, bang=None, cat=False, mong_ngu
         return b, None
     check("E %s: co dung 1 dong [KiemSo] (%d)" % (ten, len(logs)), len(logs) == 1)
     rec = logs[0] if logs else {}
+    # 6c1ca3ea: the log line carries the safe form of the full question the
+    # app received, the record carries the raw question cut to 80 chars, so
+    # the log field cannot be rebuilt from rec['cau_hoi'] alone (cuc_dai is
+    # 3000 chars, rong loses its hidden char in _lam_sach). Build the
+    # expected log from the record with only that field replaced by
+    # safe_log_text of the input actually sent to /analyze; every other
+    # field must still match exactly.
+    mong_log = json.loads(json.dumps(recs[0].get("kiem_so"), default=str)) if recs else {}
+    if mong_log:
+        mong_log["cau_hoi"] = te.safe_log_text(appmod._sua_surrogate(text))
     check("E %s: record_exchange nhan kiem_so == dong log" % ten,
-          len(recs) == 1 and json.loads(json.dumps(recs[0].get("kiem_so"), default=str)) == rec)
+          len(recs) == 1 and rec == mong_log)
     check("E %s: log nguon == intent.source (%r)" % (ten, nguon), rec.get("nguon") == (str(nguon) if nguon else None))
     if mong_nguon is not None:
         check("E %s: intent.source %r == %r" % (ten, nguon, mong_nguon), nguon == mong_nguon)
