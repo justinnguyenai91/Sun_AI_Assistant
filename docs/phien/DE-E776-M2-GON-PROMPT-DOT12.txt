@@ -1,0 +1,24 @@
+KHOAN-E776-M2-GON-PROMPT-DOT12 (M2, PROMPT dot 12, 0$; GS E776 duyet tap cat tu khoanh cua ban KHOAN-E774-M2-KHOANH-GON-PROMPT-V1 = DAT; giao SAU khi M4 PROMPT-WH-SCOPE V2 AP — goc da co R3.5 moi + desc nhap_kho moi)
+
+TAP CAT (DUNG 8 muc, KHOANH-GON.md cua ban): #1 priority_terms header 'one form per phrase. ' (21); #2 ton_kho 'nhap xuat ton, xuat nhap ton, ' (30); #3 can_doi 'co du hay khong, co du khong, ' (30); #4 can_doi 'du vat tu, du nguyen vat lieu, ' (31); #5 R4.1 ' (never the answer text)' (24); #6 truy_vet contract '; there is no grouping' (22); #7 R1.4 'Two mistakes cost the user most. ' (33); #9 R3.8 '...and is not covered by that rule.' (32). Tong 223.
+GIU (GS E776): #8 R3.2 (nghia luat chu SP H62), #10 R2.10 (luat thang khong nam = ky du), #11/#12 vi du KO (chuan VI/KO E-0511). KHONG cat gi ngoai 8 muc.
+VIEC:
+1. Cat dung 8 doan tai FILE NGUON that (prompt_spec.yaml / tools.yaml contract truy_vet / nguon priority_terms — tim dung file sinh ra doan; neu nguon priority_terms la ontology.yaml/domain_registry thi chi xoa dung cum, khong doi khop registry). Moi doan: grep truoc/sau trong prompt that.
+2. Budget: KHONG nang; neu ghim budget_chars section nao doi do thua -> giu nguyen budget (cat chi lam dung < budget). Tran tong 24100 giu.
+3. Test ghim: #9 R3.8 co vi du ghim (KHOANH muc 4) — chi doi ghim nguyen van neu ghim chep dung doan bi cat; cac ghim khac grep 0. Them Backend/tests/test_e776_gon_prompt.py: 8 doan KHONG con trong prompt that; #8/#10/#11 VAN con; tong = (truoc - 223) +- do lech dau noi, ghi so that.
+4. Dot bien: khoi phuc 1 doan -> test (8 doan khong con) DO.
+5. Chay truoc/sau: test_pr_prompt_build, test_pr_prompt_lint, test_pr_tool_contracts, test_ct1411_cungky_prompt, test_e624_p_dot14_gon, test_e622_onto_mo_ta, test_e771_wh_scope_prompt, test_ton_multi_scope_v3, test_1b_ask_back_unclear, test_e776 moi, test_ton_khong_ky (giu); neu sua ontology/registry: them test domain_registry/priority (grep).
+KET QUA XONG: bang 8 doan (file:dong nguon, truoc|sau, ky tu), tong prompt truoc|sau, section truoc|sau, bang bo, dot bien.
+FILE SO HUU: Backend/app/config/prompt_spec.yaml (chi R1.4/R3.8/R4.1 + doan priority neu o day), Backend/app/config/tools.yaml (chi contract truy_vet), file nguon priority_terms (chi 3 cum #2-#4 + header #1), Backend/tests/test_e776_gon_prompt.py, test ghim R3.8 (chi ca do).
+CAM: cat ngoai 8 muc; sua R3.5 / desc nhap_kho/xuat_kho / muc bien_ban_kiem_tra (M3 dot 12); goi LLM/MES/DB that; tang1/run_all; DO.
+CHONG FILE: M3 (ticket_adapter, views_service, muc bien_ban_kiem_tra), M1 (test job), M4 (xong V2).
+TIEN: 0$.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
