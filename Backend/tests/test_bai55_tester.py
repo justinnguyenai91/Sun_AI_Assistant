@@ -256,7 +256,13 @@ _YD = fs.calendar("yesterday", "ngay", "truoc")
 _HT = fs.calendar("hiện tại", "ngay", "nay")
 _PLANS = {
     "sản lượng TMS hôm qua theo line": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS"),
-    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS"),
+    # E759 (GS E555/E312-A1): the bare receipt question states no receipt type, so the
+    # fixture carries it like b93c (purchase receipts reach MES, so a client error
+    # surfaces as 500 internal_error like every other door).
+    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS",
+                                     pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "nhập kho"}}),
+    # E759 gate: same door, no scope -> the product gate must ask back before any MES fetch.
+    "nhập kho TMS hôm nay": mp.plan("nhap_kho", "TMS", fs.calendar("hôm nay", "ngay", "nay"), nm="TMS"),
     "production quantity by line TMS yesterday": mp.plan("san_luong", "TMS", _YD, gb="line", nm="TMS"),
     "tồn kho TMS hiện tại": mp.plan("ton_kho", "TMS", _HT, nm="TMS", cs=[]),
     "OEE TMS hôm qua": mp.plan("oee", "TMS", _HQ, nm="TMS"),
@@ -298,6 +304,15 @@ for exc in (KeyError("k"), ValueError("v")):
         kq[cau] = (r.status_code, (r.json() or {}).get("error") if r.status_code == 500 else r.text[:60])
     check("B loi la %s: moi cua cung ket qua (500 internal_error), san luong khong khac nhap/oee/ton" % type(exc).__name__,
           len(set(kq.values())) == 1 and list(kq.values())[0] == (500, "internal_error"), kq)
+
+# E759 gate (GS E555/E312-A1): a receipt plan with no receipt type asks back
+# (wh_hoi_loai) and never reaches MES, even though MES would answer 200.
+don()
+code, b = hoi("nhập kho TMS hôm nay", {"mesToken": USER}, "vi")
+check("E759 gate nhap khong loai: HTTP 200", code == 200, (code, b.get("error")))
+check("E759 gate nhap khong loai: hoi lai loai (wh_hoi_loai)",
+      "Chưa rõ loại nhập / xuất kho" in str(b.get("chat_text") or ""), str(b.get("chat_text") or "")[:200])
+check("E759 gate nhap khong loai: khong goi MES", not CAP, [(c["method"], c["path"]) for c in CAP])
 
 # ===================================================================== C: template tro ve /report
 ADP = mes_api_adapter.ApiDataAdapter()

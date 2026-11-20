@@ -153,7 +153,12 @@ _fs54.install(lambda q: {
     "lỗi theo line TMS hôm qua": _tk54.ticket(
         "loi", metrics=["defect_count"], factory="TMS", tf=_YD, group_by=["line"]),
     "tồn kho TMS hôm nay": _tk54.ticket("ton_kho", factory="TMS", tf=_tk54.today()),
-    "nhập kho TMS hôm qua": _tk54.ticket("nhap_kho", factory="TMS", tf=_YD),
+    # E759 (GS E555/E312-A1): the bare receipt question states no receipt type, so the
+    # ticket carries it like b93c (purchase rows are what this suite expects at /gr/purchase/search).
+    "nhập kho TMS hôm qua": _tk54.ticket("nhap_kho", factory="TMS", tf=_YD,
+        scope=[{"khoa": "loai_nhap", "gia_tri": "mua", "nguyen_van": "nhập kho"}]),
+    # E759 gate: same door, no scope -> the product gate must ask back before any MES fetch.
+    "nhập kho TMS hôm nay": _tk54.ticket("nhap_kho", factory="TMS", tf=_tk54.today()),
     "dừng máy theo line TMS hôm qua": _tk54.ticket(
         "dung_may", metrics=["loss_minutes"], factory="TMS", tf=_YD, group_by=["line"]),
     "OEE theo line TMS hôm qua": _tk54.ticket(
@@ -260,6 +265,15 @@ for cau, loc, mota, duong in CAU_KHAC:
               (code, tom(cap)))
         check(nhan + ": MOI luot MES mang Bearer <dung token>" + (" va KHONG token dich vu" if mong == USER else ""),
               cap and all(c["auth"] == "Bearer " + mong for c in cap), tom(cap))
+
+# E759 gate (GS E555/E312-A1): a receipt plan with no receipt type asks back
+# (wh_hoi_loai) and never reaches MES, even though MES would answer 200.
+code, b = hoi("nhập kho TMS hôm nay", "vi", {"mesToken": USER})
+_cap_gate = list(CAP)
+check("E759 gate nhap khong loai: HTTP 200", code == 200, (code, b.get("error")))
+check("E759 gate nhap khong loai: hoi lai loai (wh_hoi_loai)",
+      "Chưa rõ loại nhập / xuất kho" in str(b.get("chat_text") or ""), str(b.get("chat_text") or "")[:200])
+check("E759 gate nhap khong loai: khong goi MES", not _cap_gate, tom(_cap_gate))
 
 # ================================================================ B. MES tu choi luot phu
 for ma in (403, 401):

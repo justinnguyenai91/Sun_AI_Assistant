@@ -162,9 +162,14 @@ if _E2E_ERR is None:
     def scripted(metrics, tool="nhap_kho", tg=None, cum=None):
         if tg is None:
             tg, cum = TG_THEO_LOCALE["vi"]
-        return {"kind": "data", "tool": tool, "args": {},
-                "khung": {"loai_cau": "data", "chi_so": list(metrics), "cum_ky_nguyen_van": cum,
-                          "thoi_gian": tg}}
+        khung = {"loai_cau": "data", "chi_so": list(metrics), "cum_ky_nguyen_van": cum,
+                 "thoi_gian": tg}
+        if tool == "xuat_kho":
+            # E759 (GS E555/E312-A1): loai_doi_tac has no ontology phrases, so the ticket
+            # must carry it; "cho khách" is the question's own wording for the customer
+            # partner (the fake GI rows are CUSTOMER, so the count stays 2/10/5).
+            khung["pham_vi"] = {"loai_doi_tac": {"gia_tri": "khach_hang", "nguyen_van": "cho khách"}}
+        return {"kind": "data", "tool": tool, "args": {}, "khung": khung}
 
     ASK_SEP = ("hỏi riêng", "ask separately", "별도 질문")
 
@@ -217,6 +222,21 @@ if _E2E_ERR is None:
               and d.get("actual_qty") == 5 for d in data), data)
     check("e2e xuat: chat_text identical to root (no extra sentence)",
           text == "**Phiếu xuất kho** · TMS · 01/11/2025 – 30/11/2025\n\nnhan xet gia", text[:300])
+
+    # E759 gate (GS E555/E312-A1): a bare receipt plan with no receipt type asks back
+    # (wh_hoi_loai) and never reaches MES. The question states no purchase wording,
+    # so no ontology phrase can supply the type either.
+    LLM.xoa()
+    LLM.dat("nhập kho", scripted(["plan_qty"], tool="nhap_kho"))
+    r = _hoi_lib("Tháng 11 nhập kho có bao nhiêu kế hoạch thế ?",
+                 loc="vi", fac="TMS", khung="bat", sid="unreceived-gate")
+    body = r.get("body") or {}
+    text = str(body.get("chat_text") or "")
+    check("gate nhap khong loai: status 200", r["status"] == 200, r["status"])
+    check("gate nhap khong loai: hoi lai loai (wh_hoi_loai)",
+          "Chưa rõ loại nhập / xuất kho" in text, text[:200])
+    check("gate nhap khong loai: no data rows", not ((body.get("planner_result") or {}).get("data") or []),
+          body.get("planner_result"))
 
     # KHOAN-3258-TANG1-V2 law lock (item 1): a normal warehouse question
     # (frame asks plan_qty only, never unreceived_docs) behaves exactly
