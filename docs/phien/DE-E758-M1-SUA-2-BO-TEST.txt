@@ -1,0 +1,22 @@
+KHOAN-E758-M1-SUA-2-BO-TEST (M1, TEST-ONLY, 0$; GS E757(2)(3); tiep XONG-BO KHOAN-E757-M1-KHOANH-3-BO-V1)
+
+VONG TRUOC: khoanh DAT. S2 tra CAN-S2: (1) prod 5a134879 decision_engine.py con default defect_percent (dong ~28/149) va test cu ghim no -> prod 16/16; goc nay bo default theo GS E589(b) (docs/phien/GS-QUYET-0411.md:7839-7863: 'DE bo tu nang defect_percent', vong E312-DECISION-ENGINE-XOA) => A TEST CU, khong phai do. (4) B: dong y viet lai helper cuc bo (khong xoa file). C giao M2 (khong lam).
+
+VIEC (chi sua 2 file duoi; KHONG sua app/**):
+A. tests/test_loi_thang_dims.py:95: ky vong p2 theo GS E589(b): khong phan quyet khung -> metrics None (khop test_e312_de_xoa.py:153-155/:177-178); sua docstring :15-17 + comment dan GS E589(b). Giu ca p1.
+B. tests/test_k3_monthrange_hub.py: bo import app.planner.semantic_resolver; thay _hint_for_frame_result bang helper cuc bo dung hub time_expressions._month_range (time_expressions.py:247) dung y nghia ca (tron thang -> "month"); ca nao chi kiem ham da xoa ma khong con hanh vi tuong ung -> ghi bang, khong xoa im.
+Moi ca doi: bang ten | ky vong cu | moi | can cu. KHONG giam so ca tru ca B khong con doi tuong (ghi ro).
+Dot bien (ban sao tam ngoai ws, xoa sau): A: tra lai default defect_percent trong decide -> test_loi_thang DO; B: lam _month_range lech 1 ngay cuoi thang -> k3 DO. Ghi so SAI.
+Chay truoc/sau: test_loi_thang_dims, test_e312_de_xoa, test_k3_monthrange_hub, test_kieu_thoi_gian* lien quan month.
+
+KET QUA: bang truoc|sau + ca doi + dot bien.
+FILE SO HUU: Backend/tests/test_loi_thang_dims.py, Backend/tests/test_k3_monthrange_hub.py.
+CAM: sua app/**; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M2 (test_b65_3_tester, test_phep_tinh_noi), M4 (test_b09e_kho_nguon), M3 (chi doc).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
