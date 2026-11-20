@@ -40,7 +40,7 @@ GROQ_CHAIN = "T3ChainGroq" + "KeyAbCd"   # ghep de dong nguon trong traceback kh
 ENV = {
     "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
     "PORT": "8000", "REDIS_ENABLED": "false", "DATABASE_ENABLED": "false", "ADMIN_API_KEY": ADMIN_KEY,
-    "DATABASE_URL": "postgresql://sun_user:%s@127.0.0.1:1/khong_co" % DB_PW_AT,
+    "DATABASE_URL": "postgresql://u_gia:%s@127.0.0.1:1/khong_co" % DB_PW_AT,
     "REDIS_URL": "redis://:%s@127.0.0.1:1/0" % REDIS_PW,
 }
 POP = ("DW_READ_DSN", "DW_READER_PASSWORD", "GROQ_API_KEY", "GROQ_API_KEYS", "EXTERNAL_API_TOKEN",

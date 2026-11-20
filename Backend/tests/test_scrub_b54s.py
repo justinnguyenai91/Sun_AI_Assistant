@@ -821,7 +821,7 @@ def _with_dsn_env(vals, fn):
 
 # (nhom, env DSN, mat khau day du [co the hien tran trong log], manh mat khau khong duoc con khi log in DSN)
 _GROUPS = [
-    ("user thuong", {"DATABASE_URL": "postgresql://sun_user:PwThuongB2x@h:5432/d"}, ["PwThuongB2x"], []),
+    ("user thuong", {"DATABASE_URL": "postgresql://u_gia:PwThuongB2x@h:5432/d"}, ["PwThuongB2x"], []),
     ("user email", {"DATABASE_URL": "postgresql://me@corp:PwEmailB2q@h.azure.com/d"}, ["PwEmailB2q"], []),
     ("mat khau co '@' va '#'", {"DATABASE_URL": "postgresql://u:PwHd@TailB2x7#Fr@h/d"},
      ["PwHd@TailB2x7#Fr"], ["TailB2x7", "PwHd", "Fr@"]),

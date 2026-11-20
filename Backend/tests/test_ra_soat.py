@@ -283,13 +283,13 @@ try:
     envf = os.path.join(t, "env")
     with open(envf, "w", encoding="utf-8") as f:
         f.write("X=1\nDATABASE_URL=postgresql+asyncpg://u:p%40ss@postgres:5432/sun_mes\n")
-    d = rs.dsn_tu_env(envf, 15432)
+    d = rs.dsn_tu_env(envf, 25999)
     check("DSN doi host/port, bo +asyncpg (%s)" % d.replace("p%40ss", "***"),
-          d == "postgresql://u:p%40ss@127.0.0.1:15432/sun_mes")
+          d == "postgresql://u:p%40ss@127.0.0.1:25999/sun_mes")
     with open(envf, "w", encoding="utf-8") as f:
         f.write("DATABASE_URL=mysql://u:matkhau@h/x\n")
     try:
-        rs.dsn_tu_env(envf, 15432)
+        rs.dsn_tu_env(envf, 25999)
         check("DSN sai scheme -> ValueError", False)
     except ValueError as e:
         check("ValueError khong chua mat khau", "matkhau" not in str(e))
@@ -367,7 +367,7 @@ try:
             raise RuntimeError('connection to "127.0.0.1" failed for password matkhau9')
 
         rs.doc_du_lieu = doc_hong
-        rc = rs.run(out, dsn="postgresql://u:matkhau9@127.0.0.1:15432/d", now=NOW, out=lambda s: None)
+        rc = rs.run(out, dsn="postgresql://u:matkhau9@127.0.0.1:25999/d", now=NOW, out=lambda s: None)
         raw = open(os.path.join(out, ngay + ".json"), encoding="utf-8").read()
         check("DB hong -> ma 1, HONG, khong lo mat khau", rc == 1 and '"HONG"' in raw and "matkhau9" not in raw)
         check("tu >= den -> ma 2", rs.run(out, tu=NOW, den=NOW, dsn="x", now=NOW, out=lambda s: None) == 2)
