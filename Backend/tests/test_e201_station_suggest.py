@@ -94,6 +94,36 @@ async def _cong_doan_spy(fac, ma):
     return {"process_id": 77, "so_may": 1}
 
 
+# Fake live MES catalogue (V2 rule 3): found maps (node_type, code) to a
+# name; error_types raise RuntimeError like a failed catalogue call;
+# anything else answers 'not found' (catalogue reached, no such code).
+_MES_MODE = {"found": {}, "error_types": set()}
+
+
+def _install_mes():
+    from app.adapters import mes_catalog
+    orig = mes_catalog.MesCatalogAdapter.lookup_code
+
+    async def _lookup(self, factory, code):
+        if self.node_type in _MES_MODE["error_types"]:
+            raise RuntimeError("catalogue: fake connection failure")
+        hit = _MES_MODE["found"].get((self.node_type, str(code)))
+        return {"code": str(code), "name": hit} if hit is not None else None
+
+    mes_catalog.MesCatalogAdapter.lookup_code = _lookup
+    return orig
+
+
+def _restore_mes(orig):
+    from app.adapters import mes_catalog
+    mes_catalog.MesCatalogAdapter.lookup_code = orig
+
+
+def _set_mes(found=None, error_types=()):
+    _MES_MODE["found"] = dict(found or {})
+    _MES_MODE["error_types"] = set(error_types)
+
+
 def _ask(phrase):
     """giai_may with the phrase as its own frame object phrase.
     Returns (result_dict | None, HoiLai | KhongThay | None)."""
@@ -231,6 +261,41 @@ def _case_no_similarity():
     check("'xyzqq nopq': 0 MES process reads", _MES["cong_doan"] == 0, _MES)
 
 
+def _case_mes_error():
+    # V2 rule 1: catalogue error -> one source-error line, then the old
+    # E201 suggestion list (10 lines + overflow), never instead of it.
+    _set_mes(error_types={"work_station", "equipment_id", "line", "process"})
+    try:
+        _MES["cong_doan"] = 0
+        _r, e = _ask("leadwir")
+        check("'leadwir' + MES loi -> _MesUnreachableHoiLai",
+              e is not None and isinstance(e, dss._MesUnreachableHoiLai),
+              type(e).__name__ if e else None)
+        if e is None:
+            return
+        check("'leadwir' + MES loi: dong loi mo dau",
+              e.text("vi").startswith(ktl.cau_loi_mes_unreachable("vi", tt.ten_hien_thi("FAC01"))),
+              e.text("vi"))
+        check("'leadwir' + MES loi: 10 dong goi y van con", len(_lines(e)) == 10, _lines(e))
+        check("'leadwir' + MES loi: dong tran van con", "C\u00f2n 3 tr\u1ea1m kh\u00e1c." in e.text("vi"), e.text("vi"))
+        check("'leadwir' + MES loi: 0 MES process reads", _MES["cong_doan"] == 0, _MES)
+    finally:
+        _set_mes()
+
+
+def _case_mes_found():
+    # V2 rule 3: a machine hit on the live catalogue is picked directly.
+    _set_mes({("equipment_id", "EQ99"): "Machine 99"})
+    try:
+        _MES["cong_doan"] = 0
+        r, e = _ask("EQ99")
+        check("'EQ99' tim thay tren MES -> may duoc chon, khong hoi lai",
+              e is None and r is not None and r.get("ma") == "EQ99" and r.get("process_id") == 77,
+              (r, getattr(e, "ly_do", None)))
+    finally:
+        _set_mes()
+
+
 def _case_units():
     orig = (dw_reader.kg_index, tt.nap_danh_muc_may, tt.nha_may_co_quyen, dss._cong_doan)
     dw_reader.kg_index, tt.nap_danh_muc_may, tt.nha_may_co_quyen, dss._cong_doan = (
@@ -244,6 +309,8 @@ def _case_units():
         _case_plasma()
         _case_partial_word()
         _case_no_similarity()
+        _case_mes_error()
+        _case_mes_found()
         _case_strip()
     finally:
         (dw_reader.kg_index, tt.nap_danh_muc_may, tt.nha_may_co_quyen, dss._cong_doan) = orig
@@ -338,8 +405,14 @@ if __name__ == "__main__":
     import logging
 
     logging.disable(logging.CRITICAL)
-    _case_units()
-    _case_e2e()
+    # The fake catalogue answers 'not found' by default, so the old 41
+    # checks run against the V2 harness, not the real MES endpoint.
+    _orig_mes = _install_mes()
+    try:
+        _case_units()
+        _case_e2e()
+    finally:
+        _restore_mes(_orig_mes)
     print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
     if _FAILS:
         sys.exit(1)

@@ -234,8 +234,12 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
                     "process_codes": kg.process_codes(index, [_node]),
                     "typed": query}
         if not _fb.get("available"):
+            # V2 rule 1: one source-error line, then the old M9 output
+            # (the pre-E797 clarify for an explicit not_found), never
+            # the error line instead of it.
             return {"kind": "clarify", "reason": "mes_unreachable", "typed": query,
-                    "text": ktl.cau_loi_mes_unreachable(lang)}
+                    "text": ktl.cau_loi_mes_unreachable(lang)
+                    + "\n" + ktl.cau("kg_not_in_catalog", lang)}
         return {"kind": "clarify", "reason": "not_found", "typed": query,
                 "text": ktl.cau("kg_not_in_catalog", lang)}
     return None
@@ -300,10 +304,13 @@ def note_clarify(scope: Dict[str, Any]) -> None:
         data_notes.ghi_cau("kg_not_in_catalog", dau=True)
     elif reason == "mes_unreachable":
         # The catalogue source itself failed: note the source-error
-        # sentence in all three languages (no new sentence key).
+        # sentence in all three languages (no new sentence key), then
+        # the old M9 sentence (V2 rule 1: the error never drops the old
+        # output, so a downstream M9 check still sees it).
         data_notes.mark_note(ktl.cau_loi_mes_unreachable("vi"),
                              ktl.cau_loi_mes_unreachable("en"),
                              ktl.cau_loi_mes_unreachable("ko"), dau=True)
+        data_notes.ghi_cau("kg_not_in_catalog", dau=True)
 
 
 def filter_rows(rows, scope, station_key="workstation_code", equipment_key="equipment_code",

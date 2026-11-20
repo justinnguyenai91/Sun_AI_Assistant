@@ -89,7 +89,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
-from app.adapters import dw_reader, eq_raw_api, mes_gateway  # noqa: E402
+from app.adapters import dw_reader, eq_raw_api, mes_catalog, mes_gateway  # noqa: E402
 from app.adapters import oee_service  # noqa: E402
 from app.adapters import scan_count_service as scs  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
@@ -262,10 +262,33 @@ REAL = {"request": mes_gateway.request, "has_keys": groq_keys.has_keys,
         "exec": appmod.planner.data_adapter.execute, "oee_get": oee_service.get_oee_service,
         "chay": scs.chay, "kg_index": dw_reader.kg_index,
         "scan_all": dw_reader.scan_all_serials, "raw": dw_reader.raw_serials,
-        "eq_api": eq_raw_api.fetch_raw_serials}
+        "eq_api": eq_raw_api.fetch_raw_serials,
+        "lookup": mes_catalog.MesCatalogAdapter.lookup_code}
+
+
+# Fake live MES catalogue (V2 rule 3): _MES_MODE["found"] maps
+# (node_type, code) to a name; error_types raise like a failed catalogue
+# call; anything else answers 'not found'. install() patches
+# MesCatalogAdapter.lookup_code with it, restore() puts the real one back.
+# The fake never touches mes_gateway.request, so the 'no-real-mes' check
+# still holds.
+_MES_MODE = {"found": {}, "error_types": set()}
+
+
+async def _fake_lookup(self, factory, code):
+    if self.node_type in _MES_MODE["error_types"]:
+        raise RuntimeError("catalogue: fake connection failure")
+    hit = _MES_MODE["found"].get((self.node_type, str(code)))
+    return {"code": str(code), "name": hit} if hit is not None else None
+
+
+def _set_mes(found=None, error_types=()):
+    _MES_MODE["found"] = dict(found or {})
+    _MES_MODE["error_types"] = set(error_types)
 
 
 def install():
+    mes_catalog.MesCatalogAdapter.lookup_code = _fake_lookup
     mes_gateway.request = fake_request
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = fake_chat_async
@@ -289,6 +312,7 @@ def install():
 
 
 def restore():
+    mes_catalog.MesCatalogAdapter.lookup_code = REAL["lookup"]
     mes_gateway.request = REAL["request"]
     groq_keys.has_keys = REAL["has_keys"]
     groq_keys.chat_async = REAL["chat_async"]
@@ -380,6 +404,18 @@ for _locale in ("vi", "en"):
     check(_tag + "-clarify-reason", getattr(State.scan_err, "reason", None), "node_not_found")
     check(_tag + "-intent", (_body.get("intent") or {}).get("intent"), "clarify")
     check(_tag + "-m9-key", _body.get("chat_text"), ktl.cau("kg_not_in_catalog", _locale))
+
+# (d) V2 rule 1: catalogue connection failure -> one source-error line,
+# then the old M9 output (reason stays node_not_found, intent clarify).
+_set_mes(error_types={"work_station", "equipment_id", "line", "process"})
+_code, _body = ask("d-mes-error", frame_plan("Zqxwv"), "vi", QUESTIONS["vi"])
+check("d-http", _code, 200)
+check("d-service-called", len(State.scan_calls), 1)
+check("d-clarify-reason", getattr(State.scan_err, "reason", None), "node_not_found")
+check("d-intent", (_body.get("intent") or {}).get("intent"), "clarify")
+check("d-text", _body.get("chat_text"),
+      ktl.cau_loi_mes_unreachable("vi") + "\n" + ktl.cau("kg_not_in_catalog", "vi"))
+_set_mes()
 
 # (c) control: args node_code ticket without khung behaves as before.
 _code, _body = ask("c-node-code", {"kind": "data", "tool": "scan_count", "entity": "scan_count",

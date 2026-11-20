@@ -132,6 +132,20 @@ def _unreach(lg):
     return ktl.cau_loi_mes_unreachable(lg)
 
 
+# Pre-E797 dem_serial ask-back for a phrase the catalogues miss: the
+# ds_tram_khong_thay sentence with the station lines of the hand-written
+# _DM fixture below (Welding 2, Foam wash 1, unnamed QX02-040 1). V2
+# rule 1 keeps this output after the M9 sentence / source-error line.
+_SERIAL_LINES = ("\u2022 Welding M/C \u2014 2: ZZ-701-0001, ZZ-702-0001\n"
+                 "\u2022 Foam wash M/C \u2014 1: ZZ-703-0001\n"
+                 "\u2022 QX02-040 \u2014 1: ZZ-704-0001")
+
+
+def _old_serial(lg, phrase):
+    return ktl.cau("ds_tram_khong_thay", lg, cum=phrase,
+                   nha_may=tt.ten_hien_thi("FAC01"), ten=_SERIAL_LINES)
+
+
 # ---------------------------------------------------------------- helper
 async def test_helper():
     fake, orig = _install({("work_station", "WS99"): "Station 99"})
@@ -247,8 +261,10 @@ async def test_scan():
                     await scs.chay(_scan_plan("WS99", lg), index_loader=_fake_index)
                     check_true("scan (c) %s raises" % lg, False)
                 except scs.ScanClarify as e:
-                    check("scan (c) %s text" % lg, e.text(lg), _unreach(lg))
-                    check_true("scan (c) %s not M9" % lg, e.text(lg) != _m9(lg))
+                    # V2 rule 1: one source-error line, then the old M9 output.
+                    check("scan (c) %s text" % lg, e.text(lg), _unreach(lg) + "\n" + _m9(lg))
+                    check_true("scan (c) %s keeps old M9" % lg, _m9(lg) in e.text(lg))
+                    check_true("scan (c) %s not M9 alone" % lg, e.text(lg) != _m9(lg))
             finally:
                 _restore(orig)
         fake, orig = _install({("work_station", "WS99"): "Station 99"})
@@ -272,18 +288,29 @@ async def test_scan():
             check("scan kg-hit calls", fake.calls, [])
         finally:
             _restore(orig)
-        # Documented limitation (CAN-S2): an equipment hit carries no DW
-        # station code / equipment id to count from, so it stays M9.
-        fake, orig = _install({("equipment_id", "EQ99"): "Machine 99"})
-        try:
+        # V2 rule 2: an equipment hit is in the MES catalogue (code, name,
+        # machine type), so it is never called missing; with no DW station
+        # code to count from it asks back for the station / line instead.
+        _eq_found = {
+            "vi": "M\u00e1y EQ99 (Machine 99) c\u00f3 trong danh m\u1ee5c MES, nh\u01b0ng m\u00ecnh ch\u01b0a c\u00f3 s\u1ed1 qu\u00e9t theo tr\u1ea1m cho m\u00e1y n\u00e0y. B\u1ea1n cho m\u00ecnh bi\u1ebft tr\u1ea1m ho\u1eb7c line c\u1ee7a m\u00e1y nh\u00e9.",
+            "en": "Machine EQ99 (Machine 99) is in the MES catalogue, but I have no per-station scan count for this machine. Please tell me its station or line.",
+            "ko": "\uc124\ube44 EQ99 (Machine 99)\uc740(\ub294) MES \ubaa9\ub85d\uc5d0 \uc788\uc2b5\ub2c8\ub2e4. \uc774 \uc124\ube44\uc5d0 \ub300\ud55c \uc2a4\ud14c\uc774\uc158\ubcc4 \uc2a4\uce94 \uc218\ub294 \uc544\uc9c1 \uc5c6\uc2b5\ub2c8\ub2e4. \uc2a4\ud14c\uc774\uc158 \ub610\ub294 \ub77c\uc778\uc744 \uc54c\ub824 \uc8fc\uc138\uc694.",
+        }
+        for lg in ("vi", "en", "ko"):
+            fake, orig = _install({("equipment_id", "EQ99"): "Machine 99"})
             try:
-                await scs.chay(_scan_plan("EQ99", "vi", loai="may"), index_loader=_fake_index)
-                check_true("scan eq-found raises", False)
-            except scs.ScanClarify as e:
-                check("scan eq-found text", e.text("vi"), _m9("vi"))
-            check("scan eq-found calls", fake.calls, [("equipment_id", "EQ99")])
-        finally:
-            _restore(orig)
+                try:
+                    await scs.chay(_scan_plan("EQ99", lg, loai="may"), index_loader=_fake_index)
+                    check_true("scan eq-found %s raises" % lg, False)
+                except scs.ScanClarify as e:
+                    check("scan eq-found %s reason" % lg, e.reason, "node_no_station_count")
+                    check("scan eq-found %s text" % lg, e.text(lg), _eq_found[lg])
+                    check_true("scan eq-found %s names code and name" % lg,
+                               "EQ99" in e.text(lg) and "Machine 99" in e.text(lg))
+                    check_true("scan eq-found %s not M9" % lg, e.text(lg) != _m9(lg))
+                check("scan eq-found %s calls" % lg, fake.calls, [("equipment_id", "EQ99")])
+            finally:
+                _restore(orig)
     finally:
         dw_reader.scan_all_serials, dw_reader.raw_serials = orig_scan, orig_raw
 
@@ -331,8 +358,10 @@ async def test_danh_muc():
                 await dms.chay(_dm_plan("WS99", lg), index_loader=_fake_index)
                 check_true("dm (c) %s raises" % lg, False)
             except dms.DmClarify as e:
-                check("dm (c) %s text" % lg, e.text(lg), _unreach(lg))
-                check_true("dm (c) %s not M9" % lg, e.text(lg) != _m9(lg))
+                # V2 rule 1: one source-error line, then the old M9 output.
+                check("dm (c) %s text" % lg, e.text(lg), _unreach(lg) + "\n" + _m9(lg))
+                check_true("dm (c) %s keeps old M9" % lg, _m9(lg) in e.text(lg))
+                check_true("dm (c) %s not M9 alone" % lg, e.text(lg) != _m9(lg))
         finally:
             _restore(orig)
     fake, orig = _install({("work_station", "WS99"): "Station 99"})
@@ -399,12 +428,16 @@ async def test_scope():
                                               index_loader=_fake_index)
             check("scope (c) %s kind" % lg, scope.get("kind"), "clarify")
             check("scope (c) %s reason" % lg, scope.get("reason"), "mes_unreachable")
-            check("scope (c) %s text" % lg, scope.get("text"), _unreach(lg))
-            check_true("scope (c) %s not M9" % lg, scope.get("text") != _m9(lg))
+            # V2 rule 1: one source-error line, then the old M9 output.
+            check("scope (c) %s text" % lg, scope.get("text"), _unreach(lg) + "\n" + _m9(lg))
+            check_true("scope (c) %s keeps old M9" % lg, _m9(lg) in scope.get("text"))
+            check_true("scope (c) %s not M9 alone" % lg, scope.get("text") != _m9(lg))
             data_notes.begin()
             ss.note_clarify(scope)
             check_true("scope (c) %s note is source error" % lg,
                        _unreach("vi") in str(data_notes.snapshot()))
+            check_true("scope (c) %s note keeps old M9" % lg,
+                       _m9("vi") in str(data_notes.snapshot()))
         finally:
             _restore(orig)
     fake, orig = _install({("work_station", "WS99"): "Station 99"})
@@ -511,7 +544,12 @@ async def test_serial():
             except dss.HoiLai as e:
                 check_true("serial (b) %s is M9" % lg, isinstance(e, dss._M9HoiLai), type(e).__name__)
                 check("serial (b) %s missing" % lg, e.missing, "may")
-                check("serial (b) %s text" % lg, e.text(lg), _m9(lg))
+                # V2 rule 1 case (1): the M9 sentence verbatim, then the
+                # old E201 station list, on every language.
+                check("serial (b) %s text" % lg, e.text(lg), _m9(lg) + "\n" + _old_serial(lg, "EQ98"))
+                check_true("serial (b) %s keeps station list" % lg,
+                           "Welding M/C" in e.text(lg) and "Foam wash M/C" in e.text(lg)
+                           and "QX02-040" in e.text(lg))
         finally:
             _restore(orig)
             _unpatch_serial(porig)
@@ -526,8 +564,12 @@ async def test_serial():
             except dss.HoiLai as e:
                 check_true("serial (c) %s is source error" % lg,
                            isinstance(e, dss._MesUnreachableHoiLai), type(e).__name__)
+                # V2 rule 1: one source-error line, then the old E201 list.
                 check("serial (c) %s text" % lg, e.text(lg),
-                      ktl.cau_loi_mes_unreachable(lg, tt.ten_hien_thi("FAC01")))
+                      ktl.cau_loi_mes_unreachable(lg, tt.ten_hien_thi("FAC01"))
+                      + "\n" + _old_serial(lg, "EQ99"))
+                check_true("serial (c) %s keeps station list" % lg,
+                           "Welding M/C" in e.text(lg) and "Foam wash M/C" in e.text(lg))
                 check_true("serial (c) %s not M9" % lg, e.text(lg) != _m9(lg))
         finally:
             _restore(orig)
