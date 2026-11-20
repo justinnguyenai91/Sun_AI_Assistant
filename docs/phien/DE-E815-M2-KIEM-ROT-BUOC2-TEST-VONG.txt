@@ -1,0 +1,27 @@
+KHOAN-E815-M2-ROT-BUOC2 (M2, HANG B, CONG CU S2 + TEST, 0$; GS E813(2); de GS E814 DAT: phan loai theo patch-id, KHONG theo gio commit)
+
+VI SAO: goc re rot noi dung lan 3 (7f0f5e72 R3.3, eb78a417, nay E619-V2 8acfe690). kiem_rot.sh (buoc 1) dua tren diff dao nguoc: file bi sua sau = 'superseded/edited' -> lot. S2 do 20/11 tren ung vien 46474bc1: test_ticket_adapter 3 SAI (prod DAT) vi chi co E619 V1; ban test V2 cua e619 tren ung vien -> TypeError to_legacy_obj(question=). Bao 'ban moi nhat theo gio commit' cung lot: cherry-pick V1 (973f7801) co gio commit SAU V2.
+S2 da chay thu tay (de lam mau): moi ban (blob) KHAC NHAU cua tests/test_e[6-9]*.py tu cac commit khong-merge, khong 'goc'/'base', trong 5a134879..muse/M*-TICHHOP (git log --full-history) ma khac blob tren dich -> 39 ban, chay tren dich: 14 DAT, 25 do. Phan loai tay: E619 V2 = ROT THAT; e730 7934181e = commit base AP tay, E736 (duyet) doi ky vong sau = hop le; e771/e788/e624_p_dot14 = goi dot 12 dang giu; e794/e795/e811 = cung E797 dang giu.
+
+VIEC: viet Tools/content_drop_tests.sh <dich> [refs...] (mac dinh refs = muse/M1..M4-TICHHOP, tu = 5a134879 hoac --tu <commit>), chi doc git + chay python test, KHONG sua cay dich (chep blob vao thu muc tam tu tao bang mktemp, chay tu Backend/ cua mot ban sao/worktree tam, xoa sau).
+1. Liet ke ban nhu tren (blob, commit, file). Bo: blob == blob dich; file khong ton tai tren dich -> loai ABSENT (in rieng, khong chay).
+2. Chay tung ban tren dich (timeout 900 s, python truyen bang --py), lay dong ket DAT/HONG/CO LOI/Traceback.
+3. Phan loai ban do:
+   - SUPERSEDED: co commit C sau (ancestry-path tu commit cua ban toi mot ref) sua cung file, C KHONG phai cherry-pick/AP cua commit cu hon (so git patch-id voi moi commit cua file truoc commit cua ban; trung = cherry-pick -> KHONG tinh), va ban cua C (hoac ban moi hon theo chuoi do) DAT tren dich.
+   - HELD: commit thuoc danh sach giu (file Tools/content_drop_hold.txt: '<commit> <ly do>', S2/GS ghi; tao file rong + 1 dong vi du comment).
+   - DROPPED: con lai. In: commit, file, so loi, 3 dong SAI dau.
+4. Dong tong: 'CONTENT_DROP_TESTS target=<h> versions=<n> pass=<a> red=<b> superseded=<c> held=<d> DROPPED=<e> ABSENT=<f>'; exit 1 neu DROPPED>0.
+5. Test tests/test_content_drop_tests.py: repo git tam (mktemp) tu dung 3-4 commit gia lap: (a) V1 -> V2 sua test, dich chi co V1 + cherry-pick V1 SAU V2 -> V2 la DROPPED (ca E619); (b) V1 -> V2 hop le, dich co V2 -> SUPERSEDED/khong chay; (c) commit trong content_drop_hold.txt -> HELD; (d) file ABSENT. Khong phu thuoc repo Sun.
+6. Ten script/file/ham/nhan tieng Anh (luat 10). Chay that 1 lan tren 46474bc1 (refs mac dinh) -> dan dong tong + danh sach DROPPED vao XONG; ky vong E619 V2 la DROPPED, e730 7934181e khong DROPPED. ws khong co refs muse/M*-TICHHOP / 46474bc1 -> chi chay test gia lap + ghi CAN-S2, S2 chay that.
+
+FILE SO HUU: Tools/content_drop_tests.sh, Tools/content_drop_hold.txt, Backend/tests/test_content_drop_tests.py.
+CAM: sua Tools/kiem_rot.sh, app/**, test khac; git checkout/reset/commit tren repo ws ngoai thu muc tam; push/tag/update-ref; xoa file ngoai thu muc mktemp cua minh; chay tang1/run_all; goi MES/DB/LLM that.
+CHONG FILE: M4 (ticket_adapter.py, tool_selector.py, test_e619), M1 (neu E814 giao: kieu_thoi_gian, decision_engine, khung_tra_loi, app.py).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
