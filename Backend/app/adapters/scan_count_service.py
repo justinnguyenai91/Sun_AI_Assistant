@@ -160,8 +160,20 @@ def render(result, locale="vi"):
     lines = [ktl.cau("sc_head", lang, code=node.get("code", ""), t0=_fmt_dt(period["t0"]),
                      t1=_fmt_dt(period["t1"]), axis=axis)]
     source1 = result.get("source1")
-    lines.append(ktl.cau("sc_s1", lang, n=source1["serials"]) if source1 is not None
-                 else ktl.cau("sc_s1_none", lang))
+    # E794: a machine-less node with zero (i) serials and no MANUAL rows has
+    # no scan data at all: say so instead of printing a zero (i) line.
+    if (source1 is not None and source1.get("serials") == 0
+            and result.get("source2_reason") == "no_machine"
+            and not source1.get("manual_rows")):
+        lines.append(ktl.cau("sc_empty", lang))
+    else:
+        lines.append(ktl.cau("sc_s1", lang, n=source1["serials"]) if source1 is not None
+                     else ktl.cau("sc_s1_none", lang))
+    # E794: MANUAL rows of source (i) are printed on their own line, with
+    # their own counts from source1; the (i) serial count is unchanged.
+    if source1 is not None and source1.get("manual_rows"):
+        lines.append(ktl.cau("sc_manual", lang, d=source1["manual_rows"],
+                            q=source1["manual_qty"]))
     reason2 = result.get("source2_reason")
     source2 = result.get("source2")
     if reason2 == "no_machine":

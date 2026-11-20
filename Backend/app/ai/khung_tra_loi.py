@@ -2701,6 +2701,15 @@ _CAU: Dict[str, tuple] = {
     'sc_gap_pct': (' (%(pct)s%% so với nguồn (i))',
           ' (%(pct)s%% versus source (i))',
           ' (출처 (i) 대비 %(pct)s%%)'),
+    # E794: MANUAL rows of source (i) are printed on their own line, never
+    # added to the serial count; a machine-less node with no scans at all
+    # says so instead of printing a zero (i) line.
+    'sc_manual': ('- Nhập tay (MANUAL): %(d)d dòng, tổng %(q)s sản phẩm, KHÔNG cộng vào nguồn (i).',
+          '- Manual entries (MANUAL): %(d)d rows totalling %(q)s units, NOT added to source (i).',
+          '- \uc218\uae30 \uc785\ub825(MANUAL): %(d)d\ud589, \ud569\uacc4 %(q)s\uac1c, \ucd9c\ucc98 (i)\uc5d0 \ud3ec\ud568\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.'),
+    'sc_empty': ('- Không có dữ liệu quét trong kỳ này.',
+          '- No scan data in this period.',
+          '- \uc774 \uae30\uac04\uc5d0\ub294 \uc2a4\uce94 \ub370\uc774\ud130\uac00 \uc5c6\uc2b5\ub2c8\ub2e4.'),
     'sc_boundary': ('- Kỳ cắt ngang mốc kho tại %(when)s: số đã ghép hai phần trước và sau mốc, serial quét ở cả hai phía mốc được tính ở mỗi phía.',
           '- The period straddles the warehouse cutoff at %(when)s: the figure merges the parts before and after the cutoff, and a serial scanned on both sides is counted on each side.',
           '- 기간이 %(when)s의 창고 기준점을 가로지릅니다: 수치는 기준점 전후 두 부분을 합친 것이며, 양쪽에서 모두 스캔된 시리얼은 각 쪽에서 셉니다.'),
