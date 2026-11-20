@@ -930,11 +930,11 @@ _CAU: Dict[str, tuple] = {
                     "ℹ️ No period was given, so I used this month (%(tu)s → %(den)s).",
                     "ℹ️ 기간이 지정되지 않아 이번 달(%(tu)s → %(den)s)을 사용했습니다."),
     "cat_pham_vi": (
-        "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến nay thay vì %(yeu_cau)s. Cần xa "
+        "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến %(den)s thay vì %(yeu_cau)s. Cần xa "
         "hơn, bạn hỏi theo từng giai đoạn nhé.",
-        "⚠️ Query window capped at %(thang)s months — data starts %(tu)s instead of %(yeu_cau)s. Ask per-period for "
+        "⚠️ Query window capped at %(thang)s months — data from %(tu)s to %(den)s instead of %(yeu_cau)s. Ask per-period for "
         "older history.",
-        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 현재까지의 데이터를 가져왔습니다. "
+        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 %(den)s까지의 데이터를 가져왔습니다. "
         "더 이전 기록은 기간별로 질문해 주세요."),
     # B107 (GS E816/E817): the one common reconcile line and its clauses.
     # The line states only the mismatch part, with names taken from the

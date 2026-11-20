@@ -184,13 +184,19 @@ def _window_start(v: Any) -> Optional[Any]:
 
 
 def _window_end(v: Any) -> Optional[Any]:
-    """time_window end -> tier-1 ket_thuc: bay_gio and ISO / datetime pass through;
-    het_ca or anything unknown -> None (old path handles it, no guessing)."""
+    """time_window end -> tier-1 ket_thuc: bay_gio, het_ca and ISO / datetime
+    pass through; anything unknown -> None (old path handles it, no guessing).
+    GS E828 (C): het_ca is a real tier-1 end symbol (the shift's own calendar
+    end, resolved by dem_serial_service.giai_khung from the MES calendar),
+    so it travels the same shared path as the other symbols instead of
+    dropping the whole frame to thieu_khung."""
     if isinstance(v, datetime):
         return v
     s = str(v or "").strip().lower()
     if s == "bay_gio":
         return "bay_gio"
+    if s == "het_ca":
+        return "het_ca"
     if _is_iso_datetime(v):
         return str(v).strip()
     return None
@@ -203,7 +209,7 @@ def khung_tu_args(args: Any) -> Optional[Dict[str, Any]]:
     khong hai cach giai khac nhau. Khong phai khung tang 1 -> None (lop goi di duong cu).
     E159-B1: args.time_window (the selector's tier-1 frame: start dau_ca / current_shift /
     ISO, end bay_gio / ISO) is read here too: start -> bat_dau, end -> ket_thuc.
-    A missing or unknown end (e.g. het_ca, malformed ISO) -> None.
+    A missing or unknown end (e.g. a malformed ISO value) -> None.
     """
     a = args if isinstance(args, dict) else {}
     if a.get("gio_tu") or a.get("gio_den"):

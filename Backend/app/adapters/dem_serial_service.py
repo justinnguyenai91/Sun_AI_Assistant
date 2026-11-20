@@ -219,6 +219,7 @@ GIO_SANG_MAC_DINH = "06:00"
 BAT_DAU_DAU_CA = "dau_ca"
 BAT_DAU_CURRENT_SHIFT = "current_shift"
 KET_THUC_BAY_GIO = "bay_gio"
+KET_THUC_HET_CA = "het_ca"
 _DT_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?"
                     r"(Z|[+-][0-9]{2}:?[0-9]{2})?$")
 
@@ -583,7 +584,15 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
                     per_line.append(_k1_frame(line, bg, day_start, rows=rows))
                     continue
                 start = f["start"].replace(tzinfo=VN)
-                end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None
+                # GS E828 (D): ket_thuc_dt is the shift's REAL end (its
+                # segment end), not the counting end: the counting end is
+                # the next shift's start, which overshoots the real end
+                # whenever a gap follows the shift (a night shift ending
+                # 07:00 with the next shift at 08:00). het_ca callers read
+                # ket_thuc_dt; counting callers keep using the frame end
+                # through their own paths.
+                _seg_end = f.get("segment_end") if f.get("segment_end") is not None else f.get("end")
+                end = _seg_end.replace(tzinfo=VN) if _seg_end is not None else None
                 per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
                                  "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
                                  "ten_ca": f.get("name") or "", "chua_vao_ca": start > bg,
@@ -668,7 +677,15 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
     from app.planner import kieu_thoi_gian as _kt
     from . import auth_plan
     bay_gio = gio_vn.bay_gio()
-    if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
+    _het_ca = isinstance(kt, str) and kt.strip().lower() == KET_THUC_HET_CA
+    if _het_ca:
+        # GS E828 (C): het_ca is a symbolic end: its real moment is the
+        # calendar end of the shift the start resolves to, read below
+        # from the same MES calendar this resolver already loads (no
+        # extra MES call). Until then, now stands in so the same-day
+        # pre-checks below keep their shape.
+        t_den = bay_gio.astimezone(VN)
+    elif kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
         t_den = bay_gio.astimezone(VN)
     else:
         t_den = _doc_dt_vn(kt)
@@ -740,6 +757,19 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         if khung_sang["chua_vao_ca"]:
             raise chua_vao_ca(khung_sang)
+        if _current and _het_ca:
+            # GS E828 (C)+(D): current_shift -> het_ca ends at the running
+            # shift's segment end (ket_thuc_dt of current_shift_start,
+            # never its counting end). No calendar end in hand -> the
+            # het_ca_la ask-back, as on the tier-2 path.
+            _end_dt = khung_sang.get("ket_thuc_dt") if isinstance(khung_sang, dict) else None
+            if _end_dt is None:
+                raise HoiLai("het_ca_la")
+            _ks_het = dict(khung_sang)
+            _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
+            _start_dt = khung_sang.get("bat_dau_dt")
+            return (_start_dt.date() if _start_dt is not None else ngay,
+                    khung_sang["gio_tu"], _end_dt.strftime("%H:%M"), _ks_het)
         if _current:
             try:
                 return _kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True, day_start=day_start)
@@ -748,11 +778,43 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
                     raise _hoi_khung_hong(e.tham_so.get("x", ""))
                 raise HoiLai(e.ly_do, **e.tham_so)
         gio_tu = khung_sang["gio_tu"]
+        if _het_ca:
+            # GS E828 (C): dau_ca -> het_ca ends at the chain end of the
+            # day's first shift, read from the calendar entry already in
+            # hand (or the K1 frame's own end when the no-calendar law
+            # applied). No end in hand -> the het_ca_la ask-back.
+            _end_dt = khung_sang.get("ket_thuc_dt") if isinstance(khung_sang, dict) else None
+            if _end_dt is not None:
+                _ks_het = dict(khung_sang)
+                _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
+                return ngay, gio_tu, _end_dt.strftime("%H:%M"), _ks_het
+            _het = _kt._het_ca_gio(lich, ngay, gio_tu) if isinstance(lich, dict) else None
+            if _het is None:
+                raise HoiLai("het_ca_la")
+            _ks_het = dict(khung_sang)
+            _ks_het["gio_den"] = _het[0]
+            return ngay, gio_tu, _het[0], _ks_het
     else:
         t_tu = _doc_dt_vn(bd)
         if t_tu is None:
             raise _hoi_khung_hong(bd)
         ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
+        if _het_ca:
+            # GS E828 (C): an ISO start with a het_ca end reads the start
+            # day's calendar entry (the same lich_hom_nay read this
+            # resolver already makes) and takes the chain end of the
+            # shift that starts at the start hour. No chain end in hand
+            # -> the het_ca_la ask-back.
+            try:
+                _entry = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            except MesAuthError:
+                raise
+            except Exception:
+                _entry = {"_loi": "mes"}
+            _het = _kt._het_ca_gio(_entry, ngay, gio_tu) if isinstance(_entry, dict) else None
+            if _het is None:
+                raise HoiLai("het_ca_la")
+            return ngay, gio_tu, _het[0], {"gio_tu": gio_tu, "gio_den": _het[0], "nguon": "lich", "ten_ca": "", "chua_vao_ca": False, "ngay": ngay, "rang_sang": False}
     # Logic thuan dung chung o kieu_thoi_gian.giai_khung; cac kiem tren la kiem hieu luc
     # cua dich vu nay (da_kiem_tra=True de kiem do khong bi che lap, dot bien B99 van bat duoc).
     try:

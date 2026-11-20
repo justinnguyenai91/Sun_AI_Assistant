@@ -404,84 +404,118 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     if not isinstance(s, str) or not s.strip():
         return {}
     t = s.strip().lower()
-    # E158 V2 (general rule, no regex): an ISO date 'YYYY-MM-DD' / 'YYYY-MM'
-    # (also 'YYYY/MM/DD' / 'YYYY/MM') is a full absolute date. Before, only
-    # the year was read (the rest fell into the number path), so month/day
-    # were lost and doi_moc returned an empty range, making the app ask for
-    # the period again even though the LLM had given both ends (e.g. the ko
-    # question '2026-10-01 ... 2026-10-05'). Split the whitespace tokens on
-    # the separators and validate with date.fromisoformat; anything that does
-    # not split into digit parts with a 4-digit first part falls through to
-    # the old path below ('9/2026' keeps its month/year slash reading).
-    for _tok in t.split():
-        _tok = _tok.strip(".,;:()[]{}")
-        _parts = _tok.replace("/", "-").split("-")
-        if 2 <= len(_parts) <= 3 and len(_parts[0]) == 4 and all(p.isdigit() for p in _parts):
-            try:
-                _d = date.fromisoformat("-".join(_parts) + ("-01" if len(_parts) == 2 else ""))
-            except ValueError:
-                continue
-            if len(_parts) == 2:
-                return {"nam": _d.year, "thang": _d.month}
-            return {"nam": _d.year, "thang": _d.month, "ngay": _d.day}
-    # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
-    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
-    if m:
-        a, b = int(m.group(1)), int(m.group(2))
-        # C1: "9/23" cannot be day/month (there is no month 23) -> read it
-        # as month/day. Both parts <= 12 keep the vi default day/month
-        # ("9/10" stays 9 Oct, "23/9" stays 23 Sep).
-        if b > 12 and a <= 12:
-            a, b = b, a
-        out: Dict[str, int] = {"ngay": a, "thang": b}
-        if m.group(3):
-            out["nam"] = int(m.group(3))
+
+    # Nested (not module-level): test_1b_named_period mutates this
+    # function's own source text around the day/month slash
+    # reading, so the reading must stay inside _parse_truong.
+    def _parse_single_period(t: str, role: Optional[str], allow_year_join: bool = True) -> Dict[str, int]:
+        # Single-period reading, shared by _parse_truong and by its
+        # multi-year guard: the ISO token loop, the slash readings and
+        # the month-name / unit readings below. With allow_year_join
+        # False a 'YYYY/YYYY' join (two 4-digit parts) asks back
+        # instead of falling through; the plain single-year path keeps
+        # it True so '2024/2024' still reads as one year.
+        # E158 V2 (general rule, no regex): an ISO date 'YYYY-MM-DD' / 'YYYY-MM'
+        # (also 'YYYY/MM/DD' / 'YYYY/MM') is a full absolute date. Before, only
+        # the year was read (the rest fell into the number path), so month/day
+        # were lost and doi_moc returned an empty range, making the app ask for
+        # the period again even though the LLM had given both ends (e.g. the ko
+        # question '2026-10-01 ... 2026-10-05'). Split the whitespace tokens on
+        # the separators and validate with date.fromisoformat; anything that does
+        # not split into digit parts with a 4-digit first part falls through to
+        # the old path below ('9/2026' keeps its month/year slash reading).
+        for _tok in t.split():
+            _tok = _tok.strip(".,;:()[]{}")
+            _parts = _tok.replace("/", "-").split("-")
+            if 2 <= len(_parts) <= 3 and len(_parts[0]) == 4 and all(p.isdigit() for p in _parts):
+                if not allow_year_join and len(_parts) == 2 and len(_parts[1]) == 4:
+                    raise HoiLai("khong_ro")
+                try:
+                    _d = date.fromisoformat("-".join(_parts) + ("-01" if len(_parts) == 2 else ""))
+                except ValueError:
+                    continue
+                if len(_parts) == 2:
+                    return {"nam": _d.year, "thang": _d.month}
+                return {"nam": _d.year, "thang": _d.month, "ngay": _d.day}
+        # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
+        m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            # C1: "9/23" cannot be day/month (there is no month 23) -> read it
+            # as month/day. Both parts <= 12 keep the vi default day/month
+            # ("9/10" stays 9 Oct, "23/9" stays 23 Sep).
+            if b > 12 and a <= 12:
+                a, b = b, a
+            out: Dict[str, int] = {"ngay": a, "thang": b}
+            if m.group(3):
+                out["nam"] = int(m.group(3))
+            return out
+        m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{4})(?!\d)", t)
+        if m:
+            return {"thang": int(m.group(1)), "nam": int(m.group(2))}
+        cfg = _cau_hinh_gio()
+        don_vi = cfg["ngay"] or {}
+        out = {}
+        thang = _thang_tu_ten(t)
+        if thang is not None:
+            out["thang"] = thang
+        # A digit token belongs to ONE unit only. The unit-before-digit form
+        # ('thang 3', 'nam 2025') names its owner directly, so it is read
+        # first; the digit-before-unit form ('3 thang') only claims a digit
+        # no other unit already took. Before, the year loop re-read the month
+        # digit in 'thang 3 nam ngoai' as year 3 (and the day digit in
+        # 'ngay 5 thang 3' as month 5). A digit standing before a vi/en year
+        # word is a month, day or count ('3 nam truoc'), never the year: the
+        # year follows its word ('nam 2025') in those languages, while the
+        # Korean unit follows its year digit, so it keeps the old reading.
+        used_spans = set()
+        for truoc in (True, False):
+            for khoa, vai in (("thang", "thang"), ("ngay", "ngay"), ("nam", "nam")):
+                if khoa in out:
+                    continue
+                r = _number_by_unit_span(t, don_vi.get(vai) or [], truoc)
+                if r is None:
+                    continue
+                v, ds, de, dv = r
+                if (ds, de) in used_spans:
+                    continue
+                if khoa == "nam" and not truoc and v < 1000 and not _la_don_vi_han(dv):
+                    continue
+                out[khoa] = v
+                used_spans.add((ds, de))
+        nums = _ints(t)
+        # A 4-digit number is the year: 'tháng 9 năm 2026' must not read the 9 before 'năm' as the year.
+        years = [n for n in nums if n >= 1000]
+        if years:
+            out["nam"] = years[0]
+        if role == "ngay" and nums and "ngay" not in out:
+            out["ngay"] = nums[0]
+        if role == "thang" and nums and "thang" not in out and nums[0] <= 12:
+            out["thang"] = nums[0]
+        if role == "nam" and nums and "nam" not in out:
+            out["nam"] = nums[0]
         return out
-    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{4})(?!\d)", t)
-    if m:
-        return {"thang": int(m.group(1)), "nam": int(m.group(2))}
-    cfg = _cau_hinh_gio()
-    don_vi = cfg["ngay"] or {}
-    out = {}
-    thang = _thang_tu_ten(t)
-    if thang is not None:
-        out["thang"] = thang
-    # A digit token belongs to ONE unit only. The unit-before-digit form
-    # ('thang 3', 'nam 2025') names its owner directly, so it is read
-    # first; the digit-before-unit form ('3 thang') only claims a digit
-    # no other unit already took. Before, the year loop re-read the month
-    # digit in 'thang 3 nam ngoai' as year 3 (and the day digit in
-    # 'ngay 5 thang 3' as month 5). A digit standing before a vi/en year
-    # word is a month, day or count ('3 nam truoc'), never the year: the
-    # year follows its word ('nam 2025') in those languages, while the
-    # Korean unit follows its year digit, so it keeps the old reading.
-    used_spans = set()
-    for truoc in (True, False):
-        for khoa, vai in (("thang", "thang"), ("ngay", "ngay"), ("nam", "nam")):
-            if khoa in out:
-                continue
-            r = _number_by_unit_span(t, don_vi.get(vai) or [], truoc)
-            if r is None:
-                continue
-            v, ds, de, dv = r
-            if (ds, de) in used_spans:
-                continue
-            if khoa == "nam" and not truoc and v < 1000 and not _la_don_vi_han(dv):
-                continue
-            out[khoa] = v
-            used_spans.add((ds, de))
-    nums = _ints(t)
-    # A 4-digit number is the year: 'tháng 9 năm 2026' must not read the 9 before 'năm' as the year.
-    years = [n for n in nums if n >= 1000]
-    if years:
-        out["nam"] = years[0]
-    if vai_tro == "ngay" and nums and "ngay" not in out:
-        out["ngay"] = nums[0]
-    if vai_tro == "thang" and nums and "thang" not in out and nums[0] <= 12:
-        out["thang"] = nums[0]
-    if vai_tro == "nam" and nums and "nam" not in out:
-        out["nam"] = nums[0]
-    return out
+    # E814: several distinct years in ONE field name no single year.
+    # Consecutive years with no month/day named are one span, carried as
+    # nam + nam_cuoi for _ngay_ten_range; a month/day beside them, or
+    # years with a gap, cannot be assigned to one period, so ask back
+    # (HoiLai 'khong_ro') instead of silently keeping the first year.
+    # A month/day beside them is read by the existing single-period
+    # paths, one comma segment at a time (a comma never splits 'thang 9'
+    # from its phrase): any segment yielding 'thang' or 'ngay' asks back,
+    # and a 'YYYY/YYYY' join inside a segment asks back too. A month/day
+    # in a field of its own is caught by _ngay_ten_range from the merged
+    # gop. One year keeps the old path below ('thang 9 nam 2026' is C1).
+    _years = sorted({n for n in _ints(t) if n >= 1000})
+    if len(_years) >= 2:
+        for _seg in t.split(","):
+            _part = _parse_single_period(_seg.strip(), None, allow_year_join=False)
+            if "thang" in _part or "ngay" in _part:
+                raise HoiLai("khong_ro")
+        if all(_years[i + 1] == _years[i] + 1 for i in range(len(_years) - 1)):
+            return {"nam": _years[0], "nam_cuoi": _years[-1]}
+        raise HoiLai("khong_ro")
+    return _parse_single_period(t, vai_tro)
 
 
 def _khoang_cach(khoang: Tuple[date, date], hom_nay: date) -> int:
@@ -831,6 +865,14 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_
         return None
     gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    # E814: a consecutive-year span (nam_cuoi from _parse_truong) is the
+    # whole span 01/01 first year .. 31/12 last year, cut to today by the
+    # existing open-period law; a month/day beside it has no year to
+    # attach to, so ask back instead of guessing.
+    if gop.get("nam_cuoi") is not None:
+        if thang is not None or ngay is not None:
+            raise HoiLai("khong_ro")
+        return _cat_mo(date(nam, 1, 1), date(gop["nam_cuoi"], 12, 31), hom_nay, cat)
     if ngay is None:
         # GS E508: the whole phrase is one period shifted by a relative
         # year ('thang nay nam truoc', 'quy 4 nam truoc'): layer 1 has
@@ -1529,6 +1571,16 @@ def _khung_ngay_ten(frame: Any) -> Dict[str, Any]:
     y4 = [n for n in _ints(nv) if n >= 1000]
     if not y4:
         return {"nguyen_van": nv}
+    # E814: keep EVERY distinct year in nam_nguyen_van, so a span such as
+    # 'nam 2024, 2025' reaches _parse_truong whole instead of losing all
+    # but the first year here; one year keeps the old single-year shape.
+    distinct = sorted(set(y4))
+    if len(distinct) >= 2:
+        text = nv
+        for _y in distinct:
+            text = re.sub(r"(?<!\d)%d(?!\d)" % _y, " ", text, count=1)
+        return {"nguyen_van": text,
+                "nam_nguyen_van": ", ".join(str(_y) for _y in distinct)}
     text = re.sub(r"(?<!\d)%d(?!\d)" % y4[0], " ", nv, count=1)
     return {"nguyen_van": text, "nam_nguyen_van": str(y4[0])}
 
