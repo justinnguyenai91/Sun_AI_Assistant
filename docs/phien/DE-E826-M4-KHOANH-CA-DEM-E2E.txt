@@ -1,0 +1,22 @@
+KHOAN-E826-M4-CA-DEM-E2E (M4, HANG A, KHOANH CHI DOC + chay test offline, 0$; GS E824(2))
+
+VI SAO: CAN-S2 E736 (M3): kieu_thoi_gian._het_ca_gio / _doi_ca voi lich ca dem (A) [20:00 D -> 00:30 D+1, 00:30 D+1 -> 08:00 D+1] tra 00:30 thay vi 08:00 D+1. Vong E744 V3-V5 (M3, DAT) da sua o MUC HAM va ghim (test_e744_* 51/51 tren goc nay, ca (e2)(e3) cross-line). CHUA AI kiem DUONG THAT tu cau -> phieu -> kieu_thoi_gian -> tool_selector -> from/to gui MES.
+
+VIEC (chi doc, khong sua file nao):
+1. Cau TU VIET (E54), MES gia (lich ca (A) nhu test_e744 + 1 line), LLM gia (phieu ghi tay theo schema goc nay): 'het ca dem nay', 'ca dem hom qua', 'tu dau ca dem toi gio' — vi + en ('until the end of tonight's night shift', 'last night shift') + ko (tu viet, Hangul trong .py ghi \u). Moi cau 2 moc gio hien tai: trong ca (22:00 D, 02:00 D+1) va ngoai ca (14:00 D).
+2. Moi ca: in phieu -> ket qua kieu_thoi_gian (gio_tu/gio_den/ngay) -> args/filters from/to cuoi cung gui MES gia + loi noi. So voi ky vong: ca dem D = 20:00 D -> 08:00 D+1 (cat toi 'bay gio' neu ky mo theo luat san co). Ghi DUNG/SAI.
+3. SAI -> duong di file:dong (noi nao bo qua _het_ca_gio/_doi_ca hoac cat lai ve 00:30 / ngay lich), phan loai (a) app (b) phieu/prompt (c) test/moi truong, de xuat sua (1-2 phuong an, test ghim + dot bien). KHONG lam.
+4. Dung ha tang test san co (test_e744_*, test_45_shift_frame, test_32s_current_shift, test_e733 ...) — ghi ten helper.
+
+KET QUA: bang cau | gio hien tai | phieu | from/to | ky vong | DUNG/SAI | file:dong + de xuat.
+CAM: sua Backend/**; chay tang1/run_all; goi MES/DB/LLM that; dung cau chat that.
+CHONG FILE: khong (chi doc). M1 dang sua kieu_thoi_gian (E814) — vong sua (neu co) doi E814 xong. M3 khoanh G4 drill; M2 khoanh b64_5/khoan_nhom1.
+SAU VONG NAY: khi bang tang 1 S2 xong, M4 chuyen E825 (phan loai do tang 1).
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
