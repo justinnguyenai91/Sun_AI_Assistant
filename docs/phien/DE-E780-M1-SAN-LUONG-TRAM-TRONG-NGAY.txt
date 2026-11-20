@@ -1,0 +1,22 @@
+KHOAN-E780-M1-SL-TRAM-NGAY (M1, CODE dot 12, 0$; tiep KHOAN-E778-M1-KHOANH-TRAM-V1 = DAT)
+
+KHOANH CUA BAN (S2 xac nhan): san luong theo tram/cong doan TRONG NGAY khong co duong: production_intraday.py:265 chi nhan group_by line/model -> HoiLai pi_chi_line_model. San luong NGAY (tools.yaml san_luong group_by) da co 'process'. L2 (doi sang dem serial) la viec prompt dot 12 — KHONG thuoc vong nay.
+VIEC:
+1. Xac minh (chi tu fixture/ban ghi co san trong Backend/tests hoac dw, KHONG goi MES): hang /production-result/details/search co truong cong doan/tram nao (vd workStation.process.code/name, workStation.code). Ghi file:dong fixture. Neu KHONG co truong -> DUNG, XONG chi bao cao (CAN-S2), khong sua.
+2. Neu co: production_intraday mo group_by 'process' (va 'work_station' neu truong co) — cung cach sum_window gop line/model; gia tri tu hang du lieu, khong suy tu cau. Moi group_by khac van HoiLai nhu cu.
+3. Loc theo 1 tram/cong doan da phan giai (doi_tuong tram tu phieu -> station_scope / kg_station_resolver): neu da co duong noi cho san_luong ngay thi dung lai; neu khong co thi CHI group_by (khong them loc moi) va ghi CAN-S2.
+4. Test moi Backend/tests/test_e780_sl_tram_ngay.py (MES gia, cau tu viet vi/en/ko): group_by process -> so dung theo tung cong doan (tong = tong line); group_by khac -> van HoiLai; ca 'hom nay' va 'sang nay'. Dot bien: bo nhanh process -> test DO.
+5. Chay truoc/sau: test_e780 moi + grep test cua production_intraday (pi_chi_line_model, sum_window) + test_ton_khong_ky + test_b93b + test_thoi_gian_chung + test_b64_4_tester.
+KET QUA XONG: bang buoc 1 (truong + fixture), file:dong sua, bang bo truoc|sau, dot bien.
+FILE SO HUU: Backend/app/adapters/production_intraday.py, Backend/tests/test_e780_sl_tram_ngay.py, test hien co cua production_intraday (chi ca ghim pi_chi_line_model neu doi).
+CAM: prompt_spec.yaml, tools.yaml (M2 dot 12 — neu can them group_by vao tools.yaml thi ghi CAN-S2, khong sua); alias ten_goi.yaml (can chu SP); goi MES/DB/LLM that; tang1/run_all.
+CHONG FILE: M2 (prompt_spec, tools.yaml), M3 (vong TUNG-LINE: ask_back_reply/hieu_cau), M4.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+BO SUNG GS E780: (1) group_by process CHI tu truong PHIEU (chia_theo / group_by do LLM dien) -> adapter; KHONG suy tu cau tho (cam regex cau). Test di DUONG PHIEU: phieu gia -> to_legacy_obj -> adapter/tool (khong chi goi ham adapter truc tiep). (2) Duong nay chi toi duoc khi wording tools.yaml san_luong (:50 'no station dimension') + dem_serial (:187) doi — viec do S2 gom vao goi DUYET PROMPT dot 12; vong nay KHONG sua tools.yaml/prompt, test dung phieu gia da co group_by process. (3) Alias tieng Viet: KHONG dat (chu SP 07/11 E46: khong co bang ten goi viet tay, ten so voi danh muc KG). (4) Buoc 1 khong co truong tram/cong doan trong fixture -> DUNG nhu de.
+GOC: (S2 dien)
