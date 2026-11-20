@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """KHOAN-E771-M4-PROMPT-WH-SCOPE-V2 (M4, GS E771 + GS E772): R3.5 moi + desc nhap_kho moi.
 
-Ky vong lay tu de bai (khong lay tu code dang kiem): R3.5 nguyen van moi (414 ky tu),
+Ky vong lay tu de bai (khong lay tu code dang kiem): R3.5 nguyen van moi (426 ky tu; GS E782 "only when this message asks"),
 desc nhap_kho moi co trong prompt that (_sys), '(mac dinh nhap mua)' khong con,
 tong spec <= 24100, va doi chung kiem_khung giu gia tri pham_vi LLM da neu
 (mua / san_xuat / khach_hang) + khung rong khi khong neu. Vi du tu viet tay,
@@ -39,7 +39,7 @@ def check(name, cond, extra=""):
 
 R35_NEW = ("Fill a scope value when the message states one from the chosen tool's scope list (`pham_vi`). "
            "Infer from meaning: loai_nhap supplier=mua, production=san_xuat; loai_doi_tac customer=khach_hang, supplier-return=nha_cung_cap, internal=noi_bo; unstated empty. "
-           "Fill `hien_thi` only when asked. "
+           "Fill `hien_thi` only when this message asks. "
            "A multi-value scope key with several values stated gets one pham_vi item per value (same khoa), each with its own nguyen_van.")
 
 
@@ -53,17 +53,17 @@ def _find_r35(doc):
 
 # --- R3.5 trong spec va prompt that ------------------------------------------
 _spec = pb.load_spec()
-check("R3.5 la nguyen van moi (414 ky tu)", _find_r35(_spec) == R35_NEW and len(R35_NEW) == 414, str(len(R35_NEW)))
+check("R3.5 la nguyen van moi (426 ky tu)", _find_r35(_spec) == R35_NEW and len(R35_NEW) == 426, str(len(R35_NEW)))
 _prompt = pb.build_system_prompt()
 check("prompt chua cau suy luan loai_nhap", "Infer from meaning: loai_nhap supplier=mua, production=san_xuat" in _prompt)
 check("prompt chua anh xa loai_doi_tac", "loai_doi_tac customer=khach_hang, supplier-return=nha_cung_cap, internal=noi_bo" in _prompt)
 check("prompt chua unstated empty", "unstated empty" in _prompt)
-check("prompt chua hien_thi gon", "Fill `hien_thi` only when asked" in _prompt)
+check("prompt chua hien_thi gon", "Fill `hien_thi` only when this message asks" in _prompt)
 check("prompt chua cau multi-value", "A multi-value scope key with several values stated gets one pham_vi item per value (same khoa), each with its own nguyen_van" in _prompt)
 check("prompt khong con cau hien_thi cu", "Fill display settings in `hien_thi`" not in _prompt)
 check("tong spec <= 24100", 0 < len(_prompt) <= 24100, "%d chars" % len(_prompt))
 _stats = pb.section_stats()
-check("parameters 3468/3539", _stats["parameters"]["chars"] == 3468 and not _stats["parameters"]["over_budget"], str(_stats["parameters"]))
+check("parameters 3480/3539", _stats["parameters"]["chars"] == 3480 and not _stats["parameters"]["over_budget"], str(_stats["parameters"]))
 
 # --- desc nhap_kho moi trong prompt that (_sys) ------------------------------
 _msgs = ts._build_messages("san luong hom qua", {"factory_code": "FAC01", "history": []}, "vi", khung=True, thoi_gian=True)
