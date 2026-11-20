@@ -1,0 +1,18 @@
+KHOAN-E805-M4-KHOANH-B66-DO-SAN (M4, CHI DOC / KHOANH, 0$)
+
+BOI CANH: S2 20/11 chay doi chung: test_b66_tester 55/1021 do va test_b66_dem_serial 3 do CO SAN tren ung vien deploy (tich, goc nay cung vay) — khong do E797. Do san lam mo bang tang 1 va che hoi quy that.
+VIEC (chi doc, khong goi LLM/MES):
+0. Chay 2 bo tren goc (python cua ban + stub groq_keys tam neu thieu, xoa sau). Liet ke tung ca do: ten ca | ky vong | that.
+1. Gom nhom theo nguyen nhan (vd ky vong cu truoc luat GS X; fixture/snapshot thieu; hanh vi that sai). Voi moi nhom: commit/vong nao lam do (git log -S / git log -- <file>), luat GS nao dang hieu luc (grep docs/phien/GS-QUYET-0411.md theo ma).
+2. Ket luan tung nhom: (a) test cu sai so voi luat moi da duyet -> ghi luat + ca can doi; (b) loi code that -> ham + dong + cau tai hien; (c) moi truong test (thieu file/stub) -> thieu gi.
+KET QUA: bang nhom | so ca | nguyen nhan | file:dong | ket luan a/b/c; KHONG sua file.
+FILE SO HUU: khong.
+CHONG FILE: M3 E800-V2, M1 E802-V2, M2 E803 — chi doc.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh, Hangul trong .py viet \u.
+GOC: (S2 dien)
