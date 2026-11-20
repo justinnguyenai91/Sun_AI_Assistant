@@ -21,6 +21,7 @@ sys.stdout.reconfigure(encoding="utf-8")  # khong boc lai buffer: wrapper cu bi 
 
 from test_kg_station_resolver import INDEX  # noqa: E402  (sample KG only)
 from app.adapters import dw_reader, station_scope as ss  # noqa: E402
+from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.adapters.mes_api_adapter import defect_recs_from_station_rows, lift_defect_workstation  # noqa: E402
 from app.adapters.oee_service import filter_loss_data  # noqa: E402
 from app.planner import kg_station_resolver as kg  # noqa: E402
@@ -43,6 +44,33 @@ def run(coro):
 
 async def _fake_index(factory):
     return INDEX
+
+
+_MES_MODE = {"found": {}, "error_types": set()}
+
+
+def _install_mes(found=None, error_types=()):
+    """Fake live MES catalogue (V2 rule 3): found maps (node_type, code)
+    to a name; error_types raise RuntimeError like a failed catalogue
+    call; anything else answers 'not found' (catalogue reached, no code)."""
+    from app.adapters import mes_catalog
+    _MES_MODE["found"] = dict(found or {})
+    _MES_MODE["error_types"] = set(error_types)
+    orig = mes_catalog.MesCatalogAdapter.lookup_code
+
+    async def _lookup(self, factory, code):
+        if self.node_type in _MES_MODE["error_types"]:
+            raise RuntimeError("catalogue: fake connection failure")
+        hit = _MES_MODE["found"].get((self.node_type, str(code)))
+        return {"code": str(code), "name": hit} if hit is not None else None
+
+    mes_catalog.MesCatalogAdapter.lookup_code = _lookup
+    return orig
+
+
+def _restore_mes(orig):
+    from app.adapters import mes_catalog
+    mes_catalog.MesCatalogAdapter.lookup_code = orig
 
 
 def _plan(text, filters=None, doi=None):
@@ -98,8 +126,28 @@ async def resolve_cases():
     check("Laser grouped 4 tram", r["kind"] == "scope" and len(r["station_codes"]) == 4, str(r))
     r = await ss.resolve_scope("TMS", "EOLE", False, index_loader=_fake_index)
     check("EOLE goi y", r["kind"] == "clarify" and r["reason"] == "suggest" and "EOL test machine" in r["text"] and "Kh\u00f4ng c\u00f3 tr\u1ea1m EOLE" in r["text"], str(r))
-    r = await ss.resolve_scope("TMS", "XYZ99", True, index_loader=_fake_index)
-    check("XYZ99 explicit: khong co trong danh muc", r["kind"] == "clarify" and r["reason"] == "not_found" and "ch\u01b0a c\u00f3 trong danh m\u1ee5c" in r["text"], str(r))
+    # V2 rule 3: the fake catalogue answers 'not found' here, so the old
+    # expectation (M9, reason not_found) is kept verbatim.
+    orig = _install_mes()
+    try:
+        r = await ss.resolve_scope("TMS", "XYZ99", True, index_loader=_fake_index)
+        check("XYZ99 explicit: khong co trong danh muc", r["kind"] == "clarify" and r["reason"] == "not_found" and "ch\u01b0a c\u00f3 trong danh m\u1ee5c" in r["text"], str(r))
+    finally:
+        _restore_mes(orig)
+    # V2 rule 1: catalogue error -> one source-error line, then old M9.
+    orig = _install_mes(error_types={"work_station", "equipment_id", "line", "process"})
+    try:
+        r = await ss.resolve_scope("TMS", "XYZ99", True, index_loader=_fake_index)
+        check("XYZ99 explicit + MES loi: dong loi + M9 cu", r["kind"] == "clarify" and r["reason"] == "mes_unreachable" and r["text"].startswith(ktl.cau_loi_mes_unreachable("vi")) and "ch\u01b0a c\u00f3 trong danh m\u1ee5c" in r["text"], str(r))
+    finally:
+        _restore_mes(orig)
+    # V2 rule 3: a work_station hit on the live catalogue scopes from it.
+    orig = _install_mes({("work_station", "WS-NEW"): "New station"})
+    try:
+        r = await ss.resolve_scope("TMS", "WS-NEW", True, index_loader=_fake_index)
+        check("WS-NEW tim thay tren MES: scope tu API", r["kind"] == "scope" and r["station_codes"] == ["WS-NEW"], str(r))
+    finally:
+        _restore_mes(orig)
     r = await ss.resolve_scope("TMS", "XYZ99", False, index_loader=_fake_index)
     check("XYZ99 tu cau tho: khong scope", r is None, str(r))
     r = await ss.resolve_scope("TMS", "washing", False, index_loader=_fake_index)

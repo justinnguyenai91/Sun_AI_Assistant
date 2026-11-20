@@ -303,7 +303,10 @@ async def _nodes_tu_cum(index, phrase, lang, parents=None, factory=None):
                     return [{"node_type": _fb["node_type"], "code": _fb["code"],
                              "name": _fb.get("name") or _fb["code"]}]
                 if not _fb.get("available"):
-                    raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang))
+                    # V2 rule 1: one source-error line, then the old M9
+                    # output, never the error line instead of it.
+                    raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang)
+                                      + "\n" + ktl.cau("kg_not_in_catalog", lang))
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         return []
     nodes = list(res["nodes"])
@@ -402,7 +405,10 @@ async def _chay_theo_khung(plan, index, factory, args, lang):
                 return _answer_nodes(index, [{"node_type": _fb["node_type"], "code": _fb["code"],
                                               "name": _fb.get("name") or _fb["code"]}], factory, lang)
             if not _fb.get("available"):
-                raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang))
+                # V2 rule 1: one source-error line, then the old M9
+                # output, never the error line instead of it.
+                raise DmClarify("node_not_found", text=ktl.cau_loi_mes_unreachable(lang)
+                                  + "\n" + ktl.cau("kg_not_in_catalog", lang))
             raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
         if res["status"] == "ambiguous":
             raise DmClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", lang, typed=res["query"],

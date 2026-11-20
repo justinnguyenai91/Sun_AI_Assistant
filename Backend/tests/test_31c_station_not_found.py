@@ -123,6 +123,36 @@ async def _cong_doan_spy(fac, ma):
     return {"process_id": 77, "so_may": 1}
 
 
+# Fake live MES catalogue (V2 rule 3): found maps (node_type, code) to a
+# name; error_types raise RuntimeError like a failed catalogue call;
+# anything else answers 'not found' (catalogue reached, no such code).
+_MES_MODE = {"found": {}, "error_types": set()}
+
+
+def _install_mes():
+    from app.adapters import mes_catalog
+    orig = mes_catalog.MesCatalogAdapter.lookup_code
+
+    async def _lookup(self, factory, code):
+        if self.node_type in _MES_MODE["error_types"]:
+            raise RuntimeError("catalogue: fake connection failure")
+        hit = _MES_MODE["found"].get((self.node_type, str(code)))
+        return {"code": str(code), "name": hit} if hit is not None else None
+
+    mes_catalog.MesCatalogAdapter.lookup_code = _lookup
+    return orig
+
+
+def _restore_mes(orig):
+    from app.adapters import mes_catalog
+    mes_catalog.MesCatalogAdapter.lookup_code = orig
+
+
+def _set_mes(found=None, error_types=()):
+    _MES_MODE["found"] = dict(found or {})
+    _MES_MODE["error_types"] = set(error_types)
+
+
 def _texts(e):
     # e.text() resolves callable params (the overflow suffix) per language,
     # the same path app.py uses for the live answer.
@@ -356,6 +386,43 @@ def _case_v2_station_lines():
 
 # --- end to end through POST /analyze (fake selector ticket, real plan path) -----
 
+def _case_mes_error():
+    # V2 rule 1: catalogue error -> one source-error line, then the old
+    # station list, never instead of it.
+    _DM_HOLDER["dm"] = list(_DM)
+    _set_mes(error_types={"work_station", "equipment_id", "line", "process"})
+    orig = _patch_unit(_no_kg, _tim_empty)
+    try:
+        try:
+            asyncio.run(dss.giai_may(QUESTION, "FAC01", [PHRASE]))
+            check("MES loi: unknown station phrase -> HoiLai", False, "no exception")
+        except dss.HoiLai as e:
+            check("MES loi: _MesUnreachableHoiLai", isinstance(e, dss._MesUnreachableHoiLai),
+                  type(e).__name__)
+            check("MES loi: dong loi mo dau",
+                  e.text("vi").startswith(ktl.cau_loi_mes_unreachable("vi", tt.ten_hien_thi("FAC01"))),
+                  e.text("vi"))
+            _check_station_list("MES loi", e)
+        check("MES loi: 0 MES process reads", _MES["cong_doan"] == 0, _MES)
+    finally:
+        _unpatch_unit(orig)
+        _set_mes()
+
+
+def _case_mes_found():
+    # V2 rule 3: a machine hit on the live catalogue is picked directly.
+    _DM_HOLDER["dm"] = list(_DM)
+    _set_mes({("equipment_id", "EQ99"): "Machine 99"})
+    orig = _patch_unit(_no_kg, _tim_empty)
+    try:
+        got = asyncio.run(dss.giai_may("EQ99", "FAC01", ["EQ99"]))
+        check("MES tim thay: EQ99 -> may duoc chon, khong hoi lai",
+              got.get("ma") == "EQ99" and got.get("process_id") == 77, got)
+    finally:
+        _unpatch_unit(orig)
+        _set_mes()
+
+
 def _case_e2e():
     import copy as _copy  # noqa: F401  (ask() deep-copies saved context itself)
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
@@ -445,11 +512,19 @@ if __name__ == "__main__":
     import logging
 
     logging.disable(logging.CRITICAL)
-    _case_kg_off()
-    _case_kg_on()
-    _case_controls()
-    _case_v2_station_lines()
-    _case_e2e()
+    # The fake catalogue answers 'not found' by default, so the old 97
+    # checks run against the V2 harness, not the real MES endpoint.
+    _orig_mes = _install_mes()
+    try:
+        _case_kg_off()
+        _case_kg_on()
+        _case_controls()
+        _case_v2_station_lines()
+        _case_mes_error()
+        _case_mes_found()
+        _case_e2e()
+    finally:
+        _restore_mes(_orig_mes)
     print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
     if _FAILS:
         sys.exit(1)

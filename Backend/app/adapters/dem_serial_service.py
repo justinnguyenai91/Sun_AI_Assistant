@@ -97,27 +97,30 @@ class HoiLai(_CauCoDinh):
 class _M9HoiLai(HoiLai):
     """M9 ask-back: the node is in neither the nightly KG nor the live MES
     catalogue. It renders the shared kg_not_in_catalog sentence verbatim
-    (the ontology key, no new sentence key); the missing slot stays 'may'
+    (the ontology key, no new sentence key), then the pre-E797 station
+    list (ds_tram_khong_thay + overflow suffix), so the catalogue answer
+    never drops the E201 suggestions. The missing slot stays 'may'
     through the tram_khong_thay reason."""
 
-    def __init__(self):
-        super().__init__("tram_khong_thay")
+    def __init__(self, cum: Any = None, nha_may: Any = None, ten: Any = None, hau: Any = None):
+        super().__init__("tram_khong_thay", cum=cum, nha_may=nha_may, ten=ten, hau=hau)
 
     def _cau(self, lg: str) -> str:
-        return ktl.cau("kg_not_in_catalog", lg)
+        return ktl.cau("kg_not_in_catalog", lg) + "\n" + super()._cau(lg)
 
 
 class _MesUnreachableHoiLai(HoiLai):
     """Catalogue source error: MES could not be reached, so absence was
-    never established. It renders cau_loi_mes_unreachable, never 'khong
-    co' and never the M9 sentence."""
+    never established. It renders one cau_loi_mes_unreachable line, then
+    the pre-E797 station list (ds_tram_khong_thay + overflow suffix),
+    never 'khong co' and never the M9 sentence."""
 
-    def __init__(self, nha_may: Any = None):
-        super().__init__("tram_khong_thay")
+    def __init__(self, nha_may: Any = None, cum: Any = None, ten: Any = None, hau: Any = None):
+        super().__init__("tram_khong_thay", cum=cum, nha_may=nha_may, ten=ten, hau=hau)
         self._nha_may = nha_may
 
     def _cau(self, lg: str) -> str:
-        return ktl.cau_loi_mes_unreachable(lg, self._nha_may)
+        return ktl.cau_loi_mes_unreachable(lg, self._nha_may) + "\n" + super()._cau(lg)
 
 
 class KhongThay(_CauCoDinh):
@@ -1469,9 +1472,20 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                             # machine of it is known: ask which machine.
                             raise HoiLai("hoi_may")
                     elif _fb.get("available"):
-                        raise _M9HoiLai()
+                        # V2 rule 1: the M9 sentence verbatim, then the old
+                        # E201 suggestion list (_payload of the "none"
+                        # decision), never instead of it.
+                        _ten, _con_lai = _payload
+                        _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=_con_lai)) if _con_lai else None
+                        raise _M9HoiLai(cum=_match_text.strip(),
+                                        nha_may=thuc_the.ten_hien_thi(fac), ten=_ten, hau=_hau)
                     else:
-                        raise _MesUnreachableHoiLai(thuc_the.ten_hien_thi(fac))
+                        # V2 rule 1: one source-error line, then the old
+                        # E201 suggestion list, never instead of it.
+                        _ten, _con_lai = _payload
+                        _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=_con_lai)) if _con_lai else None
+                        raise _MesUnreachableHoiLai(thuc_the.ten_hien_thi(fac),
+                                                    cum=_match_text.strip(), ten=_ten, hau=_hau)
             else:
                 raise HoiLai("hoi_may")
         if kq["chon"] is None:
