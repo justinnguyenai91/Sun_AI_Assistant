@@ -1,0 +1,27 @@
+KHOAN-E811-M3-E797-FIXTURE (M3, HANG A, TEST/FIXTURE, 0$; GS E810 DAT de; GS E809: vong sau cua M3 la hang A — chuan bi ca DO/fixture cho E797 + dot 12)
+
+NEN: goc = tich 2cfb88a9 + E810-M3 + noi dung E797 V1+V2 (muse b4b2c6e9 + c34988fd, M9 tra danh muc MES that khi ten tram khong co trong KG; loi API -> 1 dong loi nguon + ket qua cu). S2 da do tren nen nay: e795 0/158, 31c 0/128, e201 0/47, e794 0/63 DAT; b66_dem_serial ca 4 tu HONG '[E797 da vao: cap nhat ky vong ca 4]' (SKIP dieu kien E810 chay dung); kg_station_loi_dung 3 SAI co san tu truoc (41/44 -> 43/46), KHONG thuoc vong nay.
+
+VIEC (chi test/fixture; KHONG sua app/**, config, prompt):
+1. b66_dem_serial ca 4 ('abc xyz 99' khong co trong KG): cap nhat ky vong theo E797 V2 — MES gia (stub danh muc, khong goi that) co/khong co may -> dung nhanh; MES khong toi duoc -> dung 1 dong loi nguon + list cu (doc dang tu test_e795_m9_mes_catalog, KHONG tu che). Bo dieu kien SKIP sau khi sua (ham da co).
+2. Test hang A moi Backend/tests/test_e811_e797_dot12_fixture.py: phat lai qua chuoi app that (phieu -> select -> adapter, MES/LLM gia bang stub co san trong tests — grep truoc) cho cac cau tu viet vi/en/ko (KHONG chep chat that):
+   a. ten tram khong co trong KG, co trong danh muc MES gia -> goi danh muc 1 lan, tra so cua tram do;
+   b. cung cau, danh muc MES gia KHONG co -> cau M9 nguyen van (lay chuoi tu nguon chung khung_tra_loi/yaml, khong ghim chu tu viet), 0 so bia;
+   c. danh muc MES gia nem loi -> dung 1 dong loi nguon + phan tra loi cu, khong traceback;
+   d. ten tram CO trong KG -> 0 luot danh muc MES (khong goi thua).
+   Moi nhom >=1 ca moi ngon ngu. Ghi ro tu nhom a-d -> cau DO tuong ung (S2 dung de them vao do_dot12.yaml).
+3. Dot bien (ban sao tam): bo nhanh fallback danh muc -> a do; doi M9 sang chuoi khac -> b do; nuot loi API im lang -> c do; cho KG-hit van goi danh muc -> d do. Ghi so SAI.
+4. Truoc/sau: test_b66_dem_serial, test_b66_tester, test_e795_m9_mes_catalog, test_31c_station_not_found, test_e201_station_suggest, test_e794_scan_khung, test_kg_station_loi_dung (3 co san, khong tang).
+
+KET QUA: bang bo | truoc | sau + dot bien + bang nhom -> cau DO de xuat (vi/en/ko).
+FILE SO HUU: Backend/tests/test_b66_dem_serial.py, Backend/tests/test_e811_e797_dot12_fixture.py (moi).
+CAM: sua app/**/config/prompt; chay tang1/run_all; goi MES/DB/LLM that; chep chat that.
+CHONG FILE: M2 (test_bai54_*, test_canh_goi_analyze, test_b62x_tester); M1/M4 trong.
+TIEN: 0$.
+MOI TRUONG (doc truoc): ban dang chay TREN MAY 113, thu muc lam viec hien tai CO THAT va chua de-bai.md + Backend/. Buoc 1 BAT BUOC: goi cong cu run_commands voi 'pwd; ls; git log --oneline -3' (DUNG 1 LAN) roi read_files de-bai.md. Thu muc ton tai — KHONG ket luan 'moi truong cloud / khong co ws' khi chua chay lenh nao. KHONG chay test docker / tests/_fact_base.py (GS E656/E658).
+groq_keys.py thieu trong snapshot: stub tam ngoai patch (KHONG commit), ghi trong XONG.
+KHONG chay tang1/run_all (S2 chay).
+XONG.txt <= 2500: bang KET QUA, lenh repro, CAN-S2. 1 commit patch.
+BAO MAT (GS E416): KHONG dung sudo/su (ke ca 'sudo -u sun_agent ...'), dung python/.venv cua ws minh; thieu goi -> stub hoac ghi CAN-S2. KHONG chep file tu ws/vong khac (ke ca groq_keys.py) — thieu thi stub. GS E539: KHONG docker run / container / image / cong moi; can DB thu -> CAN-S2, S2 do. KHONG tu AP (GS E547).
+Code + comment 100% tieng Anh (ten ham/bien/lop moi tieng Anh), Hangul trong .py viet \u (ke ca comment).
+GOC: (S2 dien)
