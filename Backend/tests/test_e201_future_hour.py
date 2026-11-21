@@ -61,7 +61,8 @@ def unit_part():
     r = _cau_ky_tuong_lai("vi", DAY, intraday_plan("7h toi", "7h toi den gio")) or ""
     check("unit vi names normalized hour", "19:00" in r, r)
     check("unit vi says today", "hôm nay" in r, r)
-    check("unit vi suggests yesterday same hour", "hôm qua" in r and "*từ 19:00 hôm qua*" in r, r)
+    # dot14 merge: E889 closes the suggestion at the working-day start (GS E889/E897).
+    check("unit vi suggests yesterday same hour", "hôm qua" in r and "*từ 19:00 hôm qua đến 06:00 sáng nay*" in r, r)
     check("unit vi no raw phrase as label", "7h toi" not in r, r)
     check("unit vi no year/month suggestion", "năm nay" not in r and "tháng trước" not in r, r)
     # A plain named hour: 'tu 20h' asked at 08:00 -> 20:00 (flat day-position shape).

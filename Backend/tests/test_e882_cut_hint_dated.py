@@ -138,8 +138,9 @@ for _i, (_loc, _th, _tu, _den, _yc, _cum, _tv, _dv, _want) in enumerate(_GO_LAI)
 # ---------------------------------------------------------------- (c) cac khoa khac giu nguyen
 _khac = sorted((k, v) for k, v in ktl._CAU.items() if k != "cat_pham_vi")
 _hash = hashlib.sha256(repr(_khac).encode("utf-8")).hexdigest()
-check("c so khoa khac = 788", len(_khac) == 788, len(_khac))
-check("c hash cac khoa khac = goc 0e57894", _hash == "e7e5a3aa638d055d37c6e2e94c2f079a2eb570447a463305b8f2d229964c473f", _hash)
+# dot14 merge: E889 added ky_tuong_lai_hour_khep + khoang_het_ca (788 -> 790, GS E897).
+check("c so khoa khac = 790", len(_khac) == 790, len(_khac))
+check("c hash cac khoa khac = dot14 41678104", _hash == "5603f700be192e0d4973c4b64afa605d0f08378eda8ba6804afd6ad17041fdff", _hash)
 
 print("HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], LOI) if LOI else "DAT - 0 loi / %d ca" % CA[0])
 sys.exit(1 if LOI else 0)

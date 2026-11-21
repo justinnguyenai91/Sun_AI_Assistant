@@ -1172,6 +1172,11 @@ UNIT = [
     ("E881 — DATABASE_URL only from env, lazy engine, import never raises", ["tests/test_e881_database_url_env.py"], ""),
     ("E882 — cut hint names the concrete next range", ["tests/test_e882_cut_hint_dated.py"], ""),
     ("E884 — find() length cap asks back instead of truncating", ["tests/test_e884_find_length_cap.py"], ""),
+    # dot14 merge (S2): suites of DAT rounds E889/E894/E895/E898
+    ("E889 — closed future-hour hint at the working-day start", ["tests/test_e889_closed_hour_hint.py"], ""),
+    ("E894 — Korean year suffix read from ontology", ["tests/test_e894_year_suffix_source.py"], ""),
+    ("E895 — bare year as a range endpoint (adapter only)", ["tests/test_e895_bare_year_endpoint.py"], ""),
+    ("E898 — gio -> het_ca window reaches tier 4 when only the shift calendar is missing", ["tests/test_e898_hour_to_shift_end.py"], ""),
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),
     ("B12-VET-V10 — a clarify ticket that follows up, names a valid tool and misses only the object is equivalent to data with an empty object slot (GS E123): the checked frame is filled from the data topic and the plan loses missing [may]; any condition missing keeps the ask-back", ["tests/test_b12_vet_v10.py"], ""),
     ("B12-VET-V11 — R2.6 links the support question to R4.3 (GS E125/E126): asking if a quantity is supported is khai_niem only when R4.3 does not apply (no data topic); sentence_kind budget 3176 approved", ["tests/test_b12_vet_v11.py"], ""),

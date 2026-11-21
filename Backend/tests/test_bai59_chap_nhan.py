@@ -1276,6 +1276,19 @@ for _f, _cnt in BASELINE_BO_SUNG_DOT13.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# dot14 merge (S2): GS E897 approved pinning the two ko reply strings E889 added
+# (written as \uXXXX in ai/khung_tra_loi.py; value hashes via _bam).
+BASELINE_BO_SUNG_DOT14 = {
+    'ai/khung_tra_loi.py': {
+        '8090b53853ef': 1,  # ky_tuong_lai_hour_khep ko (closed future-hour hint)
+        'f7ceb4e071f9': 1,  # khoang_het_ca ko (range used up to shift end)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_DOT14.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()
