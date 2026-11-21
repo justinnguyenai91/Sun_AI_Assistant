@@ -1737,11 +1737,11 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # E900: a het_ca end resolved by giai_khung carries its real end date
     # (khung_sang["ngay_den"], from the calendar chain/segment end); the
     # _mo_cua_so end date is only the fallback when the resolver left none.
-    _het_ds = isinstance(_khung_args, dict) and str(_khung_args.get("ket_thuc") or "").strip().lower() == "het_ca"
-    _ngay_den_ds = None
-    if _het_ds:
-        _nd_ds = khung_sang.get("ngay_den") if isinstance(khung_sang, dict) else None
-        _ngay_den_ds = str(_nd_ds)[:10] if _nd_ds else t1.date().isoformat()
+    _is_shift_end_ds = isinstance(_khung_args, dict) and str(_khung_args.get("ket_thuc") or "").strip().lower() == "het_ca"
+    _end_date_ds = None
+    if _is_shift_end_ds:
+        _raw_end_date_ds = khung_sang.get("ngay_den") if isinstance(khung_sang, dict) else None
+        _end_date_ds = str(_raw_end_date_ds)[:10] if _raw_end_date_ds else t1.date().isoformat()
     bay_gio = gio_vn.bay_gio()
     if t0 >= bay_gio:
         raise KhongThay("tuong_lai", tu=gio_tu, den=gio_den, ngay_vi=ngay.strftime("%d/%m/%Y"), ngay_iso=ngay.isoformat())
@@ -1822,15 +1822,15 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
         return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
-                "ngay": ngay.isoformat(), **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {})}
+                "ngay": ngay.isoformat(), **({"ngay_den": _end_date_ds} if _end_date_ds else {})}
     if _nhom_line and _theo_line:
-        return {"chat_text": chat, **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
+        return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                 "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
-                          **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
+                          **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                           "line": d["line"], "so_serial": d["so_serial"], "so_luot": d["so_luot"],
                           "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_line]}
-    return {"chat_text": chat, **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
+    return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
-                      **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
+                      **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
                       "manual_qty": kq["manual_qty"]}]}

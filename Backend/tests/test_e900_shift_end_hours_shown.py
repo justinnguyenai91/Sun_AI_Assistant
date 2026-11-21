@@ -17,7 +17,7 @@ Fix pinned here:
 (2) app _ke_pi / _ke_ds copy the trio into filters when
     time_window.end == het_ca (dem_serial also via ket_thuc);
 (3) _khung_tu_ke_hoach gates on the full trio and calls
-    dong_khoang_het_ca(from, gio_tu, ngay_den, gio_den) — the end date is
+    dong_khoang_het_ca(from, gio_tu, ngay_den, gio_den) - the end date is
     the adapter's, never computed in app.
 
 (a) dau_ca->het_ca (fake calendar 06:00-18:00) and 20:00->het_ca (fake
@@ -285,12 +285,12 @@ check("c end date is the adapter ngay_den (same day kept, never +1 in app)",
 # ------------------------------------------------------------ (2) source pins for step 2
 _SRC = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 check("step2 pi copies gio_tu/gio_den/ngay_den from the adapter row on het_ca",
-      '"ngay_den": str(_nd_pi)[:10]' in _SRC and '"gio_tu": str(_gt_pi)[:5]' in _SRC
+      '"ngay_den": str(_end_date_pi)[:10]' in _SRC and '"gio_tu": str(_start_pi)[:5]' in _SRC
       and '_tw_pi.get("end")' in _SRC, "")
 check("step2 ds copies gio_tu/gio_den/ngay_den from the adapter row on het_ca",
-      '"ngay_den": str(_nd_ds)[:10]' in _SRC and '"gio_tu": str(_gt_ds)[:5]' in _SRC, "")
+      '"ngay_den": str(_end_date_ds)[:10]' in _SRC and '"gio_tu": str(_start_ds)[:5]' in _SRC, "")
 check("khung gate reads ngay_den and passes it as the end date (no fs.to on the new path)",
-      'dong_khoang_het_ca(fs.get("from"), _gt, _nd, _gd, locale)' in _SRC, "")
+      'dong_khoang_het_ca(fs.get("from"), _gt, _end_date, _gd, locale)' in _SRC, "")
 
 print("Passed: %d/%d" % (CA[0] - len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)
