@@ -107,7 +107,7 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "modelCode": ("Mã model", "Model code", "모델 코드"),
     "modelName": ("Tên model", "Model name", "모델명"),
     # GS E441: group column of an intraday per-group table (line + model grouping).
-    "group": ("Nhóm", "Group", "\uadf8\ub8f9"),
+    "group": ("Nhóm", "Group", ""),
     "process": ("Công đoạn", "Process", "공정"),
     "equipment": ("Mã máy", "Machine", "설비"),
     "equipment_name": ("Tên máy", "Machine name", "설비명"),
@@ -279,14 +279,14 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "closingQty": ("Tồn cuối kỳ", "Closing stock", "기말 재고"),
     "gap": ("Chênh lệch", "Difference", "차이"),
     # --- GS E452: serial count table (dem_serial_service rows); the raw keys reached the FE as column titles
-    "may": ("Máy", "Machine", "설비"),
-    "ngay": ("Ngày", "Date", "날짜"),
-    "gio_tu": ("Từ giờ", "From", "시작 시각"),
-    "gio_den": ("Đến giờ", "To", "종료 시각"),
-    "so_serial": ("Số serial", "Serials", "시리얼 수"),
-    "so_luot": ("Số lượt quét", "Scans", "스캔 횟수"),
-    "manual_dong": ("Dòng nhập tay", "Manual rows", "수동 입력 행"),
-    "manual_qty": ("SL nhập tay", "Manual qty", "수동 입력 수량"),
+    "may": ("Máy", "Machine", ""),
+    "ngay": ("Ngày", "Date", ""),
+    "gio_tu": ("Từ giờ", "From", ""),
+    "gio_den": ("Đến giờ", "To", ""),
+    "so_serial": ("Số serial", "Serials", ""),
+    "so_luot": ("Số lượt quét", "Scans", ""),
+    "manual_dong": ("Dòng nhập tay", "Manual rows", ""),
+    "manual_qty": ("SL nhập tay", "Manual qty", ""),
 }
 # Single shared place that fills ko labels from yaml: an empty ko element
 # in _NHAN means the label comes from _korean_column_labels() keyed by the

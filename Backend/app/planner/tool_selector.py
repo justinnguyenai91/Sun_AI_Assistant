@@ -3888,8 +3888,8 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
     nguyen_van) also counts as stated when it occurs as a substring of the
     frame's own thoi_gian nguyen_van and that nguyen_van itself occurs as
     a contiguous token run in the question (_contains_tokens). The question
-    often glues both marks into one token ("8h-10h", "8\uc2dc\ubd80\ud130"),
-    so the marks are substrings of the stated frame text, not new claims.
+    often glues both marks into one token ("8h-10h", "8" plus the Korean hour
+    and from particles), so the marks are substrings of the stated frame text, not new claims.
     The gate is the frame text itself: a mark outside it ("9h" inside
     "8h-10h ...") is still fabricated. The substring must start at the
     text start or after a non-alphanumeric character, so "8h" is not
@@ -4002,8 +4002,8 @@ def _drop_fabricated_ticket_spans(result: dict, plan: dict, user_input: str, ctx
         mark's first character must start the text or follow a character
         that is not a letter or digit, so a shorter mark is never rescued
         by a longer hour it sits inside ("8h" inside "18h"). A trailing
-        particle ("8\uc2dc" inside "8\uc2dc\ubd80\ud130") needs no boundary:
-        the particle is part of the same glued token."""
+        particle ("8" plus the Korean hour particle, inside "8" plus the Korean hour
+        and from particles) needs no boundary: the particle is part of the same glued token."""
         frame_text = tg.get("nguyen_van")
         if not isinstance(frame_text, str) or not frame_text.strip():
             return False

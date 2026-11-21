@@ -1306,8 +1306,8 @@ def _gio_khung(span: Any, cum: Any) -> Optional[str]:
     """Hour of an intraday frame's start/end span (_parse_gio), or None when
     the span's hour stands in the frame's own phrase (nguyen_van) next to a
     day-part word the span dropped: an unreadable word ('10h' inside '10h
-    dem', '7시' after the Korean night word) or a readable word whose
-    reading would change the hour ('7h' inside '7h tối', '7시' after '저녁',
+    dem', '7' plus the Korean hour particle after the Korean night word) or a readable word whose
+    reading would change the hour ('7h' inside '7h tối', '7' plus the Korean hour particle after the Korean evening word,
     '7' before 'in the evening'). The caller then asks back instead of
     reading the hour without its word. The word is never re-read to infer
     AM/PM here: a readable word in the span itself keeps the span's
@@ -2189,18 +2189,22 @@ def _la_moc_bay_gio(text: Optional[str]) -> bool:
 def _dau_cuoi_ky() -> List[str]:
     """Period-end markers for a month endpoint: the ontology chot enum
     (khung.thoi_gian_kieu.ngay_ten.chot, GS E452) plus the surface forms
-    that enum takes in the ontology's own ngay_ten examples for the
+    listed under khung.period_end_markers in the ontology for the
     other languages ('end' in 'at the end of August 2024', the Korean
-    end particle in the 2024 August-end example, written \ub9d0)."""
+    end particle in the 2024 August-end example)."""
     doc = _doc_yaml(_ON_PATH, _ON_CACHE)
     khung = doc.get("khung") if isinstance(doc, dict) else None
     kieu = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
     ngay_ten = kieu.get("ngay_ten") if isinstance(kieu, dict) else None
     chot = ngay_ten.get("chot") if isinstance(ngay_ten, dict) else None
     out = [str(x).strip().lower() for x in (chot or []) if str(x).strip()]
-    for extra in ("end", "\ub9d0"):
-        if extra not in out:
+    markers = khung.get("period_end_markers") if isinstance(khung, dict) else None
+    for extra in (markers if isinstance(markers, list) else []):
+        extra = str(extra).strip().lower()
+        if extra and extra not in out:
             out.append(extra)
+    if "end" not in out:
+        out.append("end")
     return out
 
 

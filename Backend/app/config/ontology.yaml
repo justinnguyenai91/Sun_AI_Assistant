@@ -1579,7 +1579,12 @@ khung:
   # KHOAN-HANGUL-RATCHET-SUA-V1 (GS E521(4)): Korean labels for the three
   # dem_serial detail columns. Column labels are data: columns.py reads
   # them from here and holds no Korean literal for them.
-  korean_column_labels: {serial: 시리얼, scan_time: 스캔 시간, station: 스테이션}
+  korean_column_labels: {serial: 시리얼, scan_time: 스캔 시간, station: 스테이션, group: 그룹, may: 설비, ngay: 날짜, gio_tu: 시작 시각, gio_den: 종료 시각, so_serial: 시리얼 수, so_luot: 스캔 횟수, manual_dong: 수동 입력 행, manual_qty: 수동 입력 수량}
+  # period_end_markers: surface forms that end a month endpoint (GS E452);
+  # read by kieu_thoi_gian._dau_cuoi_ky, never as literals in code. A new key
+  # under thoi_gian_kieu.ngay_ten would be a REQUIRED frame field there
+  # (hieu_cau._kiem_thoi_gian), so the list lives here at khung level.
+  period_end_markers: [end, 말]
   # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
   # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
   # are matched against diacritic-stripped lowercase text; raw lists against the original text.

@@ -496,8 +496,8 @@ _STRUCTURE_CONSUMED_VALUE_FIELDS = {
 def _standalone_digit(value: str, cau_chuan: str) -> bool:
     """A one-digit value occurs as its own digit token in the question:
     the digit itself, with no digit on either side. Only digits bound
-    the token: a letter next to the digit does not ('8' in '8\uC77C' or
-    'line8' is really in the question), while a digit next to it does
+    the token: a letter next to the digit does not ('8' in '8' plus the
+    Korean day particle, or 'line8', is really in the question), while a digit next to it does
     ('8' in '18' is part of another number, not the value)."""
     return re.search(r"(?<!\d)" + re.escape(value) + r"(?!\d)", cau_chuan) is not None
 
