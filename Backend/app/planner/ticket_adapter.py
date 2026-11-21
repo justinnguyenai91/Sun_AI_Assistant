@@ -792,6 +792,76 @@ def _listed_periods(flat: Dict[str, str]):
         return []
 
 
+def _khoang_endpoint_range(text: str, today: Any) -> Optional[tuple]:
+    """(from, to) ISO dates one khoang endpoint computes to, via the same
+    endpoint readers the khoang branch of _legacy_thoi_gian uses
+    (_parse_time_span, then the bare-year gate, then
+    _single_period_subframe with its year segment attached); None when
+    the endpoint cannot be read. No text of its own is parsed here."""
+    sub = _parse_time_span(text)
+    if sub is None:
+        sub = _bare_year_subframe(text)
+    if sub is None:
+        sub = _single_period_subframe(text)
+        if sub is not None:
+            try:
+                from .time_expressions import _DUOI_NAM_KY
+                _m = _DUOI_NAM_KY.search(text)
+            except Exception:
+                _m = None
+            if _m is not None:
+                _yt = _m.group(0).strip().lstrip(",/").strip()
+                if _yt:
+                    sub = dict(sub, nam_nguyen_van=_yt)
+    if sub is None:
+        return None
+    return _frame_range(sub, today)
+
+
+def _khoang_compare_ask_back(flat: Dict[str, str]) -> bool:
+    """True when a khoang ticket must ask back (GS E940 C1).
+
+    The ticket's own nguyen_van / thang_nguyen_van carries a comparison
+    connector (time_expressions.is_compare_gap, the same helper E917A
+    uses) and its two endpoints are not adjacent periods. Adjacency is
+    read off the real dates the shared time reader computes for each
+    endpoint: one end plus one day equals the other start, in either
+    order. No month or quarter numbers and no strings are compared.
+    When either endpoint cannot be computed, the ticket asks back
+    instead of guessing. A khoang with no comparison connector never
+    asks back here. The question is never consulted."""
+    if flat.get("kieu", "") != "khoang":
+        return False
+    try:
+        from .time_expressions import is_compare_gap
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi doc helper E940: %s", exc)
+        return False
+    if not any(is_compare_gap(flat.get(field, ""))
+               for field in ("nguyen_van", "thang_nguyen_van")):
+        return False
+    today = _today()
+    tu_text = flat.get("tu_nguyen_van", "")
+    den_text = flat.get("den_nguyen_van", "")
+    if today is None or not tu_text or not den_text:
+        return True
+    try:
+        tu_rg = _khoang_endpoint_range(tu_text, today)
+        den_rg = _khoang_endpoint_range(den_text, today)
+        if tu_rg is None or den_rg is None:
+            return True
+        from datetime import date as _date, timedelta as _timedelta
+        tu0 = _date.fromisoformat(tu_rg[0])
+        tu1 = _date.fromisoformat(tu_rg[1])
+        den0 = _date.fromisoformat(den_rg[0])
+        den1 = _date.fromisoformat(den_rg[1])
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi tinh lien nhau khoang so sanh: %s", exc)
+        return True
+    return not (tu1 + _timedelta(days=1) == den0
+                or den1 + _timedelta(days=1) == tu0)
+
+
 def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, Any]]:
     """A named-period ticket naming several quarters or months (GS E856).
 
@@ -977,6 +1047,12 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
         return out
+    # GS E940 C1: a khoang ticket whose own phrase carries a comparison
+    # connector and whose endpoints are not adjacent periods asks back
+    # here, before any khoang merge/read below can join the two periods
+    # into one range. The gate reads only the ticket's own fields.
+    if _khoang_compare_ask_back(flat):
+        return _ask_back_frame(flat)
     # GS E856: a ticket naming several quarters or months in its own
     # fields (ngay_ten / ky_lich) is settled here, from those field
     # values only — disjoint periods ask back, consecutive ones merge.
