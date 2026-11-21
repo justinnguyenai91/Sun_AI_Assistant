@@ -74,6 +74,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
+from app.adapters import auth_plan  # noqa: E402
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import truy_vet_service as tvs  # noqa: E402
@@ -255,11 +256,15 @@ def dw_part():
 
     dw_reader._ket_noi = fake_kn
     try:
-        out = asyncio.run(real_tv("FAC01", "DOC-A"))
-        check("dw: truy_vet_serial ok through the real reader, 2 steps",
-              out["status"] == "ok" and len(out["steps"]) == 2, out.get("status"))
-        check("dw: every SQL run is in the serial whitelist (LEFT JOIN string included)",
-              bool(conn.sql) and all(s in dw_reader.TRUY_VET_SERIAL_SQL for s in conn.sql), conn.sql[:1])
+        # E878: the real reader reaches factory_day_start, which needs the
+        # asker's token (BAI 54); declare the asker with the fake token
+        # already used by the /analyze part of this suite.
+        with auth_plan.nguoi_hoi({"mesToken": USER_TOK}):
+            out = asyncio.run(real_tv("FAC01", "DOC-A"))
+            check("dw: truy_vet_serial ok through the real reader, 2 steps",
+                  out["status"] == "ok" and len(out["steps"]) == 2, out.get("status"))
+            check("dw: every SQL run is in the serial whitelist (LEFT JOIN string included)",
+                  bool(conn.sql) and all(s in dw_reader.TRUY_VET_SERIAL_SQL for s in conn.sql), conn.sql[:1])
     finally:
         dw_reader._ket_noi = real_kn
 

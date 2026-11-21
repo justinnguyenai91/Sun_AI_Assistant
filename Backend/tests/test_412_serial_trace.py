@@ -89,6 +89,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
+from app.adapters import auth_plan  # noqa: E402
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import truy_vet_service as tvs  # noqa: E402
@@ -316,20 +317,33 @@ def dw_part():
 
     dw_reader._ket_noi = fake_kn
     try:
-        out = asyncio.run(real_tv("FAC01", "ST-TMS-1"))
-        check("dw: truy_vet_serial ok through the real reader", out["status"] == "ok"
-              and len(out["steps"]) == 2, out.get("status"))
-        check("dw: every SQL run is in the serial whitelist",
-              bool(conn.sql) and all(s in dw_reader.TRUY_VET_SERIAL_SQL for s in conn.sql), conn.sql[:1])
-        conn.sql = []
-        for bad in (("TMS", "ST-TMS-1"), ("FAC01", "A\x00"), ("FAC01", "A" * 101), ("FAC01", "  ")):
-            try:
-                asyncio.run(real_tv(*bad))
-                ok = False
-            except dw_reader.DwUnavailable:
-                ok = True
-            check("dw: bad input %r -> DwUnavailable" % (bad,), ok)
-        check("dw: bad input ran 0 SQL", conn.sql == [])
+        # E878: the real reader reaches factory_day_start, which needs the
+        # asker's token (BAI 54); declare the asker with the fake token
+        # already used by the /analyze part of this suite.
+        with auth_plan.nguoi_hoi({"mesToken": USER_TOK}):
+            out = asyncio.run(real_tv("FAC01", "ST-TMS-1"))
+            check("dw: truy_vet_serial ok through the real reader", out["status"] == "ok"
+                  and len(out["steps"]) == 2, out.get("status"))
+            check("dw: every SQL run is in the serial whitelist",
+                  bool(conn.sql) and all(s in dw_reader.TRUY_VET_SERIAL_SQL for s in conn.sql), conn.sql[:1])
+            conn.sql = []
+            for bad in (("TMS", "ST-TMS-1"), ("FAC01", "A\x00"), ("FAC01", "A" * 101), ("FAC01", "  ")):
+                try:
+                    asyncio.run(real_tv(*bad))
+                    ok = False
+                except dw_reader.DwUnavailable:
+                    ok = True
+                check("dw: bad input %r -> DwUnavailable" % (bad,), ok)
+            check("dw: bad input ran 0 SQL", conn.sql == [])
+        # E878: without any declaration the same call must raise
+        # LOI_KHAI_BAO (pins E863 R4: a declaration error surfaces instead
+        # of silently falling back to the default day start).
+        try:
+            asyncio.run(real_tv("FAC01", "ST-TMS-1"))
+            ok = False
+        except auth_plan.LOI_KHAI_BAO:
+            ok = True
+        check("dw: truy_vet_serial without khai raises LOI_KHAI_BAO", ok)
     finally:
         dw_reader._ket_noi = real_kn
 
