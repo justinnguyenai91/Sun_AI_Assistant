@@ -1602,6 +1602,47 @@ def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
     return "many", _group_lines(sorted(groups, key=lambda g: _label_key(g["label"])))
 
 
+def _machine_phrases(plan_or_ticket: Any) -> List[str]:
+    """Non-blank object phrases naming a machine cluster, from the ticket frame.
+
+    A plan / ticket dict reads khung.doi_tuong the way chay() does (each
+    item's nguyen_van); a bare phrase list, a single phrase string, or the
+    doi_tuong argument of giai_may reads as phrases directly. Anything else
+    (no frame, no cluster) yields no phrases. Pure: no question text, no
+    KG, no MES, no catalogue read."""
+    _raw: Any = None
+    if isinstance(plan_or_ticket, dict):
+        _khung = plan_or_ticket.get("khung") if isinstance(plan_or_ticket.get("khung"), dict) else {}
+        if "doi_tuong" in _khung:
+            _raw = _khung.get("doi_tuong")
+        elif "doi_tuong" in plan_or_ticket:
+            _raw = plan_or_ticket.get("doi_tuong")
+    elif isinstance(plan_or_ticket, (list, tuple, str)):
+        _raw = plan_or_ticket
+    if _raw is None:
+        return []
+    if isinstance(_raw, (list, tuple)):
+        _out: List[str] = []
+        for _item in _raw:
+            if isinstance(_item, dict):
+                _out.append(str(_item.get("nguyen_van") or "").strip())
+            else:
+                _out.append(str(_item or "").strip())
+        return [p for p in _out if p]
+    return [str(_raw).strip()] if str(_raw or "").strip() else []
+
+
+def needs_machine_question(plan_or_ticket: Any) -> bool:
+    """True when this turn will ask back for a missing machine (hoi_may).
+
+    The same condition giai_may raises on: the ticket names no machine
+    cluster at all. Decided from the ticket / plan alone, before any KG or
+    MES lookup can tell whether a named cluster resolves, so a named cluster
+    that resolves to nothing still returns False here and keeps the original
+    after-grid ask-back."""
+    return not _machine_phrases(plan_or_ticket)
+
+
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
     may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
@@ -1617,7 +1658,7 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
     unchanged here: it reaches this point with no phrases and no machine
     word, so it asks back exactly as before."""
     _phrases = [str(x or "").strip() for x in doi_tuong if str(x or "").strip()] if isinstance(doi_tuong, (list, tuple)) else ([str(doi_tuong).strip()] if str(doi_tuong or "").strip() else [])
-    if not _phrases:
+    if needs_machine_question(_phrases):
         raise HoiLai("hoi_may")
     _match_texts = _phrases
     _match_text = " ".join(str(x or "") for x in _match_texts)

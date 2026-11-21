@@ -164,7 +164,7 @@ def main():
         plans[Q_DATA] = base.ticket(TIME_TODAY)
         plans[Q_ASK] = base.ticket(TIME_UNKNOWN, doi_tuong=[])
         plans[Q_CHAT] = base.fs.chat()
-        plans[Q_DJVN] = base.ticket(TIME_TODAY, doi_tuong=[], nha_may="DJVN")
+        plans[Q_DJVN] = base.ticket(TIME_TODAY, doi_tuong=[{"loai": "may", "nguyen_van": "MAY PLASMA 1"}], nha_may="DJVN")
         CFG["beh"] = {"TMS": "07:00", "*": "07:00"}
         fresh()
         code, b = base.ask(client, Q_ASK, None, "e928-ask")

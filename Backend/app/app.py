@@ -5836,17 +5836,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # main pipeline applies at 6108) decides from the ticket alone,
             # so a missing-period turn pays no configuration read and chay
             # raises its own HoiLai without a fetch. Idempotent per turn.
-            # E939: NOT gated on the machine here (CAN-S2): chay asks back
-            # hoi_may before any MES fetch when the ticket names no machine
-            # (giai_may raises on empty doi_tuong phrases), so skipping the
-            # read here would be the same fix as the wh gate below — but it
-            # changes test_e928's TMS+DJVN case (its DJVN ticket carries
-            # doi_tuong=[]) from 2 config reads to 1, and that suite is not
-            # owned by this lane. S2 decides: give the ticket a machine or
-            # accept the read. Verified this round: with the gate, e928 was
-            # 25/26 with only that case changing.
+            # E948: gated on the machine here too (F1b/E939 follow-up): chay
+            # asks back hoi_may before any MES fetch when the ticket names
+            # no machine cluster, so a missing-machine turn pays no
+            # configuration read. needs_machine_question is the service's
+            # own gate (dem_serial_service), reading the same ticket frame
+            # (khung.doi_tuong) giai_may raises on — one source, no copy
+            # of the condition here. The remaining hoi_may raises need the
+            # KG / catalogue to decide, so they stay after the grid read.
+            # test_e928's DJVN ticket now carries a machine cluster, so its
+            # TMS+DJVN case still proves 2 config reads for 2 factories.
             if not _needs_period_question(tool_plan, saved_ctx or {}, text=user_input,
-                                          rewritten=effective_input):
+                                          rewritten=effective_input) and not _dss.needs_machine_question(tool_plan):
                 await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
             _kq_ds: dict = {}
             try:
