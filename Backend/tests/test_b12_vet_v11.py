@@ -95,8 +95,8 @@ check("cac muc khac giu nguyen so ky tu",
 # Tong prompt cap nhat o KHOAN-B12-VET-V13 (GS E129): +170 ky tu ve ranh
 # gioi nhap_kho trong khoi contract (19817 + 170 = 19987).
 # E788: tong prompt 19987 -> 19840 (-147).
-# GS E838: van tay 2fdbf504d03c (cay dot13): tong prompt 19840 -> 24095 (exact size measured on this tree).
-check("tong prompt 24095 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788)", len(pb.build_system_prompt()) == 24095,
+# GS E838: van tay 2fdbf504d03c (cay dot13): tong prompt 19840 -> 24097 (exact size measured on this tree; E942 +2).
+check("tong prompt 24097 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788 + 2 E942)", len(pb.build_system_prompt()) == 24097,
       len(pb.build_system_prompt()))
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------

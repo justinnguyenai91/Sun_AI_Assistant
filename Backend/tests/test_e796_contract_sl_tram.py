@@ -3,15 +3,16 @@
 
 The 'output of one station or machine' question is answered by scan_count
 (number of scans at a named node + that output, two sources + gap), not by
-dem_serial (one source: serials recorded) and not by san_luong (no station
-dimension; san_luong takes production quantity of a line, model or the
-factory). Checks use key phrases from the real built prompt (prompt_build),
+dem_serial (one source: serials recorded) and not by san_luong (output at
+a station goes to scan_count; san_luong takes production quantity of a
+line, model or the factory). Checks use key phrases from the real built
+prompt (prompt_build),
 never a whole verbatim sentence, and never an LLM call.
 
 Sizes (measured, not assumed): V1 total 23958, tool_contracts 10025;
 V2 scan_count +111 -> total 24069 (24096 - 27), tool_contracts 10136;
 E773 material +44 -> total 24113, tool_contracts 10180; E802 shortens the
-material extra by 18 -> total 24095 = 24069 + 26, tool_contracts 10162;
+material extra by 18 -> total 24097 = 24069 + 28, tool_contracts 10164 (E942 +2);
 cap 24100 kept, no section over budget. No Groq / MES / DB.
 Run: python tests/test_e796_contract_sl_tram.py (from the Backend directory).
 """
@@ -48,8 +49,8 @@ STATS = pb.section_stats()
 
 _sl = _sentences("san_luong")
 check("san_luong contract has 4 sentences", len(_sl) == 4, len(_sl))
-check("san_luong do-not-use excludes station/process output (no station dimension)",
-      "output at a station or process" in _sl[2] and "no station dimension" in _sl[2], _sl[2][:90])
+check("san_luong do-not-use excludes station output, keeps the station for plan/yield",
+      "output at a station" in _sl[2] and "no station dimension" not in _sl[2] and "keep the station" in _sl[2], _sl[2][:90])
 check("san_luong do-not-use points station output to scan_count",
       "scan_count reports output at a station instead" in _sl[2], _sl[2][:90])
 check("san_luong no longer points station output to dem_serial",
@@ -84,8 +85,8 @@ check("dem_serial contract has no two-source wording",
 check("real prompt carries the new station-output routing",
       "scan_count reports output at a station instead" in PROMPT
       and "number of scans" in PROMPT and "output of one named station or machine" in PROMPT and "output at a station" in PROMPT)
-check("tool_contracts 10162 = 10136 + 26 (E773 material, E802)", STATS["tool_contracts"]["chars"] == 10162, STATS["tool_contracts"])
-check("total 24095 = 24069 + 26 E773 material", len(PROMPT) == 24095, len(PROMPT))
+check("tool_contracts 10164 = 10136 + 28 (E773 material, E802, E942 +2)", STATS["tool_contracts"]["chars"] == 10164, STATS["tool_contracts"])
+check("total 24097 = 24069 + 28 E773 material", len(PROMPT) == 24097, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
 check("no section is over budget", not any(s["over_budget"] for s in STATS.values()), STATS)
 print("prompt sha256: %s" % hashlib.sha256(PROMPT.encode("utf-8")).hexdigest())

@@ -262,8 +262,8 @@ check("DM contract states quantity and period boundary",
 # E69 ceiling is 9000 + 450 for the added danh_muc contract (GS E83) + 100 for the V8 tool-choice boundaries (GS E85) = 9550, + 50 granted by GS E88 (V14) so the restored contract wording keeps its full meaning = 9600, + 10 granted by GS E89 (V15) so the restored wording (doc block 9605) fits without cutting meaning = 9610, not the raw block size.
 # GS E101 (KHOAN-B9-NHOM5-V2): ceiling 9610 + 170 = 9780 for the ton_kho / nhap_kho boundary sentences only.
 # GS E207 (KHOAN-412 V4, approved fingerprint 5b1b495875b4): 9854 = this block with the truy_vet serial-contract sentence.
-# GS E838: van tay 2fdbf504d03c (cay dot13): DM contract block 9854 -> exactly 10162 (exact size measured on this tree, no range).
-check("DM contract block is 10162 chars (GS E838)", len(ts.tool_contract_block()) == 10162, len(ts.tool_contract_block()))
+# GS E838: van tay 2fdbf504d03c (cay dot13): DM contract block 9854 -> exactly 10164 (exact size measured on this tree, no range; E942 +2).
+check("DM contract block is 10164 chars (GS E838)", len(ts.tool_contract_block()) == 10164, len(ts.tool_contract_block()))
 
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))

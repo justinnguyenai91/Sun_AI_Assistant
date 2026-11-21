@@ -3,12 +3,11 @@
 the TOOL CONTRACTS, not by a code gate.
 
 Business rule, stated in words (org chart: line -> station -> machine):
-the production aggregate has no station dimension, so output at a station
-or a process, or split by station, is counted by serial scans. The LLM
-learns this from the contracts in tools.yaml: san_luong says it has no
-station dimension and points station/process output to dem_serial, and
-dem_serial says it counts serials for one machine or station in a time
-window (reworded KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
+san_luong group_by has no station split, so output at a station is counted
+by serial scans. The LLM learns this from the contracts in tools.yaml:
+san_luong points station output to scan_count and keeps the station for
+plan or yield at a station, and dem_serial says it counts serials for one
+machine or station in a time window (reworded KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
 reconcile_with_text must NOT re-route the plan itself (1B.5: nothing there
 overrides the LLM's tool choice) — the V11/V12 gate is gone.
 
@@ -84,21 +83,21 @@ def _sentences(name):
 _sl = _sentences("san_luong")
 check("san_luong contract has 4 sentences", len(_sl) == 4, len(_sl))
 _third = _sl[2].lower() if len(_sl) >= 3 else ""
-check("san_luong do-not-use covers station or process output",
-      "output at a station or process" in _third, _third[:90])
-check("san_luong do-not-use names scan_count and the missing station dimension",
-      "scan_count" in _third and "no station dimension" in _third, _third[:90])
+check("san_luong do-not-use covers station output",
+      "output at a station" in _third, _third[:90])
+check("san_luong do-not-use names scan_count, keeps the station, drops the old reason",
+      "scan_count" in _third and "keep the station" in _third and "no station dimension" not in _third, _third[:90])
 # V14 (GS E88): the missing dimension is san_luong's own; dem_serial counts serials
 # for one machine or station in a time window; scan_count reports how far apart its
 # two sources are (KHOAN-SCAN-COUNT-CONG-CU-LLM-V2 V2 trim).
 # KHOAN-E796 (GS E796): station output now points to scan_count, not dem_serial.
-check("E796 san_luong do-not-use blames san_luong, scan_count reports station output",
-      "because san_luong has no station dimension" in _third
+check("E796 san_luong do-not-use keeps the station, scan_count reports station output",
+      "keep the station" in _third
       and "scan_count reports output at a station instead" in _third, _third[:90])
 _second = _sl[1].lower() if len(_sl) >= 2 else ""
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _second, _second[:90])
-check("san_luong group_by has no station dimension",
+check("san_luong group_by excludes tram/station",
       not ({"tram", "station"} & {str(x).lower() for x in ((ts.tool_by_name("san_luong") or {}).get("group_by") or [])}))
 _dem = _sentences("dem_serial")
 check("dem_serial contract has 4 sentences", len(_dem) == 4, len(_dem))

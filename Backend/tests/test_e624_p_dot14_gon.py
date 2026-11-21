@@ -164,7 +164,7 @@ check("D9 old dem_serial clause gone",
 # GS E842: 2836dc29 (KHOAN-E796, S2 git log -S); old "use dem_serial instead"
 # -> new "scan_count reports output at a station instead" (full sentence).
 check("D9 san_luong contract says 'scan_count reports output at a station instead'",
-      "Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; scan_count reports output at a station instead." in PROMPT)
+      "Do not use it for serial or scan counts or for output at a station, because scan_count reports output at a station instead; for plan or yield at a station, keep the station." in PROMPT)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

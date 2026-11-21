@@ -91,10 +91,10 @@ check("contract khong con liet ke group_by cua nhap_kho (GS E839/E516)",
 
 # --- 4. Tran khoi contract: goc 9773 + 170 = 9943, ghim 9950 (CAN-S2 E129) -----
 # E788 #6: truy_vet contract -22, khoi contract 9943 -> 9921, trong prompt 9413 -> 9391.
-# GS E838: van tay 2fdbf504d03c (cay dot13): khoi contract 9921 -> 11338, trong prompt 9391 -> 10162 (exact sizes measured on this tree).
-check("khoi contract day du (moi cong cu) dai 11338 ky tu", len(block) == 11338, len(block))
-check("khoi contract trong prompt (cong cu duoc mo) dai 10162 va bang muc tool_contracts",
-      len(prompt_block) == 10162 and stats["tool_contracts"]["chars"] == len(prompt_block),
+# GS E838: van tay 2fdbf504d03c (cay dot13): khoi contract 9921 -> 11340, trong prompt 9391 -> 10164 (exact sizes measured on this tree; E942 +2).
+check("khoi contract day du (moi cong cu) dai 11340 ky tu", len(block) == 11340, len(block))
+check("khoi contract trong prompt (cong cu duoc mo) dai 10164 va bang muc tool_contracts",
+      len(prompt_block) == 10164 and stats["tool_contracts"]["chars"] == len(prompt_block),
       (len(prompt_block), stats["tool_contracts"]))
 check("ve ranh gioi co trong khoi contract cua prompt", VE in prompt_block)
 # E788: priority_terms 1751 -> 1639.

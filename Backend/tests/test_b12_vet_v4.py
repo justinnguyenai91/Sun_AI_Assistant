@@ -205,8 +205,8 @@ check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
 # (chi so ghim nay cap nhat theo, logic kiem khong doi).
 # KHOAN-B12-VET-V14 (GS E131): V13 contract nhap_kho +170 ky tu -> tong
 # 19817 -> 19987 (chi so ghim cap nhat theo, logic kiem khong doi).
-# GS E838: van tay 2fdbf504d03c (cay dot13): prompt tong 19987 -> 24095 (exact size measured on this tree).
-check("prompt tong 24095 (R4.3 GS E121 + R2.6 GS E126 + contract GS E129)", len(pb.build_system_prompt()) == 24095,
+# GS E838: van tay 2fdbf504d03c (cay dot13): prompt tong 19987 -> 24097 (exact size measured on this tree; E942 +2).
+check("prompt tong 24097 (R4.3 GS E121 + R2.6 GS E126 + contract GS E129 + 2 E942)", len(pb.build_system_prompt()) == 24097,
       len(pb.build_system_prompt()))
 
 # --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----
