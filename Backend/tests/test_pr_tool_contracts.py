@@ -121,7 +121,8 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # DUYET PROMPT dot 10 on this tree.
 # Re-pinned KHOAN-E771-M4-PROMPT-WH-SCOPE-V2 (GS E772): desc nhap_kho moi, bo '(mac dinh nhap mua)' (+46 ky tu).
 # GS E842 (GS E838): _build_messages system hash pinned to this tree.
-_PROMPT_HASH = "503adaf627df4a89e0edd4c37cc1d1ba442742f3a5d411097a1eae655498ff7b"
+# GS E957: re-pinned on the dot-18 candidate.
+_PROMPT_HASH = "8ffd6830d35ab51d1bf081f397c40ce74ae9f442144ad2d45b60d62fdca2b4ec"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 # Re-pinned KHOAN-411A V2 (GS E228, thiet ke 4.8): new man_hinh tool behind HOI_MAN_HINH (tool count 20 -> 21); flag-off prompt unchanged (fingerprint 5b1b495875b4).
 # GS E228 + danh_sach_man_hinh (M1) + scan_count (M2, KHOAN-SCAN-COUNT-CONG-CU-LLM-V2):
@@ -307,7 +308,7 @@ check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _sl_second)
 check("E796 san_luong do-not-use keeps the station, scan_count reports station output",
       "keep the station" in _third_sentence("san_luong")
-      and "scan_count reports output at a station instead" in _third_sentence("san_luong"))
+      and "scan_count reports output at a station;" in _third_sentence("san_luong"))
 _sc_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["scan_count"].get("contract") or "").strip()) if s.strip()] or [""])[0]
 check("V14 scan_count reports how far apart its two sources are",
       "and reports how far apart they are" in _sc_first)

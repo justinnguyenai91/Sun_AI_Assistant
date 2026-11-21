@@ -52,7 +52,7 @@ check("san_luong contract has 4 sentences", len(_sl) == 4, len(_sl))
 check("san_luong do-not-use excludes station output, keeps the station for plan/yield",
       "output at a station" in _sl[2] and "no station dimension" not in _sl[2] and "keep the station" in _sl[2], _sl[2][:90])
 check("san_luong do-not-use points station output to scan_count",
-      "scan_count reports output at a station instead" in _sl[2], _sl[2][:90])
+      "scan_count reports output at a station;" in _sl[2], _sl[2][:90])
 check("san_luong no longer points station output to dem_serial",
       "dem_serial" not in " ".join(_sl), _sl[2][:90])
 check("san_luong use-when keeps only + day or period plan",
@@ -83,10 +83,10 @@ check("dem_serial contract has no two-source wording",
       "two sources" not in " ".join(_dm) and "how far apart" not in " ".join(_dm))
 
 check("real prompt carries the new station-output routing",
-      "scan_count reports output at a station instead" in PROMPT
+      "scan_count reports output at a station;" in PROMPT
       and "number of scans" in PROMPT and "output of one named station or machine" in PROMPT and "output at a station" in PROMPT)
-check("tool_contracts 10164 = 10136 + 28 (E773 material, E802, E942 +2)", STATS["tool_contracts"]["chars"] == 10164, STATS["tool_contracts"])
-check("total 24097 = 24069 + 28 E773 material", len(PROMPT) == 24097, len(PROMPT))
+check("tool_contracts 10163 = 10136 + 28 (E773 material, E802, E942 +2) - 1 (GS E957)", STATS["tool_contracts"]["chars"] == 10163, STATS["tool_contracts"])
+check("total 24096 = 24069 + 28 E773 material - 1 (GS E957: dot-18 candidate (E942-1 +2, dem_serial group_by line, shift +7, ' instead' cut -8))", len(PROMPT) == 24096, len(PROMPT))
 check("total <= 24100 cap", 0 < len(PROMPT) <= 24100, len(PROMPT))
 check("no section is over budget", not any(s["over_budget"] for s in STATS.values()), STATS)
 print("prompt sha256: %s" % hashlib.sha256(PROMPT.encode("utf-8")).hexdigest())

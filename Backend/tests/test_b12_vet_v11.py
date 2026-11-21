@@ -96,7 +96,7 @@ check("cac muc khac giu nguyen so ky tu",
 # gioi nhap_kho trong khoi contract (19817 + 170 = 19987).
 # E788: tong prompt 19987 -> 19840 (-147).
 # GS E838: van tay 2fdbf504d03c (cay dot13): tong prompt 19840 -> 24097 (exact size measured on this tree; E942 +2).
-check("tong prompt 24097 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788 + 2 E942)", len(pb.build_system_prompt()) == 24097,
+check("tong prompt 24096 (19817 cua V11 + 170 cua V13 E129 - 147 cua E788 + 2 E942 - 1 GS E957)", len(pb.build_system_prompt()) == 24096,
       len(pb.build_system_prompt()))
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------
@@ -117,7 +117,8 @@ BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 #     time_window end symbol; 1B.5: no.
 #   app.py:5679-5691 (13 lines) E900 _ke_ds copy, same gate; 1B.5: no.
 # Net growth per S2: tool_selector +15 E898 (rest merge), app.py +24 E889 +35 E900 (rest merge).
-for rel, want in (("app/planner/tool_selector.py", 5035), ("app/app.py", 7898)):
+# GS E957: dot-18 candidate lines (dot18 day-start + E926/E928/E937/E942-A1/F1b/F1b2/E941): tool_selector 5047, app.py 8157.
+for rel, want in (("app/planner/tool_selector.py", 5047), ("app/app.py", 8157)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

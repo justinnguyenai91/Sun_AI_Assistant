@@ -86,7 +86,7 @@ check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.value
       {k: v for k, v in stats.items() if v["over_budget"]})
 # GS E838: van tay 2fdbf504d03c (cay dot13): 19666 + len(rule_text) + 1 -> 24097 (exact size measured on this tree; E942 +2).
 check("tong prompt chi tang dung bang luat moi + dau xuong dong",
-      len(pb.build_system_prompt()) == 24097,
+      len(pb.build_system_prompt()) == 24096,
       len(pb.build_system_prompt()))
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------
@@ -107,7 +107,8 @@ BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 #     time_window end symbol; 1B.5: no.
 #   app.py:5679-5691 (13 lines) E900 _ke_ds copy, same gate; 1B.5: no.
 # Net growth per S2: tool_selector +15 E898 (rest merge), app.py +24 E889 +35 E900 (rest merge).
-for rel, want in (("app/planner/tool_selector.py", 5035), ("app/app.py", 7898)):
+# GS E957: dot-18 candidate lines (dot18 day-start + E926/E928/E937/E942-A1/F1b/F1b2/E941): tool_selector 5047, app.py 8157.
+for rel, want in (("app/planner/tool_selector.py", 5047), ("app/app.py", 8157)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

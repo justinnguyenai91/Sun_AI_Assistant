@@ -81,7 +81,8 @@ check("no section over budget",
       not any(s["over_budget"] for s in STATS.values()),
       {k: v["chars"] for k, v in STATS.items()})
 # GS E842 (GS E838): fingerprint pinned to the value on this tree.
-check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "33de5f869e59",
+# GS E957: re-pinned on the dot-18 candidate (24096 chars).
+check("fingerprint recorded", hashlib.sha256(PROMPT.encode()).hexdigest()[:12] == "70b4e49280e5",
       hashlib.sha256(PROMPT.encode()).hexdigest()[:12])
 
 # --- Old ky_lich examples untouched (ontology time examples) -------------
@@ -162,9 +163,9 @@ check("D8 priority header keeps 'and even when it names a period'",
 check("D9 old dem_serial clause gone",
       "dem_serial counts serials and scans by station instead" not in PROMPT)
 # GS E842: 2836dc29 (KHOAN-E796, S2 git log -S); old "use dem_serial instead"
-# -> new "scan_count reports output at a station instead" (full sentence).
-check("D9 san_luong contract says 'scan_count reports output at a station instead'",
-      "Do not use it for serial or scan counts or for output at a station, because scan_count reports output at a station instead; for plan or yield at a station, keep the station." in PROMPT)
+# -> new "scan_count reports output at a station" (full sentence; ' instead' cut GS E957).
+check("D9 san_luong contract says 'scan_count reports output at a station'",
+      "Do not use it for serial or scan counts or for output at a station, because scan_count reports output at a station; for plan or yield at a station, keep the station." in PROMPT)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

@@ -93,7 +93,7 @@ check("san_luong do-not-use names scan_count, keeps the station, drops the old r
 # KHOAN-E796 (GS E796): station output now points to scan_count, not dem_serial.
 check("E796 san_luong do-not-use keeps the station, scan_count reports station output",
       "keep the station" in _third
-      and "scan_count reports output at a station instead" in _third, _third[:90])
+      and "scan_count reports output at a station;" in _third, _third[:90])
 _second = _sl[1].lower() if len(_sl) >= 2 else ""
 check("V14 san_luong use-when keeps only + day or period plan",
       "only how the production plan of a day or a period stands" in _second, _second[:90])
