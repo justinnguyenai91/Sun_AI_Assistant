@@ -2637,6 +2637,9 @@ _CAU: Dict[str, tuple] = {
     'ds_outside_shift_label': _cau_chung("ds_outside_shift_label"),
     'ds_shift_split_no_calendar': _cau_chung("ds_shift_split_no_calendar"),
     'ds_shift_rows_overlap': _cau_chung("ds_shift_rows_overlap"),
+    # E937 V2: station total + overlap note for dem_serial.
+    'ds_tl_station': _cau_chung("ds_tl_station"),
+    'ds_station_overlap': _cau_chung("ds_station_overlap"),
     'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
           'From %(tu)s to %(den)s: %(tong)s products.',
           '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),

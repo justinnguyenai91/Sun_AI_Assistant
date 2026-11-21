@@ -31,6 +31,9 @@ hand-written from the ticket):
 (g) group_by ['line'] and ['shift'] on the station -> each group counts
     DISTINCT over all the station's machines; the total still counts a
     serial shared by two groups once.
+(h) V2: total 4 vs row sum 5 -> the overlap note appears (m = 1 serial
+    through 2+ machines); a 1-machine station has no overlap note;
+    the ko answer carries no Latin word 'station'.
 
 Run: python tests/test_e937_station_multi_machine.py (from Backend).
 """
@@ -297,6 +300,8 @@ check("a sentence: no machine code in the total line",
       _total_line(_r["chat_text"]))
 check("a sentence: total counts the shared serial once",
       "**4** serial" in _r["chat_text"], _r["chat_text"])
+check("h vi: overlap note appears when total 4 < row sum 5",
+      "(Trong đó 1 serial qua >=2 máy của trạm, chỉ tính 1 lần.)" in _r["chat_text"], _r["chat_text"])
 
 # (b) station TMS-021, one edge duplicated in the KG.
 _env = Env(DATA, LICH_2CA, KG)
@@ -346,7 +351,9 @@ check("c station total equals the single machine total (2)",
       _r["rows"][0]["so_serial"] == 2, _r["rows"])
 check("c station: 1 fetch", _env.fetch_calls == 1, _env.fetch_calls)
 check("c station: total line names the station, not the machine",
-      "trạm TMS-099 (1 máy)" in _total_line(_r["chat_text"]), _total_line(_r["chat_text"]))
+      "trạm **TMS-099 (TMS-099, 1 máy)**" in _total_line(_r["chat_text"]), _total_line(_r["chat_text"]))
+check("h station 1 machine: no overlap note",
+      "qua >=2 máy" not in _r["chat_text"], _r["chat_text"])
 _env = Env(DATA, LICH_2CA, KG)
 _rm = _env.run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
                doi_tuong=[{"nguyen_van": "TMS-099-0001", "loai": "may"}],
@@ -408,6 +415,13 @@ for _loc in ("en", "ko"):
           all(code not in _total_line(_r["chat_text"]) for code in
               ["ENV-CASE-0001-0002", "ENV-CASE-0002-0001", "TMS-026-0001", "TMS-042-0002"]),
           _total_line(_r["chat_text"]))
+    _overlap = {"en": "(Of these, 1 serials passed through 2+ machines of the station and are counted once.)",
+                "ko": "(이 중 1개 시리얼은 스테이션 내 2대 이상 설비를 거쳐 한 번만 집계되었습니다.)"}[_loc]
+    check("h %s: overlap note appears" % _loc,
+          _overlap in _r["chat_text"], _r["chat_text"])
+    if _loc == "ko":
+        check("f ko: no Latin 'station' in the answer",
+              "station" not in _r["chat_text"], _r["chat_text"])
 
 # (g) group_by on the station: each group counts DISTINCT over ALL machines.
 LICH_2LINE = lich_entry(NGAY, [seg("L1", "Ca 1", "06:00", "14:00"),

@@ -1213,32 +1213,28 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     n, d = kq["so_serial"], kq["ngay"]
     ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
     _tram = kq.get("tram") if isinstance(kq.get("tram"), dict) else None
+    cat = bool(kq.get("bi_cat"))
     if _tram:
-        # E937: name the station and its machine count, never one
-        # machine's code in the machine slot. The fixed ds_tl_dau wording
-        # still says "machine"; the exact station sentence is proposed
-        # verbatim in the round report (GS E936) for S2 to add as a key.
-        _tu_tram = {"vi": "trạm", "en": "station"}.get(L, "station")
-        _tu_may = {"vi": "máy", "en": "machines"}.get(L, "machines")
-        _ten_tram = _tram.get("ten") or kq["may_ma"]
-        _ma_tram = _tram.get("ma") or ""
-        _n_may = len(_tram.get("may_ds") or [])
-        if _ma_tram and _ma_tram != _ten_tram:
-            may = "%s %s (%s, %d %s)" % (_tu_tram, _ten_tram, _ma_tram, _n_may, _tu_may)
-        else:
-            may = "%s %s (%d %s)" % (_tu_tram, _ten_tram, _n_may, _tu_may)
+        # E937 V2: the station total sentence comes from the shared
+        # ds_tl_station template (ontology.yaml khung.cau_chung); no
+        # user-facing word is built in code.
+        dong = [ktl.cau("ds_tl_station", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
+                        station_name=_tram.get("ten") or kq["may_ma"], station_code=_tram.get("ma") or "",
+                        machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
     else:
         may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
-    cat = bool(kq.get("bi_cat"))
-    dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
-                    den=kq["gio_den"], ngay=ngay_s)]
+        dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
+                        den=kq["gio_den"], ngay=ngay_s)]
     if _tram:
         # E937: one detail row per machine of the station (code + its own
         # DISTINCT count). The station total above is the DISTINCT union,
-        # not the sum of these rows; the existing duplicate-label sentence
-        # (ds_dem_nhan_trung) states when a repeated label counts once.
+        # not the sum of these rows.
         for _m in _tram.get("may_ds") or []:
             dong.append(ktl.cau("ds_line_row", L, line=_m.get("ma") or "", so=_m.get("so_serial", 0)))
+        # E937 V2: when some DISTINCT serials passed through 2+ machines
+        # of the station, the row sum exceeds the total; say so once.
+        if (_tram.get("overlap") or 0) > 0:
+            dong.append(ktl.cau("ds_station_overlap", L, m=_tram["overlap"]))
     if kq.get("rong"):
         dong.append(ktl.cau("ds_tl_rong", L))
     if kq["co_nhan"]:
@@ -2036,8 +2032,22 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             _d = _dem_theo_cd[_cd_theo_may[_m["ma"]]]
             _chi_tiet_may.append({"ma": _m["ma"], "ten": _m.get("ten") or _m["ma"],
                                   "so_serial": _d["so_serial"], "so_luot": _d["so_luot"]})
+        # E937 V2: overlap = DISTINCT serial labels seen in 2+ process
+        # groups of the station (serialQty == 1, labelled scans only, same
+        # window as dem()). Machines sharing one process share a group,
+        # so a serial through two of those cannot be told apart here.
+        _nhan_theo_cd: Dict[str, set] = {}
+        for _g in _nhom_tram:
+            _qua, _bo = _loc_dong(_g["items"], ngay, gio_tu, gio_den, line_windows)
+            _nhan_theo_cd[str(_g["process_id"])] = {_nhan_dong(_r) for _r, _t, _q in _qua
+                                                     if _q == 1 and _nhan_dong(_r)}
+        _so_nhom_theo_nhan: Dict[str, int] = {}
+        for _nhan_set in _nhan_theo_cd.values():
+            for _nhan in _nhan_set:
+                _so_nhom_theo_nhan[_nhan] = _so_nhom_theo_nhan.get(_nhan, 0) + 1
+        _overlap = sum(1 for _c in _so_nhom_theo_nhan.values() if _c >= 2)
         kq["tram"] = {"ma": _tram["tram_ma"], "ten": _tram["tram_ten"], "may_ds": _chi_tiet_may,
-                      "fetch_calls": len(_nhom_tram)}
+                      "fetch_calls": len(_nhom_tram), "overlap": _overlap}
     # E846: split by line ONLY when the ticket's group_by field asks for it
     # (plan/args, never the question text). group_by reaches chay() in args
     # (ticket_adapter chia_theo -> args, _validate/_align keep the known
