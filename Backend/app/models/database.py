@@ -14,10 +14,12 @@ logger = logging.getLogger(__name__)
 
 # Database configuration
 # DATABASE_URL comes only from the environment: there is no default DSN.
+# Importing this module never raises for a missing DATABASE_URL. The
+# mandatory check runs only on first real database use (init_db() and
+# the lazy engine getters below), so importing app modules is safe
+# with no database configured.
 DATABASE_ENABLED = os.getenv("DATABASE_ENABLED", "true").lower() in ("true", "1", "yes")
 DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
-if DATABASE_ENABLED and not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL environment variable is required")
 
 # Convert postgresql:// to postgresql+asyncpg:// for async
 if DATABASE_URL.startswith("postgresql://"):
@@ -25,36 +27,76 @@ if DATABASE_URL.startswith("postgresql://"):
 else:
     ASYNC_DATABASE_URL = DATABASE_URL
 
-# SQLAlchemy parses DATABASE_URL at import time; an unencoded password
-# containing '@' or ':' used to leak into a ValueError traceback, so only
-# the exception type name is kept and re-raised outside the except block.
-_engine_err = None
+# Engines are created lazily on first real use, never at import time.
+# The globals stay settable so tests can substitute a fake engine.
 sync_engine = None
 async_engine = None
-if DATABASE_ENABLED:
+
+
+def _require_database_url():
+    """Raise a clear error naming only the variable when it is missing."""
+    if DATABASE_ENABLED and not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL environment variable is required")
+
+
+def _create_sync_engine():
+    # SQLAlchemy parses DATABASE_URL here; an unencoded password
+    # containing '@' or ':' used to leak into a ValueError traceback, so
+    # only the exception type name is kept and the error is raised
+    # outside the except block.
+    err_type = None
     try:
-        # Sync engine for migrations
-        sync_engine = create_engine(
+        return create_engine(
             DATABASE_URL.replace("+asyncpg", ""),
             pool_pre_ping=True,
             echo=False
         )
-        # Async engine for application
-        async_engine = create_async_engine(
+    except Exception as e:  # noqa: BLE001
+        err_type = type(e).__name__
+    raise RuntimeError("DATABASE_URL is invalid (%s)" % err_type)
+
+
+def _create_async_engine():
+    # Same no-leak rule as _create_sync_engine: keep only the type name.
+    err_type = None
+    try:
+        return create_async_engine(
             ASYNC_DATABASE_URL,
             pool_pre_ping=True,
             echo=False,
             pool_size=10,
             max_overflow=20
         )
-    except Exception as _e:  # noqa: BLE001
-        _engine_err = type(_e).__name__
-    if _engine_err is not None:
-        raise RuntimeError("DATABASE_URL khong hop le (%s)" % _engine_err)
+    except Exception as e:  # noqa: BLE001
+        err_type = type(e).__name__
+    raise RuntimeError("DATABASE_URL is invalid (%s)" % err_type)
 
-# Session factory
+
+def _get_sync_engine():
+    """Return the sync engine, creating it on first use."""
+    global sync_engine
+    if sync_engine is None:
+        _require_database_url()
+        sync_engine = _create_sync_engine()
+    return sync_engine
+
+
+def _get_async_engine():
+    """Return the async engine, creating it on first use."""
+    global async_engine
+    if async_engine is None:
+        _require_database_url()
+        async_engine = _create_async_engine()
+    return async_engine
+
+
+def _get_engine():
+    """Return the async engine, creating it on first use."""
+    return _get_async_engine()
+
+
+# Session factory (unbound until first use; get_db_session binds it).
 AsyncSessionLocal = async_sessionmaker(
-    bind=async_engine,
     class_=AsyncSession,
     expire_on_commit=False
 )
@@ -65,9 +107,13 @@ async def init_db():
     if not DATABASE_ENABLED:
         logger.info("Database disabled, skipping initialization")
         return
-    
+    # Mandatory check at startup / first real use, never at import time.
+    # A substituted engine (e.g. a test fake) counts as configured.
+    if async_engine is None:
+        _require_database_url()
     try:
-        async with async_engine.begin() as conn:
+        engine = _get_async_engine()
+        async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             # create_all KHONG them cot moi vao bang da ton tai -> bo sung tay.
             from sqlalchemy import text as _text
@@ -94,7 +140,7 @@ async def get_db_session():
         yield None
         return
     
-    session = AsyncSessionLocal()
+    session = AsyncSessionLocal(bind=_get_async_engine())
     try:
         yield session
         await session.commit()
@@ -107,5 +153,5 @@ async def get_db_session():
 
 async def cleanup_db():
     """Cleanup database connections."""
-    if DATABASE_ENABLED:
+    if DATABASE_ENABLED and async_engine is not None:
         await async_engine.dispose()
