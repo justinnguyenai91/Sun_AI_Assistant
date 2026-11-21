@@ -1717,12 +1717,13 @@ def _e868_share_khoang_year(out: Dict[str, Any], cau_chuan: str, cau_bo_dau: str
     lands in the borrower's nam_nguyen_van, as a segment of the
     question); two year-carrying endpoints keep their own years. No
     endpoint carrying any year phrase at all (absolute or relative)
-    means the year is unknowable: report 'khoang_khong_nam' through
-    ly_do and return False so the caller drops the frame and the E721
-    decision asks back instead of guessing a year. Anything
-    unrecognized (relative endpoints, ky_lich endpoints, a multi-year
-    endpoint, an unanchored year segment) leaves the frame untouched
-    and returns True."""
+    leaves the frame untouched (V2, GS E876): the production
+    missing-year inference defaults to the current year for a
+    consecutive range, and E868 only changes behaviour when the span
+    carries at least one year phrase. Anything unrecognized
+    (relative endpoints, ky_lich endpoints, a multi-year endpoint,
+    an unanchored year segment) leaves the frame untouched and
+    returns True."""
     _eps = []
     _real = [isinstance(out.get(_s), dict) for _s in ('tu', 'den')]
     for _side, _is_real in zip(('tu', 'den'), _real):
@@ -1750,9 +1751,14 @@ def _e868_share_khoang_year(out: Dict[str, Any], cau_chuan: str, cau_bo_dau: str
     if _has[0] and _has[1]:
         return True
     if not _has[0] and not _has[1]:
-        if isinstance(ly_do, list):
-            ly_do.append('khoang_khong_nam')
-        return False
+        # KHOAN-E868-V2 (GS E876, replaces the V1 ask-back): a khoang with
+        # no year phrase at all keeps the production behaviour - the
+        # missing-year inference defaults to the current year for a
+        # consecutive day/month range. E868 only changes behaviour when
+        # the span carries at least one year phrase (a/b). Disjoint
+        # months without a year still ask back, but that is the E856
+        # listed-periods path, not a khoang span, so it is untouched.
+        return True
     _donor = 0 if _has[0] else 1
     _borrower = 1 - _donor
     if _years[_donor] is None:
@@ -2923,14 +2929,6 @@ def _e721_decide_frame(frame: Any, ly_do: Any = None, cum: Any = None,
         return ('khong_ro', {'kieu': 'khong_ro'})
     # (4) A named-date sub-frame carried as a time-value field: dropping it would widen to the enclosing period.
     if _e721_has_ngay_ten_subframe(frame) and 'foreign_time_value' in _ly:
-        _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
-        if _doan is not None:
-            return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
-        return ('khong_ro', {'kieu': 'khong_ro'})
-    # (4c) KHOAN-E868 (GS E868): a khoang of named ngay_ten endpoints
-    # with no year phrase at all asks back instead of guessing a year;
-    # _kiem_thoi_gian reports it through ly_do 'khoang_khong_nam'.
-    if kieu == 'khoang' and 'khoang_khong_nam' in _ly:
         _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
         if _doan is not None:
             return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})

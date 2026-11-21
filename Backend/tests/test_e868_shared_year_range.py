@@ -6,7 +6,14 @@ the period tokens, applies to BOTH endpoints: KO '2025nyun 2wol .. 5wol'
 used to answer 2025-02-01..2026-05-31 (the end guessed 2026 through
 _suy_nam_thieu); it must answer 2025-02-01..2025-05-31.
 (b) Two year phrases keep their own years each.
-(c) No year phrase at all asks back (khong_ro), never guesses a year.
+(c) [V2, GS E876, replaces the V1 ask-back] No year phrase at all
+keeps the production behaviour: a consecutive khoang defaults to
+the current year (2026 here, today fixed at 2026-11-20). Disjoint
+months without a year still ask back, but that is the E856
+listed-periods path, not a khoang span. One flat exception: a bare
+English 'May' endpoint cannot be parsed by the adapter, so that
+case still asks back with HoiLai khoang_la (pre-existing adapter
+limit, adapter is read-only for this lane).
 Real path, no LLM / MES / DB / Redis: ticket dict ->
 ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung -> doi_moc, today
 fixed at 2026-11-20. Hangul here is written as \\u escapes.
@@ -130,25 +137,22 @@ def _range_is_direct(name, cau, frame, frm, to):
           and _no_composed(fr, cau), (fr, m))
 
 
-def _ask_back(name, cau, tg):
-    _kh, fr = _via_kh(cau, _ticket(tg))
-    m = _moc(fr)
-    check(name, isinstance(fr, dict) and fr.get("kieu") == "khong_ro"
-          and not isinstance(m, dict), (fr, m))
-
-
-def _ask_back_direct(name, cau, frame):
-    _kh, fr = _via_kh_direct(cau, frame)
-    m = _moc(fr)
-    check(name, isinstance(fr, dict) and fr.get("kieu") == "khong_ro"
-          and not isinstance(m, dict), (fr, m))
-
-
 def _rejected_direct(name, cau, frame):
     _kh, fr = _via_kh_direct(cau, frame)
     m = _moc(fr)
     check(name, not (isinstance(fr, dict) and fr.get("kieu") == "khoang"
                      and isinstance(m, dict)), (fr, m))
+
+
+def _khoang_la(name, cau, tg):
+    # Production outcome when the adapter cannot parse one endpoint at
+    # all: the khoang frame is kept (not dropped to khong_ro) and doi_moc
+    # asks back with HoiLai khoang_la. Pins the pre-existing adapter
+    # limit, not a year rule.
+    _kh, fr = _via_kh(cau, _ticket(tg))
+    m = _moc(fr)
+    check(name, isinstance(fr, dict) and fr.get("kieu") == "khoang"
+          and isinstance(m, _kt.HoiLai) and getattr(m, "ly_do", None) == "khoang_la", (fr, m))
 
 
 # --- (a) one year before the tokens: the end inherits it -------------
@@ -224,24 +228,31 @@ _range_is_direct("c quarter direct: Q1 2025 .. Q3 2025 (E863 guard)",
                       _sub("quy 1 nam 2025"), _sub("quy 3 nam 2025")),
           "2025-01-01", "2025-09-30")
 
-# --- (d) no year at all: ask back, never guess ------------------------
-_ask_back("d vi flat: Feb..May, no year",
+# --- (d) no year at all (V2, GS E876): keep production behaviour ---
+# A consecutive khoang defaults to the current year (2026, today fixed
+# at 2026-11-20). Only the bare-'May' flat case asks back, with
+# HoiLai khoang_la, because the adapter cannot parse that endpoint.
+_range_is("d vi flat: Feb..May, no year -> current year",
           "san luong tu thang 2 den thang 5",
-          _khoang("tu thang 2 den thang 5", "thang 2", "thang 5"))
-_ask_back("d en flat: February..May, no year",
+          _khoang("tu thang 2 den thang 5", "thang 2", "thang 5"),
+          "2026-02-01", "2026-05-31")
+_khoang_la("d en flat: February..May, no year (bare May unparsed)",
           "output from February to May",
           _khoang("from February to May", "February", "May"))
-_ask_back("d ko flat: 2wol..5wol, no year",
+_range_is("d ko flat: 2wol..5wol, no year -> current year",
           "2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0",
-          _khoang("2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0", "2\uc6d4", "5\uc6d4"))
-_ask_back_direct("d vi direct: Feb..May, no year",
+          _khoang("2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0", "2\uc6d4", "5\uc6d4"),
+          "2026-02-01", "2026-05-31")
+_range_is_direct("d vi direct: Feb..May, no year -> current year",
           "san luong tu thang 2 den thang 5",
           _khoang_sub("tu thang 2 den thang 5",
-                      _sub("thang 2", "thang 2"), _sub("thang 5", "thang 5")))
-_ask_back_direct("d ko direct: 2wol..5wol, no year",
+                      _sub("thang 2", "thang 2"), _sub("thang 5", "thang 5")),
+          "2026-02-01", "2026-05-31")
+_range_is_direct("d ko direct: 2wol..5wol, no year -> current year",
           "2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0",
           _khoang_sub("2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0",
-                      _sub("2\uc6d4", "2\uc6d4"), _sub("5\uc6d4", "5\uc6d4")))
+                      _sub("2\uc6d4", "2\uc6d4"), _sub("5\uc6d4", "5\uc6d4")),
+          "2026-02-01", "2026-05-31")
 
 # --- (e) guards ---------------------------------------------------------
 _range_is("e guard: last week..this week still works",
