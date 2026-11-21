@@ -570,8 +570,8 @@ expressions:
       # also rejects the JS Date.toString shape (day + year + hh:mm:ss + GMT): a data value,
       # not a spoken period (same rule as the ISO-T form in V2/V3).
       en: ['(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
-           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4})(?!\s+\d{1,2}:\d{2}:\d{2}\s+GMT))?\b(?!\s+\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+GMT)',
-           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?(?:\s*(?:,\s*)?(?P<year>\d{4})(?!\s+\d{1,2}:\d{2}:\d{2}\s+GMT))?\b(?!\s+\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+GMT)',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*(?:,\s*)?(?P<year>\d{4}))?\b',
            # "may" is NOT in the two year-less patterns above: folded Vietnamese
            # "may" = "may" (machine), so a bare "N may" / "may N" is a machine
            # count, not May (KHOAN-B58-THOIGIAN-V3). "may" names the month only

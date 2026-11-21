@@ -1634,8 +1634,18 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
       nhom = "roi" : mot trong cac ky KHONG lien ("Q1 va Q3"): loai = "hoi_lai" nhung VAN co from/to/do_chi_tiet
                      cua rieng ky do. Tam hoi lai (find() None, lop goi da biet hoi lai) cho toi khi lop chon cong
                      cu biet lay rieng tung ky (B65-8 L4); de "moc" thi lop goi thay find() None se ke thua ky cu.
+    E915: an input longer than MAX_TIME_SCAN_CHARS is never read at all
+    (no truncation: reading only the head could return an anchor from the
+    middle of the sentence = a wrong period), exactly like find()
+    (time_expressions.py:1215, same constant). The empty list makes the
+    caller ask back for the period, as with find() returning None.
+    Only the length is logged, never the question text.
     """
     raw = str(cau or "")
+    if len(raw) > MAX_TIME_SCAN_CHARS:
+        logger.debug("[ThoiGian] hieu_thoi_gian: input too long, no anchor read: %s",
+                     safe_log_text(raw))
+        return []
     t = raw.strip()
     if not t:
         return []
