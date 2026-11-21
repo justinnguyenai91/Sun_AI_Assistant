@@ -2533,6 +2533,7 @@ _CAU: Dict[str, tuple] = {
     # PR-SCOPE: a figure asked by shift that no adapter can split by shift.
     # Text lives in ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul literals here)
     'scope_ca_chua_loc': _cau_chung("scope_ca_chua_loc"),
+    'scope_tram_chua_loc': _cau_chung("scope_tram_chua_loc"),
     'oee_op_trong_nhom': ('OP để trống ở %(n)d nhóm (%(g)s): có sản phẩm quét của lệnh không có tact time.',
           'OP left blank for %(n)d groups (%(g)s): some scanned units have no tact time.',
           'tact time이 없는 오더의 스캔 제품이 있어 %(n)d개 그룹(%(g)s)의 OP를 비워 두었습니다.'),

@@ -470,6 +470,57 @@ def filter_loss_data(data, scope):
     return out
 
 
+def _is_station_scope(scope):
+    """True when the resolved scope names stations, not only machines.
+    station_codes alone cannot tell them apart: a machine scope also
+    carries its parent station's code."""
+    if not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return False
+    return any(isinstance(n, dict) and n.get("node_type") == "work_station"
+               for n in scope.get("nodes") or [])
+
+
+def _station_names(scope):
+    """Station names/codes of a scope, upper-cased (API scan rows carry
+    the station NAME in 'workstation', B08d fixture)."""
+    names = set()
+    for n in scope.get("nodes") or []:
+        if not isinstance(n, dict) or n.get("node_type") != "work_station":
+            continue
+        for v in (n.get("name"), n.get("code")):
+            if isinstance(v, str) and v.strip():
+                names.add(v.strip().upper())
+    return names
+
+
+def filter_oee_station_data(data, scope):
+    """Keep only the OEE data of the resolved stations (E942/E943).
+    Scans filter by the station NAME; machine loss by equipment code,
+    line loss by process code and defects by workstation code (all
+    through the shared filter_rows). Calendar minutes filter by the
+    stations' process codes. When the scans carry no station field at
+    all, the data is returned unchanged and the caller notes that the
+    figures are line figures, not the station's.
+    Returns (data, filtered): filtered is False when nothing could be
+    filtered by station."""
+    if not isinstance(data, dict) or not _is_station_scope(scope):
+        return data, False
+    scans = data.get("scans") or []
+    if not any(isinstance(r, dict) and r.get("workstation") for r in scans):
+        return data, False
+    from app.adapters import station_scope as _ss
+    out = dict(data)
+    names = _station_names(scope)
+    out["scans"] = [r for r in scans
+                    if str(r.get("workstation") or "").strip().upper() in names]
+    out = filter_loss_data(out, scope)
+    proc = {str(c).upper() for c in scope.get("process_codes") or []}
+    if proc:
+        out["cal_proc"] = {k: v for k, v in (data.get("cal_proc") or {}).items()
+                           if str(k[0] or "").upper() in proc}
+    return out, True
+
+
 class OeeService:
     def __init__(self) -> None:
         self._cache: Dict[Tuple, Tuple[float, Any]] = {}
@@ -839,7 +890,8 @@ class OeeService:
             # tra san tactTime cua lenh trong chinh dong quet (khong can goi them)
             t = po_tact.get(po_no) or _num(r.get("tactTime"))
             scans.append({"line": r.get("lineCode") or "?", "date": d, "po": po_no, "qty": q,
-                          "ideal_minutes": q * t / 60.0 if t else 0.0, "no_tact_qty": 0.0 if t else q})
+                          "ideal_minutes": q * t / 60.0 if t else 0.0, "no_tact_qty": 0.0 if t else q,
+                          "workstation": r.get("workstation")})  # E942: keep the station NAME for the station filter
         # Neu ten nha may: hoi hai nha may trong mot cau thi nguoi doc phai biet ghi chu cua ben nao
         from app.planner.factory_registry import display_name
         fname = display_name(factory)
@@ -867,8 +919,13 @@ class OeeService:
             x = rec.get("processDefect") or {}
             ln = (((x.get("workStation") or {}).get("process") or {}).get("line") or {}).get("code") or "?"
             q = x.get("defectQty")
+            # E942: lift the station code (same source as the defect lift
+            # in mes_api_adapter) so the station filter can keep it.
+            _ws = x.get("workStation") or {}
+            _ws_code = _ws.get("code") if isinstance(_ws, dict) else None
             defects.append({"line": ln, "date": x.get("defectDate") or "",
-                            "qty": float(q) if isinstance(q, (int, float)) else 1.0})
+                            "qty": float(q) if isinstance(q, (int, float)) else 1.0,
+                            "workstation_code": str(_ws_code) if _ws_code else None})
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
                 "cal_thieu": (cal_thieu, cal_tong),
@@ -1436,12 +1493,20 @@ class OeeService:
         # with the suggestion instead of a whole-factory loss table.
         # The scope is stashed for _load_dw and the filter below.
         _scope = None
-        if str((plan.get("fixed_params") or {}).get("view") or "") in ("loss_line", "loss_machine"):
+        # E942: the OEE view goes through the same gate as loss (a missing
+        # view is an OEE question, like view computed below). Clarify ends
+        # the question with the suggestion before any token check, so a
+        # not-in-catalogue station makes 0 MES data calls.
+        if str((plan.get("fixed_params") or {}).get("view") or "oee") in ("loss_line", "loss_machine", "oee"):
             from app.adapters import station_scope as _ss
             _scope = await _ss.resolve_for_plan(plan)
             if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
                 _ss.note_clarify(_scope)
                 return []
+            # A specific-machine OEE question keeps base behaviour: only
+            # a station scope is kept for the filter below.
+            if str((plan.get("fixed_params") or {}).get("view") or "oee") == "oee" and not _is_station_scope(_scope):
+                _scope = None
         auth_plan.token_nguoi_hoi()
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
@@ -1485,6 +1550,17 @@ class OeeService:
         # the API path has not, so this is where its rows are kept.
         if isinstance(_scope, dict) and view in ("loss_line", "loss_machine"):
             data = filter_loss_data(data, _scope)
+        # E942/E943: a named station filters the OEE view to the station's
+        # machines. Warehouse OEE is line x date grain and carries no
+        # station dimension, so it stays a line figure with the note.
+        station_filtered = False
+        if isinstance(_scope, dict) and view == "oee":
+            if data.get("dw_oee"):
+                data_notes.ghi_cau("scope_tram_chua_loc", dau=True)
+            else:
+                data, station_filtered = filter_oee_station_data(data, _scope)
+                if not station_filtered:
+                    data_notes.ghi_cau("scope_tram_chua_loc", dau=True)
         # PR-SCOPE: shift scope (ontology ca).
         # - oee view: output/plan/defects are not split by shift (_view_oee
         #   leaves OP/OQ/OEE blank on shift rows), so the OEE figure cannot
@@ -1518,6 +1594,11 @@ class OeeService:
                 _ghi_chu_op_line(rows, factory)
         if _ca_filter:
             rows = [r for r in rows if r.get("shift") == _ca_shift]
+        # E942/E943: per-machine detail for a filtered station OEE. The
+        # aggregate above already sums the filtered components before
+        # taking ratios (never a plain average of per-machine ratios).
+        if view == "oee" and station_filtered:
+            rows = rows + self._view_loss_machine(data, ["equipment"])
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

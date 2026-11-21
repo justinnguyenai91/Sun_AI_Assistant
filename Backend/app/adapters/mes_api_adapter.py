@@ -71,6 +71,43 @@ def _is_defect_plan(plan: Dict[str, Any]) -> bool:
         return True
     endpoint = str(plan.get("endpoint") or "")
     return "/process-defect/search" in endpoint or "/processDefect/search" in endpoint
+
+
+# E942: production-result templates (one row per scan, B08d fixture).
+PRODUCTION_RESULT_TEMPLATES = frozenset({"prod.result.actual.daily", "prod.result.actual.daily_shift"})
+
+
+def _is_production_plan(plan: Dict[str, Any]) -> bool:
+    """True for production-result questions (san_luong)."""
+    if str(plan.get("template_id") or "") in PRODUCTION_RESULT_TEMPLATES:
+        return True
+    endpoint = str(plan.get("endpoint") or "")
+    return "/production-result/details/search" in endpoint
+
+
+def _is_station_scope(scope: Any) -> bool:
+    """True when the resolved scope names stations, not only machines.
+    station_codes alone cannot tell them apart: a machine scope also
+    carries its parent station's code."""
+    if not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return False
+    return any(isinstance(n, dict) and n.get("node_type") == "work_station"
+               for n in scope.get("nodes") or [])
+
+
+def _station_names(scope: Dict[str, Any]) -> set:
+    """Station names/codes of a scope, upper-cased for row matching.
+    Production-result API rows carry only the station NAME (B08d
+    fixture field 'workstation'), so the join is by name (plus code,
+    when a row carries one)."""
+    names = set()
+    for n in scope.get("nodes") or []:
+        if not isinstance(n, dict) or n.get("node_type") != "work_station":
+            continue
+        for v in (n.get("name"), n.get("code")):
+            if isinstance(v, str) and v.strip():
+                names.add(v.strip().upper())
+    return names
 # Chieu nhom ma ban ghi kho dung duoc (co cot / suy tu ngay). Chieu khac (ca, cong doan, ...) kho khong co cot -> API.
 DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year", "quarter", "week"})
 # Tham so thu hep pham vi gui MES (line/xuong/to/cong doan/model). SQL kho chi loc nha may + ngay -> co mot trong so
@@ -515,6 +552,20 @@ class ApiDataAdapter:
                 return _hang_tu_than(None, "", "GET")
             if isinstance(_scope, dict):
                 execution_plan["_kg_station_scope"] = _scope
+        # E942: a named station / machine in a production question is
+        # resolved once here through the same shared KG resolver.
+        # Clarify ends the question with the suggestion (0 MES data
+        # calls); a station scope is stashed for the API row filter
+        # below. A machine scope is not stashed: a specific-machine
+        # production question keeps base behaviour.
+        if _is_production_plan(execution_plan):
+            from . import station_scope as _ss
+            _scope = await _ss.resolve_for_plan(execution_plan)
+            if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
+                _ss.note_clarify(_scope)
+                return _hang_tu_than(None, "", "GET")
+            if _is_station_scope(_scope):
+                execution_plan["_kg_station_scope"] = _scope
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)
@@ -830,6 +881,20 @@ class ApiDataAdapter:
             from . import station_scope as _ss
             rows = _ss.filter_rows(lift_defect_workstation(rows), _scope,
                                    station_key="workstationCode", equipment_key="")
+        # E942: a named station filters production-result rows by the
+        # station field of the API row (B08d fixture 'workstation', a
+        # NAME, not a code). Rows without any station field stay
+        # unfiltered and are flagged: the table shows line figures,
+        # not the station's.
+        if (isinstance(_scope, dict) and _scope.get("kind") == "scope"
+                and _is_production_plan(execution_plan)):
+            names = _station_names(_scope)
+            if not names or not any(isinstance(r, dict) and r.get("workstation")
+                                    for r in rows or []):
+                data_notes.ghi_cau("scope_tram_chua_loc", dau=True)
+            else:
+                rows = [r for r in rows or []
+                        if str(r.get("workstation") or "").strip().upper() in names]
         logger.debug("MES rows count=%d", len(rows))
         if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
             logger.info("MES.rows", extra={"endpoint": endpoint, "method": method, "row_count": len(rows)})
