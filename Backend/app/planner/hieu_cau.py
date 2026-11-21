@@ -1434,10 +1434,140 @@ def _is_time_value_field(khoa: Any, known: Set[str]) -> bool:
     so it carries a time value; dropping it would widen the period."""
     return isinstance(khoa, str) and khoa in known
 
+def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
+                             other_text: Any = None) -> Optional[Tuple[str, str, Optional[str], Optional[int]]]:
+    """KHOAN-E863 (GS E863 C1): split a composed khoang endpoint value
+    (period token + year, e.g. 'thang 2 nam 2025') into its two parts,
+    each already anchored in the question. Returns
+    (token_segment, year_segment, role_field, quarter_number) or None;
+    quarter_number is the quarter (1-4) for a quarter token, else None.
+
+    Only shared readers are used: the year table _DUOI_NAM_KY and the
+    period token tables _TOK_QUY / _TOK_THANG from time_expressions, plus
+    _parse_truong for the role field. The split is accepted only when
+    (a) token and year are each a substring of the question,
+    (b) the question carries exactly one year phrase, with the same year
+    digits, lying after the range's last period token, and
+    (c) each endpoint token occurs exactly once in the question.
+    Anything else fails closed: the caller keeps the old rejection.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        from . import kieu_thoi_gian as _kt
+        from . import time_expressions as _te
+    except Exception:  # noqa: BLE001 - shared readers unavailable: fail closed
+        return None
+    _m = _te._DUOI_NAM_KY.search(value)
+    if _m is None:
+        return None
+    _year_digits = _m.group('y')
+    _prefix = value[:_m.start()].strip()
+    _suffix = value[_m.end():].strip()
+    if _prefix and _suffix and _suffix != '\uB144':
+        return None
+    _year_text = value[_m.start():_m.end()].strip().lstrip(',/').strip()
+    if _prefix:
+        _token = _prefix
+        if _suffix == '\uB144':
+            _year_text += '\uB144'
+    elif _suffix.startswith('\uB144'):
+        _year_text += '\uB144'
+        _token = _suffix[1:].strip()
+    else:
+        _token = _suffix
+    if not _token or not _year_text:
+        return None
+    # The token must be one period token: exactly one shared token match,
+    # or a day/month slash date (3/2). Anything else (two months, a bare
+    # word, a week) is not a period token and never splits.
+    try:
+        _n_quy = len(list(_te._TOK_QUY.finditer(_token)))
+        _n_thang = len(list(_te._TOK_THANG.finditer(_token)))
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    _parts = _token.split('/')
+    _slash = len(_parts) == 2 and all(p.isdigit() and 1 <= len(p) <= 2 for p in _parts) \
+        and 1 <= int(_parts[0]) <= 31 and 1 <= int(_parts[1]) <= 12
+    if _n_quy + _n_thang != 1 and not _slash:
+        return None
+    # (a) each part is a substring of the question (real segments).
+    _token_seg = _la_chuoi_con(_token, cau_chuan, cau_bo_dau)
+    _year_seg = _la_chuoi_con(_year_text, cau_chuan, cau_bo_dau)
+    if _token_seg is None or _year_seg is None:
+        return None
+    # Positions in one coordinate system (accented first, then accent-free,
+    # the same preference _la_chuoi_con uses).
+    _bo_dau = False
+    _hits = _cac_khop_ranh_tu(_chuan(_token), cau_chuan)
+    if not _hits:
+        _hits = _cac_khop_ranh_tu(_bo_dau(_chuan(_token)), cau_bo_dau)
+        _bo_dau = True
+    # (c) the token occurs exactly once; the sibling token too, so the
+    # range's last token is unambiguous.
+    if not _hits or len(_hits) != 1:
+        return None
+    _last_end = _hits[0].end()
+    if isinstance(other_text, str) and other_text.strip():
+        _om = _te._DUOI_NAM_KY.search(other_text)
+        if _om is None:
+            _other_token = other_text.strip()
+        else:
+            _other_pre = other_text[:_om.start()].strip()
+            _other_suf = other_text[_om.end():].strip()
+            _other_token = _other_pre if _other_pre else _other_suf.lstrip('\uB144').strip()
+        _other_q = _bo_dau(_chuan(_other_token)) if _bo_dau else _chuan(_other_token)
+        _other_hits = _cac_khop_ranh_tu(_other_q, cau_bo_dau if _bo_dau else cau_chuan)
+        if not _other_hits or len(_other_hits) != 1:
+            return None
+        _last_end = max(_last_end, _other_hits[0].end())
+    # (b) exactly one year phrase in the question, same digits, after the
+    # range's last period token.
+    _years = list(_te._DUOI_NAM_KY.finditer(cau_bo_dau if _bo_dau else cau_chuan))
+    if len(_years) != 1:
+        return None
+    _ym = _years[0]
+    if _ym.group('y') != _year_digits or _ym.start('y') <= _last_end:
+        return None
+    # Role field for the rebuilt subframe: the shared reader tells whether
+    # the token carries a day (slash date, day word, or a leftover number
+    # after the month), a bare month, or a quarter (no role field).
+    _role = None
+    try:
+        _parsed = _kt._parse_truong(_token, None)
+    except Exception:  # noqa: BLE001 - no role field then
+        _parsed = {}
+    if isinstance(_parsed, dict) and 'ngay' in _parsed:
+        _role = 'ngay_nguyen_van'
+    elif _te._TOK_THANG.search(_token) is not None:
+        _mt = _te._TOK_THANG.search(_token)
+        try:
+            _nums = _kt._ints(_token)
+        except Exception:  # noqa: BLE001
+            _nums = []
+        _month_num = _mt.group('n') or _mt.group('nk')
+        if _month_num is not None:
+            _left = [x for x in _nums if x != int(_month_num)]
+        else:
+            _left = list(_nums)
+        _role = 'ngay_nguyen_van' if _left else 'thang_nguyen_van'
+    _quarter = None
+    if _n_quy == 1 and _n_thang == 0 and not _slash:
+        try:
+            _qm = next(_te._TOK_QUY.finditer(_token))
+            _quarter = _te._so_ky(_qm, 'quy')
+        except Exception:  # noqa: BLE001 - fail closed
+            return None
+        if not isinstance(_quarter, int):
+            return None
+    return (_token_seg, _year_seg, _role, _quarter)
+
 
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
                      kieu_ok: Any = None, echo_ok: bool = False,
-                     trang_thai: bool = False, ly_do: Any = None) -> Optional[Dict[str, Any]]:
+                     trang_thai: bool = False, ly_do: Any = None,
+                     khoang_endpoint: bool = False, other_text: Any = None,
+                     khoang_side: Any = None) -> Optional[Dict[str, Any]]:
     if not isinstance(tg, dict):
         DEM_THOI_GIAN['bo'] += 1
         return None
@@ -1462,6 +1592,17 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
     # Echo keys are tolerated on the root frame (and its plain ngay) only; sub-frames stay strict.
     echoes = {e for e in (_chuan(x) for x in (tg.get('nguyen_van'), cum) if isinstance(x, str)) if e} if echo_ok else set()
     out: Dict[str, Any] = {'kieu': kieu}
+    _split_year = None
+    # KHOAN-E863: the raw endpoint texts of a khoang frame, for the
+    # composed-endpoint split (the sibling endpoint is the other token).
+    _khoang_dau: Dict[str, str] = {}
+    if kieu == 'khoang':
+        for _side in ('tu', 'den'):
+            _v = tg.get(_side)
+            if isinstance(_v, dict) and isinstance(_v.get('nguyen_van'), str):
+                _khoang_dau[_side] = _v['nguyen_van']
+            elif isinstance(tg.get(_side + '_nguyen_van'), str):
+                _khoang_dau[_side] = tg[_side + '_nguyen_van']
     for khoa, gia in tg.items():
         if khoa == 'kieu':
             continue
@@ -1495,7 +1636,13 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             # Khung con cho phep lay tu ontology (truong khung_con cua kieu cha); vang thi giu tap cu.
             _kc = dac.get('khung_con') if isinstance(dac, dict) else None
             _kc = tuple(x for x in _kc if isinstance(x, str)) if isinstance(_kc, list) and _kc else _KHUNG_CON_KIEU
-            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc, ly_do=ly_do) if isinstance(gia, dict) else None
+            # KHOAN-E863: a khoang endpoint subframe may carry a composed
+            # verbatim (token + year); the sibling endpoint is its other token.
+            _ep = kieu == 'khoang' and khoa in ('tu', 'den')
+            _kia = _khoang_dau.get('den' if khoa == 'tu' else 'tu') if _ep else None
+            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc, ly_do=ly_do,
+                                  khoang_endpoint=_ep, other_text=_kia,
+                                  khoang_side=khoa if _ep else None) if isinstance(gia, dict) else None
             if con is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1598,6 +1745,59 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                         doan = _la_chuoi_con(_got, cau_chuan, cau_bo_dau)
                         if doan is None:
                             doan = _neo_gio_noi_khoang(_got, cau_chuan, cau_bo_dau, tg.get(kia))
+            if doan is None and kieu == 'ngay_ten' and khoang_endpoint \
+                    and khoa in ('nguyen_van', 'thang_nguyen_van', 'ngay_nguyen_van', 'nam_nguyen_van'):
+                # KHOAN-E863 C1: a composed endpoint (token + year) is kept
+                # as its token, with the year carried to nam_nguyen_van. A
+                # split quarter reads as the whole year (E856 V2), so it is
+                # kept only when the khoang uses its true bound (Q1 as tu,
+                # Q4 as den) — any other split quarter asks back.
+                _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau, other_text)
+                if _split is not None and (_split[3] is None
+                                           or (khoang_side == 'tu' and _split[3] == 1)
+                                           or (khoang_side == 'den' and _split[3] == 4)):
+                    out[khoa] = _split[0]
+                    _split_year = _split[1]
+                    continue
+            if doan is not None and kieu == 'ngay_ten' and khoang_endpoint \
+                    and khoa == 'nguyen_van' and 'nam_nguyen_van' not in tg:
+                # KHOAN-E863 C1: a contiguous endpoint keeps its whole text
+                # (it reads as the period), but a bare ngay_ten needs its
+                # year field alongside the verbatim, so the year split off
+                # the composed text still lands in nam_nguyen_van.
+                _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau, other_text)
+                if _split is not None:
+                    _split_year = _split[1]
+            if kieu == 'khoang' and khoa in ('tu_nguyen_van', 'den_nguyen_van'):
+                # KHOAN-E863 C1: a flat endpoint the span parser could not
+                # read (quarter, Korean) is rebuilt as a ngay_ten subframe
+                # from its split parts, validated the same way. A
+                # contiguous quarter keeps its whole text (it reads as the
+                # quarter); a split quarter reads as the whole year, so it
+                # is kept only when the khoang uses its true bound (Q1 as
+                # tu, Q4 as den) — any other split quarter asks back.
+                _side = 'tu' if khoa == 'tu_nguyen_van' else 'den'
+                if _side not in tg:
+                    _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau,
+                                                      _khoang_dau.get('den' if _side == 'tu' else 'tu'))
+                    if _split is not None:
+                        _sub = None
+                        if doan is not None and _split[3] is not None:
+                            _sub = {'kieu': 'ngay_ten', 'nguyen_van': doan,
+                                    'nam_nguyen_van': _split[1]}
+                        elif doan is None and (_split[3] is None
+                                              or (_side == 'tu' and _split[3] == 1)
+                                              or (_side == 'den' and _split[3] == 4)):
+                            _sub = {'kieu': 'ngay_ten', 'nguyen_van': _split[0]}
+                            if _split[2] is not None:
+                                _sub[_split[2]] = _split[0]
+                            _sub['nam_nguyen_van'] = _split[1]
+                        if _sub is not None:
+                            _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None,
+                                                   ly_do=ly_do)
+                            if _con is not None:
+                                out[_side] = _con
+                                continue
             if doan is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1608,6 +1808,10 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         out[khoa] = gia.strip().lower()
+    # KHOAN-E863 C1: the year split off a composed endpoint lands in
+    # nam_nguyen_van (only on ngay_ten, which owns that field).
+    if _split_year is not None and kieu == 'ngay_ten' and 'nam_nguyen_van' not in out:
+        out['nam_nguyen_van'] = _split_year
     # KHOAN-NGAY-TUAN (GS E472 #4): ngay_tuan only belongs to don_vi tuan;
     # on any other unit the field is dropped (logged), never guessed, and
     # the frame itself stays.
