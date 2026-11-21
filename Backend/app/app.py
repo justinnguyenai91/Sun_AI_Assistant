@@ -384,7 +384,11 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     Called once per turn from _selector_turn, right after select() — the
     earliest point that knows the turn's real factory (the same
     _resolve_turn_factory the data branches use, never the raw request
-    factoryCode) and the declared asker token. The reset token is kept on
+    factoryCode) and the declared asker token. E904-V2: the fetch below
+    runs only for a turn that will really read MES data (see the gate at
+    the top of this function); every other turn returns before any call
+    and before the memo is set, so its readers keep the old behaviour.
+    The reset token is kept on
     request.state; _analyze_chinh resets it in its finally, after
     lap_payload has consumed the anchor. A factory outside
     factory_registry, an undetermined factory or a missing service means
@@ -394,10 +398,24 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     source still sets its returned value explicitly, so every reader of
     the turn sees one anchor.
     """
-    # A chat turn (greeting, thanks, off-topic) never reads MES data, so
-    # it must not read the Factory Configuration either (guard
-    # test_bai59: a greeting turn makes no MES call).
-    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() == "chat":
+    # E904-V2: only a turn that will really read MES data may read the
+    # Factory Configuration. A chat turn (greeting, thanks, off-topic)
+    # never reads MES data (guard test_bai59: a greeting turn makes no
+    # MES call); the same holds for every non-data plan (about_result is
+    # answered from the saved table, clarify asks back), for a turn
+    # without the asker's token (stopped by the MES login gate, reading
+    # nothing), and for a period lying entirely in the future (answered
+    # by the fixed future-period sentence: the same _cau_ky_tuong_lai
+    # check that short-circuits the data path in _analyze_impl, plus
+    # the selector's own future flag on the plan's time_result).
+    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() != "data":
+        return
+    if not token or not str(token).strip():
+        return
+    _tr_ds = plan.get("time_result") if isinstance(plan.get("time_result"), dict) else {}
+    if str(_tr_ds.get("hoi_lai") or "").strip().lower() == "tuong_lai":
+        return
+    if _cau_ky_tuong_lai(tool_plan=plan) is not None:
         return
     routing = _resolve_turn_factory(plan, (ctx or {}).get("factory_code") if isinstance(ctx, dict) else None,
                                     factory_code)
