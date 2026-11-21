@@ -16,6 +16,7 @@ import calendar
 from functools import lru_cache
 import hashlib
 import logging
+import os
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -43,6 +44,26 @@ _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": 
 # (giu song doi tuong) nen YAML nap lai -> mau moi -> khong dung nham.
 _KK_TOI_DA = 4
 _KHONG_KHOP: Dict[str, set] = {}
+
+
+def _env_int(name: str, default: int) -> int:
+    # Env override for a module constant, like TOOL_SCHEMA_CACHE_TTL in
+    # tool_selector.py: a missing or unparsable value keeps the default
+    # instead of breaking the import, and a non-positive value is ignored.
+    try:
+        value = int(os.getenv(name, "") or default)
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+# E884: longest single input find() may scan, in characters. Basis: the
+# longest real question measured in the fixtures is 109 chars
+# (hoi_quy_chat_that.yaml, luot d1769bc3bc0944fa), and 2000 matches the
+# _CHO_KY_LUU_TOI_DA truncation app.py already applies before find() on
+# its own paths, so no real question is near the cap. Override with the
+# MAX_TIME_SCAN_CHARS env var.
+MAX_TIME_SCAN_CHARS = _env_int("MAX_TIME_SCAN_CHARS", 2000)
 
 
 def _mau_khong_khop(t: str) -> set:
@@ -1184,7 +1205,17 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
 
     Tra ve {"from", "to", "key", "lang", "text"}; them "tuong_lai": True khi ca ky sau hom nay (B65-8 L2), them
     "gio_tu"/"gio_den" khi la khung gio (key time_window).
+
+    E884: an input longer than MAX_TIME_SCAN_CHARS is never read at all
+    (no truncation: reading only the head could return an anchor from the
+    middle of the sentence = a wrong period). None makes the caller ask
+    back for the period (rule 6). Only the length is logged, never the
+    question text.
     """
+    if len(str(text or "")) > MAX_TIME_SCAN_CHARS:
+        logger.debug("[ThoiGian] find: input too long, no anchor read: %s",
+                     safe_log_text(text))
+        return None
     today = today or today_vn()
     r = _find(text, today)
     if r is not None:
