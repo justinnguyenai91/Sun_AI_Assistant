@@ -1811,6 +1811,22 @@ def _phieu_co_gio_ro(tg: Dict[str, Any]) -> bool:
                 or str(tg.get("gio_ket_thuc_nguyen_van") or "").strip())
 
 
+def _ticket_frame_hours(moc: Any, tg: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """Hours for a ticket-frame ask-back, each side read independently.
+
+    Prefer the resolver HoiLai's own parameters when it names an hour
+    (gio_tu / gio_den); otherwise read the frame's verbatim hour spans
+    through the service hour normaliser. A side that cannot be read stays
+    None, and the caller then raises without parameters, as before.
+    """
+    params = getattr(moc, "tham_so", None)
+    if not isinstance(params, dict):
+        params = {}
+    start = _chuan_gio(params.get("gio_tu")) or _chuan_gio(tg.get("gio_bat_dau_nguyen_van"))
+    end = _chuan_gio(params.get("gio_den")) or _chuan_gio(tg.get("gio_ket_thuc_nguyen_van"))
+    return start, end
+
+
 def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
     """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from the ticket frame, or None when
     the frame carries no time at all (missing / khong_co / khong_ro). A frame
@@ -1832,7 +1848,15 @@ def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
     hom_nay = gio_vn.hom_nay()
     moc = _kt.doi_moc(tg, hom_nay, gio_vn.bay_gio(), "san_xuat")
     if not isinstance(moc, dict):
-        raise HoiLai(_KHUNG_PHIEU_LY_DO.get(str(getattr(moc, "ly_do", "") or ""), "thieu_khung"))
+        reason = _KHUNG_PHIEU_LY_DO.get(str(getattr(moc, "ly_do", "") or ""), "thieu_khung")
+        if reason in ("khung_tuong_lai", "khung_qua_nua_dem"):
+            start, end = _ticket_frame_hours(moc, tg)
+            if start and end:
+                window = "%s–%s" % (start, end)
+                if reason == "khung_qua_nua_dem":
+                    raise HoiLai(reason, k=window, a=start, b=end)
+                raise HoiLai(reason, k=window)
+        raise HoiLai(reason)
     d1, d2 = _ngay(moc.get("from")), _ngay(moc.get("to"))
     if d1 is None or d2 is None:
         raise _hoi_khung()
