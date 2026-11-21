@@ -223,6 +223,56 @@ def _parse_time_span(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _year_words() -> frozenset:
+    """Single-token year markers from the ontology dimensions.year
+    synonyms (the same source the domain registry reads); an empty set
+    when the config cannot be read, so the bare-year gate below then
+    accepts bare digits only. No year word is written in code here."""
+    try:
+        doc = _ontology_doc()
+        spec = (doc.get("dimensions") or {}).get("year") or {}
+        words = [str(w).strip() for w in (spec.get("synonyms") or [])
+                 if isinstance(w, str)]
+    except Exception:
+        words = []
+    # "yearly" is an adverb in that list, not a year marker.
+    return frozenset(w.lower() for w in words
+                     if w and " " not in w and w.lower() != "yearly")
+
+
+def _bare_year_subframe(text: str) -> Optional[Dict[str, Any]]:
+    """A khoang endpoint that is exactly one year, as a ngay_ten
+    sub-frame in the same shape the engine branch of _parse_time_span
+    builds for a year with its word ('nam 2025'): {kieu: ngay_ten,
+    nguyen_van: text, nam_nguyen_van: text}. The value is exactly four
+    digits (19xx/20xx), optionally with one year word from
+    _year_words() before or after it, attached or spaced. Anything
+    else (short/long digits, extra words, a trailing letter) returns
+    None. The candidate is accepted only when _frame_range reproduces
+    the whole year, so the frame is engine-verified, never guessed
+    from characters. Callers must use this only on a khoang endpoint
+    field value, never on a whole question or another field."""
+    text = text.strip()
+    today = _today()
+    if not text or today is None:
+        return None
+    words = sorted(_year_words(), key=len, reverse=True)
+    word = "(?:%s)" % "|".join(re.escape(w) for w in words) if words else None
+    if word:
+        pat = (r"(?:(?P<pre>%s)\s*)?(?P<y>(?:19|20)\d{2})"
+               r"(?:\s*(?P<post>%s))?" % (word, word))
+    else:
+        pat = r"(?P<y>(?:19|20)\d{2})"
+    m = re.fullmatch(pat, text, re.IGNORECASE)
+    if m is None or (m.groupdict().get("pre") and m.groupdict().get("post")):
+        return None
+    year = m.group("y")
+    sub = {"kieu": "ngay_ten", "nguyen_van": text, "nam_nguyen_van": text}
+    if _frame_range(sub, today) == ("%s-01-01" % year, "%s-12-31" % year):
+        return sub
+    return None
+
+
 def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
     """The moc sub-frame of a tu_moc_den_nay ticket. The descriptor
     fields say WHICH start point (ky_lich don_vi/vi_tri or a named
@@ -946,6 +996,15 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
             text = flat.get(side + "_nguyen_van", "")
             if text:
                 sub = _parse_time_span(text)
+                if sub is None:
+                    # E895: a khoang endpoint that is exactly one year
+                    # ('2025', optionally with its year word) has no
+                    # engine span, so the engine branch above cannot read
+                    # it; the bare-year gate builds the same ngay_ten
+                    # sub-frame the year-with-word case already yields,
+                    # verified through _frame_range. Only endpoint field
+                    # values reach this gate, never the whole question.
+                    sub = _bare_year_subframe(text)
                 if sub:
                     out[side] = sub
                 else:
