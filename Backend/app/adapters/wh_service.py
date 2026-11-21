@@ -192,6 +192,37 @@ def _ten_doi_tac(sup: Any) -> str:
     return ""
 
 
+def _scope_from_plan(plan: Any) -> Dict[str, Any]:
+    """The _scope dict a plan carries (filters / params / plan top level, first hit)."""
+    if not isinstance(plan, dict):
+        return {}
+    for _src in (plan.get("filters"), plan.get("params"), plan):
+        if isinstance(_src, dict) and isinstance(_src.get("_scope"), dict):
+            return _src["_scope"]
+    return {}
+
+
+def missing_scope_type(plan: Any) -> Optional[str]:
+    """Pure pre-fetch gate (E939): the ask-back reason when this plan's wh
+    view needs a scope type it does not carry, else None.
+
+    Same view default (gr) and the same _scope sources execute() reads, so
+    the caller and the service can never disagree about whether the turn
+    asks back. No fetch, no token read, no question wording is consulted.
+    """
+    if not isinstance(plan, dict):
+        return None
+    _fixed = plan.get("fixed_params") if isinstance(plan.get("fixed_params"), dict) else {}
+    view = str(_fixed.get("view") or "gr")
+    _scope = _scope_from_plan(plan)
+    if view == "gr" and _scope.get("loai_nhap") not in _GR_RECEIPT_TYPES:
+        return "thieu_loai_nhap"
+    if view == "gi" and _scope.get("loai_doi_tac") not in _GI_PARTNER_TYPES:
+        return "thieu_loai_doi_tac"
+    return None
+
+
+
 class WhService:
     def __init__(self) -> None:
         # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
@@ -510,13 +541,14 @@ class WhService:
                 _scope = _src["_scope"]
                 break
 
-        # E312-A1: a gr/gi answer depends on the type, so a missing or
-        # unknown scope type asks back (CauLoi, caught by app.py) instead of
-        # guessing from the question wording; checked before any MES fetch.
-        if view == "gr" and _scope.get("loai_nhap") not in _GR_RECEIPT_TYPES:
-            raise ktl.CauLoi.tu_ma("wh_hoi_loai", "thieu_loai_nhap")
-        if view == "gi" and _scope.get("loai_doi_tac") not in _GI_PARTNER_TYPES:
-            raise ktl.CauLoi.tu_ma("wh_hoi_loai", "thieu_loai_doi_tac")
+        # E312-A1 / E939: a gr/gi answer depends on the type, so a missing
+        # or unknown scope type asks back (CauLoi, caught by app.py) instead
+        # of guessing from the question wording; checked before any MES
+        # fetch. The check lives in missing_scope_type so app.py can run
+        # the same gate before the lazy grid read (E939).
+        _missing_type = missing_scope_type(plan)
+        if _missing_type is not None:
+            raise ktl.CauLoi.tu_ma("wh_hoi_loai", _missing_type)
         if view == "gr":
             purchase, production = await asyncio.gather(
                 self._fetch(factory, "/gr/purchase/search", {**common, "grStatuses": GR_GI_STATUSES}),

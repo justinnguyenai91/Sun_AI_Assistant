@@ -496,6 +496,42 @@ def _reset_turn_day_start(request) -> None:
     _day_start_rs.reset(token)
 
 
+# E939: wh tool/entity -> (grid view, selector tool name). Mirrors
+# tools.yaml (nhap_kho / xuat_kho and their entities goods_receipt /
+# goods_issue) and templates.yaml wh.gr.default / wh.gi.default (the only
+# templates for those entities); the scope TYPE lists themselves live only
+# in wh_service, never here.
+_WH_GRID_VIEWS = {"nhap_kho": ("gr", "nhap_kho"), "xuat_kho": ("gi", "xuat_kho"),
+                   "goods_receipt": ("gr", "nhap_kho"), "goods_issue": ("gi", "xuat_kho")}
+
+
+def _wh_gate_missing_type(tool_plan) -> bool:
+    """E939: True when this turn will ask back for a missing wh scope type
+    (thieu_loai_nhap / thieu_loai_doi_tac) before any MES fetch, so the
+    lazy grid read must be skipped. The scope comes from
+    tool_selector.frame_scope_params — the same function the planner uses
+    to build params._scope from the frame — and the decision from
+    wh_service.missing_scope_type, the service's own gate. The question
+    text is never read, and any failure to decide wires as before.
+    """
+    if not isinstance(tool_plan, dict):
+        return False
+    _entry = _WH_GRID_VIEWS.get(str(tool_plan.get("tool") or "").strip()) \
+        or _WH_GRID_VIEWS.get(str(tool_plan.get("entity") or "").strip())
+    if not _entry:
+        return False
+    _view, _scope_tool = _entry
+    try:
+        from app.planner import tool_selector as _ts_wh
+        from app.adapters import wh_service as _wh_svc
+        _khung = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else {}
+        _scope = (_ts_wh.frame_scope_params(_khung, _scope_tool) or {}).get("_scope") or {}
+        return _wh_svc.missing_scope_type({"fixed_params": {"view": _view},
+                                           "params": {"_scope": _scope}}) is not None
+    except Exception:  # noqa: BLE001 - gate unreadable: wire as before, never block data
+        return False
+
+
 def _keep_user_factory(original: str, rewritten: str) -> str:
     """Bao ve nha may nguoi dung viet ro khoi viec bi rewriter doi sang nha may khac."""
     orig_fc = _first_factory_code(original)
@@ -5800,6 +5836,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # main pipeline applies at 6108) decides from the ticket alone,
             # so a missing-period turn pays no configuration read and chay
             # raises its own HoiLai without a fetch. Idempotent per turn.
+            # E939: NOT gated on the machine here (CAN-S2): chay asks back
+            # hoi_may before any MES fetch when the ticket names no machine
+            # (giai_may raises on empty doi_tuong phrases), so skipping the
+            # read here would be the same fix as the wh gate below — but it
+            # changes test_e928's TMS+DJVN case (its DJVN ticket carries
+            # doi_tuong=[]) from 2 config reads to 1, and that suite is not
+            # owned by this lane. S2 decides: give the ticket a machine or
+            # accept the read. Verified this round: with the gate, e928 was
+            # 25/26 with only that case changing.
             if not _needs_period_question(tool_plan, saved_ctx or {}, text=user_input,
                                           rewritten=effective_input):
                 await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
@@ -6190,7 +6235,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # first MES data tool runs. Every ask-back / clarify / auth
             # gate above has already passed, so this read is only paid by
             # a turn that really runs data. Idempotent within the turn.
-            await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
+            # E939: except a wh turn whose scope type is missing — the
+            # service asks it back before any MES fetch, so skip the read
+            # and let planner.execute raise the same CauLoi. The gate
+            # reads the effective plan (req._tool_plan, as planner sees
+            # it), not the closure plan.
+            _plan_gate = req.get("_tool_plan") if isinstance(req, dict) and isinstance(req.get("_tool_plan"), dict) else tool_plan
+            if not _wh_gate_missing_type(_plan_gate):
+                await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
             try:
                 return await planner.execute(req)
             except TraKhoVeDuongCu as e1:
