@@ -16,10 +16,13 @@ _validate KEEPS ['shift'] (see note below), frame chieu ['shift'];
 (5) no chia_theo -> no group_by in validated args, no frame chieu;
 (6) prompt dem_serial line reads 'group_by: line'; (7) service with
 validated ['line'] args on 2-line rows -> rows L1=2, L2=3 with a line
-field; (8) service with validated ['shift'] args -> 1 total row of 5,
-no line/shift key (the split is dropped by the service, not by
-_validate); (9) mixed validated args -> service still splits by line
-only; (10) reconcile shift-only: frame chieu ['shift'], the grouping
+field; (8) E935: service with validated ['shift'] args no longer drops
+the split: it tries to split by shift from the calendar read in the
+turn, but this fixture has no calendar (explicit hours, no lich stub),
+so it falls back to 1 total row of 5, no line/shift key, plus the
+no-calendar sentence; the real split is pinned in test_e935 (a);
+(9) mixed validated args -> service still splits by line only here
+(no calendar, so the shift half falls back); (10) reconcile shift-only: frame chieu ['shift'], the grouping
 the service really performed ([]) and total rows -> exactly one s4
 for 'shift'; (11) reconcile mixed: frame chieu ['line', 'shift'],
 service grouping ['line'], line rows -> exactly one s4 for 'shift',
@@ -32,10 +35,12 @@ NOTE (deviation from the ticket wording, CAN-S2): the ticket says
 vocabulary (the union of all tools.yaml group_by lists), and only an
 empty declared list drops group_by (E916). Dropping 'shift' inside
 _validate would need a tool_selector.py change, which this ticket
-forbids. The user-visible outcome is still the intended one: the
-service never splits by shift, and reconcile flags the un-split
-'shift' (lech_chua_chia). Cases (3)/(4) pin the real _validate
-behaviour; cases (8)/(10)/(11) pin the drop + the s4.
+forbids. E935 changed the service half of that outcome: the service now
+tries the shift split from the calendar read in the turn and falls back
+to one total row plus the no-calendar sentence when there is no calendar
+(case (8) pins the fallback; test_e935 pins the real split). Cases
+(3)/(4) pin the real _validate behaviour; cases (10)/(11) pin the
+fallback grouping ([]) for this no-calendar fixture.
 
 Run: python tests/test_e926_dem_serial_line.py (from Backend).
 """
@@ -187,8 +192,9 @@ def _s4s(mismatches):
 
 
 # (1) The config declares what the service really splits by.
-check("config dem_serial group_by is [line]",
-      ts.tool_by_name("dem_serial").get("group_by") == ["line"],
+# E935 (4): tools.yaml dem_serial group_by [line] -> [line, shift].
+check("config dem_serial group_by is [line, shift]",
+      ts.tool_by_name("dem_serial").get("group_by") == ["line", "shift"],
       ts.tool_by_name("dem_serial").get("group_by"))
 
 # (2) chia_theo ['line'] survives the whole ticket path.
@@ -199,7 +205,8 @@ check("line: validated args.group_by == ['line']",
 check("line: frame chieu == ['line']", _khung.get("chieu") == ["line"], _khung.get("chieu"))
 
 # (3) chia_theo ['shift']: _validate keeps it (E158-D-V2 keeps every known
-# dimension); the split is dropped by the service, see case (8).
+# dimension); the service tries the split and falls back without a calendar,
+# see case (8).
 _obj, _khung_s, _v = flow(["shift"])
 check("shift: _validate keeps ['shift'] (E158-D-V2 known dim)",
       _v is not None and _v.get("args", {}).get("group_by") == ["shift"],
@@ -233,13 +240,18 @@ _r = Env(DATA).run(_v.get("args") or {})
 check("service line: rows split L1=2 L2=3 with line field",
       [(x.get("line"), x["so_serial"]) for x in _r["rows"]] == [("L1", 2), ("L2", 3)], _r["rows"])
 
-# (8) Service with validated ['shift'] args returns one total row: the
-# shift split is dropped here (no line/shift key on the row).
+# (8) E935: service with validated ['shift'] args no longer drops the split:
+# it tries to split by shift from the calendar read in the turn. This
+# fixture has no calendar (explicit hours, no lich stub), so it falls back
+# to one total row plus the no-calendar sentence (ds_ca_chua_co_lich),
+# with no line/shift key on the row. The real split is pinned in
+# test_e935 (a): 2 shifts -> 2 rows with the right counts.
 _obj, _khung_s, _v = flow(["shift"])
 _r = Env(DATA).run(_v.get("args") or {})
-check("service shift: 1 total row of 5, no split key",
+check("service shift: 1 total row of 5, no split key, no-calendar note",
       len(_r["rows"]) == 1 and _r["rows"][0]["so_serial"] == 5
-      and "line" not in _r["rows"][0] and "shift" not in _r["rows"][0], _r["rows"])
+      and "line" not in _r["rows"][0] and "shift" not in _r["rows"][0]
+      and "Ca này chưa có lịch ca" in _r["chat_text"], _r["rows"])
 
 # (9) Service with mixed validated args still splits by line only.
 _obj, _khung_m, _v = flow(["line", "shift"])

@@ -178,7 +178,7 @@ tools:
     desc: "DEM SERIAL cua MOT may/tram, khung gio, ket qua san xuat"
     contract: "It returns the count of serials recorded for one machine or station in a time window, from production results. Use it when the question asks how many serials one machine or station recorded in a time window. Do not use it for scan counts, defects, OEE, downtime, production quantity or output at a station, because scan_count, loi, oee, dung_may and san_luong answer those. To list the serials, set detail to true (at most 1000 rows by scan time)."
     requires_one: [may]
-    group_by: [line]
+    group_by: [line, shift]
     extra:
       detail: "true to list the serials behind the count"
 

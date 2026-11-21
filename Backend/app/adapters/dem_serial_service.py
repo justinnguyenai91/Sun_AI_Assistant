@@ -817,11 +817,11 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
             _ks_het["ngay_den"] = _end_dt.date().isoformat()
             _start_dt = khung_sang.get("bat_dau_dt")
-            return (_start_dt.date() if _start_dt is not None else ngay,
-                    khung_sang["gio_tu"], _end_dt.strftime("%H:%M"), _ks_het)
+            return _with_calendar((_start_dt.date() if _start_dt is not None else ngay,
+                    khung_sang["gio_tu"], _end_dt.strftime("%H:%M"), _ks_het), entries)
         if _current:
             try:
-                return _kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True, day_start=day_start)
+                return _with_calendar(_kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True, day_start=day_start), entries)
             except _kt.HoiLai as e:
                 if e.ly_do == "khung_hong":
                     raise _hoi_khung_hong(e.tham_so.get("x", ""))
@@ -837,14 +837,14 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
                 _ks_het = dict(khung_sang)
                 _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
                 _ks_het["ngay_den"] = _end_dt.date().isoformat()
-                return ngay, gio_tu, _end_dt.strftime("%H:%M"), _ks_het
+                return _with_calendar((ngay, gio_tu, _end_dt.strftime("%H:%M"), _ks_het), [lich])
             _het = _kt._het_ca_gio(lich, ngay, gio_tu) if isinstance(lich, dict) else None
             if _het is None:
                 raise HoiLai("het_ca_la")
             _ks_het = dict(khung_sang)
             _ks_het["gio_den"] = _het[0]
             _ks_het["ngay_den"] = _het[1].isoformat()
-            return ngay, gio_tu, _het[0], _ks_het
+            return _with_calendar((ngay, gio_tu, _het[0], _ks_het), [lich])
     else:
         t_tu = _doc_dt_vn(bd)
         if t_tu is None:
@@ -868,7 +868,7 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             _het = _kt._het_ca_gio(_entry, ngay, gio_tu) if isinstance(_entry, dict) else None
             if _het is None:
                 raise HoiLai("het_ca_la")
-            return ngay, gio_tu, _het[0], {"gio_tu": gio_tu, "gio_den": _het[0], "nguon": "lich", "ten_ca": "", "chua_vao_ca": False, "ngay": ngay, "rang_sang": False, "ngay_den": _het[1].isoformat()}
+            return _with_calendar((ngay, gio_tu, _het[0], {"gio_tu": gio_tu, "gio_den": _het[0], "nguon": "lich", "ten_ca": "", "chua_vao_ca": False, "ngay": ngay, "rang_sang": False, "ngay_den": _het[1].isoformat()}), [_entry])
     # Logic thuan dung chung o kieu_thoi_gian.giai_khung; cac kiem tren la kiem hieu luc
     # cua dich vu nay (da_kiem_tra=True de kiem do khong bi che lap, dot bien B99 van bat duoc).
     try:
@@ -891,8 +891,8 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
                               "ten_ca": khung_sang.get("ten_ca") or "",
                               "bat_dau_dt": khung_sang.get("bat_dau_dt"),
                               "ket_thuc_dt": khung_sang.get("ket_thuc_dt")})
-            return ngay_out, khung_sang["gio_tu"], gio_den_out, khung_out
-        return out
+            return _with_calendar((ngay_out, khung_sang["gio_tu"], gio_den_out, khung_out), [lich])
+        return _with_calendar(out, [lich])
     except _kt.HoiLai as e:
         if e.ly_do == "khung_hong":
             raise _hoi_khung_hong(e.tham_so.get("x", ""))
@@ -1107,6 +1107,101 @@ def _dem_theo_line(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_window
     for line in sorted(theo_line, key=lambda c: (c == "", c)):
         d = dem(theo_line[line], ngay, gio_tu, gio_den, line_windows)
         out.append({"line": line, "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                    "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]})
+    return out
+
+
+def _with_calendar(out: Any, entries: Any) -> Any:
+    """Attach the calendar entries already read in this turn to a giai_khung result, so chay() can split by shift without another MES read. `out` is (ngay, gio_tu, gio_den, khung); a missing/empty khung passes through unchanged."""
+    if not isinstance(out, tuple) or len(out) != 4 or not isinstance(out[3], dict):
+        return out
+    kept = [e for e in (entries or []) if isinstance(e, dict)]
+    if not kept:
+        return out
+    khung = dict(out[3])
+    khung["calendar_entries"] = kept
+    return (out[0], out[1], out[2], khung)
+
+
+def _shift_windows(entries: Any, ngay: date, gio_tu: str, gio_den: str) -> List[Dict[str, Any]]:
+    """Shift windows overlapping the counting window, from calendar entries already read.
+
+    Built from _shift_rows_by_line (the same warehouse-style rows shift_frame consumes): one window per (line, shift name, start) with the row's real end; an open-ended row is chained to the next start on its line, and a last open-ended row is closed at the counting end. Windows are clipped to [gio_tu, gio_den) of `ngay` (naive VN) for assignment, but the displayed hours stay the shift's own start/end. Returns [] when no entry yields a window overlapping the count. No hour is computed here: every bound comes from the calendar rows."""
+    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    t0n, t1n = t0.replace(tzinfo=None), t1.replace(tzinfo=None)
+    by_line = _shift_rows_by_line(_calendar_entries(entries))
+    out: List[Dict[str, Any]] = []
+    for line in sorted(by_line):
+        rows = sorted(by_line[line],
+                      key=lambda r: (r.get("fixed_start_at") or t0n, str(r.get("shift") or "")))
+        for i, r in enumerate(rows):
+            start = r.get("fixed_start_at")
+            end = r.get("fixed_end_at")
+            if not isinstance(start, datetime):
+                continue
+            if not isinstance(end, datetime):
+                later = [s.get("fixed_start_at") for s in rows[i + 1:]
+                         if isinstance(s.get("fixed_start_at"), datetime)]
+                end = min(later) if later else t1n
+            if end <= start or end <= t0n or start >= t1n:
+                continue
+            out.append({"line": line, "shift": str(r.get("shift") or ""), "start": start, "end": end,
+                        "gio_tu": start.strftime("%H:%M"), "gio_den": end.strftime("%H:%M")})
+    out.sort(key=lambda w: (w["start"], w["end"], w["line"], w["shift"]))
+    return out
+
+
+def _dem_theo_ca(rows: Any, ngay: date, gio_tu: str, gio_den: str, entries: Any,
+                 line_windows: Any = None, theo_line: bool = False) -> Optional[List[Dict[str, Any]]]:
+    """Count the passing scans per shift, from the calendar already read.
+
+    Mirrors _dem_theo_line: the rows _loc_dong passes are grouped by the shift window each scan falls in (windows from _shift_windows), then dem() each group, so every per-shift count comes from that group's records only. With theo_line the group key is (line, shift); otherwise shifts with the same name and hours merge across lines. A scan inside the counting window but outside every shift window forms one 'outside shift' group (ngoai_ca True, counting-window hours); it is never dropped, so the group counts always add up to the total. Returns None when no shift window overlaps the counting window at all (no usable calendar), [] when no scan passes the filter."""
+    windows = _shift_windows(entries, ngay, gio_tu, gio_den)
+    if not windows:
+        return None
+    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    if not qua:
+        return []
+    by_line_windows: Dict[str, List[Dict[str, Any]]] = {}
+    for w in windows:
+        by_line_windows.setdefault(w["line"], []).append(w)
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for r, t, _q in qua:
+        tn = t.replace(tzinfo=None)
+        line = _txt(r.get("lineCode"))
+        if line in by_line_windows:
+            cands = by_line_windows[line]
+        elif line == "":
+            cands = windows
+        else:
+            cands = []
+        pick = None
+        for w in cands:
+            if w["start"] <= tn < w["end"]:
+                pick = w
+                break
+        if pick is None:
+            key = (line, None) if theo_line else ("", None)
+        elif theo_line:
+            key = (line, pick["shift"], pick["start"], pick["end"])
+        else:
+            key = ("", pick["shift"], pick["start"], pick["end"])
+        groups.setdefault(key, []).append(r)
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for w in windows:
+        key = (w["line"], w["shift"], w["start"], w["end"]) if theo_line else ("", w["shift"], w["start"], w["end"])
+        if key not in groups or key in seen:
+            continue
+        seen.add(key)
+        d = dem(groups[key], ngay, gio_tu, gio_den, line_windows)
+        out.append({"line": key[0], "shift": key[1], "gio_tu": w["gio_tu"], "gio_den": w["gio_den"],
+                    "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                    "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]})
+    for key in sorted([k for k in groups if k[1] is None], key=lambda k: k[0]):
+        d = dem(groups[key], ngay, gio_tu, gio_den, line_windows)
+        out.append({"line": key[0], "shift": "", "gio_tu": gio_tu, "gio_den": gio_den, "ngoai_ca": True,
+                    "so_serial": d["so_serial"], "so_luot": d["so_luot"],
                     "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]})
     return out
 
@@ -1845,6 +1940,21 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(_gb, list) and any(str(g).strip() == "line" for g in _gb):
         _nhom_line = True
         _theo_line = _dem_theo_line(items, ngay, gio_tu, gio_den, line_windows)
+    # E935: split by shift ONLY when the ticket's group_by field asks for it
+    # (same rule as E846 for line). The split reuses dem() on the same items
+    # already fetched, with the shift windows from the calendar entries
+    # giai_khung already read in this turn (khung_sang["calendar_entries"]);
+    # no extra MES call is made here. No usable calendar -> _theo_ca is
+    # None and the answer keeps one total row plus the no-calendar note.
+    _nhom_ca = False
+    _theo_ca: Optional[List[Dict[str, Any]]] = None
+    _khong_lich_ca = False
+    if isinstance(_gb, list) and any(str(g).strip() == "shift" for g in _gb):
+        _nhom_ca = True
+        _entries = khung_sang.get("calendar_entries") if isinstance(khung_sang, dict) else None
+        _theo_ca = _dem_theo_ca(items, ngay, gio_tu, gio_den, _entries, line_windows,
+                                theo_line=_nhom_line)
+        _khong_lich_ca = _theo_ca is None
     chi_tiet = None
     bi_cat_chi_tiet = False
     if args.get("detail") is True:
@@ -1866,11 +1976,42 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             ktl.cau("ds_line_row", _lg,
                     line=ktl.cau("ds_line_unknown", _lg) if not d["line"] else d["line"],
                     so=d["so_serial"]) for d in _theo_line)
+    if _nhom_ca and _theo_ca:
+        # Total sentence above stays; one line per shift, counts from that
+        # shift. The label is the calendar's own shift name plus its hours
+        # (data, not a new sentence); with line+shift the line code leads.
+        # The outside-shift group keeps the closest existing key (pt_71);
+        # its proper key is proposed in the round report (GS E936).
+        _lg = _lang(locale)
+        _dong_ca = []
+        for d in _theo_ca:
+            if d.get("ngoai_ca"):
+                _nhan_ca = ktl.cau("pt_71", _lg)
+            elif _nhom_line:
+                _nhan_ca = "%s %s %s-%s" % (
+                    ktl.cau("ds_line_unknown", _lg) if not d["line"] else d["line"],
+                    d["shift"], d["gio_tu"], d["gio_den"])
+            else:
+                _nhan_ca = "%s %s-%s" % (d["shift"], d["gio_tu"], d["gio_den"])
+            _dong_ca.append(ktl.cau("ds_line_row", _lg, line=_nhan_ca, so=d["so_serial"]))
+        chat += "\n" + "\n".join(_dong_ca)
+    if _nhom_ca and _khong_lich_ca:
+        # No usable calendar for this day/line: one total row above, plus
+        # the closest existing no-calendar sentence (ds_ca_chua_co_lich);
+        # its proper wording is proposed in the round report (GS E936).
+        chat += "\n" + ktl.cau("ds_ca_chua_co_lich", _lang(locale))
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
         return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
                 "ngay": ngay.isoformat(), **({"ngay_den": _end_date_ds} if _end_date_ds else {})}
+    if _nhom_ca and _theo_ca:
+        return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": d["gio_tu"], "gio_den": d["gio_den"],
+                          **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                          "line": d["line"], "shift": d["shift"], "ngoai_ca": bool(d.get("ngoai_ca")),
+                          "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                          "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_ca]}
     if _nhom_line and _theo_line:
         return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                 "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
