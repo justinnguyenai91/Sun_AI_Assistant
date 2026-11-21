@@ -15,12 +15,110 @@ whether a value was explicitly set in this context: an explicit
 value leaves it unset.
 """
 import logging
+import threading
+import time
+import weakref
 from contextvars import ContextVar, Token
-from typing import Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_DAY_START: Tuple[int, int] = (6, 0)
+
+# E928: the one shared memo for Factory Configuration day starts. It
+# replaces the two permanent per-service caches
+# (dem_serial_service._FACTORY_DAY_START_CACHE and
+# oee_service._FACTORY_START_HOUR_CACHE): a factory that changes its start
+# hour is picked up after the TTL instead of only after a restart, and two
+# turns for one factory on one day share a single configuration read.
+# Only a real configuration value is stored; errors and the default are
+# never cached, so a failed read is retried on the next turn.
+# The memo is keyed by the service object as well as (factory, workday):
+# a fresh service (a fresh fake in tests, a re-created service) must never
+# inherit another service's configuration — the old per-service caches had
+# exactly that isolation, and the shift-gate and declaration-error tests pin
+# it (a raising service must raise, not read a stale memo). In production
+# the OEE service is a process singleton, so turns still share one read.
+FACTORY_DAY_START_TTL_SECONDS = 600
+
+_VN = timezone(timedelta(hours=7))
+
+# Injectable clocks (module attributes, patched by tests so no test sleeps):
+# _MONOTONIC supplies the TTL clock, _TODAY supplies the workday key.
+_MONOTONIC = time.monotonic
+_TODAY = lambda: datetime.now(_VN).date()  # noqa: E731 - one-line callable, patched by tests
+
+_FACTORY_DAY_START_MEMO: "weakref.WeakKeyDictionary[Any, Dict[Tuple[str, str], Tuple[Tuple[str, str], float]]]" = (
+    weakref.WeakKeyDictionary()
+)
+_FACTORY_DAY_START_MEMO_LOCK = threading.Lock()
+
+
+def _now_monotonic() -> float:
+    return _MONOTONIC()
+
+
+def _factory_day_start_key(factory) -> Tuple[str, str]:
+    # One factory has two spellings in this codebase: the routing key
+    # ('TMS') and the MES API code the shift gate passes ('FAC01'). Both
+    # name the same factory and the same configuration, so the memo key
+    # uses the API code; without this the gate's read and the data path's
+    # read miss each other and one turn pays twice (E722 (i)).
+    raw = str(factory or "").strip().upper()
+    try:
+        from app.planner.factory_registry import api_code as _api_code_key
+
+        raw = _api_code_key(raw) or raw
+    except Exception:  # noqa: BLE001 - registry unavailable: the raw code is the key
+        pass
+    return (raw, _TODAY().isoformat())
+
+
+def _memo_for(svc):
+    try:
+        return _FACTORY_DAY_START_MEMO.get(svc)
+    except TypeError:  # not weak-referenceable / not hashable: no memo
+        return None
+
+
+def get_cached_factory_day_start(svc, factory) -> Optional[Tuple[str, str]]:
+    """The memoized (hour, source) pair for this service, factory and
+    workday, or None on a miss or after the TTL. Expired entries are
+    dropped."""
+    key = _factory_day_start_key(factory)
+    with _FACTORY_DAY_START_MEMO_LOCK:
+        per_svc = _memo_for(svc)
+        if not per_svc:
+            return None
+        entry = per_svc.get(key)
+        if entry is None:
+            return None
+        pair, expires = entry
+        if _now_monotonic() >= expires:
+            del per_svc[key]
+            return None
+        return pair
+
+
+def set_cached_factory_day_start(svc, factory, pair) -> None:
+    """Memoize a real (hour, source) pair for this service, factory and
+    workday."""
+    if pair is None:
+        return
+    key = _factory_day_start_key(factory)
+    with _FACTORY_DAY_START_MEMO_LOCK:
+        try:
+            per_svc = _FACTORY_DAY_START_MEMO.setdefault(svc, {})
+        except TypeError:  # not weak-referenceable / not hashable: no memo
+            return
+        per_svc[key] = (pair, _now_monotonic() + FACTORY_DAY_START_TTL_SECONDS)
+
+
+def clear_cached_factory_day_starts() -> None:
+    """Drop every memoized factory day start (tests, and only tests)."""
+    with _FACTORY_DAY_START_MEMO_LOCK:
+        _FACTORY_DAY_START_MEMO.clear()
 
 _DAY_START: ContextVar[Optional[Tuple[int, int]]] = ContextVar("day_start", default=None)
 

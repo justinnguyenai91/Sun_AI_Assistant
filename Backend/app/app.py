@@ -381,10 +381,13 @@ _TURN_DAY_START_MEMO: contextvars.ContextVar = contextvars.ContextVar(
 async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     """E904: set this turn's production-day start from Factory Configuration.
 
-    Called once per turn from _selector_turn, right after select() — the
-    earliest point that knows the turn's real factory (the same
-    _resolve_turn_factory the data branches use, never the raw request
-    factoryCode) and the declared asker token. E904-V2: the fetch below
+    Called lazily, at most once per turn, from the first point that is
+    about to use MES data (the planner execution or the future-period
+    hint) — never right after select(), so an ask-back, chat, or
+    token-less turn reads no Factory Configuration. The turn's real
+    factory is resolved the same way the data branches resolve it
+    (_resolve_turn_factory, never the raw request factoryCode), with the
+    declared asker token. E904-V2: the fetch below
     runs only for a data turn carrying the asker's token (see the gate
     at the top of this function); every other turn returns before any
     call and before the memo is set, so its readers keep the old
@@ -401,6 +404,11 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     source still sets its returned value explicitly, so every reader of
     the turn sees one anchor.
     """
+    # E928: lazy grid — the wiring runs only when the turn is about to use
+    # MES data, never right after select(). A turn already wired (pair set,
+    # or the service failed once) returns at once: one read per turn.
+    if _TURN_DAY_START_MEMO.get() is not None:
+        return
     # E904-V2: only a data turn carrying the asker's token may read the
     # Factory Configuration. A chat turn (greeting, thanks, off-topic)
     # never reads MES data (guard test_bai59: a greeting turn makes no
@@ -446,6 +454,15 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
             _dss_ds.factory_day_start(svc, routing, token),
             timeout=DAY_START_FETCH_TIMEOUT_SECONDS)
     except _auth_plan.LOI_KHAI_BAO:  # declaration errors surface, never become the default hour
+        # E928: the lazy wiring runs after the selector noted this turn's
+        # plan (note_plan), and the planner has not settled a plan yet, so
+        # the finally's _luu_ngu_canh_luot returns early and never notes
+        # the error — without this note the exit save would persist the
+        # noted plan through its data fallback (B102b-loi (a): a turn
+        # ending on a requester-declaration error saves no context).
+        from app.planner import turn_record as _tr_wire
+
+        _tr_wire.note_declaration_error()
         raise
     except Exception as _e_ds:  # noqa: BLE001 - unreadable/slow config: keep (6, 0), log the type only
         logger.warning("[DayStart] factory day start unreadable: %s", type(_e_ds).__name__)
@@ -1382,6 +1399,13 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
 
                 day_start = await _dss_shift.factory_day_start(svc, factory, token)
             except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                # E928: same shape as the lazy wiring — the gate runs after
+                # the selector noted this turn's plan and before the planner
+                # settles one, so the exit save must be told not to persist
+                # it (B102b-loi (a)). No-op when no turn record is open.
+                from app.planner import turn_record as _tr_shift
+
+                _tr_shift.note_declaration_error()
                 raise
             except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
                 day_start = None
@@ -4238,11 +4262,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception as _e_win:  # noqa: BLE001
                     logger.warning("[Schema] history window unreadable: %s -> no window", type(_e_win).__name__)
             _sel_once["plan"] = await _ts_once.select(user_input, _ctx_ts, locale)
-            # E904: anchor this turn's production-day start from the factory
-            # configuration of the turn's real factory, once per turn; the
-            # reset token rides on request.state to _analyze_chinh's finally.
-            await _wire_turn_day_start(request, _sel_once["plan"], _sel_once["ctx"], factory_code,
-                                       _mes_user_token)
+            # E928: no configuration read here. The turn's production-day
+            # start is wired lazily, only when the turn is about to run its
+            # first MES data tool (the planner execution below, or the
+            # future-period hint), so an ask-back, chat, or token-less turn
+            # reads no Factory Configuration at all.
             # 1B.4: noted right after the one call, so a reply made before the main step (threshold command) still
             # records what this turn decided
             from app.planner import turn_record as _tr_once
@@ -4941,6 +4965,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _svc_gate = _get_svc_gate()
                 except Exception:  # noqa: BLE001 - no service available: the gate keeps the old behaviour
                     _svc_gate = None
+                    # E928: the getter was tried once here; record it in the
+                    # turn memo so the lazy wiring later in the turn does
+                    # not try the getter a second time (E722 (j) pins one
+                    # try). Only when the turn was not wired yet, so an
+                    # already-set pair is never clobbered.
+                    if _TURN_DAY_START_MEMO.get() is None:
+                        _TURN_DAY_START_MEMO.set({"pair": None, "svc_failed": True})
             _shift_res = await resolve_shift_for_question_async(
                 [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
                 tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code,
@@ -5761,6 +5792,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     # answered: may, khung_gio or factory), replacing
                     # the hand-written 'may'-only condition here.
                     _restore_pending_serial_objects(_rec_ds, tool_plan, _kh_ds0)
+            # E928: grid — this branch runs the dem_serial data tool
+            # directly (outside planner.execute), so wire the turn anchor
+            # here, after the missing-factory ask-back above and right
+            # before the first chay. But not when the turn is about to ask
+            # the period back: _needs_period_question (the same gate the
+            # main pipeline applies at 6108) decides from the ticket alone,
+            # so a missing-period turn pays no configuration read and chay
+            # raises its own HoiLai without a fetch. Idempotent per turn.
+            if not _needs_period_question(tool_plan, saved_ctx or {}, text=user_input,
+                                          rewritten=effective_input):
+                await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
             _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
@@ -6064,8 +6106,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # B65-8 L2: ky hoan toan o tuong lai -> noi ro "chua toi" (cau co dinh), khong goi MES roi ra 0 gia.
         # Cau tro chuyen / hoi ve ket qua cu khong chan.
-        _tl = None if (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")) \
-            else _cau_ky_tuong_lai(locale=locale, tool_plan=tool_plan, text=user_input)
+        _tl = None
+        if not (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")):
+            # E928: the hint below closes at this turn's production-day
+            # start, so wire the anchor first — but only when the hint will
+            # really close today (future_start says so); a missing-period
+            # turn never reaches this read.
+            from app.planner.future_period import future_start as _future_start_tl
+
+            _fs_tl = _future_start_tl(tool_plan, str(gio_vn.hom_nay())[:10])
+            if _fs_tl and _fs_tl[1] == str(gio_vn.hom_nay())[:10]:
+                await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
+            _tl = _cau_ky_tuong_lai(locale=locale, tool_plan=tool_plan, text=user_input)
         if _tl:
             logger.info("[HoiLai] ky tuong lai: %s", str(user_input)[:120])
             kiem_so.ghi_nguon(van_ban=_tl)  # cau co dinh, ngay do time_expressions tinh, khong qua LLM
@@ -6134,6 +6186,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             loi la -> nem lai TraKhoVeDuongCu lan 1 (except ben duoi tra loi bang cu + ghi chu). Khong co lan 3.
             Loi MES co kieu (mat ket noi, quyen, thieu nha may...) cua lan 2 di qua cac except ben duoi nhu lan 1:
             noi dung su co that thay vi ghi chu ky mo."""
+            # E928: the grid — wire the turn anchor now, right before the
+            # first MES data tool runs. Every ask-back / clarify / auth
+            # gate above has already passed, so this read is only paid by
+            # a turn that really runs data. Idempotent within the turn.
+            await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
             try:
                 return await planner.execute(req)
             except TraKhoVeDuongCu as e1:

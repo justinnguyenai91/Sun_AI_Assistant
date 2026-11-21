@@ -474,9 +474,20 @@ FACTORY_START_CODE = "ST00000001"  # "Factory Start Hour of Day" in Factory Conf
 SHIFT_1_NAME = "SHIFT 1"
 SOURCE_FACTORY_CONFIG = "factory_config"
 SOURCE_DEFAULT = "mac_dinh"
-# Per-service cache of resolved production-day starts: {service: {routing: (hour, source)}};
-# weak keys so a dropped service object takes its cache with it.
-_FACTORY_DAY_START_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, Tuple[str, str]]]" = weakref.WeakKeyDictionary()
+# E928: the per-service cache is gone; the one shared TTL memo lives in
+# app.ai.day_start (get/set/clear_cached_factory_day_start). This name
+# stays only as a clear handle, because older tests call
+# _FACTORY_DAY_START_CACHE.clear() between cases; it clears the shared memo.
+class _FactoryDayStartCacheShim:
+    """Clear handle for the shared factory day-start memo."""
+
+    def clear(self) -> None:
+        from app.ai import day_start as _ds_shim
+
+        _ds_shim.clear_cached_factory_day_starts()
+
+
+_FACTORY_DAY_START_CACHE = _FactoryDayStartCacheShim()
 
 
 def parse_factory_start_hour(rows: Any) -> Optional[str]:
@@ -508,17 +519,17 @@ def default_day_start() -> str:
 async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[str, str]:
     """The ONE production-day-start resolver: (hour 'HH:MM', source).
     Source is 'factory_config' when the hour comes from the MES Factory
-    Configuration of this factory (read once per factory, cached in memory
-    on the service object), else 'mac_dinh' for the yaml/constant fallback.
-    A service may implement factory_start_hour itself (OeeService does);
-    otherwise its _fetch_all is called with the configuration path."""
+    Configuration of this factory (read once per factory and workday, in
+    the shared TTL memo of app.ai.day_start), else 'mac_dinh' for the
+    yaml/constant fallback. A service may implement factory_start_hour
+    itself (OeeService does); otherwise its _fetch_all is called with the
+    configuration path."""
     key = str(routing or "").strip().upper()
-    try:
-        cache = _FACTORY_DAY_START_CACHE.setdefault(svc, {})
-    except TypeError:  # not weak-referenceable / not hashable: no cache
-        cache = None
-    if cache is not None and key in cache:
-        return cache[key]
+    from app.ai import day_start as _ds_memo
+
+    cached = _ds_memo.get_cached_factory_day_start(svc, key)
+    if cached is not None:
+        return cached
     from . import auth_plan
 
     hour = None
@@ -545,8 +556,8 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
             hour = None
     hour = _chuan_gio(hour) if hour else None
     out = (hour, SOURCE_FACTORY_CONFIG) if hour else (default_day_start(), SOURCE_DEFAULT)
-    if cache is not None and hour:
-        cache[key] = out  # only a real configuration value is read once; failures may be retried
+    if hour:
+        _ds_memo.set_cached_factory_day_start(svc, key, out)  # only a real value is memoized; failures may be retried
     return out
 
 

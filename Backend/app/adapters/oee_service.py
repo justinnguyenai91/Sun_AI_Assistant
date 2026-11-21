@@ -440,9 +440,10 @@ def _qty(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
-# Per-instance cache of factory start hours: {service: {factory: 'HH:MM'}};
-# weak keys so a dropped service object takes its cache with it.
-_FACTORY_START_HOUR_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, str]]" = weakref.WeakKeyDictionary()
+# E928: the permanent per-instance cache is gone; the one shared TTL memo
+# lives in app.ai.day_start (get/set/clear_cached_factory_day_start), so a
+# factory that changes its start hour is picked up after the TTL instead of
+# only after a restart.
 
 
 def filter_loss_data(data, scope):
@@ -613,17 +614,16 @@ class OeeService:
         """Production-day start hour 'HH:MM' of one factory from the MES
         Factory Configuration (GET /factory-configuration/search, row code
         ST00000001 'Factory Start Hour of Day', paramValue 'HH:MM:SS').
-        Read once per factory and cached in memory on this instance (the
-        value rarely changes); failures are not cached. None on any error
-        or when the row is missing — callers fall back to the yaml default
+        Read once per factory and workday, in the shared TTL memo of
+        app.ai.day_start; failures are not cached. None on any error or
+        when the row is missing — callers fall back to the yaml default
         (dem_serial_service.factory_day_start)."""
         key = str(factory or "").strip().upper()
-        try:
-            cache = _FACTORY_START_HOUR_CACHE.setdefault(self, {})
-        except TypeError:  # not weak-referenceable / not hashable: no cache
-            cache = None
-        if cache is not None and key in cache:
-            return cache[key]
+        from app.ai import day_start as _ds_memo
+
+        cached = _ds_memo.get_cached_factory_day_start(self, key)
+        if cached is not None:
+            return cached[0]
         from app.adapters import dem_serial_service as _dss
         from app.planner.factory_registry import api_code
 
@@ -638,8 +638,8 @@ class OeeService:
             logger.info("[FactoryConfig] %s: could not read (%s)", factory, type(e).__name__)
             return None
         hour = _dss.parse_factory_start_hour(list(items or []))
-        if hour and cache is not None:
-            cache[key] = hour
+        if hour:
+            _ds_memo.set_cached_factory_day_start(self, key, (hour, _dss.SOURCE_FACTORY_CONFIG))
         return hour
 
     async def lich_hom_nay(self, factory: str, ngay_sx: Any, token: Optional[str] = None,
