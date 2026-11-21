@@ -3142,6 +3142,20 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
             except Exception:  # noqa: BLE001
                 nm = str(fs["factoryCode"])
         k = _ktl.dong_khung(cs, nm, fs.get("from"), fs.get("to"), locale)
+        # GS E889 item 3: a het_ca answer must state the actual window it
+        # ran on (the frame line names only the days). The hours ride on
+        # the plan's time_result / filters when the deciding path put them
+        # there; without them the frame line stays as before.
+        _tr = plan.get("time_result") if isinstance(plan.get("time_result"), dict) else {}
+        _detail = str(_tr.get("do_chi_tiet") or "")
+        _kh = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+        _tgk = _kh.get("thoi_gian") if isinstance(_kh.get("thoi_gian"), dict) else {}
+        _gt = _tr.get("gio_tu") or fs.get("gio_tu")
+        _gd = _tr.get("gio_den") or fs.get("gio_den")
+        if _gt and _gd and ("het_ca" in _detail or "het-ca" in _detail or str(_tgk.get("ket_thuc") or "") == "het_ca"):
+            _khoang = _ktl.dong_khoang_het_ca(fs.get("from"), _gt, fs.get("to"), _gd, locale)
+            if _khoang:
+                k = "%s\n%s" % (k, _khoang)
         kiem_so.ghi_nguon(van_ban=k)  # B65-2: dong khung do ma gan -> ngay / gio co nguon
         return k
     except Exception as e:  # noqa: BLE001
@@ -3260,6 +3274,16 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
         if st:
             hour, day_iso = st
             if day_iso == str(today or gio_vn.hom_nay())[:10]:
+                # GS E889 item 2: the hint is closed at the working-day
+                # start (day_end): from the hour yesterday to day_end this
+                # morning is one working day (H59) and can be retyped as
+                # one frame. This path receives no Factory Configuration
+                # day start, so day_end is the shared default hour (the
+                # kieu_thoi_gian fallback of GS E889 item 1). An hour
+                # before the day start keeps the old open hint.
+                from app.planner.kieu_thoi_gian import _GIO_MAC_DINH as _day_end
+                if hour >= _day_end:
+                    return ktl.cau("ky_tuong_lai_hour_khep", ma_ng, hour=hour, day_end=_day_end)
                 return ktl.cau("ky_tuong_lai_hour", ma_ng, hour=hour)
             day = "/".join(reversed(day_iso.split("-")))[:5]
             return ktl.cau("ky_tuong_lai_day", ma_ng, hour=hour, day=day)

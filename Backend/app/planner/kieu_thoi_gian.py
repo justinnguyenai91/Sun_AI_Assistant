@@ -1871,6 +1871,48 @@ def _het_ca_gio(lich_entry: Any, ngay: date, gio_tu: str) -> Optional[Tuple[str,
                 return kv.strftime("%H:%M"), kv.date()
     return None
 
+def _closed_end(span: Any, cum: Any, frame_day: date, today: date) -> Optional[Tuple[str, date]]:
+    """GS E889: the closed end of a working day named by the end span's own
+    day phrase, else None. The shared reader (time_expressions.find over
+    the end span, relative to today) must name ONE day (from == to); the
+    hour is then read through _gio_khung on the span with the reader's own
+    'text' removed, exactly as the caller reads any other end hour. Only
+    the day AFTER the frame day is accepted, and only when the hour is at
+    or before the working-day start: the frame then names one working day
+    (H59), the same D+1 shape the het_ca branches accept. The day start
+    is _GIO_MAC_DINH because the doi_moc path receives no Factory
+    Configuration day start (GS E889 item 1 fallback). No hit, a range, a
+    day on or before the frame day, a day further out, an hour past the
+    day start, or an hour that still does not read returns None, and the
+    caller keeps the old ask-back. No day word is listed here: every day
+    phrase is read by the shared reader alone (GS E890)."""
+    raw = _van_ban(span)
+    if not raw:
+        return None
+    try:
+        hit = time_expressions.find(span, today)
+    except Exception:  # noqa: BLE001 - an unreadable span keeps the old ask-back
+        return None
+    if not isinstance(hit, dict) or not hit.get("from") or hit.get("from") != hit.get("to"):
+        return None
+    try:
+        end_day = date.fromisoformat(str(hit["from"])[:10])
+    except ValueError:
+        return None
+    if end_day != frame_day + timedelta(days=1):
+        return None
+    text = _van_ban(hit.get("text"))
+    if not text or text not in raw:
+        return None
+    stripped = " ".join(raw.replace(text, " ").split())
+    if not stripped or stripped == raw:
+        return None
+    hour = _gio_khung(stripped, cum)
+    if hour is None or hour > _GIO_MAC_DINH:
+        return None
+    return hour, end_day
+
+
 
 def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: Any, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Dict[str, Any]:
     # 3.2-R v4: a period-start phrase ('tu dau tuan/thang/nam toi gio') misread as
@@ -1988,15 +2030,27 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             gio_den = gio_bay_gio
         elif kt == "gio":
             gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
+            closed = None
+            if gio_den is None:
+                # GS E889: an end span carrying its own next-day phrase (the
+                # closed working-day hint retyped) does not read as a plain
+                # hour; _closed_end may still resolve it to the day after
+                # the frame day at or before the working-day start. No
+                # resolution keeps the old ask-back below.
+                closed = _closed_end(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"), ngay, hom_nay)
+                if closed is not None:
+                    gio_den, ngay_den = closed
             if gio_den is None:
                 raise HoiLai("gio_la")
-            # Owner Q16 shared day-part at range level: one end's own field
-            # carries the day-part, the bare other end takes it (+12h) when
-            # the shifted range still starts at or before its end.
-            gio_tu, gio_den = _share_day_part(gio_tu, gio_den,
-                                              tg.get("gio_bat_dau_nguyen_van"),
-                                              tg.get("gio_ket_thuc_nguyen_van"),
-                                              tg.get("nguyen_van"))
+            if closed is None:
+                # Owner Q16 shared day-part at range level: one end's own field
+                # carries the day-part, the bare other end takes it (+12h) when
+                # the shifted range still starts at or before its end. A closed
+                # end is already fully read, so it never takes a shared part.
+                gio_tu, gio_den = _share_day_part(gio_tu, gio_den,
+                                                  tg.get("gio_bat_dau_nguyen_van"),
+                                                  tg.get("gio_ket_thuc_nguyen_van"),
+                                                  tg.get("nguyen_van"))
         elif kt == "het_ca":
             entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else None
             het = _het_ca_gio(entry, ngay, gio_tu) if entry is not None else None

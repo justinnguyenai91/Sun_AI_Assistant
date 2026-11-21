@@ -168,6 +168,21 @@ def dong_khung(chi_so: Optional[str], nha_may: Optional[str], d_from: Any, d_to:
     return " · ".join(phan)
 
 
+def dong_khoang_het_ca(d_from: Any, gio_tu: Any, d_to: Any, gio_den: Any, locale: Any = "vi") -> str:
+    """GS E889 item 3: the line stating the actual window of a het_ca
+    answer, both ends as 'HH:MM dd/mm/yyyy' taken from the resolved
+    frame. The frame line (dong_khung) names only the days, so a window
+    crossing midnight would otherwise never state its real hours.
+    Empty when any end is missing or unreadable."""
+    f, t = _ngay(d_from), _ngay(d_to)
+    gt, gd = str(gio_tu or "").strip()[:5], str(gio_den or "").strip()[:5]
+    if not f or not t or len(gt) != 5 or len(gd) != 5 or gt[2] != ":" or gd[2] != ":":
+        return ""
+    return cau("khoang_het_ca", locale,
+               tu="%s %s" % (gt, f.strftime("%d/%m/%Y")),
+               den="%s %s" % (gd, t.strftime("%d/%m/%Y")))
+
+
 def _sach(ds: Iterable[Any]) -> List[str]:
     return [str(x).strip() for x in (ds or []) if isinstance(x, str) and x.strip()]
 
@@ -991,6 +1006,21 @@ _CAU: Dict[str, tuple] = {
         "Khung giờ từ %(hour)s hôm nay chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem *từ %(hour)s hôm qua*.",
         "The window from %(hour)s today has not started yet, so there is no actual data. You can look at *from %(hour)s yesterday* instead.",
         "오늘 %(hour)s부터의 시간대는 아직 오지 않아 실제 데이터가 없습니다. *어제 %(hour)s부터*의 데이터를 보실 수 있습니다."),
+    # GS E889 item 2: the closed form of the ky_tuong_lai_hour hint. The
+    # window it names is one working day: from the hour yesterday to the
+    # working-day start (day_end) this morning. app.py picks this key only
+    # when the hour is at or after the day start; an earlier hour keeps
+    # the open ky_tuong_lai_hour sentence above.
+    "ky_tuong_lai_hour_khep": (
+        "Khung giờ từ %(hour)s hôm nay chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem *từ %(hour)s hôm qua đến %(day_end)s sáng nay*.",
+        "The window from %(hour)s today has not started yet, so there is no actual data. You can look at *from %(hour)s yesterday to %(day_end)s this morning* instead.",
+        "\uc624\ub298 %(hour)s\ubd80\ud130\uc758 \uc2dc\uac04\ub300\ub294 \uc544\uc9c1 \uc624\uc9c0 \uc54a\uc544 \uc2e4\uc81c \ub370\uc774\ud130\uac00 \uc5c6\uc2b5\ub2c8\ub2e4. *\uc5b4\uc81c %(hour)s\ubd80\ud130 \uc624\ub298 %(day_end)s\uae4c\uc9c0*\uc758 \ub370\uc774\ud130\ub97c \ubcf4\uc2e4 \uc218 \uc788\uc2b5\ub2c8\ub2e4."),
+    # GS E889 item 3: one line stating the actual window a het_ca answer
+    # ran on (both ends as hour + day, values from the resolved frame).
+    "khoang_het_ca": (
+        "Khoảng đã dùng: từ %(tu)s đến %(den)s.",
+        "Window used: from %(tu)s to %(den)s.",
+        "\uc0ac\uc6a9\ud55c \uad6c\uac04: %(tu)s\ubd80\ud130 %(den)s\uae4c\uc9c0."),
     "ky_tuong_lai_day": (
         "Khung giờ từ %(hour)s ngày %(day)s chưa tới nên chưa có dữ liệu thực tế. Bạn có thể hỏi **kế hoạch** sản xuất cho ngày này.",
         "The window from %(hour)s on %(day)s has not started yet, so there is no actual data. You can ask for the production **plan** for that day.",
