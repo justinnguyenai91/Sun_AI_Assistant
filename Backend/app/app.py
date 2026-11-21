@@ -360,6 +360,108 @@ def _resolve_turn_factory(plan_or_args, *fallbacks):
     return resolve_turn_factory(code, ok, known)
 
 
+# E904 (GS E906): turn-level cap, in seconds, on the one Factory
+# Configuration read that anchors the turn's production-day start. The
+# service's only built-in timeout is the MES gateway's 120 s per page
+# inside OeeService._fetch_all, which does not bound a whole
+# factory_start_hour call, so the wiring bounds it explicitly here:
+# past the cap the turn keeps the default (6, 0) and still answers.
+DAY_START_FETCH_TIMEOUT_SECONDS = 5.0
+
+# E904: the wiring's per-turn memo, shared with the shift gate
+# (resolve_shift_for_question_async) so one turn reads the Factory
+# Configuration at most once through this path (guard test_e722 (i))
+# and a failed service getter is not retried by the gate (test_e722
+# (j)). {"pair": (hhmm, source) | None, "svc_failed": bool}; None
+# outside a wired turn, where every reader keeps the old behaviour.
+_TURN_DAY_START_MEMO: contextvars.ContextVar = contextvars.ContextVar(
+    "turn_day_start_memo", default=None)
+
+
+async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
+    """E904: set this turn's production-day start from Factory Configuration.
+
+    Called once per turn from _selector_turn, right after select() — the
+    earliest point that knows the turn's real factory (the same
+    _resolve_turn_factory the data branches use, never the raw request
+    factoryCode) and the declared asker token. The reset token is kept on
+    request.state; _analyze_chinh resets it in its finally, after
+    lap_payload has consumed the anchor. A factory outside
+    factory_registry, an undetermined factory or a missing service means
+    no call and no set. A declaration error (LOI_KHAI_BAO) surfaces
+    unchanged; any other failure (including the fetch cap above) keeps
+    the default (6, 0) and logs only the exception type. A 'mac_dinh'
+    source still sets its returned value explicitly, so every reader of
+    the turn sees one anchor.
+    """
+    # A chat turn (greeting, thanks, off-topic) never reads MES data, so
+    # it must not read the Factory Configuration either (guard
+    # test_bai59: a greeting turn makes no MES call).
+    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() == "chat":
+        return
+    routing = _resolve_turn_factory(plan, (ctx or {}).get("factory_code") if isinstance(ctx, dict) else None,
+                                    factory_code)
+    if not routing:
+        return
+    from app.planner.factory_registry import api_code as _api_code_ds
+    from app.planner.factory_registry import live_factories as _live_ds
+    if _api_code_ds(routing) not in _live_ds():
+        return
+    _memo_ds: dict = {"pair": None, "svc_failed": False}
+    _memo_tok_ds = _TURN_DAY_START_MEMO.set(_memo_ds)
+    try:
+        request.state.day_start_memo_token = _memo_tok_ds
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from app.adapters.oee_service import get_oee_service as _get_svc_ds
+        svc = _get_svc_ds()
+    except Exception as _e_svc:  # noqa: BLE001 - no service: no call, no set
+        _memo_ds["svc_failed"] = True
+        logger.warning("[DayStart] service unavailable: %s", type(_e_svc).__name__)
+        return
+    if svc is None:
+        _memo_ds["svc_failed"] = True
+        return
+    import asyncio as _aio_ds
+    from app.adapters import dem_serial_service as _dss_ds
+    try:
+        hhmm, _src_ds = await _aio_ds.wait_for(
+            _dss_ds.factory_day_start(svc, routing, token),
+            timeout=DAY_START_FETCH_TIMEOUT_SECONDS)
+    except _auth_plan.LOI_KHAI_BAO:  # declaration errors surface, never become the default hour
+        raise
+    except Exception as _e_ds:  # noqa: BLE001 - unreadable/slow config: keep (6, 0), log the type only
+        logger.warning("[DayStart] factory day start unreadable: %s", type(_e_ds).__name__)
+        return
+    _memo_ds["pair"] = (hhmm, _src_ds)
+    from app.ai import day_start as _day_start_ds
+    _ds_token = _day_start_ds.set_day_start(hhmm)
+    try:
+        request.state.day_start_token = _ds_token
+    except Exception:  # noqa: BLE001 - a state-less request keeps the set for its own task only
+        pass
+
+
+def _reset_turn_day_start(request) -> None:
+    """E904: restore the production-day start set for this turn, if any."""
+    _memo_tok_rs = getattr(getattr(request, "state", None), "day_start_memo_token", None)
+    if _memo_tok_rs is not None:
+        try:
+            request.state.day_start_memo_token = None
+        except Exception:  # noqa: BLE001
+            pass
+        _TURN_DAY_START_MEMO.reset(_memo_tok_rs)
+    token = getattr(getattr(request, "state", None), "day_start_token", None)
+    if token is None:
+        return
+    try:
+        request.state.day_start_token = None
+    except Exception:  # noqa: BLE001
+        pass
+    from app.ai import day_start as _day_start_rs
+    _day_start_rs.reset(token)
+
 
 def _keep_user_factory(original: str, rewritten: str) -> str:
     """Bao ve nha may nguoi dung viet ro khoi viec bi rewriter doi sang nha may khac."""
@@ -1254,14 +1356,19 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
         return final
     out, selector, work_date, line, factory = ctx
     if day_start is None and svc is not None:
-        try:
-            from app.adapters import dem_serial_service as _dss_shift
+        _memo_shift = _TURN_DAY_START_MEMO.get()
+        if _memo_shift is not None and _memo_shift.get("pair") is not None:
+            # E904: this turn's wiring already read the config once.
+            day_start = _memo_shift["pair"]
+        else:
+            try:
+                from app.adapters import dem_serial_service as _dss_shift
 
-            day_start = await _dss_shift.factory_day_start(svc, factory, token)
-        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
-            raise
-        except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
-            day_start = None
+                day_start = await _dss_shift.factory_day_start(svc, factory, token)
+            except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                raise
+            except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
+                day_start = None
     try:
         if rows_loader is not None:
             rows = await rows_loader(factory, line, work_date)
@@ -4109,6 +4216,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 except Exception as _e_win:  # noqa: BLE001
                     logger.warning("[Schema] history window unreadable: %s -> no window", type(_e_win).__name__)
             _sel_once["plan"] = await _ts_once.select(user_input, _ctx_ts, locale)
+            # E904: anchor this turn's production-day start from the factory
+            # configuration of the turn's real factory, once per turn; the
+            # reset token rides on request.state to _analyze_chinh's finally.
+            await _wire_turn_day_start(request, _sel_once["plan"], _sel_once["ctx"], factory_code,
+                                       _mes_user_token)
             # 1B.4: noted right after the one call, so a reply made before the main step (threshold command) still
             # records what this turn decided
             from app.planner import turn_record as _tr_once
@@ -4796,12 +4908,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # E722: hand the request's MES service and the asker's token to
             # the gate so it can read the Factory Configuration day start
             # once (law C); no service -> day_start stays None (old law).
-            try:
-                from app.adapters.oee_service import get_oee_service as _get_svc_gate
-
-                _svc_gate = _get_svc_gate()
-            except Exception:  # noqa: BLE001 - no service available: the gate keeps the old behaviour
+            _memo_gate = _TURN_DAY_START_MEMO.get()
+            if _memo_gate is not None and _memo_gate.get("svc_failed"):
+                # E904: the turn's wiring already tried the getter once.
                 _svc_gate = None
+            else:
+                try:
+                    from app.adapters.oee_service import get_oee_service as _get_svc_gate
+
+                    _svc_gate = _get_svc_gate()
+                except Exception:  # noqa: BLE001 - no service available: the gate keeps the old behaviour
+                    _svc_gate = None
             _shift_res = await resolve_shift_for_question_async(
                 [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
                 tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code,
@@ -7497,6 +7614,16 @@ def _payload_is_clarify(payload) -> bool:
 
 
 async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
+    # E904 (choice A): the turn's day-start reset lives in this finally, so
+    # it runs after the body's lap_payload (which still reads the turn's
+    # anchor through dong_khung/ky_con_chay_sx) and on every error exit.
+    try:
+        return await _analyze_chinh_body(request, authorization)
+    finally:
+        _reset_turn_day_start(request)
+
+
+async def _analyze_chinh_body(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
     from app.response_blocks import RESPONSE_VERSION, answer_kind, bao_dam_co_chu, bao_dam_khoi_text, build_blocks
