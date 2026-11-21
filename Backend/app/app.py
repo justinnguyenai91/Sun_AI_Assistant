@@ -3394,15 +3394,21 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
         if st:
             hour, day_iso = st
             if day_iso == str(today or gio_vn.hom_nay())[:10]:
-                # GS E889 item 2: the hint is closed at the working-day
-                # start (day_end): from the hour on the previous day to day_end this
-                # morning is one working day (H59) and can be retyped as
-                # one frame. This path receives no Factory Configuration
-                # day start, so day_end is the shared default hour (the
-                # kieu_thoi_gian fallback of GS E889 item 1). An hour
-                # before the day start keeps the old open hint.
-                from app.planner.kieu_thoi_gian import _GIO_MAC_DINH as _day_end
-                if hour >= _day_end:
+                # GS E889 item 2 + E910: the hint is closed at the
+                # working-day start (day_end): from the hour on the
+                # previous day to day_end this morning is one working
+                # day (H59) and can be retyped as one frame. day_end is
+                # this turn's production-day start, set from the Factory
+                # Configuration by the E904 turn wiring and read here at
+                # call time through day_start.current_day_start(); it is
+                # the default 06:00 while unset. An hour before the day
+                # start keeps the old open hint. The comparison uses
+                # (hour, minute) int pairs, never the 'HH:MM' strings.
+                from app.ai.day_start import current_day_start as _turn_day_start
+                _end_pair = _turn_day_start()
+                _day_end = "%02d:%02d" % _end_pair
+                _hh, _mm = hour.split(":")
+                if (int(_hh), int(_mm)) >= _end_pair:
                     return ktl.cau("ky_tuong_lai_hour_khep", ma_ng, hour=hour, day_end=_day_end)
                 return ktl.cau("ky_tuong_lai_hour", ma_ng, hour=hour)
             day = "/".join(reversed(day_iso.split("-")))[:5]
