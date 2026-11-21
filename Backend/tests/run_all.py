@@ -2392,6 +2392,7 @@ TUAN_TU = {
     "tests/test_b65_5_schema_tester4.py": "do thoi gian: cau 60k ky tu < 2 s",
     "tests/test_b65_5_schema_tester5.py": "do thoi gian: ty le 120k/30k < 8, 120k < 2 s",
     "tests/test_b62y_tester.py": "do thoi gian: tu dem dai ty le 120k/30k < 8, 120k < 2 s",
+    "tests/test_e904_day_start_wiring.py": "do thoi gian: turn cap < 15 s (slow config)",
 }
 
 

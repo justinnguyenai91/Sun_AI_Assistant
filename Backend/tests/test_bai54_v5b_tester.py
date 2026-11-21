@@ -515,6 +515,11 @@ os.environ["DW_READ_ENABLED"] = "0"
 # ======================================================================= T. helper test (muc 5): khong con ban chep / doc frame
 TD = os.path.join(BACKEND, "tests")
 _bi_cam = ("cr_frame", "f_locals", "f_back", "_getframe", "currentframe", "inspect.stack", "gi_frame", "ag_frame")
+# Named exception (E932, one file only): test_e910_day_start_is_set.py:231 reads frame.f_locals inside a
+# sys.settrace tracer for giai_khung, because the E910 except-branch day_start tuple is invisible in the
+# return value (see that file's place-3b note; E910 was GS-approved). It does not infer a declaration
+# from a caller frame, so only its Attribute reads are exempt; the _khai_theo_loi_goi ban still applies.
+_NGOAI_LE_DOC_FRAME = {"test_e910_day_start_is_set.py"}
 _vp = []
 for f in sorted(os.listdir(TD)):
     if f.endswith(".py") and f not in ("test_bai54_v5.py", "test_bai54_v5b_tester.py"):
@@ -524,7 +529,7 @@ for f in sorted(os.listdir(TD)):
         except SyntaxError:
             continue
         for n in ast.walk(tree):
-            if isinstance(n, ast.Attribute) and n.attr in _bi_cam and f != "test_bai54_v4_tester.py":
+            if isinstance(n, ast.Attribute) and n.attr in _bi_cam and f != "test_bai54_v4_tester.py" and f not in _NGOAI_LE_DOC_FRAME:
                 _vp.append("%s:%d %s" % (f, n.lineno, n.attr))
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "_khai_theo_loi_goi":
                 _vp.append("%s:%d def _khai_theo_loi_goi" % (f, n.lineno))

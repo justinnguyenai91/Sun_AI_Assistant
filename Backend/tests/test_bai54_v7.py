@@ -314,7 +314,7 @@ def noi_khai_nguoi_hoi(cay):
 
 # Cua vao khai bao nguoi hoi trong app/: moi cua moi phai noi vi sao (Context rong + nguoi_hoi({}) = quyen "khong token")
 KHAI_OK = {
-    "app/app.py:_analyze_chinh:nguoi_hoi": "/analyze: khai tu body.context cua yeu cau",
+    "app/app.py:_analyze_chinh_body:nguoi_hoi": "/analyze: khai tu body.context cua yeu cau",
     "app/app.py:mes_file:nguoi_hoi": "/files: khai tu token nguoi dung cua yeu cau",
     "app/planner/planner.py:execute:nguoi_hoi": "Planner.execute: cung context cua yeu cau (gan_nguoi_hoi kiem trung)",
     # B111: /export/last-result.csv khai tu header X-Mes-Token (nhu /files/mes) -> get_last_result kiem o auth_plan

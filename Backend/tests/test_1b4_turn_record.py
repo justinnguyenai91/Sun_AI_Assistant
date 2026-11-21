@@ -4,7 +4,8 @@
 Zero Groq / MES / DB / Redis. Cases:
   S1 scan: app.py writes table state nowhere but through turn_record.save (no extract_and_save_context call,
      no update_context with table keys)
-  S2 scan: turn_record.save is called exactly once, in _analyze_chinh, after turn_record.begin()
+  S2 scan: turn_record.save is called exactly once, in _analyze_chinh_body (the body the thin
+     _analyze_chinh wrapper delegates to exactly once), after turn_record.begin()
   S3 scan: no return of _analyze_impl between the selector call and note_plan (every branch after the
      selector has the plan noted, so a data branch without a turn record is impossible)
   B1 a branch without the planner (trace / scan count / intraday / serial count) gets a record and a saved state
@@ -84,11 +85,17 @@ def scan(src):
                         if any('"%s"' % k in (ast.get_source_segment(src, n) or "") for k in TABLE_KEYS):
                             bad_updates.append(c.lineno)
     out["bad_updates"] = bad_updates
-    chinh = _func(tree, "_analyze_chinh")
+    wrapper = _func(tree, "_analyze_chinh")
+    out["wrapper_calls_body"] = len([n for n in ast.walk(wrapper) if isinstance(n, ast.Call)
+                                      and isinstance(n.func, ast.Name) and n.func.id == "_analyze_chinh_body"]) if wrapper else 0
+    chinh = _func(tree, "_analyze_chinh_body")
     saves = [c for c in _calls(tree, "save") if isinstance(c.func.value, ast.Name) and c.func.value.id == "_turn_record"]
     out["saves"] = [c.lineno for c in saves]
     out["saves_in_chinh"] = bool(chinh) and all(chinh.lineno <= ln <= chinh.end_lineno for ln in out["saves"])
-    begins = [c.lineno for c in _calls(chinh, "begin")] if chinh else []
+    # E932: only turn_record.begin() counts (the guard's meaning is the turn-record holder opening
+    # before the impl); other .begin() calls in the body (data_notes, kiem_so) must not satisfy it.
+    begins = [c.lineno for c in _calls(chinh, "begin") if isinstance(c.func.value, ast.Name)
+              and c.func.value.id == "_turn_record"] if chinh else []
     impl_calls = [n.lineno for n in ast.walk(chinh) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                   and n.func.id == "_analyze_impl"] if chinh else []
     out["begin_before_impl"] = bool(begins and impl_calls and min(begins) < min(impl_calls))
@@ -121,6 +128,7 @@ check("S1_no_extract_in_app", F["extract_calls"] == 0, str(F["extract_calls"]))
 check("S1_no_table_update_in_app", F["bad_updates"] == [], str(F["bad_updates"]))
 check("S2_one_save", len(F["saves"]) == 1, str(F["saves"]))
 check("S2_save_in_chinh", F["saves_in_chinh"])
+check("S2_wrapper_calls_body_once", F["wrapper_calls_body"] == 1, str(F["wrapper_calls_body"]))
 check("S2_begin_before_impl", F["begin_before_impl"])
 check("S3_selector_found", len(F["sel"]) >= 1 and len(F["notes"]) == 1, "%s %s" % (F["sel"], F["notes"]))
 check("S3_noted_after_the_one_call", F["once_ok"])

@@ -241,12 +241,20 @@ DOT_BIEN = {
     "khong ghi chu phien": [("app/planner/turn_record.py",
                              "        await _rc.set_chu_phien(sid, h.get(\"user_id\"), ttl=_ttl)\n", "")],
     "khong danh dau chua co so": [(CTXM, "            await cache.danh_dau_chua_co_so(session_id, {", "            await cache.set(\"khac\", {")],
-    "1B: selector fallback ignores the declaration error": [("app/planner/turn_record.py",
-                                                             " or h.get(\"declaration_error\"):", ":")],
-    "bo chan loi khai bao (a)": [("app/app.py", "            if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):\n",
-                                  "            if False:\n")],
-    "khong doc loi dang bay (exc_info -> None)": [("app/app.py", "            _kb = _sys_kb.exc_info()[1]",
-                                                   "            _kb = None")],
+    # E932 re-anchor (F3): since the dot18 split, a bare TokenHong surfaces from the E904 wiring inside
+    # _selector_turn (before note_plan / the planner finally that fed the old _luu anchors) and is decided
+    # by _analyze_impl's outer handler -> _tra_loi_loi_khai_bao. The old anchors (turn_record.save's
+    # declaration_error term, _luu's exc_info isinstance) are no longer decisive: removing either alone
+    # leaves b_kb_tran green (measured). Each mutant below removes the same kind of guard at the line
+    # that now decides it, in _analyze_impl / _tra_loi_loi_khai_bao (the functions the body calls).
+    "1B: selector fallback ignores the declaration error": [("app/app.py",
+                                                             "    if not isinstance(e, _mt.TokenHong):\n",
+                                                             "    if True:\n")],
+    "bo chan loi khai bao (a)": [("app/app.py", "        if isinstance(e, _auth_plan.LOI_KHAI_BAO):\n",
+                                  "        if False:\n")],
+    "khong doc loi dang bay (exc_info -> None)": [("app/app.py",
+                                                   "                e, request=request, auth_api=authorization, context=_ctx_log, request_id=rid,\n",
+                                                   "                None, request=request, auth_api=authorization, context=_ctx_log, request_id=rid,\n")],
 }
 DOT_BIEN_KB = {"bo chan loi khai bao (a)", "khong doc loi dang bay (exc_info -> None)",
                "1B: selector fallback ignores the declaration error"}
