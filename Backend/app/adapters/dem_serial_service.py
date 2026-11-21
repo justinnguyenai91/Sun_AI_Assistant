@@ -1212,10 +1212,33 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     L = _lang(locale)
     n, d = kq["so_serial"], kq["ngay"]
     ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
-    may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
+    _tram = kq.get("tram") if isinstance(kq.get("tram"), dict) else None
+    if _tram:
+        # E937: name the station and its machine count, never one
+        # machine's code in the machine slot. The fixed ds_tl_dau wording
+        # still says "machine"; the exact station sentence is proposed
+        # verbatim in the round report (GS E936) for S2 to add as a key.
+        _tu_tram = {"vi": "trạm", "en": "station"}.get(L, "station")
+        _tu_may = {"vi": "máy", "en": "machines"}.get(L, "machines")
+        _ten_tram = _tram.get("ten") or kq["may_ma"]
+        _ma_tram = _tram.get("ma") or ""
+        _n_may = len(_tram.get("may_ds") or [])
+        if _ma_tram and _ma_tram != _ten_tram:
+            may = "%s %s (%s, %d %s)" % (_tu_tram, _ten_tram, _ma_tram, _n_may, _tu_may)
+        else:
+            may = "%s %s (%d %s)" % (_tu_tram, _ten_tram, _n_may, _tu_may)
+    else:
+        may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
     cat = bool(kq.get("bi_cat"))
     dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
                     den=kq["gio_den"], ngay=ngay_s)]
+    if _tram:
+        # E937: one detail row per machine of the station (code + its own
+        # DISTINCT count). The station total above is the DISTINCT union,
+        # not the sum of these rows; the existing duplicate-label sentence
+        # (ds_dem_nhan_trung) states when a repeated label counts once.
+        for _m in _tram.get("may_ds") or []:
+            dong.append(ktl.cau("ds_line_row", L, line=_m.get("ma") or "", so=_m.get("so_serial", 0)))
     if kq.get("rong"):
         dong.append(ktl.cau("ds_tl_rong", L))
     if kq["co_nhan"]:
@@ -1231,7 +1254,9 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         dong.append(ktl.cau("ds_cat", L))
     if kq.get("bi_cat_chi_tiet"):
         dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
-    if kq.get("so_may", 1) > 1:
+    if kq.get("so_may", 1) > 1 and not _tram:
+        # E937: not for a station — its machines ARE split per machine below,
+        # so the "MES does not split by machine" sentence does not apply.
         dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
     if kq.get("chua_het_khung"):
         dong.append(ktl.cau("ds_chua_het", L))
@@ -1623,6 +1648,26 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                 _eq = _kg.equipment_codes(_idx, _res["nodes"])
                 if _eq:
                     _node = _res["nodes"][0]
+                    if str(_node.get("node_type") or "") == _kg.STATION:
+                        # E937: a station node counts ALL its machines, not
+                        # just the first one. Machines are deduped by code
+                        # (a duplicated KG edge must not count twice).
+                        _ten_may = {str(n.get("code") or ""): str(n.get("name") or "")
+                                    for n in _kg.equipment_of(_idx, _res["nodes"])}
+                        _may_ds, _da_co = [], set()
+                        for _ma in _eq:
+                            if _ma in _da_co:
+                                continue
+                            _da_co.add(_ma)
+                            _may_ds.append({"ma": _ma, "ten": _ten_may.get(_ma) or _ma})
+                        if _may_ds:
+                            _ma_tram = str(_node.get("code") or _mt).strip() or _eq[0]
+                            _ten_tram = str(_node.get("name") or _ma_tram).strip()
+                            kq = {"chon": {"ma": _ma_tram, "ten": _ten_tram, "tram": True,
+                                            "tram_ma": _ma_tram, "tram_ten": _ten_tram,
+                                            "may_ds": _may_ds},
+                                  "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                            break
                     kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
                           "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
                     break
@@ -1727,6 +1772,14 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
             goi_y = ", ".join(kq["goi_y_nha_may"])
             raise KhongThay("khong_thay_may",
                             goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
+    if isinstance(kq.get("chon"), dict) and kq["chon"].get("tram"):
+        # E937: a station has no single process; chay() reads the process
+        # of each machine below, so there is nothing to resolve here.
+        _chon = kq["chon"]
+        return {"ma": _chon["ma"], "ten": _chon["ten"], "process_id": None,
+                "so_may": len(_chon["may_ds"]), "tram": True,
+                "tram_ma": _chon["tram_ma"], "tram_ten": _chon["tram_ten"],
+                "may_ds": _chon["may_ds"]}
     ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
     try:
         cd = await _cong_doan(fac_api, ma)
@@ -1895,25 +1948,68 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # Always ask MES from the previous day: its from/to filter is not the scan's own time
     # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday); rows are cut by time below.
     d_from = ngay - timedelta(days=1)
-    params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
-              "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual",
-              "processPks": _process_pk(fac_api, may["process_id"])}
-    try:
-        items = await svc._fetch_all(routing, SCAN_PATH, params, token)
-    except auth_plan.LOI_KHAI_BAO:
-        raise  # BAI 54 v5: chua khai / tron / token hong khong phai "MES loi / khong co so" (dung TRUOC MesAuthError)
-    except MesAuthError as e:
-        if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
-            raise
-        return {"chat_text": ktl.cau("ds_khong_quyen", locale), "rows": []}
-    except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
-        logger.warning("[DemSerial] MES loi %s", type(e).__name__)
-        return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
-    # MES khong loc duoc theo processPks (tra nhieu cong doan) -> khong the dem cho MOT may: khong dua so
-    qs = {str(r.get("process")) for r in items if isinstance(r, dict) and r.get("process")}
-    if len(qs) > 1:
-        logger.warning("[DemSerial] processPks khong loc: %d cong doan", len(qs))
-        return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+    _tram = may if isinstance(may, dict) and may.get("tram") else None
+    _nhom_tram: List[Dict[str, Any]] = []
+    if _tram:
+        # E937: scan rows carry no equipment code, only a process, and no
+        # verified multi-process filter exists for the details endpoint,
+        # so one fetch is made per DISTINCT process of the station's
+        # machines (machines sharing a process are fetched once together).
+        # The fetch count is the number of distinct processes.
+        _may_theo_cd: Dict[Any, List[Dict[str, Any]]] = {}
+        for _m in _tram["may_ds"]:
+            try:
+                _cd = await _cong_doan(fac_api, _m["ma"])
+            except Exception:  # noqa: BLE001 — unreadable process: skip machine
+                logger.warning("[DemSerial] doc cong doan loi %s", _m["ma"])
+                _cd = None
+            if not _cd or _cd.get("process_id") in (None, ""):
+                logger.warning("[DemSerial] may %s khong co process, bo qua", _m["ma"])
+                continue
+            _may_theo_cd.setdefault(_cd["process_id"], []).append(_m)
+        if not _may_theo_cd:
+            raise KhongThay("khong_process", ma=_tram["may_ds"][0]["ma"])
+        for _pid, _may_nhom in _may_theo_cd.items():
+            _params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+                       "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual",
+                       "processPks": _process_pk(fac_api, _pid)}
+            try:
+                _items_nhom = await svc._fetch_all(routing, SCAN_PATH, _params, token)
+            except auth_plan.LOI_KHAI_BAO:
+                raise
+            except MesAuthError as e:
+                if la_loi_token(e):
+                    raise
+                return {"chat_text": ktl.cau("ds_khong_quyen", locale), "rows": []}
+            except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
+                logger.warning("[DemSerial] MES loi %s", type(e).__name__)
+                return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+            _qs = {str(r.get("process")) for r in _items_nhom if isinstance(r, dict) and r.get("process")}
+            if len(_qs) > 1:
+                logger.warning("[DemSerial] processPks khong loc: %d cong doan", len(_qs))
+                return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+            _nhom_tram.append({"process_id": _pid, "may": _may_nhom, "items": _items_nhom})
+        items = [r for _g in _nhom_tram for r in _g["items"]]
+    else:
+        params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+                  "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual",
+                  "processPks": _process_pk(fac_api, may["process_id"])}
+        try:
+            items = await svc._fetch_all(routing, SCAN_PATH, params, token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong khong phai "MES loi / khong co so" (dung TRUOC MesAuthError)
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+                raise
+            return {"chat_text": ktl.cau("ds_khong_quyen", locale), "rows": []}
+        except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
+            logger.warning("[DemSerial] MES loi %s", type(e).__name__)
+            return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+        # MES khong loc duoc theo processPks (tra nhieu cong doan) -> khong the dem cho MOT may: khong dua so
+        qs = {str(r.get("process")) for r in items if isinstance(r, dict) and r.get("process")}
+        if len(qs) > 1:
+            logger.warning("[DemSerial] processPks khong loc: %d cong doan", len(qs))
+            return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
     line_windows = None
     if khung_sang and khung_sang.get("per_line"):
         line_windows = {}
@@ -1926,6 +2022,22 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
+    if _nhom_tram:
+        # E937: the station total above is dem() on the joined rows (the
+        # DISTINCT union); each machine's own count comes from dem() on
+        # its process group's rows only. Machines sharing one process
+        # share that group's count (their rows cannot be told apart).
+        kq["bi_cat"] = any(bool(getattr(_g["items"], "truncated", 0)) for _g in _nhom_tram)
+        _dem_theo_cd = {str(_g["process_id"]): dem(_g["items"], ngay, gio_tu, gio_den, line_windows)
+                        for _g in _nhom_tram}
+        _cd_theo_may = {_m["ma"]: str(_g["process_id"]) for _g in _nhom_tram for _m in _g["may"]}
+        _chi_tiet_may = []
+        for _m in _tram["may_ds"]:
+            _d = _dem_theo_cd[_cd_theo_may[_m["ma"]]]
+            _chi_tiet_may.append({"ma": _m["ma"], "ten": _m.get("ten") or _m["ma"],
+                                  "so_serial": _d["so_serial"], "so_luot": _d["so_luot"]})
+        kq["tram"] = {"ma": _tram["tram_ma"], "ten": _tram["tram_ten"], "may_ds": _chi_tiet_may,
+                      "fetch_calls": len(_nhom_tram)}
     # E846: split by line ONLY when the ticket's group_by field asks for it
     # (plan/args, never the question text). group_by reaches chay() in args
     # (ticket_adapter chia_theo -> args, _validate/_align keep the known
