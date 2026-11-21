@@ -1591,6 +1591,27 @@ khung:
   # REQUIRED frame field there (hieu_cau._kiem_thoi_gian), so the list
   # lives here at khung level.
   year_suffix_markers: [년]
+  # ten_ky: named-period surface tokens (GS E903/E904); read by
+  # kieu_thoi_gian._ky_ten_doi_moc, never as literals in code. A new key
+  # under thoi_gian_kieu would be a REQUIRED frame field there, so the
+  # tables live here at khung level, like year_suffix_markers.
+  # half_year_first/second: one named half of a year; half_year_bare has
+  # no direction and asks back. months_first/last + months_year: the
+  # counted form "N months at the start/end of the year" (the count
+  # stands directly before months_unit; "thang 6" names June, not 6).
+  # month_part: a position inside a month, with no business boundary,
+  # so it asks back (reason ranh_trong_thang). fiscal_year: undefined,
+  # asks back.
+  ten_ky:
+    half_year_first: [nửa đầu, nua dau, first half, H1, 상반기]
+    half_year_second: [nửa cuối, nua cuoi, second half, H2, 하반기]
+    half_year_bare: [nửa năm, nua nam, half-year, half year, 반기]
+    months_first: [đầu, dau, first, 첫]
+    months_last: [cuối, cuoi, last, 마지막]
+    months_year: [năm, nam, year, 올해, 년]
+    months_unit: [tháng, thang, month, months, 개월]
+    month_part: [đầu, dau, giữa, giua, cuối, cuoi, early, mid, middle, late, end, 초, 중순, 말, 월초, 월말]
+    fiscal_year: [năm tài chính, nam tai chinh, fiscal year, 회계연도]
   # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
   # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
   # are matched against diacritic-stripped lowercase text; raw lists against the original text.
@@ -1708,6 +1729,7 @@ khung:
     nam_tuong_doi_la: hoi_ky_khong_ro
     ngay_la: hoi_ky_ngay_la
     ngay_ten_la: hoi_ky_ngay_ten_la
+    ranh_trong_thang: hoi_ky_khong_ro
     so_la: hoi_ky_khong_ro
     tuong_lai: hoi_ky_tuong_lai
   # 3.2-R v3: tier-2 HoiLai reasons that only mean "tier 1 has no shift

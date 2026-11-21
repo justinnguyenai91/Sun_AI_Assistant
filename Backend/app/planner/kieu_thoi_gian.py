@@ -2374,6 +2374,203 @@ def _la_cuoi_thang_nay(text: Optional[str], hom_nay: date) -> bool:
     return all(w in units or w in markers or w in soft for w in words)
 
 
+def _ten_ky_tokens() -> Dict[str, Any]:
+    """Named-period token tables from ontology khung.ten_ky (GS E903/E904).
+
+    Read like _truc_loai_so: the ontology document cached by _doc_yaml.
+    Missing / broken -> {} (no table, no named-period reading).
+    """
+    doc = _doc_yaml(_ON_PATH, _ON_CACHE)
+    khung = doc.get("khung") if isinstance(doc, dict) else None
+    toks = (khung or {}).get("ten_ky") if isinstance(khung, dict) else None
+    return toks if isinstance(toks, dict) else {}
+
+
+def _ten_ky_list(toks: Dict[str, Any], key: str) -> List[str]:
+    """One token list from khung.ten_ky, lowercased like _cac_khop."""
+    return [str(x).strip().lower() for x in (toks.get(key) or []) if str(x).strip()]
+
+
+def _khop_khong_chong(t: str, words: Any) -> List[Tuple[str, int, int]]:
+    """Occurrences of words in t with no two overlapping: longest first at
+    each start, so a bare half-year word inside a named half (bare inside
+    the first half) never counts twice."""
+    hits = sorted(_cac_khop(t, words), key=lambda h: (h[1], -len(h[0])))
+    kept: List[Tuple[str, int, int]] = []
+    last_end = -1
+    for w, s, e in hits:
+        if s < last_end:
+            continue
+        kept.append((w, s, e))
+        last_end = e
+    return kept
+
+
+def _nam_ro_rang(frame: Any) -> Optional[int]:
+    """The single explicit 4-digit year named by the frame, or None when
+    it names none or two different ones ('first 3 months of 2025' names
+    2025 even without the word 'year')."""
+    if not isinstance(frame, dict):
+        return None
+    years = sorted({n for n in _ints(_van_ban(frame.get("nguyen_van")))
+                    + _ints(_van_ban(frame.get("nam_nguyen_van"))) if n >= 1000})
+    return years[0] if len(years) == 1 else None
+
+
+def _nam_cua_ky(frame: Any, hom_nay: date) -> Optional[int]:
+    """Year of a named-period frame: one explicit 4-digit year wins; else
+    the vi_tri shift (nay 0, truoc 1, truoc_nua 2). Two different explicit
+    years, or a future position with no explicit year, -> None."""
+    if not isinstance(frame, dict):
+        return None
+    nam = _nam_ro_rang(frame)
+    if nam is not None:
+        return nam
+    vi_tri = str(frame.get("vi_tri") or "").strip()
+    if vi_tri in ("", "nay"):
+        return hom_nay.year
+    if vi_tri == "truoc":
+        return hom_nay.year - 1
+    if vi_tri == "truoc_nua":
+        return hom_nay.year - 2
+    return None
+
+
+def _so_thang_dau_cuoi(t: str, units: Any) -> set:
+    """Distinct counts N standing directly before a month-unit word in t
+    ('6 thang' -> {6}; 'thang 6' -> empty). Plain string ops only: the
+    run of digits right before the unit, spaces allowed, must not be part
+    of a longer digit run."""
+    found = set()
+    for u in (units or []):
+        w = str(u).strip().lower()
+        if not w:
+            continue
+        start = 0
+        while True:
+            i = t.find(w, start)
+            if i < 0:
+                break
+            j = i
+            while j > 0 and t[j - 1] == " ":
+                j -= 1
+            k = j
+            while k > 0 and t[k - 1].isdigit():
+                k -= 1
+            if k < j:
+                found.add(int(t[k:j]))
+            start = i + len(w)
+    return found
+
+
+def _ky_ten_doi_moc(frame: Any, hom_nay: date, cat: bool) -> Any:
+    """Named-period reading for one ky_lich / ngay_ten frame (GS E903,
+    GS E904): a named half-year, 'N months at the start/end of the year',
+    a position inside a month, and the fiscal year. Returns a _ket_qua
+    range, a HoiLai, or None when no named-period token is present and the
+    old paths keep the frame. Token tables live in ontology khung.ten_ky;
+    only the frame's own nguyen_van value is read (E834), never the whole
+    question. Range (khoang / tu_moc) frames never reach here: doi_moc
+    calls this only for kieu ky_lich / ngay_ten."""
+    if not isinstance(frame, dict):
+        return None
+    t = _van_ban(frame.get("nguyen_van"))
+    if not t:
+        return None
+    toks = _ten_ky_tokens()
+    kieu = str(frame.get("kieu") or "").strip()
+    do_chi_tiet = "ky_lich" if kieu == "ky_lich" else "ngay_ten"
+    # (D) The fiscal year is undefined in the repo: ask back, never the
+    # calendar year.
+    if _cac_khop(t, _ten_ky_list(toks, "fiscal_year")):
+        return HoiLai("khong_ro")
+    # (A) One named half of a year. Two direction tokens, a bare half with
+    # no direction, or a half token on a frame that is not a year frame
+    # (a named month/day, a non-year unit) asks back instead of the whole
+    # year. A resolved range wholly after today asks back as future, with
+    # the half span attached.
+    first = _ten_ky_list(toks, "half_year_first")
+    second = _ten_ky_list(toks, "half_year_second")
+    bare = _ten_ky_list(toks, "half_year_bare")
+    hits = _khop_khong_chong(t, first + second + bare)
+    if hits:
+        dirs = [h for h in hits if h[0] in first or h[0] in second]
+        parts = _phan_tuyet_doi(frame)
+        is_year_frame = ((kieu == "ky_lich" and str(frame.get("don_vi") or "").strip() == "nam")
+                         or kieu == "ngay_ten")
+        if (len(dirs) != 1 or not is_year_frame
+                or "thang" in parts or "ngay" in parts):
+            return HoiLai("khong_ro")
+        nam = _nam_cua_ky(frame, hom_nay)
+        if nam is None:
+            if str(frame.get("vi_tri") or "").strip() in ("sau", "sau_nua"):
+                return None  # future position, no explicit year: old future path
+            return HoiLai("khong_ro")
+        if dirs[0][0] in first:
+            frm, to = date(nam, 1, 1), date(nam, 6, 30)
+        else:
+            frm, to = date(nam, 7, 1), date(nam, 12, 31)
+        if frm > hom_nay:
+            return HoiLai("tuong_lai", **{"from": frm.isoformat(), "to": to.isoformat()})
+        frm, to = _cat_mo(frm, to, hom_nay, cat)
+        return _ket_qua(frm, to, do_chi_tiet, "khung")
+    # (B) 'N months at the start/end of the year': the count stands
+    # directly before the month unit ('6 thang' counts, 'thang 6' names
+    # June and keeps its old reading). A bare counted span without a year
+    # word ('last 6 months') is not this form and keeps the old path.
+    counts = _so_thang_dau_cuoi(t, _ten_ky_list(toks, "months_unit"))
+    if counts:
+        first_side = _cac_khop(t, _ten_ky_list(toks, "months_first"))
+        last_side = _cac_khop(t, _ten_ky_list(toks, "months_last"))
+        has_year = (bool(_cac_khop(t, _ten_ky_list(toks, "months_year")))
+                    or _nam_ro_rang(frame) is not None)
+        if len(counts) != 1 or (first_side and last_side):
+            return HoiLai("khong_ro")
+        if not first_side and not last_side:
+            return None
+        if not has_year:
+            return None
+        n = next(iter(counts))
+        parts = _phan_tuyet_doi(frame)
+        if "ngay" in parts or n < 1 or n > 12:
+            return HoiLai("khong_ro")
+        nam = _nam_cua_ky(frame, hom_nay)
+        if nam is None:
+            if str(frame.get("vi_tri") or "").strip() in ("sau", "sau_nua"):
+                return None  # future position, no explicit year: old future path
+            return HoiLai("khong_ro")
+        if first_side:
+            frm, to = date(nam, 1, 1), _thang_range(nam, n)[1]
+        else:
+            frm, to = date(nam, 13 - n, 1), date(nam, 12, 31)
+        if frm > hom_nay:
+            return HoiLai("tuong_lai", **{"from": frm.isoformat(), "to": to.isoformat()})
+        frm, to = _cat_mo(frm, to, hom_nay, cat)
+        return _ket_qua(frm, to, do_chi_tiet, "khung")
+    # (C) A position inside a month has no business boundary: ask back
+    # with the new reason ranh_trong_thang (nearest existing question,
+    # hoi_ky_khong_ro, via ontology khung.thoi_gian_hoi_lai). Only a
+    # single-month ky_lich frame; ranges (khoang / tu_moc_den_nay) never
+    # reach here, and a closing-marker frame belongs to the TON law. A
+    # part token bound to the year ('dau nam', start of the year) is not
+    # a month part: 'thang 6 dau nam' still names June.
+    part_hits = _cac_khop(t, _ten_ky_list(toks, "month_part"))
+    year_words = set(_ten_ky_list(toks, "months_year"))
+    month_part = False
+    for _, _, e in part_hits:
+        rest = t[e:].lstrip(" ")
+        nxt = rest.split(" ", 1)[0].strip(",.;") if rest else ""
+        if nxt not in year_words:
+            month_part = True
+            break
+    if (kieu == "ky_lich" and str(frame.get("don_vi") or "").strip() == "thang"
+            and str(frame.get("vi_tri") or "").strip() not in ("sau", "sau_nua")
+            and str(frame.get("chot") or "").strip().lower() != "cuoi"
+            and month_part):
+        return HoiLai("ranh_trong_thang")
+    return None
+
+
 def _range_cua_khung(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
     if not isinstance(frame, dict):
         return None
@@ -2404,6 +2601,10 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             nam_thieu = "qua_khu_gan_nhat"
         truc = info.get("truc")
         kieu = thoi_gian.get("kieu")
+        if kieu in ("ky_lich", "ngay_ten"):
+            _named = _ky_ten_doi_moc(thoi_gian, hom_nay, cat)
+            if _named is not None:
+                return _named
         if kieu in ("ky_lich", "ngay_ten") and _whole_phrase_week_ask_back(thoi_gian, hom_nay):
             # GS E508: a week named with a relative year ('tuan nay nam
             # ngoai', 'tuan 3 nam ngoai') has no law yet: ask back with
