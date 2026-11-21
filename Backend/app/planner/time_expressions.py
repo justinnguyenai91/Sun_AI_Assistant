@@ -918,7 +918,6 @@ def _g_tach_roi(m) -> bool:
     return i > 0 and m.string[i - 1].isspace()
 
 
-_DON_VI_TG = re.compile(r"[\s\u00a0\u200b]*(?:ph[uú]t|gi[aâ]y|ti[eế]ng|min(?:ute)?s?|sec(?:ond)?s?|h(?:ou)?rs?)(?![^\W\d_])", re.I)
 _SAU_MOC = [0]                                   # do sau de quy: _don_vi_mo_dau_moc -> hieu_thoi_gian -> _buoi_cua_khung
 
 
