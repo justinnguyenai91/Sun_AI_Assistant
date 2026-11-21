@@ -179,7 +179,20 @@ BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # GS E838: van tay 2fdbf504d03c (cay dot13): tool_selector.py 3775 -> 4975 lines, app.py 7082 -> 7813 lines.
 # GS E863 (E828/E842): tool_selector.py 4975 -> 5010 lines (tang do E828/E842 da duyet); app.py giu 7837.
 # GS E844: app.py +24 (E622 part B, KHOAN-E844-M3) -> 7837 lines; re-pinned by S2 at the dot13 merge.
-for rel, want in (("app/planner/tool_selector.py", 5010), ("app/app.py", 7837)):
+# GS E914 (conditional approval; content diff, ws has one commit so the source commits are untraced):
+# tool_selector.py 5010 -> 5035 lines, app.py 7837 -> 7898 lines. Every added segment was checked
+# for rule 1B.5 (an if/regex on the user sentence choosing a tool/kind):
+#   tool_selector.py:2636 (1 line) E898 docstring sentence in _time_window_for_frame; 1B.5: no.
+#   tool_selector.py:2668-2680 (13 lines) E898 gio -> het_ca branch: reads tier-1 frame fields and
+#     the ask_reason symbol only, builds the symbolic window for the already chosen tool; 1B.5: no.
+#   tool_selector.py:2824-2828 (5 lines) E898 caller comment (comment only); 1B.5: no.
+#   app.py:3145-3171 (27 lines) E889 item 3 + the E900 trio gate in _khung_tu_ke_hoach: reads plan
+#     time_result / filters / the adapter end date only, formats the frame line; 1B.5: no.
+#   app.py:5286-5298 (13 lines) E900 _ke_pi copy of the resolved het_ca hours, gated on the
+#     time_window end symbol; 1B.5: no.
+#   app.py:5679-5691 (13 lines) E900 _ke_ds copy, same gate; 1B.5: no.
+# Net growth per S2: tool_selector +15 E898 (rest merge), app.py +24 E889 +35 E900 (rest merge).
+for rel, want in (("app/planner/tool_selector.py", 5035), ("app/app.py", 7898)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

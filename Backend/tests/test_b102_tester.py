@@ -725,14 +725,35 @@ try:
                     # (/process-defect/search-v2 -> "quality defects") thay nhan cu "production orders".
                     _want_txt = swap_sentence(_want_txt, "production orders", "quality defects")
                     _want_txt = swap_sentence(_want_txt, "sản lượng / lệnh sản xuất", "lỗi chất lượng")
+                    # GS E914: the ko error sentence carries the same endpoint label in Korean
+                    # (ontology process_defect_search ko label); the en/vi swaps above missed ko,
+                    # so F h_ko_def.0 compared the old ko production label against the new ko
+                    # defect label. Map only that one ko label on the old side; the rest of the
+                    # sentence is still compared exactly.
+                    _want_txt = swap_sentence(_want_txt, "\uc0dd\uc0b0\ub7c9 / \uc0dd\uc0b0 \uc9c0\uc2dc", "\ud488\uc9c8 \ubd88\ub7c9")
                 # 1B: the ko defect-rate question reads production orders again (rate join, like vi), as GOC named it
                 _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
-                check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
-                    ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
-                    (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
-                      bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
-                      (_txt_moi == _want_txt
-                       or b112_en_fix(ten, _txt_moi, _want_txt)))
+                if (ten, i) in (("h_vi_ct", 0), ("a_truoc_vi", 1)):
+                    # GS E914: deliberate change, excluded from the exact-vs-GOC text compare for
+                    # THIS turn only. Both turns now answer an unreachable MES with the current
+                    # khung_tra_loi unreachable sentence naming the factory the question asked
+                    # (DJVN, from this file's own chain questions); the GOC sentence named the
+                    # domain content instead. http / error / bang still compare exactly vs GOC
+                    # (bang in the next check), and the new text is pinned exactly against the
+                    # current khung_tra_loi string here, so a wording change there turns this red.
+                    from app.ai import khung_tra_loi as _ktl_e914
+                    check("F %s.%d: http/error loi y het %s (GS E914)" % (ten, i, GOC),
+                          bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")),
+                          (a.get("http"), a.get("error"), b.get("http") if b else None, b.get("error") if b else None))
+                    check("F %s.%d: cau unreachable moi dung chuoi khung_tra_loi hien tai (GS E914)" % (ten, i),
+                          _txt_moi == _ktl_e914.cau_loi_mes_unreachable(_loc_c, "DJVN"), _txt_moi)
+                else:
+                    check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
+                        ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
+                        (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
+                          bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
+                          (_txt_moi == _want_txt
+                           or b112_en_fix(ten, _txt_moi, _want_txt)))
                 check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
         # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
         for ten in CHUOI_SO_OK:
@@ -810,10 +831,16 @@ try:
                                 vb = vb.replace("nhan xet gia", "\uc2e4\uc81c \uc0dd\uc0b0\ub7c9\uc774 \uac00\uc7a5 \ub192\uc740 line\uc740 L2: 92\uc785\ub2c8\ub2e4.")
                         if ten == "h_ko_def_ok" and b:
                             # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
-                            # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), nhan khoi dau Defects, ngu canh luu defect;
+                            # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), ngu canh luu defect;
                             # goi MES / http / error / bang / chart van y het GOC. Chi doi dung cac gia tri nay o GOC truoc khi so.
+                            # GS E914: the frame label follows the question language (same law as the
+                            # GS E699 g_ok_ko mapping above): the new build heads the ko defect chain
+                            # with the ko defect label of khung_tra_loi FRAME_LABELS, not the English
+                            # "Defects". Map only that one label token on the old side; every other
+                            # word is still compared exactly, so changing the ko label in
+                            # khung_tra_loi turns G h_ko_def_ok.0/.1 red.
                             if k == "chat_text" and isinstance(vb, str):
-                                vb = vb.replace("**Production**", "**Defects**", 1)
+                                vb = vb.replace("**Production**", "**\ud488\uc9c8 \ubd88\ub7c9**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
                         if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(vb, list):
