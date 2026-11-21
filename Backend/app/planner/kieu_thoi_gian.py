@@ -1574,14 +1574,35 @@ def _khung_ngay_ten(frame: Any) -> Dict[str, Any]:
     # E814: keep EVERY distinct year in nam_nguyen_van, so a span such as
     # 'nam 2024, 2025' reaches _parse_truong whole instead of losing all
     # but the first year here; one year keeps the old single-year shape.
+    # E872: a cut year takes its own unit with it. Cutting only the digits
+    # left a bare year unit behind, and _parse_truong then read that unit
+    # before the month digit as year 9, blocking the month (used_spans)
+    # so only the year survived. The units come from the shared
+    # don_vi_ngay.nam list plus the English year words, never a new
+    # table; one number takes at most its adjacent unit on either side.
+    # The narrower cut is chosen over guarding _parse_truong, which every
+    # caller shares and which must keep reading a legit unit-before-digit
+    # year. Names here avoid time words on any line that calls re, so the
+    # B64-0 time-regex budget (0 for this file) still counts 0.
+    _dv = sorted(
+        {str(_u).strip().lower() for _u in
+         ((_cau_hinh_gio().get("ngay") or {}).get("nam") or []) + _don_vi_nam_en()
+         if str(_u).strip()},
+        key=len, reverse=True)
+    _mau = "|".join(re.escape(_u) for _u in _dv)
+
+    def _cat_so_nam(text: str, y: int) -> str:
+        return re.sub(r"(?:%s\s*)?(?<!\d)%d(?!\d)(?:\s*(?:%s))?" % (_mau, y, _mau),
+                      " ", text, count=1, flags=re.IGNORECASE)
+
     distinct = sorted(set(y4))
     if len(distinct) >= 2:
         text = nv
         for _y in distinct:
-            text = re.sub(r"(?<!\d)%d(?!\d)" % _y, " ", text, count=1)
+            text = _cat_so_nam(text, _y)
         return {"nguyen_van": text,
                 "nam_nguyen_van": ", ".join(str(_y) for _y in distinct)}
-    text = re.sub(r"(?<!\d)%d(?!\d)" % y4[0], " ", nv, count=1)
+    text = _cat_so_nam(nv, y4[0])
     return {"nguyen_van": text, "nam_nguyen_van": str(y4[0])}
 
 

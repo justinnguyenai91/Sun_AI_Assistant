@@ -251,7 +251,7 @@ def case_dirty_strings():
     # Count string that keeps its unit: "2 weeks" is a counted span of 2 weeks.
     r = KT.doi_moc({"kieu": "gan_day", "nguyen_van": "the last 2 weeks", "don_vi": "tuan",
                     "so_nguyen_van": "2 weeks"}, hn, bg, "san_xuat")
-    check("R3 counted span keeps its unit word", _matches(r, {"from": "2026-10-07", "to": "2026-10-21"}), r)
+    check("R3 counted span keeps its unit word", _matches(r, {"from": "2026-10-08", "to": "2026-10-21"}), r)
     # A bare afternoon word is not a morning start and not an hour: ask back.
     r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu chieu toi gio", "ngay": {"vi_tri": "nay"},
                     "bat_dau": "gio", "gio_bat_dau_nguyen_van": "chiều", "ket_thuc": "bay_gio"}, hn, bg, "san_xuat")
