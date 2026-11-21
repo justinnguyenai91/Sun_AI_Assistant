@@ -1181,6 +1181,8 @@ UNIT = [
     ("E900 — het_ca window shows the real end hour and end date from the adapter (PI + DS)", ["tests/test_e900_shift_end_hours_shown.py"], ""),
     ("E902 — one production-day start per turn (contextvar, default 06:00, minute-aware) read by lich_ca/shift_frame/scan_count", ["tests/test_e902_day_start_ctx.py"], ""),
     ("E903 — named periods: half-year, N months at the start/end of the year, month part and fiscal year ask back", ["tests/test_e903_named_periods.py"], ""),
+    ("E915 — en day_text year group without backtracking, length guard for hieu_thoi_gian (ReDoS)", ["tests/test_e915_redos_day_en.py"], ""),
+    ("E917A — comparison wording and disjoint days ask back, adjacent periods still merge (vi/en/ko)", ["tests/test_e917a_compare_disjoint_day.py"], ""),
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),
     ("B12-VET-V10 — a clarify ticket that follows up, names a valid tool and misses only the object is equivalent to data with an empty object slot (GS E123): the checked frame is filled from the data topic and the plan loses missing [may]; any condition missing keeps the ask-back", ["tests/test_b12_vet_v10.py"], ""),
     ("B12-VET-V11 — R2.6 links the support question to R4.3 (GS E125/E126): asking if a quantity is supported is khai_niem only when R4.3 does not apply (no data topic); sentence_kind budget 3176 approved", ["tests/test_b12_vet_v11.py"], ""),
@@ -2215,6 +2217,8 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 # Ra soat 20/10: 0 bo Python thuan dung ten container / cong / file khoa co dinh (container: sun_test_<hex>,
 # cong: bind 0, file tam: mkdtemp) — tim lai bang grep khi them bo.
 TUAN_TU = {
+    "tests/test_e915_redos_day_en.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_e917a_compare_disjoint_day.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84b_v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b84b_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b87.py": "do thoi gian: A 20k ky tu < 2 s",
