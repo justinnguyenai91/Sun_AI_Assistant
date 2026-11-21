@@ -265,6 +265,21 @@ def _rang_sang(bg: datetime, day_start: Optional[Any] = None) -> bool:
     return (bg.hour, bg.minute) < _sf._resolve_day_start(day_start)
 
 
+def _ctx_day_start_hhmm() -> Optional[str]:
+    """The turn's explicitly set day-start as 'HH:MM', else None.
+
+    Only day_start.is_set() counts: an explicit '06:00' returns '06:00',
+    while the unset default (6, 0) returns None so callers keep the
+    original yaml/constant fallback byte for byte.
+    """
+    from app.ai import day_start as _ds
+
+    if not _ds.is_set():
+        return None
+    hour, minute = _ds.current_day_start()
+    return "%02d:%02d" % (hour, minute)
+
+
 def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     """Ham thuan. lich = ket qua lich_ca.doan_tu_api (hoac None / {"_loi": ...}). Tra {gio_tu 'HH:MM', gio_den 'HH:MM',
     nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca, ngay, rang_sang}. Ca dau tien = ca co gio bat dau
@@ -292,12 +307,16 @@ def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     # khong doc duoc cau hinh, nen doi YAML 06:00 -> 07:00 van doi gio mac dinh.
     else:
         gio_tu, nguon, ten = GIO_SANG_MAC_DINH, ("loi_lich" if loi or lich is None else "mac_dinh"), ""
-        try:
-            from app.planner import thoi_gian_ghep as _tg
+        _ctx = _ctx_day_start_hhmm()
+        if _ctx is not None:
+            gio_tu = _ctx
+        else:
+            try:
+                from app.planner import thoi_gian_ghep as _tg
 
-            gio_tu = _tg.gio_mac_dinh() or gio_tu
-        except Exception:
-            pass
+                gio_tu = _tg.gio_mac_dinh() or gio_tu
+            except Exception:
+                pass
     bg = bay_gio.astimezone(VN)
     gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
     return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": ten,
@@ -617,12 +636,16 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
         return main
     if loi:
         gio_tu, nguon = GIO_SANG_MAC_DINH, "loi_lich"
-        try:
-            from app.planner import thoi_gian_ghep as _tg
+        _ctx = _ctx_day_start_hhmm()
+        if _ctx is not None:
+            gio_tu = _ctx
+        else:
+            try:
+                from app.planner import thoi_gian_ghep as _tg
 
-            gio_tu = _tg.gio_mac_dinh() or gio_tu
-        except Exception:
-            pass
+                gio_tu = _tg.gio_mac_dinh() or gio_tu
+            except Exception:
+                pass
         gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
         return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": "",
                 "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu, "ngay": ngay,
@@ -758,7 +781,8 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
                 except auth_plan.LOI_KHAI_BAO:
                     raise
                 except Exception:  # noqa: BLE001 - config unreadable: keep the default
-                    day_start = (GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
+                    _ctx = _ctx_day_start_hhmm()
+                    day_start = (_ctx or GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
                 if day_start[1] == SOURCE_FACTORY_CONFIG:
                     ngay_moc = khung_sang.get("ngay")
                     rang = khung_sang.get("rang_sang")

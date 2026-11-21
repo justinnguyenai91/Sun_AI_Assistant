@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""E904: dem_serial_service doc current_day_start() cho rang_sang.
+"""E904: dem_serial_service reads current_day_start() for rang_sang.
 
 Expectations are hand-written from the ticket (de-bai.md), never copied
 from product code: unset -> rang_sang keeps the old 06:00 results
