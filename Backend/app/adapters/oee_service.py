@@ -493,6 +493,20 @@ def _station_names(scope):
     return names
 
 
+def _station_label(scope):
+    """(name, code) of the first station node of a scope, or (None, None).
+    The aggregate row of a station OEE names the station it is about
+    (E942 V2, b3), using the existing row keys 'station' (station name,
+    columns.py) and 'workstation_code' (station code, as on defect rows)."""
+    for n in (scope or {}).get("nodes") or []:
+        if not isinstance(n, dict) or n.get("node_type") != "work_station":
+            continue
+        name = str(n.get("name") or "").strip() or None
+        code = str(n.get("code") or "").strip() or None
+        return name, code
+    return None, None
+
+
 def filter_oee_station_data(data, scope):
     """Keep only the OEE data of the resolved stations (E942/E943).
     Scans filter by the station NAME; machine loss by equipment code,
@@ -1483,6 +1497,65 @@ class OeeService:
         _ghi_chu_am(am)
         return rows
 
+    def _station_oee_aggregate(self, rows, detail, scope):
+        """Recompute the single OEE aggregate row of a station from its
+        per-machine detail rows (E942 V2, GS E943).
+
+        _view_oee takes planned time once per line (its calendar is
+        deduped by line in _line_work) while it sums the loss of every
+        machine of the station, so a two-machine station came out below
+        both machines (OA 50.0 under 87.5 / 62.5). Every component is
+        summed over the machines first and the ratios are taken after,
+        from the same _view_loss_machine rows that are shown as the
+        per-machine detail (same planned-time source per machine, so a
+        machine whose calendar differs from the others counts its own
+        minutes): total planned = sum of the machines' work_minutes,
+        total loss = sum of their loss_minutes, operating = planned -
+        loss, OP = ideal minutes / operating, OQ from the station-
+        filtered actual / defect totals already on the aggregate row,
+        OEE = OA * OP * OQ with the existing chi_so formulas. Ratios
+        are never averaged. A ratio _view_oee left blank (no tact,
+        truncated scans, by-shift) stays blank. The aggregate row is
+        also labelled with the station it is about (b3). Only a single
+        aggregate row with detail rows and positive total planned time
+        is recomputed; anything else is returned unchanged. A machine
+        with no loss row has no detail row, so its planned time is not
+        in the sum (inherited from _view_loss_machine).
+        """
+        if len(rows) != 1 or not detail:
+            return rows
+        agg = rows[0]
+        if not isinstance(agg, dict) or "oee_pct" not in agg:
+            return rows
+        total_work = sum(float(r.get("work_minutes") or 0.0)
+                         for r in detail if isinstance(r, dict))
+        total_loss = sum(float(r.get("loss_minutes") or 0.0)
+                         for r in detail if isinstance(r, dict))
+        if total_work <= 0:
+            return rows
+        operating = total_work - total_loss
+        oa = chi_so.oa(total_work, total_loss)
+        op = chi_so.op(agg.get("ideal_minutes"), operating) \
+            if agg.get("op_pct") is not None else None
+        oq = chi_so.oq(agg.get("actual_qty"), agg.get("defect_count")) \
+            if agg.get("oq_pct") is not None else None
+        oee = chi_so.oee(oa, op, oq)
+        agg.update({
+            "work_minutes": round(total_work, 1),
+            "loss_minutes": round(total_loss, 1),
+            "operating_minutes": round(operating, 1),
+            "oa_pct": _tron2(oa),
+            "op_pct": _tron2(op),
+            "oq_pct": _tron2(oq),
+            "oee_pct": _tron2(oee),
+        })
+        name, code = _station_label(scope)
+        if name is not None:
+            agg["station"] = name
+        if code is not None:
+            agg["workstation_code"] = code
+        return rows
+
     # ------------------------------------------------------------------ entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # BAI 54 v4: plan khong con la nguon token; header moi luot MES dung o auth_plan.authorization (bao dam). Doc
@@ -1581,12 +1654,22 @@ class OeeService:
             data_notes.ghi_cau("scope_ca_chua_loc", dau=True)
         if _ca_filter and "shift" not in dims:
             dims = dims + ["shift"]
+        # E942 V2: per-machine detail of a filtered station OEE, computed
+        # once here so the aggregate below and the detail rows at the end
+        # share the same rows (a second call would duplicate its notes).
+        # Grouped by equipment AND shift: the calendar is per shift, so a
+        # machine that stopped in another shift counts that shift's
+        # planned minutes, not the other shift's.
+        station_detail: List[Dict[str, Any]] = []
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
         elif view == "loss_line":
             rows = self._view_loss_line(data, dims)
         else:
             rows = self._view_oee(data, dims)
+            if view == "oee" and station_filtered:
+                station_detail = self._view_loss_machine(data, ["equipment", "shift"])
+                rows = self._station_oee_aggregate(rows, station_detail, _scope)
             if data.get("dw_oee"):
                 from app.planner.factory_registry import display_name
                 self._dw_oee_after(rows, display_name(factory))
@@ -1597,8 +1680,9 @@ class OeeService:
         # E942/E943: per-machine detail for a filtered station OEE. The
         # aggregate above already sums the filtered components before
         # taking ratios (never a plain average of per-machine ratios).
+        # The detail rows are the ones the aggregate was summed from.
         if view == "oee" and station_filtered:
-            rows = rows + self._view_loss_machine(data, ["equipment"])
+            rows = rows + station_detail
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

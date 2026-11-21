@@ -1,15 +1,20 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-E942-A1-TRAM-SL-OEE-V1 (GS E942 + E943): production and the OEE
-view go through the same station gate as defect/loss
+"""KHOAN-E942-A1-TRAM-SL-OEE-V1+V2 (GS E942 + E943): production and the
+OEE view go through the same station gate as defect/loss
 (station_scope.resolve_for_plan), instead of answering a one-station
 question with whole-line figures. Expectations come from the brief and
 hand computation, not product code: the B08d probe fixture
 (Backend/tests/fixtures/mes_production_result_b08d.json) shows every
 /production-result/details/search row carries flat string fields
 'process' and 'workstation' (fixture lines 23-25); the OEE ratios
-below are hand-computed from the fake numbers in this file (work 480,
-loss 240, actual 30, ideal 30, defects 2 -> OA 50.0, OP 12.5, OQ 93.33,
-OEE 5.83); per-machine OA is 87.5 / 62.5 (plain average 75.0).
+below are hand-computed from the fake numbers in this file.
+(b) planned 480 + 480 = 960, loss 60 + 180 = 240, actual 30, ideal 30,
+defects 2 -> OA 75.0, operating 720, OP 4.17, OQ 93.33, OEE 2.92;
+per-machine OA is 87.5 / 62.5. (V1 pinned the wrong OA 50.0 here:
+planned time taken once instead of summed per machine.)
+(b2) planned 480 + 240 = 720, loss 240, operating 480 -> OA 66.67,
+OP 6.25, OQ 93.33, OEE 3.89; per-machine OA 87.5 / 25.0, whose plain
+average 56.25 is not the aggregate.
 No Groq / MES / DB / Redis. Run from Backend:
 python3 tests/test_e942_station_production_oee.py
 """
@@ -215,19 +220,25 @@ def _case_prod_controls():
         check("prod (d) %s: whole-line rows" % label, sum(r.get("serialQty") for r in rows) == 130.0, rows)
 
 
-def _oee_fetch_factory(with_ws=True):
+def _oee_fetch_factory(with_ws=True, variant=None):
     calls = []
 
     async def _fetch(factory, path, params, token=None, *a, **k):
         calls.append((factory, path))
         if "/work-calendar/search" in path:
-            out = _Rows([{"workCalendarSummaryItem": [{"process": {"code": "P1", "line": {"code": "L1"}}, "shift": {"name": "SHIFT 1"}, "workDate": "2026-10-21", "workTime": 480}]}])
+            # (b2) variant: the two machines stopped in different shifts
+            # whose calendars differ (SHIFT 1: 480, SHIFT 2: 240), so
+            # their planned minutes differ although they share process P1.
+            items = [{"process": {"code": "P1", "line": {"code": "L1"}}, "shift": {"name": "SHIFT 1"}, "workDate": "2026-10-21", "workTime": 480}]
+            if variant == "b2":
+                items.append({"process": {"code": "P1", "line": {"code": "L1"}}, "shift": {"name": "SHIFT 2"}, "workDate": "2026-10-21", "workTime": 240})
+            out = _Rows([{"workCalendarSummaryItem": items}])
         elif "/production/search-v2" in path:
             out = _Rows([{"lossTime": 14400, "workStation": {"process": {"code": "P1", "line": {"code": "L1"}}}, "lossDate": "2026-10-21", "shift": {"name": "SHIFT 1"}, "lossCause": {"productivity": "N", "lossMaster": {"classification": {"name": "X"}, "lossCls": {"name": "Y"}}}, "reason": "r"}])
         elif "/loss-time/machine/search-v2" in path:
             out = _Rows([
                 {"lossTime": 3600, "equipmentID": {"code": "EQ-1", "name": "Stamping machine 1"}, "lossDate": "2026-10-21", "shift": {"name": "SHIFT 1"}},
-                {"lossTime": 10800, "equipmentID": {"code": "EQ-2", "name": "Stamping machine 2"}, "lossDate": "2026-10-21", "shift": {"name": "SHIFT 1"}}])
+                {"lossTime": 10800, "equipmentID": {"code": "EQ-2", "name": "Stamping machine 2"}, "lossDate": "2026-10-21", "shift": {"name": "SHIFT 2" if variant == "b2" else "SHIFT 1"}}])
         elif "/equipment-id/search-v2" in path:
             out = _Rows([
                 {"code": "EQ-1", "name": "Stamping machine 1", "equipmentLine": {"code": "L1"}, "equipmentProcess": {"code": "P1"}},
@@ -262,8 +273,8 @@ def _oee_plan(equipment, locale="vi"):
     return plan
 
 
-def _install_oee(with_ws=True):
-    calls, fetch = _oee_fetch_factory(with_ws)
+def _install_oee(with_ws=True, variant=None):
+    calls, fetch = _oee_fetch_factory(with_ws, variant)
     svc = get_oee_service()
     saved = (svc._fetch_all, dw_reader.kg_index, dw_reader.catalog_fallback, auth_plan.token_nguoi_hoi)
     svc._fetch_all = fetch
@@ -294,9 +305,12 @@ def _case_oee_unknown():
 
 
 def _case_oee_station():
-    # (b) Hand-computed aggregate: work 480, loss 240, actual 30, ideal 30,
-    # defects 2 -> OA 50.0, OP 12.5, OQ 93.33, OEE 5.83. Per-machine OA is
-    # 87.5 / 62.5 (average 75.0): the aggregate is NOT the plain average.
+    # (b) V2 hand-computed aggregate: planned 480 + 480 = 960, loss
+    # 60 + 180 = 240, actual 30, ideal 30, defects 2 -> OA 75.0
+    # (= 1 - 240/960), operating 720, OP 30/720 = 4.17, OQ 93.33,
+    # OEE 2.92. Per-machine OA is 87.5 / 62.5: the aggregate OA lies
+    # between them. (V1 pinned the wrong OA 50.0 here: planned time
+    # taken once instead of summed per machine.)
     for locale in ("vi", "en", "ko"):
         calls, svc, saved = _install_oee()
         try:
@@ -310,14 +324,49 @@ def _case_oee_station():
         if len(agg) == 1:
             a = agg[0]
             check("oee (b) %s: station figures" % locale,
-                  (a.get("line"), a.get("work_minutes"), a.get("loss_minutes"), a.get("actual_qty"), a.get("ideal_minutes"), a.get("defect_count")) == ("L1", 480.0, 240.0, 30.0, 30.0, 2.0), a)
+                  (a.get("line"), a.get("work_minutes"), a.get("loss_minutes"), a.get("operating_minutes"), a.get("actual_qty"), a.get("ideal_minutes"), a.get("defect_count")) == ("L1", 960.0, 240.0, 720.0, 30.0, 30.0, 2.0), a)
             check("oee (b) %s: ratios from summed components" % locale,
-                  (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (50.0, 12.5, 93.33, 5.83), a)
-            check("oee (b) %s: aggregate is not the plain average" % locale,
-                  a.get("oa_pct") != (87.5 + 62.5) / 2, a)
+                  (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (75.0, 4.17, 93.33, 2.92), a)
+            check("oee (b) %s: aggregate OA between the machines" % locale,
+                  62.5 <= a.get("oa_pct") <= 87.5, a)
+            check("oee (b3) %s: aggregate names the station" % locale,
+                  (a.get("station"), a.get("workstation_code")) == ("STAMP 07", "WS-STAMP-07"), a)
         if locale == "vi":
             check("oee (b): per-machine detail EQ-1", det.get("EQ-1", {}).get("availability_pct") == 87.5 and det.get("EQ-1", {}).get("loss_minutes") == 60.0, det.get("EQ-1"))
             check("oee (b): per-machine detail EQ-2", det.get("EQ-2", {}).get("availability_pct") == 62.5 and det.get("EQ-2", {}).get("loss_minutes") == 180.0, det.get("EQ-2"))
+
+
+def _case_oee_station_b2():
+    # (b2) Two machines with DIFFERENT planned minutes: EQ-1 stopped in
+    # SHIFT 1 (calendar 480) and EQ-2 in SHIFT 2 (calendar 240), same
+    # process and station. Hand-computed: planned 480 + 240 = 720, loss
+    # 60 + 180 = 240, operating 480, OA 66.67 (= 480/720), OP 30/480 =
+    # 6.25, OQ 93.33, OEE 3.89. The plain average of the per-machine OA
+    # (87.5 + 25.0) / 2 = 56.25 is NOT the aggregate.
+    calls, svc, saved = _install_oee(variant="b2")
+    try:
+        data_notes.begin()
+        rows = run(svc.execute(_oee_plan("STAMP 07")))
+    finally:
+        _restore_oee(svc, saved)
+    agg = [r for r in rows if "oee_pct" in r]
+    det = {r.get("equipment"): r for r in rows if r.get("equipment")}
+    check("oee (b2): one aggregate row", len(agg) == 1, rows)
+    if len(agg) == 1:
+        a = agg[0]
+        check("oee (b2): station figures",
+              (a.get("work_minutes"), a.get("loss_minutes"), a.get("operating_minutes")) == (720.0, 240.0, 480.0), a)
+        check("oee (b2): ratios from summed components",
+              (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (66.67, 6.25, 93.33, 3.89), a)
+        check("oee (b2): aggregate is not the plain average of OA",
+              a.get("oa_pct") != (87.5 + 25.0) / 2, a)
+        check("oee (b2): aggregate names the station",
+              (a.get("station"), a.get("workstation_code")) == ("STAMP 07", "WS-STAMP-07"), a)
+    check("oee (b2): per-machine detail EQ-1",
+          (det.get("EQ-1", {}).get("work_minutes"), det.get("EQ-1", {}).get("availability_pct")) == (480.0, 87.5), det.get("EQ-1"))
+    check("oee (b2): per-machine detail EQ-2",
+          (det.get("EQ-2", {}).get("work_minutes"), det.get("EQ-2", {}).get("availability_pct")) == (240.0, 25.0), det.get("EQ-2"))
+
 
 
 def _case_oee_no_ws():
@@ -388,6 +437,7 @@ if __name__ == "__main__":
     _case_prod_controls()
     _case_oee_unknown()
     _case_oee_station()
+    _case_oee_station_b2()
     _case_oee_no_ws()
     _case_oee_dw()
     _case_oee_controls()
