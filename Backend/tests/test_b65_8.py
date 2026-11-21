@@ -70,7 +70,7 @@ def phan_a():
     lien_q34 = ("2026-07-01", "2026-12-31")
     for q in ("sản lượng Q3 và Q4 năm 2026", "san luong Q3 va Q4 nam 2026", "Q3, Q4 2026", "Q3 & Q4 2026",
               "Q3 and Q4 2026", "quý 3 và quý 4 năm 2026", "quy 3 va quy 4 nam 2026", "QUÝ 3 VÀ QUÝ 4 NĂM 2026",
-              "quý 3 với quý 4 năm 2026", "Q3 vs Q4 2026", "Q3 Q4 2026", "2026년 3분기와 4분기", "2026년 3분기 및 4분기",
+              "quý 3 với quý 4 năm 2026", "Q3 Q4 2026", "2026년 3분기와 4분기", "2026년 3분기 및 4분기",
               "Q3%sva%sQ4%s2026" % (NB, NB, NB), "Q3%s,%sQ4 2026" % (ZW, ZW), "quý 3%svà%squý 4 năm 2026" % (ZW, ZW),
               "quý 3 và quý IV năm 2026", "quý 03 và quý 04 năm 2026", "năm 2026 quý 3 và quý 4"):
         check("A lien %r" % q, ft(q) == lien_q34, (ft(q), gon(q)))

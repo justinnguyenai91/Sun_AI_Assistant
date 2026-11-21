@@ -822,6 +822,23 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
     """
     if kieu not in ("ngay_ten", "ky_lich"):
         return None
+    # GS E917A V2: a comparison or a disjoint-day list asks back here,
+    # before the listed-period merge below can join the two periods into
+    # one range. The decision lives in the time reader (time_expressions):
+    # this function only calls its helpers on the ticket's own field
+    # values, never the question, and adds no pattern of its own.
+    try:
+        from .time_expressions import is_compare_gap, is_disjoint_day_list
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi doc helper E917A: %s", exc)
+        is_compare_gap = is_disjoint_day_list = None
+    if is_compare_gap is not None:
+        for field in ("nguyen_van", "thang_nguyen_van"):
+            if is_compare_gap(flat.get(field, "")):
+                return _ask_back_frame(flat)
+        for field in ("nguyen_van", "thang_nguyen_van"):
+            if is_disjoint_day_list(flat.get(field, ""), _today()):
+                return _ask_back_frame(flat)
     listed = _listed_periods(flat)
     if not listed:
         return None

@@ -173,6 +173,10 @@ def _load() -> Dict[str, Any]:
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
                   buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
                    day_part_today=frozenset(" ".join(str(_x).split()).lower() for _lg in _LANGS for _x in ((doc.get("day_part_today") or {}).get(_lg) or [])),
+                   compare_connectors={_lg: tuple(" ".join(str(_w).split()).lower()
+                                         for _w in ((doc.get("compare_connectors") or {}).get(_lg) or []))
+                                      for _lg in _LANGS},
+                   bare_day_after_join=_theo_ngon_ngu("bare_day_after_join"),
                   don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
                   don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"),
                   time_settings=doc.get("time_settings") or {})
@@ -2308,6 +2312,115 @@ _KHE_TOI_DA = 24
 
 
 _BETWEEN_TRUOC = re.compile(r"\bbetween[{k}]*$".format(k=_KT_LOP), re.I)
+
+
+# ------------------------------------------------------------------ KHOAN-E917A-V2 (GS E916 (A))
+# A ticket naming two periods joined by a comparison connector, or two
+# distinct days joined as a list, is two numbers, never one range: the
+# caller asks back. Both helpers read only the given phrase (never the
+# question) and reuse this module's own reader; no regex lives outside it.
+_COMPARE_GAP = {"stamp": None, "re": None}
+
+
+def _compare_gap_re():
+    cfg = _load()
+    if _COMPARE_GAP["stamp"] == cfg.get("stamp") and _COMPARE_GAP["re"] is not None:
+        return _COMPARE_GAP["re"]
+    words = []
+    for lang in _LANGS:
+        for w in (cfg.get("compare_connectors") or {}).get(lang) or []:
+            if w and w not in words:
+                words.append(w)
+    words.sort(key=len, reverse=True)
+    pat = (re.compile(r"\b(?:" + "|".join(re.escape(w) for w in words) + r")\b", re.IGNORECASE)
+           if words else None)
+    _COMPARE_GAP.update(stamp=cfg.get("stamp"), re=pat)
+    return pat
+
+
+def is_compare_gap(text):
+    """True when the phrase joins two periods with a comparison connector
+    from compare_connectors in the yaml (a bare list word is not one)."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    pat = _compare_gap_re()
+    if pat is None:
+        return False
+    return pat.search(" ".join(text.split()).lower()) is not None
+
+
+# Bare Korean day after a list join: the yaml reader needs a month group,
+# so a bare day in "9-wol 1-il wa 15-il" never becomes an element.
+# The scan below only runs after a day element, and takes that day's year
+# and month. The join between that day and this bare day is checked with
+# _GAP_LIET_KE (the single list-join source, shared with _NOI_LIET_KE),
+# not a second list here. The day shape itself lives in
+# time_expressions.yaml under bare_day_after_join and is read through the
+# shared loader, so no day-unit character appears in this file in any
+# form (literal, escape, codepoint, or a chr call). The yaml pattern also carries
+# the guard after the unit (neither a digit nor a Hangul syllable may
+# follow), so a duration and a range head stay unread. No nested
+# quantifier there.
+_BARE_DAY = {"stamp": None, "re": None}
+
+
+def _bare_day_re():
+    cfg = _load()
+    if _BARE_DAY["stamp"] == cfg.get("stamp") and _BARE_DAY["re"] is not None:
+        return _BARE_DAY["re"]
+    pats = [p for _l, p in (cfg.get("bare_day_after_join") or [])]
+    pat = pats[0] if pats else None
+    _BARE_DAY.update(stamp=cfg.get("stamp"), re=pat)
+    return pat
+
+
+def is_disjoint_day_list(text, today=None):
+    """True when the phrase names >= 2 distinct single days joined as a
+    list (a range join between the same days is not a list). Only day-rule
+    elements (from == to, key day*) count; a lone day stays False."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    try:
+        items = hieu_thoi_gian(text, today or today_vn())
+    except Exception:
+        return False
+    days = []
+    seen = set()
+    for x in items:
+        if x.get("loai") != "moc" or not x.get("from") or x.get("from") != x.get("to"):
+            continue
+        if not str(x.get("key") or "").startswith("day"):
+            continue
+        if (x.get("from"), x.get("to")) in seen:
+            continue
+        seen.add((x.get("from"), x.get("to")))
+        days.append(x)
+    days.sort(key=lambda x: x["span"])
+    bare = _bare_day_re()
+    if bare is not None:
+        for m in bare.finditer(text):
+            start = m.start("day")
+            if any(a["span"][0] <= start < a["span"][1] for a in days):
+                continue
+            prev = [a for a in days if a["span"][1] <= start]
+            if not prev:
+                continue
+            if not _GAP_LIET_KE.fullmatch(text[prev[-1]["span"][1]:start]):
+                continue
+            base = date.fromisoformat(prev[-1]["from"])
+            cand = _safe(base.year, base.month, int(m.group("day")))
+            if cand is None:
+                continue
+            days.append({"loai": "moc", "key": "day", "span": (start, m.end()),
+                         "from": cand.isoformat(), "to": cand.isoformat()})
+            days.sort(key=lambda x: x["span"])
+    for a, b in zip(days, days[1:]):
+        if a["from"] == b["from"]:
+            continue
+        if _GAP_LIET_KE.fullmatch(text[a["span"][1]:b["span"][0]]):
+            return True
+    return False
+
 
 
 def _LA_BETWEEN(t: str, s: int, g: str) -> bool:

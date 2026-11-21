@@ -41,6 +41,24 @@ day_part_today:
   en: ['this morning', 'this afternoon', 'this evening']
   ko: ['오늘 오전', '오늘 오후', '오늘 아침', '오늘 저녁']
 
+# KHOAN-E917A-V2 (GS E916 (A)): comparison connectors between two periods
+# ("thang 9 so voi thang 8", "Q3 vs Q4", "9월 대비 8월"): two numbers
+# compared, never one range. A bare list word ("voi" alone) is NOT here.
+compare_connectors:
+  vi: ['so với', 'so voi', 'so sánh với', 'so sanh voi', 'so sánh', 'so sanh']
+  en: ['vs', 'versus', 'compared to', 'compared with']
+  ko: ['대비', '비교']
+
+# KHOAN-E917A-V4 (GS E924): bare Korean day after a list join
+# ("9월 1일 및 15일", "9월 1일과 15일"): the yaml day reader needs a month
+# group, so a bare day can never become an element there; is_disjoint_day_list
+# rebuilds it from the day just before the join, reading this pattern only.
+# One pattern, no nested quantifier: digits, optional spaces, the day unit,
+# then neither a digit nor a Hangul syllable follows (a duration such as
+# "15일간" and a range head stay unread).
+bare_day_after_join:
+  ko: ['(?<!\d)(?P<day>3[01]|[12]\d|0?[1-9])[ \t]*일(?![\d가-힣])']
+
 macros:
   # B64-5c vong 5 — doan dung chung cho moi muc KHOANG QUY. Dat TRUOC KT/KT1: macro duoc thay theo thu tu
   # khai bao, nen @KT@ ben trong cac doan nay con duoc thay o luot sau.
@@ -845,12 +863,24 @@ expressions:
     patterns:
       vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\b',
            '(?:(?<=\bng[aà]y\s)|(?<=\bh[oô]m\s)|(?<=\bv[aà]o\s)|(?<=\bon\s))(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+           # KHOAN-E917A-V2: bare D/M after a list join ("1/9 va 15/9"): the
+           # second day has no "ngay" in front, so the patterns above never
+           # read it. Unit/range guards copied from the bare-day pattern.
+           '(?<=(?:,\s|&\s))(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+           '(?<=\bv[aà]\s)(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+           '(?<=\band\s)(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)',
+
            # B65-8b S2: ngay tran DAU CAU ('15.10 ...') chi doc khi liền sau la het cau / dau cau / tu chi doi tuong MES /
            # ma co chu+so (CA01) — moi tu khac ('3.5 tan', '12.5 ngay', '7.5 kW') mo ho -> khong doc ngay (khong doan).
            '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|\d{1,2}[.:h]\d{2}\s*@GACH@\s*\d{1,2}[.:h]\d{2}(?![\w:.])|(?:line|ca|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
       en: ['\b(?:on|for|by|before|after|since|until|from)\s+(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\s+of\b)']
       ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일',
            '(?<=[가-힣])\s*(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])']
+           # KHOAN-E917A-V2: no yaml pattern for a bare N일 after a list join
+           # ("9월 1일 및 15일"): rule day needs a month group, so a bare day
+           # could never become an element here. is_disjoint_day_list in
+           # time_expressions.py rebuilds it from the day just before the
+           # join instead; a bare 일 with no day before it stays unread.
   # "ngay 15-10": gach CHI sau chu "ngay" va chi khi ngay > thang (rule day, params gach: D <= M -> hoi lai, vi
   # "ngay 5-9" co the la ngay 5 den ngay 9; chu SP S2 chot hoi lai). Khong dinh "-so" ("ngay 15-10-2026") hay "/".
   - key: day_month_gach
