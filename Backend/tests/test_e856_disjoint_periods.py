@@ -3,10 +3,9 @@
 
 A ngay_ten ticket naming two quarters or months must never answer for
 a period the user never stated: disjoint periods ask back (khong_ro),
-consecutive months merge into one khoang, consecutive quarters ask back
-(their bare token plus the year reads as the whole year, never the
-quarter, so no contiguous khoang survives kiem_khung), and a ngay_ten
-ticket carrying a range marker is a mislabeled khoang. Tickets are
+consecutive months merge into one khoang, consecutive quarters merge
+into one khoang too (H34: 'quy 1 va quy 2' = 2025-01-01..2025-06-30),
+and a ngay_ten ticket carrying a range marker is a mislabeled khoang. Tickets are
 hand-written from ticket_schema.py (no LLM); the path is the real one,
 to_legacy_obj -> hieu_cau.kiem_khung(leg, cau, {}) -> doi_moc, at a
 fixed today, 2026-11-20 (the M3 probe date). 0 LLM / MES / DB / Redis.
@@ -188,26 +187,26 @@ _range_is("c ko: T2+T3 -> 2025-02-01..03-31",
           "2025\ub144 2\uc6d4\uacfc 3\uc6d4 \uc0dd\uc0b0 \uc2e4\uc801",
           {"kieu": "ngay_ten", "nguyen_van": "2025\ub144 2\uc6d4\uacfc 3\uc6d4",
            "nam_nguyen_van": "2025\ub144"}, "2025-02-01", "2025-03-31")
-_ask_back("c vi: Q1+Q2 -> khong_ro (no contiguous quarter khoang survives)",
+_range_is("c vi: Q1+Q2 -> 2025-01-01..06-30 (H34: consecutive quarters, one khoang)",
           "dừng máy theo line quý 1 và quý 2 năm 2025",
           {"kieu": "ngay_ten", "nguyen_van": "quý 1 và quý 2 năm 2025",
-           "nam_nguyen_van": "năm 2025"})
-_ask_back("c en: Q1+Q2 -> khong_ro (no contiguous quarter khoang survives)",
+           "nam_nguyen_van": "năm 2025"}, "2025-01-01", "2025-06-30")
+_range_is("c en: Q1+Q2 -> 2025-01-01..06-30 (H34: consecutive quarters, one khoang)",
           "downtime by line for Q1 and Q2 2025",
           {"kieu": "ngay_ten", "nguyen_van": "Q1 and Q2 2025",
-           "nam_nguyen_van": "2025"})
-_ask_back("c en B: Q1+Q2 thang field -> khong_ro (no contiguous quarter khoang survives)",
+           "nam_nguyen_van": "2025"}, "2025-01-01", "2025-06-30")
+_range_is("c en B: Q1+Q2 thang field -> 2025-01-01..06-30 (H34: consecutive quarters, one khoang)",
           "downtime by line for Q1 and Q2 2025",
           {"kieu": "ngay_ten", "nguyen_van": "Q1 and Q2 2025",
-           "thang_nguyen_van": "Q1 and Q2", "nam_nguyen_van": "2025"})
-_ask_back("c ko: Q1+Q2 -> khong_ro (no contiguous quarter khoang survives)",
+           "thang_nguyen_van": "Q1 and Q2", "nam_nguyen_van": "2025"}, "2025-01-01", "2025-06-30")
+_range_is("c ko: Q1+Q2 -> 2025-01-01..06-30 (H34: consecutive quarters, one khoang)",
           "2025\ub144 1\ubd84\uae30\uc640 2\ubd84\uae30 \ub77c\uc778\ubcc4 \uc815\uc9c0 \uc2dc\uac04",
           {"kieu": "ngay_ten", "nguyen_van": "2025\ub144 1\ubd84\uae30\uc640 2\ubd84\uae30",
-           "nam_nguyen_van": "2025\ub144"})
-_ask_back("c vi: Q2+Q3 -> khong_ro (bare Q2 + year reads as the whole year, not Q2)",
+           "nam_nguyen_van": "2025\ub144"}, "2025-01-01", "2025-06-30")
+_range_is("c vi: Q2+Q3 -> 2025-04-01..09-30 (H34: consecutive quarters, one khoang)",
           "dừng máy theo line quý 2 và quý 3 năm 2025",
           {"kieu": "ngay_ten", "nguyen_van": "quý 2 và quý 3 năm 2025",
-           "nam_nguyen_van": "năm 2025"})
+           "nam_nguyen_van": "năm 2025"}, "2025-04-01", "2025-09-30")
 
 # --- (d) ngay_ten carrying a range marker is a mislabeled khoang --------
 _range_is("d vi: 'thang 2 den thang 5' -> 2025-02-01..05-31",
@@ -222,10 +221,10 @@ _range_is("d ko: '2-wol-buteo 5-wol-kkaji' -> 2025-02-01..05-31",
           "2025\ub144 2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0 \uc0dd\uc0b0 \uc2e4\uc801",
           {"kieu": "ngay_ten", "nguyen_van": "2025\ub144 2\uc6d4\ubd80\ud130 5\uc6d4\uae4c\uc9c0",
            "nam_nguyen_van": "2025\ub144"}, "2025-02-01", "2025-05-31")
-_ask_back("d vi quarters with range marker: 'quy 1 den quy 2' -> khong_ro",
+_range_is("d vi quarters with range marker: 'quy 1 den quy 2' -> 2025-01-01..06-30 (H34)",
           "dừng máy theo line quý 1 đến quý 2 năm 2025",
           {"kieu": "ngay_ten", "nguyen_van": "quý 1 đến quý 2 năm 2025",
-           "nam_nguyen_van": "năm 2025"})
+           "nam_nguyen_van": "năm 2025"}, "2025-01-01", "2025-06-30")
 _ask_back("d vi reversed: 'thang 5 den thang 2' -> khong_ro, never silently fixed",
           "sản lượng tháng 5 đến tháng 2 năm 2025",
           {"kieu": "ngay_ten", "nguyen_van": "tháng 5 đến tháng 2 năm 2025",
@@ -300,19 +299,22 @@ _ask_back("h ko A: T12+T1 nam 2025 -> khong_ro (khong khoang dao)",
 
 
 # --- (i) consecutive quarters Q1+Q2 2025, form B (thang field) ----------
-# --- (form A already in (c); B must ask back the same way) ---------------
-_ask_back("i vi B: Q1+Q2 thang field -> khong_ro",
+# --- (form A already in (c); B merges the same way, H34) ------------------
+_range_is("i vi B: Q1+Q2 thang field -> 2025-01-01..06-30 (H34)",
           "dừng máy theo line quý 1 và quý 2 năm 2025",
           {"kieu": "ngay_ten", "nguyen_van": "quý 1 và quý 2 năm 2025",
-           "thang_nguyen_van": "quý 1 và quý 2", "nam_nguyen_van": "năm 2025"})
-_ask_back("i en B: Q1+Q2 thang field -> khong_ro",
+           "thang_nguyen_van": "quý 1 và quý 2", "nam_nguyen_van": "năm 2025"},
+          "2025-01-01", "2025-06-30")
+_range_is("i en B: Q1+Q2 thang field -> 2025-01-01..06-30 (H34)",
           "downtime by line for Q1 and Q2 2025",
           {"kieu": "ngay_ten", "nguyen_van": "Q1 and Q2 2025",
-           "thang_nguyen_van": "Q1 and Q2", "nam_nguyen_van": "2025"})
-_ask_back("i ko B: Q1+Q2 thang field -> khong_ro",
+           "thang_nguyen_van": "Q1 and Q2", "nam_nguyen_van": "2025"},
+          "2025-01-01", "2025-06-30")
+_range_is("i ko B: Q1+Q2 thang field -> 2025-01-01..06-30 (H34)",
           "2025년 1분기와 2분기 라인별 정지 시간",
           {"kieu": "ngay_ten", "nguyen_van": "2025년 1분기와 2분기",
-           "thang_nguyen_van": "1분기와 2분기", "nam_nguyen_van": "2025년"})
+           "thang_nguyen_van": "1분기와 2분기", "nam_nguyen_van": "2025년"},
+          "2025-01-01", "2025-06-30")
 
 
 # --- (e) controls: unchanged behavior ------------------------------------
@@ -335,13 +337,6 @@ def _single_is(name, cau, tg, frm, to):
           and isinstance(m, dict) and (m.get("from"), m.get("to")) == (frm, to), (fr, m))
 
 
-def _single_is_leg(name, cau, tg, frm, to):
-    fr = _via(cau, _ticket(tg))
-    m = _moc(fr)
-    check(name, isinstance(fr, dict) and fr.get("kieu") == "ngay_ten"
-          and isinstance(m, dict) and (m.get("from"), m.get("to")) == (frm, to), (fr, m))
-
-
 _single_is("e single Q1 2025 -> 2025-01-01..03-31",
            "dừng máy theo line quý 1 năm 2025",
            {"kieu": "ngay_ten", "nguyen_van": "quý 1 năm 2025",
@@ -355,10 +350,10 @@ _single_is("e same period in two fields counts once, no ask-back",
            {"kieu": "ngay_ten", "nguyen_van": "tháng 2 năm 2025",
             "thang_nguyen_van": "tháng 2", "nam_nguyen_van": "năm 2025"},
            "2025-02-01", "2025-02-28")
-_single_is_leg("e 'Q1 2024 va 2025' stays E814: consecutive years, one span (legacy only)",
-               "sản lượng quý 1 năm 2024 và 2025",
-               {"kieu": "ngay_ten", "nguyen_van": "Q1 2024 và 2025",
-                "nam_nguyen_van": "2024 và 2025"}, "2024-01-01", "2025-12-31")
+# (C) the legacy-only 'Q1 2024 va 2025' case is removed: the only real
+# caller of to_legacy_obj (tool_selector.py:3506) always runs kiem_khung
+# next (tool_selector.py:3519), so a frame straight out of to_legacy_obj
+# never reaches doi_moc in production; the real-path ask-back below stays.
 _ask_back_any("e 'Q1 2024 va 2025': real path asks back (kiem_khung -> khong_ro)",
                "sản lượng quý 1 năm 2024 và 2025",
                {"kieu": "ngay_ten", "nguyen_van": "Q1 2024 và 2025",
@@ -376,9 +371,10 @@ _fr_noq2 = ta._legacy_thoi_gian(
     {"kieu": "ngay_ten", "nguyen_van": "quý 1 và quý 2 năm 2025",
      "nam_nguyen_van": "năm 2025"}, ta._ontology_doc())
 _m_noq2 = _moc(_fr_noq2)
-check("no-question: Q1+Q2 asks back without any question (V2: quarters cannot merge)",
-      isinstance(_fr_noq2, dict) and _fr_noq2.get("kieu") == "khong_ro"
-      and isinstance(_m_noq2, kt.HoiLai) and _m_noq2.ly_do == "kieu_la",
+check("no-question: Q1+Q2 merges without any question (H34: consecutive quarters, one khoang)",
+      isinstance(_fr_noq2, dict) and _fr_noq2.get("kieu") == "khoang"
+      and isinstance(_m_noq2, dict)
+      and (_m_noq2.get("from"), _m_noq2.get("to")) == ("2025-01-01", "2025-06-30"),
       (_fr_noq2, _m_noq2))
 
 # --- (f) the ask-back sentence is hoi_ky_khong_ro, phrase = ticket phrase ---
