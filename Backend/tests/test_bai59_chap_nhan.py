@@ -1289,6 +1289,19 @@ for _f, _cnt in BASELINE_BO_SUNG_DOT14.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# E920 (GS E924): pin the ko reply string E920 added for the dropped split
+# (lech_chua_chia); value hash via _bam, same documented exception as
+# BASELINE_BO_SUNG_DOT14 (shared answer-template source).
+BASELINE_BO_SUNG_E920 = {
+    'ai/khung_tra_loi.py': {
+        '192584b7bd1b': 1,  # E920 lech_chua_chia (GS E924)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_E920.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()
