@@ -23,7 +23,6 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.ai import khung_tra_loi as ktl  # BAI56: moi cau tra loi vi/en/ko nam o khung_tra_loi (ma ds_*)
-from app.ai.day_start import current_day_start, parse_day_start  # E904: rang_sang doc gio mo ngay SX cua luot hien tai
 from app.dw import gio_vn
 from app.planner import chi_so
 
@@ -254,28 +253,16 @@ def _hoi_khung_hong(v: Any) -> HoiLai:
 
 
 def _rang_sang(bg: datetime, day_start: Optional[Any] = None) -> bool:
-    """E904: True khi `bg` con truoc gio mo ngay SX (ca gio lan phut).
+    """E904: True when `bg` is before the production-day start (hour and minute).
 
-    `day_start` tuong minh (cap ('HH:MM', nguon) nhu factory_day_start
-    tra, 'HH:MM', hoac cap (gio, phut)) THANG gia tri contextvar cua
-    luot hien tai; khong co day_start tuong minh (hoac doc khong duoc)
-    thi doc current_day_start() -- (6, 0) khi luot chua dat, dung nhu
-    moc cung 06:00 cu. Giong planner.shift_frame._resolve_day_start."""
-    parsed = None
-    if day_start is not None:
-        if isinstance(day_start, str):
-            parsed = parse_day_start(day_start)
-        elif isinstance(day_start, (list, tuple)) and len(day_start) == 2:
-            first, second = day_start
-            if isinstance(first, str):
-                parsed = parse_day_start(first)
-            elif isinstance(first, int) and not isinstance(first, bool) \
-                    and isinstance(second, int) and not isinstance(second, bool) \
-                    and 0 <= first <= 23 and 0 <= second <= 59:
-                parsed = (first, second)
-    if parsed is None:
-        parsed = current_day_start()
-    return (bg.hour, bg.minute) < parsed
+    An explicit `day_start` wins over the current turn's context value;
+    an explicit value that cannot be read falls back to
+    current_day_start() -- (6, 0) when the turn set none, the same as
+    the old fixed 06:00 bound. Reuses
+    planner.shift_frame._resolve_day_start (same semantics)."""
+    from app.planner import shift_frame as _sf
+
+    return (bg.hour, bg.minute) < _sf._resolve_day_start(day_start)
 
 
 def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
@@ -283,8 +270,8 @@ def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca, ngay, rang_sang}. Ca dau tien = ca co gio bat dau
     (gio VN) SOM NHAT trong NGAY LICH `ngay`; khong co ca nao -> 06:00. chua_vao_ca = bay gio chua qua moc dau.
     Nguon ca: khoa "dau_ca_ngay_lich" (lich_ca.dau_ca_ngay_lich — theo ngay LICH, khong cat cua so ngay SX 06:00, nen
-    ca 1 bat dau 05:00 van giu); khong co khoa do (dict tu dung tay) -> "doan". rang_sang = bay gio truoc gio mo ngay SX (E904: contextvar, mac dinh 06:00): van
-    la ngay lich hom nay (S1 chot), cau khung ghi ro."""
+    ca 1 bat dau 05:00 van giu); khong co khoa do (dict tu dung tay) -> "doan".
+    rang_sang = now is before the production-day start (E904: contextvar, default 06:00); still the calendar day today (S1 decided), and the frame sentence states this."""
     if isinstance(lich, dict) and isinstance(lich.get("dau_ca_ngay_lich"), list):
         doan = lich.get("dau_ca_ngay_lich")
     else:
