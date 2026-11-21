@@ -1260,6 +1260,28 @@ for _f, _cnt in BASELINE_BO_SUNG_E882.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# dot13 final merge (S2): pins approved by GS. Value hashes (_bam of the decoded
+# AST value), counted on the merge tree a19254b06f6a.
+BASELINE_BO_SUNG_DOT13 = {
+    'ai/khung_tra_loi.py': {
+        '5e7cf5157e8d': 1,  # GS E870/E872: ko 'unknown line' label (E846 serial by line)
+        'cafd7608a53e': 1,  # GS E870/E872: ko serial-count line template (E846)
+    },
+    'planner/tool_selector.py': {
+        '559085a6cd8c': 1,  # GS approved earlier: prompt text naming the khung field
+    },
+    'planner/hieu_cau.py': {
+        # GS E893 tam 21/11, go khi chuyen ontology: Korean year suffix token
+        # (C1 composed endpoint, reads the ticket span value); M1 moves it into
+        # the ontology (E869 khung.* pattern) and removes this pin in dot 14.
+        'e23df8834a58': 6,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_DOT13.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()
