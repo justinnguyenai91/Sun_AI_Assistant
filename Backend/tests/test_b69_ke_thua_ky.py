@@ -48,6 +48,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
+from app.adapters.dem_serial_service import FACTORY_CONFIG_PATH  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions  # noqa: E402
@@ -82,6 +83,22 @@ def check(name, cond):
     if not cond:
         fails += 1
         print("SAI ", name)
+
+
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904)."""
+    url = call[0] if isinstance(call, (list, tuple)) and len(call) > 0 else None
+    return isinstance(url, str) and url.endswith(FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
 
 
 # ============================================================================ A. don vi
@@ -344,7 +361,7 @@ def tra_bang_cu(body):
 
 def _mo_ta(code, body):
     return "code=%s src=%s np=%s mes=%s" % (code, (body.get("intent") or {}).get("source"), body.get("needs_period"),
-                                           [(_ky_mes(c), _nha_may_mes(c)) for c in MES][:3])
+                                           [(_ky_mes(c), _nha_may_mes(c)) for c in _mes_data_calls(MES)][:3])
 
 
 # Time words the old reader could not read. A correct LLM either reads them (typos of yesterday / today) -> that period,
@@ -395,9 +412,13 @@ def phan_b():
         if key is None:
             check("B1 %r LLM khong_ro -> hoi ky, 0 MES (%s)" % (text, m),
                   code == 200 and (body.get("intent") or {}).get("source") == "period" and not MES)
+            check("B1 %r LLM khong_ro -> hoi ky, 0 config reads (%d)" % (text, len(_mes_config_calls(MES))),
+                  not _mes_config_calls(MES))
         else:
             check("B1 %r LLM doc %s -> MES dung ky do (%s)" % (text, key, m),
-                  code == 200 and MES and all(_ky_mes(c) == _ky(key) for c in MES))
+                  code == 200 and _mes_data_calls(MES) and all(_ky_mes(c) == _ky(key) for c in _mes_data_calls(MES)))
+            check("B1 %r at most 1 factory config read (%d)" % (text, len(_mes_config_calls(MES))),
+                  len(_mes_config_calls(MES)) <= 1)
         # selector call fails: "Sun is busy", the old period is not used either (retired 1B: semantic_resolver path)
         code, body = ask(text, None)
         m = _mo_ta(code, body)
@@ -423,14 +444,16 @@ def phan_b():
         check("B3 %r khong goi MES ky cu (%s)" % (text, m), not goi_ky_cu())
         # lop: hoi lai HOAC dung ky find() doc ra
         hoi = (body.get("intent") or {}).get("source") == "period"
-        dung = bool(MES) and all(_ky_mes(c) == (p_["from"], p_["to"]) for c in MES)
+        dung = bool(_mes_data_calls(MES)) and all(_ky_mes(c) == (p_["from"], p_["to"]) for c in _mes_data_calls(MES))
         check("B3 %r hoi lai hoac dung ky %s (%s)" % (text, key, m),
               code == 200 and p_ and p_.get("key") == key and (hoi or dung))
     # "còn TMS tuần trước" -> FAC01
     code, body = ask("còn TMS tuần trước", P("san_luong", fs.calendar("tuần trước", "tuan", "truoc"), factory="TMS"),
                      saved=dict(SV, factory_code="DJVN1"), factory="DJVN")
     check("B4 còn TMS tuần trước -> FAC01 (%s)" % _mo_ta(code, body),
-          MES and all(_nha_may_mes(c) == "FAC01" for c in MES))
+          _mes_data_calls(MES) and all(_nha_may_mes(c) == "FAC01" for c in _mes_data_calls(MES)))
+    check("B4 at most 1 factory config read (%d)" % len(_mes_config_calls(MES)),
+          len(_mes_config_calls(MES)) <= 1)
     # ky tuong lai (ca bien 3): the period grammar has no "next", the LLM says khong_ro -> never the old period
     for text, phrase in (("sản lượng tuần sau", "tuần sau"), ("ngày mai line A", "ngày mai"),
                          ("kế hoạch tháng tới", "tháng tới"), ("next week output", "next week")):
@@ -462,11 +485,11 @@ def phan_c():
     # doi nha may khong doi ky
     code, body = ask("còn DJVN thì sao", P("san_luong", KHONG_CO, factory="DJVN"))
     check("C2 còn DJVN -> DJVN1 + ky cu (%s)" % _mo_ta(code, body),
-          MES and all(_nha_may_mes(c) == "DJVN1" and _ky_mes(c) == OLD for c in MES))
+          _mes_data_calls(MES) and all(_nha_may_mes(c) == "DJVN1" and _ky_mes(c) == OLD for c in _mes_data_calls(MES)))
     code, body = ask("còn TMS thì sao", P("san_luong", KHONG_CO, factory="TMS"), saved=dict(SV, factory_code="DJVN1"),
                      factory="DJVN")
     check("C2 còn TMS -> FAC01 + ky cu (%s)" % _mo_ta(code, body),
-          MES and all(_nha_may_mes(c) == "FAC01" and _ky_mes(c) == OLD for c in MES))
+          _mes_data_calls(MES) and all(_nha_may_mes(c) == "FAC01" and _ky_mes(c) == OLD for c in _mes_data_calls(MES)))
     # "bang vua nay" -> dung bang cu (khong hoi ky, khong goi MES)
     code, body = ask("bảng vừa nãy line nào cao nhất", P_QA)
     check("C3 bảng vừa nãy -> bang cu (%s)" % _mo_ta(code, body),
@@ -487,7 +510,7 @@ def phan_c():
           code == 200 and body.get("needs_period") is True and not MES)
     code, body = ask("hum qua line A", P("san_luong", day("hum qua")), saved={}, bang=False)
     check("C6b phien chua ky, LLM doc 'hum qua' -> MES hom qua (%s)" % _mo_ta(code, body),
-          code == 200 and MES and all(_ky_mes(c) == _ky("yesterday") for c in MES))
+          code == 200 and _mes_data_calls(MES) and all(_ky_mes(c) == _ky("yesterday") for c in _mes_data_calls(MES)))
     # chuoi la: rong / rat dai / emoji -> khong 500, khong ky cu khi co tu thoi gian
     for text in ("", "🙂🙂🙂", "line A " * 300 + "hum qua", "hum qua 🙂"):
         plan = P("san_luong", day("hum qua")) if "hum qua" in text else P("san_luong", KHONG_CO)
@@ -502,11 +525,12 @@ def phan_d():
     FC.store.pop(KEY, None)
     code, body = ask("hôm trước line A", P("san_luong", vague("hôm trước")))
     check("D1 hoi ky (%s)" % _mo_ta(code, body), body.get("needs_period") is True and not MES)
+    check("D1 hoi ky, 0 config reads (%d)" % len(_mes_config_calls(MES)), not _mes_config_calls(MES))
     # retired 1B: the pending question stored under cho_ky:<session> and merged into the 2nd turn text; the selector
     # reads the ask_back from HISTORY now (its own contract test), so only the 2nd turn outcome is checked here.
     code, body = ask("hôm qua", P("san_luong", day("hôm qua")))
     check("D2 luot 2 goi MES ky hom qua (%s)" % _mo_ta(code, body),
-          MES and all(_ky_mes(c) == _ky("yesterday") for c in MES))
+          _mes_data_calls(MES) and all(_ky_mes(c) == _ky("yesterday") for c in _mes_data_calls(MES)))
 
 
 # ============================================================================ E. dot bien
@@ -544,6 +568,7 @@ finally:
     restore()
 
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 if fails == 0:
     print("DAT — 0 loi")
 sys.exit(1 if fails else 0)

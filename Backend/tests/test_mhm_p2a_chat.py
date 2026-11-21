@@ -56,6 +56,7 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
+from app.adapters.dem_serial_service import FACTORY_CONFIG_PATH  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import hoi_sau as hs  # noqa: E402
@@ -83,6 +84,30 @@ def check(name, cond, chi_tiet=""):
     if not cond:
         fails += 1
         print("SAI ", name, chi_tiet)
+
+
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904).
+
+    Entries here are plain URL strings (fake Mes.request appends the url); tuples
+    (url, params, js) are accepted too."""
+    if isinstance(call, str):
+        url = call
+    elif isinstance(call, (list, tuple)) and len(call) > 0:
+        url = call[0] if isinstance(call[0], str) else (call[1] if len(call) > 1 else None)
+    else:
+        url = None
+    return isinstance(url, str) and url.endswith(FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
 
 
 def dau(x):
@@ -211,7 +236,9 @@ try:
     check("1 exactly one selector call, no other LLM call (%d)" % len(fs.CALLS), len(fs.CALLS) == 1 and not GROQ)
     check("1 dung 1 lan dw_reader.hoi_sau (FAC01, loi, FC01, 2026-09) (%s)" % HS_GOI,
           HS_GOI == [("FAC01", "loi", "FC01", None, date(2026, 9, 1), date(2026, 9, 30))])
-    check("1 1 lan kiem token MES, 0 goi MES khac", len(Mes.checks) == 1 and not Mes.fetches, (Mes.checks, Mes.fetches))
+    check("1 1 lan kiem token MES, 0 goi MES khac", len(Mes.checks) == 1 and not _mes_data_calls(Mes.fetches), (Mes.checks, Mes.fetches))
+    check("1 at most 1 factory config read (%d)" % len(_mes_config_calls(Mes.fetches)),
+          len(_mes_config_calls(Mes.fetches)) <= 1)
     cau = KetNoi.cau
     sqls = [c[0] for c in cau]
     check("1 dung 1 cau tim nut line trong kg_node (FAC01, FC01)",
@@ -283,4 +310,5 @@ finally:
             os.environ[k] = v
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

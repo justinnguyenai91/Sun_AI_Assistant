@@ -22,10 +22,29 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+
+from app.adapters.dem_serial_service import FACTORY_CONFIG_PATH  # noqa: E402
 PROBE = os.path.join(HERE, "_b102b_v2_probe.py")
 SHARED = os.path.join(HERE, "_b102b_tester_probe.py")
 GOC = os.environ.get("B102B_V2_GOC", "61f4bd48")
 fails = total = 0
+
+
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904)."""
+    path = call[1] if isinstance(call, (list, tuple)) and len(call) > 1 else None
+    return isinstance(path, str) and path.endswith(FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
 
 
 def check(name, cond, extra=None):
@@ -62,11 +81,11 @@ def L(kq, ten, i):
 
 
 def hosts(l):
-    return sorted({g[0] for g in l.get("goi") or []})
+    return sorted({g[0] for g in _mes_data_calls(l.get("goi") or [])})
 
 
 def tu(l):
-    return sorted({g[2] for g in l.get("goi") or [] if g[2]})
+    return sorted({g[2] for g in _mes_data_calls(l.get("goi") or []) if g[2]})
 
 
 def fcs(l):
@@ -82,6 +101,8 @@ def kiem(kq, p=""):
         r.setdefault(chuoi, []).append(bool(cond))
     # A. cong hoi lai NHA MAY giu ky da hieu
     c("A1 hoi nha may: luot 1 chua goi MES", "v2_nm_giu_ky", L(kq, "v2_nm_giu_ky", 0).get("goi") == [])
+    c("A1 hoi nha may: luot 1 khong goi config", "v2_nm_giu_ky",
+      not _mes_config_calls(L(kq, "v2_nm_giu_ky", 0).get("goi") or []), L(kq, "v2_nm_giu_ky", 0).get("goi"))
     c("A1 'TMS' sau 'san luong thang 9/2026' -> TMS thang 9", "v2_nm_giu_ky",
       hosts(L(kq, "v2_nm_giu_ky", 1)) == ["TMS"] and tu(L(kq, "v2_nm_giu_ky", 1)) == [T9], L(kq, "v2_nm_giu_ky", 1).get("goi"))
     c("A2 'nha may DJVN nhe' sau 'san luong hom qua' -> DJVN hom qua", "v2_nm_giu_ky_dj",
@@ -95,9 +116,14 @@ def kiem(kq, p=""):
       any("Q: sản lượng DJVN" in (x or "") for x in (_b1.get("nhan") or [])), (_b1.get("nhan") or [""])[0][:200])
     c("B1 (c) merged plan runs DJVN Aug", "v2_ky_giu_nm",
       hosts(_b1) == ["DJVN"] and tu(_b1) == [T8], _b1.get("goi"))
+    c("B1 (c) merged plan: at most 1 factory config read", "v2_ky_giu_nm",
+      len(_mes_config_calls(_b1.get("goi") or [])) <= 1, _b1.get("goi"))
     # C. hai cong lien tiep
     h = "v2_hai_cong"
     c("C1 thieu ca hai: luot 1 va 2 deu hoi lai, chua goi MES", h, L(kq, h, 0).get("goi") == [] and L(kq, h, 1).get("goi") == [])
+    c("C1 thieu ca hai: luot 1 va 2 khong goi config", h,
+      not _mes_config_calls(L(kq, h, 0).get("goi") or []) and not _mes_config_calls(L(kq, h, 1).get("goi") or []),
+      (L(kq, h, 0).get("goi"), L(kq, h, 1).get("goi")))
     _c1 = L(kq, h, 2)
     c("C1 (a) luot 3 selector asked exactly 'thang 9/2026'", h, _c1.get("chon") == ["tháng 9/2026"], _c1.get("chon"))
     c("C1 (b) luot 3 selector history holds luot 2 'TMS'", h,
@@ -200,4 +226,5 @@ for ten_db, (sua, chon) in DOT_BIEN.items():
         shutil.rmtree(d, ignore_errors=True)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

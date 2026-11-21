@@ -26,7 +26,24 @@ sys.path.insert(0, HERE)
 import test_e163_b1_replay as base  # noqa: E402
 
 from app.ai import khung_tra_loi as ktl  # noqa: E402
+from app.adapters.dem_serial_service import FACTORY_CONFIG_PATH  # noqa: E402
 from app.planner import kieu_thoi_gian as KT  # noqa: E402
+
+
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904)."""
+    path = call[1] if isinstance(call, (list, tuple)) and len(call) > 1 else None
+    return isinstance(path, str) and path.endswith(FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
 
 VN = timezone(timedelta(hours=7))
 DAY = date(2026, 11, 12)
@@ -128,10 +145,14 @@ def run_cases(client):
             # Either fixed future sentence (hoi_ky_tuong_lai or the B65-8 future-period one) states the reason.
             check("e2e %s says the hour has not come yet" % case, "tương lai" in txt or "chưa tới" in txt, txt[:200])
             check("e2e %s does not say the shift has not started" % case, "chưa vào ca" not in txt.lower(), txt[:200])
-            check("e2e %s no MES scan fetched" % case, not base.ENV["fetch"], len(base.ENV["fetch"]))
+            check("e2e %s no MES scan fetched" % case, not _mes_data_calls(base.ENV["fetch"]), base.ENV["fetch"])
+            check("e2e %s at most 1 factory config read" % case,
+                  len(_mes_config_calls(base.ENV["fetch"])) <= 1, base.ENV["fetch"])
         else:
             check("e2e %s counts 19:00-21:30" % case,
                   r0.get("gio_tu") == "19:00" and r0.get("gio_den") == "21:30", r0)
+            check("e2e %s at most 1 factory config read" % case,
+                  len(_mes_config_calls(base.ENV["fetch"])) <= 1, base.ENV["fetch"])
 
 
 def main():
@@ -172,4 +193,5 @@ if __name__ == "__main__":
     finally:
         base.restore()
     print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+    print("Passed: %d/%d" % (total - fails, total))
     sys.exit(1 if fails else 0)

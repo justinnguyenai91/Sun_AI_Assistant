@@ -44,6 +44,22 @@ def check(name, ok, detail=""):
         _FAILS.append(name)
 
 
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904)."""
+    path = call[1] if isinstance(call, (list, tuple)) and len(call) > 1 else None
+    return isinstance(path, str) and path.endswith(dss.FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
+
+
 def _row(code, name, station):
     return {"factory": "FAC01", "equipment_code": code, "equipment_name": name,
             "equipment_class_name": "Cleaner", "line_id": 1, "state": "RUNNING",
@@ -392,7 +408,8 @@ def _case_e2e():
         check("e2e: chat_text asks between exactly the 4 Leadwire stations",
               lines == _LEADWIRE_LINES, txt)
         check("e2e: one selector call", len(fs.CALLS) - n0 == 1, len(fs.CALLS) - n0)
-        check("e2e: 0 MES scan fetches", not fetch_calls, fetch_calls)
+        check("e2e: 0 MES scan fetches", not _mes_data_calls(fetch_calls), fetch_calls)
+        check("e2e: at most 1 factory config read", len(_mes_config_calls(fetch_calls)) <= 1, fetch_calls)
         check("e2e: 0 MES process reads", _MES["cong_doan"] == 0, _MES)
     finally:
         ctx.save_message = real_save
@@ -414,5 +431,6 @@ if __name__ == "__main__":
     finally:
         _restore_mes(_orig_mes)
     print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
+    print("Passed: %d/%d" % (_COUNT[0] - len(_FAILS), _COUNT[0]))
     if _FAILS:
         sys.exit(1)

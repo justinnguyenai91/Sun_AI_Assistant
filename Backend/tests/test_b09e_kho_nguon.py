@@ -74,6 +74,7 @@ from app import history  # noqa: E402
 from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
 from app.adapters import mes_api_adapter as maa  # noqa: E402
 from app.adapters import oee_service as oe  # noqa: E402
+from app.adapters.dem_serial_service import FACTORY_CONFIG_PATH  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.ai import groq_keys, synthesis  # noqa: E402
 from app.planner import tool_selector  # noqa: E402
@@ -90,6 +91,30 @@ def check(name, cond):
         fails += 1
         if not QUIET:
             print("SAI ", name)
+
+
+def _is_config_call(call):
+    """True when a recorded MES call is the day-start Factory Configuration read (E904).
+
+    Entries here are plain URL strings (fake Mes.request appends the url); tuples
+    (url, params, js) are accepted too."""
+    if isinstance(call, str):
+        url = call
+    elif isinstance(call, (list, tuple)) and len(call) > 0:
+        url = call[0] if isinstance(call[0], str) else (call[1] if len(call) > 1 else None)
+    else:
+        url = None
+    return isinstance(url, str) and url.endswith(FACTORY_CONFIG_PATH)
+
+
+def _mes_data_calls(calls):
+    """Recorded MES calls except the day-start Factory Configuration read."""
+    return [c for c in calls if not _is_config_call(c)]
+
+
+def _mes_config_calls(calls):
+    """Day-start Factory Configuration reads within the recorded calls (E913: at most one per turn)."""
+    return [c for c in calls if _is_config_call(c)]
 
 
 # "tu 01/11/2025 den 30/11/2025" (ky ton co them gio "16:03"); en "from .. to .." / ".. to .."
@@ -364,7 +389,10 @@ def case_stock_analyze(tag=""):
             ct = body.get("chat_text") or ""
             check("%s: HTTP 200 (%s)" % (name, st), st == 200)
             check("%s: doc kho %s (%s)" % (name, code, Kho.asked), ("ton", code, "2026-08") in Kho.asked)
-            check("%s: 0 luot MES (kiem %d, lay %d)" % (name, len(MES.checks), len(MES.fetches)), MES.count() == 0)
+            check("%s: 0 luot MES (kiem %d, lay %d)" % (name, len(MES.checks), len(_mes_data_calls(MES.fetches))),
+                  not MES.checks and not _mes_data_calls(MES.fetches))
+            check("%s: at most 1 factory config read (%d)" % (name, len(_mes_config_calls(MES.fetches))),
+                  len(_mes_config_calls(MES.fetches)) <= 1)
             en = lang != "vi"
             check("%s: ghi chu co khoang ky 31/07/2026 -> 31/08/2026" % name,
                   note_range_ok(ct, "31/07/2026", "31/08/2026", en, lang == "ko"))
@@ -378,7 +406,9 @@ def case_stock_analyze(tag=""):
     # Cache lanh: dung 1 luot kiem token, 0 luot lay du lieu; origin van "kho" (kiem token khong phai so API)
     st, body, src = ask("TMS", QUESTIONS["vi"] % "TMS", cache="lanh")
     check("%s(a) ton TMS lanh: 1 luot kiem token (%d)" % (tag, len(MES.checks)), len(MES.checks) == 1)
-    check("%s(a) ton TMS lanh: 0 luot lay du lieu (%s)" % (tag, MES.fetches), not MES.fetches)
+    check("%s(a) ton TMS lanh: 0 luot lay du lieu (%s)" % (tag, _mes_data_calls(MES.fetches)), not _mes_data_calls(MES.fetches))
+    check("%s(a) ton TMS lanh: at most 1 factory config read (%d)" % (tag, len(_mes_config_calls(MES.fetches))),
+          len(_mes_config_calls(MES.fetches)) <= 1)
     check("%s(a) ton TMS lanh: origin van 'kho', khong 'kho+mes_api' (%s)" % (tag, src.get("origin")),
           src.get("origin") == "kho")
     check("%s(a) ton TMS lanh: cache am sau lan kiem" % tag,
@@ -417,7 +447,10 @@ def case_oee_analyze(tag=""):
     name = "%s(b) OEE TMS am" % tag
     check("%s: HTTP 200 (%s)" % (name, st), st == 200)
     check("%s: doc kho oee (%s)" % (name, Kho.asked), ("oee", "FAC01") in Kho.asked)
-    check("%s: 0 luot MES (kiem %d, lay %s)" % (name, len(MES.checks), MES.fetches), MES.count() == 0)
+    check("%s: 0 luot MES (kiem %d, lay %s)" % (name, len(MES.checks), _mes_data_calls(MES.fetches)),
+          not MES.checks and not _mes_data_calls(MES.fetches))
+    check("%s: at most 1 factory config read (%d)" % (name, len(_mes_config_calls(MES.fetches))),
+          len(_mes_config_calls(MES.fetches)) <= 1)
     check("%s: ghi chu 'OEE từ 01/11/2025 đến 30/11/2025'" % name, "OEE từ 01/11/2025 đến 30/11/2025" in ct)
     check("%s: ghi chu ban sao 06/10" % name, "kho bản sao 06/10" in ct)
     check("%s: block source origin=kho (%s)" % (name, src.get("origin")), src.get("origin") == "kho")
@@ -480,7 +513,10 @@ def path_ok(name, fn, fixed, routing, frm, to, snap="06/10", tag=""):
     text = "\n".join(warns)
     nm = "%s(c) %s %s %s..%s" % (tag, name, routing, frm, to)
     check("%s: doc duoc kho (khong ve API)" % nm, bool(res))
-    check("%s: 0 luot MES (kiem %d, lay %d)" % (nm, len(MES.checks), len(MES.fetches)), MES.count() == 0)
+    check("%s: 0 luot MES (kiem %d, lay %d)" % (nm, len(MES.checks), len(_mes_data_calls(MES.fetches))),
+          not MES.checks and not _mes_data_calls(MES.fetches))
+    check("%s: at most 1 factory config read (%d)" % (nm, len(_mes_config_calls(MES.fetches))),
+          len(_mes_config_calls(MES.fetches)) <= 1)
     check("%s: origins == ['kho'] (%s)" % (nm, sn.get("origins")), sn.get("origins") == ["kho"])
     check("%s: snapshot_date %r (%s)" % (nm, snap or None, sn.get("snapshot_date")),
           sn.get("snapshot_date") == (snap or None))
@@ -510,8 +546,10 @@ def case_paths(tag="", only=None):
         # Cache lanh: dung 1 luot kiem token, 0 luot lay du lieu, origin van chi 'kho'
         res, sn, _w = run_path(fn, "TMS", *one, cache="lanh")
         check("%s(c) %s lanh: 1 kiem token, 0 lay du lieu (%d / %d)" % (tag, name, len(MES.checks),
-                                                                       len(MES.fetches)),
-              len(MES.checks) == 1 and not MES.fetches)
+                                                                       len(_mes_data_calls(MES.fetches))),
+              len(MES.checks) == 1 and not _mes_data_calls(MES.fetches))
+        check("%s(c) %s lanh: at most 1 factory config read (%d)" % (tag, name, len(_mes_config_calls(MES.fetches))),
+              len(_mes_config_calls(MES.fetches)) <= 1)
         check("%s(c) %s lanh: origins ['kho'] (%s)" % (tag, name, sn.get("origins")), sn.get("origins") == ["kho"])
         # FAC01 (MES test): 0 doc kho, 0 luot MES, khong ghi origin kho
         res, sn, _w = run_path(fn, "FAC01", *one)
@@ -628,6 +666,7 @@ finally:
 for _t, _ok, _info in hai_ca_v5('api', 'supply', 'oee'):
     check(_t, _ok)
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("Passed: %d/%d" % (total - fails, total))
 if fails == 0:
     print("DAT — 0 loi")
 sys.exit(1 if fails else 0)
