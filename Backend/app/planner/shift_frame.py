@@ -30,10 +30,41 @@ Rules (docs/kho-du-lieu-MES.md H59/H69/M6, BACKLOG B70):
     no shift calendar and must not fall back to whole-day numbers.
 """
 from datetime import date, datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+from app.ai.day_start import current_day_start, parse_day_start
 
 WORKDAY_START = time(6, 0)
 NIGHT_START_HOUR = 18
+
+
+def _resolve_day_start(day_start=None) -> Tuple[int, int]:
+    """Production-day start (hour, minute) for the safety bound (E902).
+
+    An explicit `day_start` wins over the turn's context value. It may
+    be the ('HH:MM', source) pair the other day-start readers use, an
+    (hour, minute) pair of ints, an 'HH:MM' string, or a time. An
+    explicit value that cannot be read falls back to the turn's
+    day_start context, (6, 0) when the turn set none. WORKDAY_START
+    stays the (6, 0) default for import compatibility.
+    """
+    if day_start is not None:
+        parsed = None
+        if isinstance(day_start, time):
+            parsed = (day_start.hour, day_start.minute)
+        elif isinstance(day_start, str):
+            parsed = parse_day_start(day_start)
+        elif isinstance(day_start, (list, tuple)) and len(day_start) == 2:
+            first, second = day_start
+            if isinstance(first, str):
+                parsed = parse_day_start(first)
+            elif isinstance(first, int) and not isinstance(first, bool) \
+                    and isinstance(second, int) and not isinstance(second, bool) \
+                    and 0 <= first <= 23 and 0 <= second <= 59:
+                parsed = (first, second)
+        if parsed is not None:
+            return parsed
+    return current_day_start()
 
 # Language markers live in the shared vocabulary source
 # (app/config/ontology.yaml, khung.tu_khoa_ca) -- the one place the BAI 59
@@ -208,7 +239,8 @@ def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_
 
 
 def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id=None, process_id=None,
-                        prev_day_has_calendar=None, next_day_has_calendar=None, next_day_k1_start=None):
+                        prev_day_has_calendar=None, next_day_has_calendar=None, next_day_k1_start=None,
+                        day_start=None):
     """Resolve one shift frame from calendar rows.
 
     selector: {"kind": "code", "value": "<shift code>"} |
@@ -223,8 +255,14 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
     day = _as_date(work_date)
     if day is None or not isinstance(selector, dict):
         return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
+    # E902: resolve the explicit day_start first: the midnight bound
+    # below reuses the name `day_start`, so it must not shadow the
+    # parameter. The safety bound is the next day's day start, not the
+    # fixed WORKDAY_START (6, 0): an explicit day_start wins, else the
+    # turn's day_start context, (6, 0) when the turn set none.
+    _ds_hour, _ds_minute = _resolve_day_start(day_start)
     day_start = datetime.combine(day, time(0, 0))
-    safety_end = datetime.combine(day + timedelta(days=1), WORKDAY_START)
+    safety_end = datetime.combine(day + timedelta(days=1), time(_ds_hour, _ds_minute))
     by_date = _collect_frames(rows, factory_code, line_id, process_id)
     frames = by_date.get(day) or []
     if not frames:
@@ -232,12 +270,13 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
     for frame in frames:
         # SP 02/11 H59 'Nhieu line' (GS E728): the shift belongs to the
         # workday of its registered calendar date (frame["date"]), not to
-        # the 06:00 window, so a frame of D starting before 06:00 D is
-        # valid at its real start. The safety bound [00:00 D, 06:00 D+1)
-        # only rejects a frame whose start contradicts its registered
-        # date. GS E722(2)/E694: an end past 06:00 D+1 keeps the real
-        # calendar end (never trimmed to 06:00); a broken frame
-        # (end <= start) stays ambiguous.
+        # the day-start window, so a frame of D starting before the day
+        # start of D is valid at its real start. The safety bound
+        # [00:00 D, day-start D+1) only rejects a frame whose start
+        # contradicts its registered date. GS E722(2)/E694: an end past
+        # the day start of D+1 keeps the real calendar end (never
+        # trimmed to the day start); a broken frame (end <= start)
+        # stays ambiguous.
         if frame["end"] <= frame["start"] or frame["start"] < day_start or frame["start"] >= safety_end:
             return {"status": STATUS_AMBIGUOUS, "shift": frame["shift"], "start": None, "end": None}
     kind = selector.get("kind")

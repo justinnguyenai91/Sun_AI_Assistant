@@ -26,6 +26,7 @@ import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.ai.day_start import current_day_start
 from app.dw import gio_vn
 
 # Mui gio VN lay tu MOT nguon (B64-2), khong tu dat +7
@@ -92,23 +93,29 @@ def _phut_trong_ngay(v: Any) -> Optional[float]:
 
 
 def moc_ngay_sx(ngay_sx: Any) -> Optional[datetime]:
-    """06:00 VN cua ngay SX, dang UTC."""
+    """Day-start VN time of the production day, as UTC (E902: the hour
+    and minute come from the turn's day_start context, (6, 0) by default)."""
     d = doc_ngay(ngay_sx)
     if d is None:
         return None
-    return datetime(d.year, d.month, d.day, GIO_DAU_NGAY_SX, tzinfo=VN).astimezone(UTC)
+    hour, minute = current_day_start()
+    return datetime(d.year, d.month, d.day, hour, minute, tzinfo=VN).astimezone(UTC)
 
 
 def ngay_sx_cua(now: Any) -> Optional[date]:
-    """Ngay SX chua thoi diem `now` (00:00-06:00 VN thuoc ngay truoc). now thieu mui gio -> None."""
+    """Production day holding `now` (before the day start in VN time it
+    belongs to the previous day). now without tzinfo -> None. E902: the
+    day start comes from the turn's day_start context, (6, 0) by default."""
     if not isinstance(now, datetime) or now.tzinfo is None:
         return None
     t = now.astimezone(VN)
-    return t.date() - timedelta(days=1) if t.hour < GIO_DAU_NGAY_SX else t.date()
+    hour, minute = current_day_start()
+    return t.date() - timedelta(days=1) if (t.hour, t.minute) < (hour, minute) else t.date()
 
 
 def ky_con_chay_sx(to: Any, now: Any = None) -> bool:
-    """Ky ket thuc `to` con chay theo NGAY SAN XUAT (06:00 -> 06:00): to >= ngay SX chua `now`.
+    """Ky ket thuc `to` con chay theo NGAY SAN XUAT (day start -> day start, E902: from the turn's
+    day_start context): to >= ngay SX chua `now`.
     Vi sao khong dung gio_vn.ky_con_chay (ngay LICH): 00:00-05:59 ngay D, ngay SX D-1 con chay toi 06:00 nhung
     D-1 < D -> bi coi la dong -> cham "dat/khong dat" + xu huong cho ngay chua xong. Dat o day (khong o gio_vn) de
     dung CHUNG ngay_sx_cua, mot bo luat 06:00; gio_vn giu stdlib thuan. Vat nam van dung (02:00 01/01, ky 31/12)."""
@@ -358,14 +365,17 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
         proc_cuoi.setdefault(line, set()).add(pc)
         ma_ca_som = _chuoi((s.get("shift") or {}).get("code")) if isinstance(s.get("shift"), dict) else ""
         # GS E736: a segment belongs to its registered workDate, so it is
-        # placed in the workday window [00:00 D, 06:00 D+1) = [-360, 1440)
-        # minutes from the 06:00 anchor, keeping its real start/end times:
-        # a night segment ending after 06:00 D+1 and a shift starting in
-        # [00:00, 06:00) on D are both kept. A segment is at most one day
-        # long (den <= tu + 1440); broken rows (den <= tu, overlaps) are
+        # placed in the workday window [00:00 D, day-start D+1), minutes
+        # from the day-start anchor (E902: the lower bound is minus the
+        # day-start minutes from midnight, -360 at the (6, 0) default),
+        # keeping its real start/end times: a night segment ending after
+        # the day start of D+1 and a shift starting in [00:00, day start)
+        # on D are both kept. A segment is at most one day long
+        # (den <= tu + 1440); broken rows (den <= tu, overlaps) are
         # still dropped below as before.
-        tu, sua1 = _vi_tri(s.get("startDateTime"), s.get("startTime"), moc, -360.0, False,
-                           lo=-360.0, hi=float(PHUT_NGAY))
+        _lo = -float(current_day_start()[0] * 60 + current_day_start()[1])
+        tu, sua1 = _vi_tri(s.get("startDateTime"), s.get("startTime"), moc, _lo, False,
+                           lo=_lo, hi=float(PHUT_NGAY))
         if tu is not None and tu < 0:
             # The real API back-dates the after-midnight segments of a night
             # shift by one day (see the module header), which lands their
@@ -385,7 +395,7 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
                     goc_bd = (gio_bd - (moc.hour * 60 + moc.minute)) % PHUT_NGAY
                     if abs(goc_bd - prev_den) < 1e-9:
                         tu, sua1 = goc_bd, True
-        if tu is None or tu >= PHUT_NGAY or tu < -360.0:
+        if tu is None or tu >= PHUT_NGAY or tu < _lo:
             bo_vuot += 1
             continue
         den, sua2 = _vi_tri(s.get("endDateTime"), s.get("endTime"), moc, tu, True,
@@ -421,7 +431,8 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
         ghi_chu.append("%d đoạn có ngày trong startDateTime/endDateTime lệch ngày SX (ca qua 00:00) — dùng giờ "
                        "trong ngày" % sua_ngay)
     if bo_vuot:
-        ghi_chu.append("%d đoạn lịch không đặt được trong ngày SX %s (00:00→06:00 ngày hôm sau) — bỏ" % (bo_vuot, ngay_txt))
+        ghi_chu.append("%d đoạn lịch không đặt được trong ngày SX %s (00:00→%s ngày hôm sau) — bỏ"
+                       % (bo_vuot, ngay_txt, _hh_mm_vn(moc, float(PHUT_NGAY))))
     for line in sorted(co_line - set(proc_cuoi)):
         ghi_chu.append("line %s: lịch ngày %s không có process cuối (finalYn=Y) — bỏ" % (line, ngay_txt))
     for line in sorted(proc_cuoi):

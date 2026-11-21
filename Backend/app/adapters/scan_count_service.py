@@ -30,6 +30,7 @@ from pathlib import Path
 
 from app.adapters import dw_reader, eq_raw_api
 from app.ai import khung_tra_loi as ktl
+from app.ai.day_start import current_day_start
 from app.dw import gio_vn
 from app.planner import scan_compare
 
@@ -42,11 +43,18 @@ def _lang(locale):
     return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
 
 
-def production_day_window(day, day_start_hour=DEFAULT_DAY_START_HOUR):
-    """Half-open production-day window [day at day_start_hour, next day at day_start_hour) in VN time."""
+def production_day_window(day, day_start_hour=DEFAULT_DAY_START_HOUR, day_start_minute=0):
+    """Half-open production-day window [day at day_start, next day at day_start) in VN time.
+
+    E902: the minute is part of the day start — a non-zero minute must
+    never silently keep 06:00 (that would misplace the window by up to
+    1h30). A minute outside 0..59 raises ValueError like the hour does.
+    """
     if isinstance(day_start_hour, bool) or not isinstance(day_start_hour, int) or not 0 <= day_start_hour <= 23:
         raise ValueError("scan_count_day_start_hour_out_of_range")
-    start = datetime.combine(day, time(day_start_hour, 0), tzinfo=VN)
+    if isinstance(day_start_minute, bool) or not isinstance(day_start_minute, int) or not 0 <= day_start_minute <= 59:
+        raise ValueError("scan_count_day_start_minute_out_of_range")
+    start = datetime.combine(day, time(day_start_hour, day_start_minute), tzinfo=VN)
     return start, start + timedelta(days=1)
 
 
@@ -109,7 +117,7 @@ async def _merged_source(t0, t1, dw_fn, api_fn):
     return merged, boundary
 
 async def count_scans(factory, node, workstation_codes, equipment_ids, t0, t1,
-                      day_start_hour=DEFAULT_DAY_START_HOUR,
+                      day_start_hour=DEFAULT_DAY_START_HOUR, day_start_minute=0,
                       source1_dw=None, source2_dw=None, source1_api=None, source2_api=None):
     """Count scans for one node from both sources over [t0, t1).
 
@@ -140,6 +148,7 @@ async def count_scans(factory, node, workstation_codes, equipment_ids, t0, t1,
     result["source1_reason"] = None if source1 is not None else "unavailable"
     result["period"] = {"t0": t0, "t1": t1}
     result["axis_start_hour"] = day_start_hour
+    result["axis_start_minute"] = day_start_minute
     result["boundaries"] = {"source1": boundary1, "source2": boundary2}
     return result
 
@@ -268,6 +277,25 @@ def _window_days(window):
     return first, last
 
 
+def _day_start_from_args(args):
+    """(hour, minute) day start for a ticket (E902).
+
+    An explicit args day_start_hour / day_start_minute wins; when the
+    ticket carries neither, the turn's day_start context supplies both
+    (06:00 by default). A non-int or out-of-range explicit value falls
+    back to the default for that field, never to a guessed hour.
+    """
+    hour = args.get("day_start_hour")
+    minute = args.get("day_start_minute")
+    if isinstance(hour, int) and not isinstance(hour, bool) and 0 <= hour <= 23:
+        if isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute <= 59:
+            return hour, minute
+        return hour, 0
+    if isinstance(minute, int) and not isinstance(minute, bool) and 0 <= minute <= 59:
+        return DEFAULT_DAY_START_HOUR, minute
+    return current_day_start()
+
+
 def _period_from_args(args, khung=None):
     """(t0, t1) from the ticket only: args, then the frame time window.
 
@@ -293,10 +321,9 @@ def _period_from_args(args, khung=None):
         window = args.get("time_window")
         if isinstance(window, dict):
             day = _iso_day(window.get("day"))
-    hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
-    hour = hour if isinstance(hour, int) else DEFAULT_DAY_START_HOUR
+    hour, minute = _day_start_from_args(args)
     if day is not None:
-        return production_day_window(day, hour)
+        return production_day_window(day, hour, minute)
     for window in ({"from": args.get("from"), "to": args.get("to")},
                    khung.get("thoi_gian") if isinstance(khung, dict) else None):
         first, last = _window_days(window)
@@ -305,8 +332,8 @@ def _period_from_args(args, khung=None):
         if last < first:
             raise ScanClarify("missing_period")
         if first == last:
-            return production_day_window(first, hour)
-        return production_day_window(first, hour)[0], production_day_window(last, hour)[1]
+            return production_day_window(first, hour, minute)
+        return production_day_window(first, hour, minute)[0], production_day_window(last, hour, minute)[1]
     raise ScanClarify("missing_period")
 
 
@@ -462,10 +489,12 @@ async def chay(plan, index_loader=None):
                         if (n.get("node_type"), n.get("node_id")) not in with_machine]
     node = {"node_type": node_type, "code": str(start.get("code") or code), "has_machine": has_machine,
             "stations_without_machine": stations_without if has_machine else []}
-    _hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
-    _hour = _hour if isinstance(_hour, int) else DEFAULT_DAY_START_HOUR
+    # E902: no explicit args day_start_hour -> the turn's day_start
+    # context supplies (hour, minute); an explicit hour wins.
+    _hour, _minute = _day_start_from_args(args)
     result = await count_scans(factory, node, [str(n.get("code")) for n in stations],
-                               [n.get("node_id") for n in equipment], t0, t1, day_start_hour=_hour)
+                               [n.get("node_id") for n in equipment], t0, t1,
+                               day_start_hour=_hour, day_start_minute=_minute)
     rows = [result]
     chat = render(result, locale)
     if _res["status"] == "grouped":
@@ -480,7 +509,8 @@ async def chay(plan, index_loader=None):
                       "code": str(_m.get("code") or ""), "has_machine": bool(_meq),
                       "stations_without_machine": []}
             _det = await count_scans(factory, _mnode, [str(n.get("code")) for n in _mst],
-                                     [n.get("node_id") for n in _meq], t0, t1, day_start_hour=_hour)
+                                     [n.get("node_id") for n in _meq], t0, t1,
+                                     day_start_hour=_hour, day_start_minute=_minute)
             rows.append(_det)
             _s1 = _det.get("source1") or {}
             _s2 = _det.get("source2") or {}
