@@ -1634,9 +1634,17 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                 if e["key"] == "today" and " ".join(m.group(0).split()).lower() in _day_part_today() \
                         and (_has_bare_time_window(t, cfg) or _has_day_part_anchor(t, m)):
                     # V5 item 1 (GS E326): a day-part phrase bound by an anchor
-                    # word ("since this morning", "오늘 아침부터 ...") is not a
+                    # word ("since this morning", "\uC624\uB298 \uC544\uCE68\uBD80\uD130 ...") is not a
                     # today marker; it must ask back. Mark the span so a shorter
                     # pattern of the same entry cannot claim inside it, then skip.
+                    # E875B: when the phrase is blocked only by a bare hour window
+                    # (not by an anchor word), emit one ask-back element so the
+                    # day-part is not lost silently; anchor-bound phrases keep
+                    # the V5 behaviour above with no element emitted here.
+                    if not _has_day_part_anchor(t, m):
+                        x = _phan_tu(t, s, en, lead, key="today", loai="hoi_lai")
+                        out.append(x)
+                        bat_dau[x["span"][0] - lead] = (e["key"], x["loai"])
                     _danh_dau(phu, s, en)
                     continue
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
