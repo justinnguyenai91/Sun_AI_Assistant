@@ -887,8 +887,9 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
       exactly the verified ranges, so the khoang survives kiem_khung
       on the real path; a rebuild that reads another period (a quarter
       reads as a whole year) asks back instead.
-    - ky_lich only ever asks back here; khoang never reaches this
-      function (its periods are endpoints, not a list).
+    - ky_lich asks back here for every unit except quarters (GS E940
+      A1Q: listed quarters settle like ngay_ten ones); khoang never
+      reaches this function (its periods are endpoints, not a list).
     """
     if kieu not in ("ngay_ten", "ky_lich"):
         return None
@@ -924,13 +925,31 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
             year is not None
             for _unit, pairs, _phrase, _toks in listed
             for year, _n in pairs):
+        # GS E940 A1Q: a relative year phrase trailing the listed
+        # quarters (e.g. a 'this year' segment) is a year the shared
+        # engine reads, not a missing year: pass the gate only when an
+        # endpoint rebuilt with that trailing segment verifies through
+        # the engine. A bare list with no year words still asks back.
+        _rel_ok = False
+        for _u, _pairs, _phrase, _toks in listed:
+            if _u != "quy" or not _toks:
+                continue
+            _seg = _phrase[_toks[-1][0].end():].strip()
+            if _seg and _endpoint_subframe(next(iter(_pairs.values())), None, _seg) is not None:
+                _rel_ok = True
+        if not _rel_ok:
+            return _ask_back_frame(flat)
+    if len(listed) > 1:
         return _ask_back_frame(flat)
-    if len(listed) > 1 or kieu == "ky_lich":
+    # GS E940 A1Q: a ky_lich ticket listing quarters settles here like a
+    # ngay_ten one (the merge below is unit-driven); a ky_lich ticket
+    # listing any other unit still only ever asks back.
+    if kieu == "ky_lich" and listed[0][0] != "quy":
         return _ask_back_frame(flat)
     unit, pairs, phrase, toks = listed[0]
     try:
         from .time_expressions import (
-            _BETWEEN_TRUOC, _DUOI_NAM_KY, _GAP_KHOANG, _ke_tiep, hieu_thoi_gian,
+            _BETWEEN_TRUOC, _DUOI_NAM_KY, _GAP_KHOANG, _NAM_SAU_TOK, _ke_tiep, hieu_thoi_gian,
         )
         ordered = sorted(pairs, key=lambda p: (p[0] is None, p[0] or 0, p[1]))
         gaps = [bool(_GAP_KHOANG.fullmatch(phrase[toks[i][0].end():toks[i + 1][0].start()]))
@@ -956,20 +975,70 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
                 return b[1] == a[1] + 1
             return False
 
+        list_shape = False
         if len(pairs) == 2 and len(written) == 2 and (between or (len(gaps) == 1 and gaps[0])):
             first, last = written[0], written[1]
             if not _le(first, last):
                 return _ask_back_frame(flat)
             tu_pair, den_pair = first, last
         else:
+            list_shape = True
             if any(gaps) or between:
                 return _ask_back_frame(flat)
-            if not all(_next(ordered[i], ordered[i + 1]) for i in range(len(ordered) - 1)):
+            # GS E940 A1Q (3): quarter adjacency is settled below from
+            # the real dates the shared time reader computes for each
+            # quarter (previous end + 1 day == next start), like C1;
+            # other units keep the engine's _ke_tiep pair check.
+            if unit != "quy" and not all(_next(ordered[i], ordered[i + 1]) for i in range(len(ordered) - 1)):
                 return _ask_back_frame(flat)
             tu_pair, den_pair = ordered[0], ordered[-1]
         year_text = flat.get("nam_nguyen_van", "")
-        tu = _endpoint_subframe(pairs[tu_pair], tu_pair[0], year_text)
-        den = _endpoint_subframe(pairs[den_pair], den_pair[0], year_text)
+        # GS E940 A1Q: quarters may each carry their own year right after
+        # the token ('quy 4 nam 2025 va quy 1 nam 2026') with no shared
+        # year field; that year segment (the engine's own _NAM_SAU_TOK
+        # match on the ticket phrase) is then each pair's year text.
+        pair_year_text: Dict[tuple, str] = {}
+        if unit == "quy" and not year_text:
+            _seg_by_year: Dict[int, str] = {}
+            for _m, _n, _y in toks:
+                if _y is None:
+                    continue
+                _ym = _NAM_SAU_TOK.match(phrase, _m.end())
+                if _ym:
+                    pair_year_text[(_y, _n)] = _ym.group(0).strip()
+                    _seg_by_year[_y] = _ym.group(0).strip()
+            # A year written once serves every token of that year: it
+            # may trail only the last token, or lead the phrase (the
+            # Korean order), where no token is followed by it.
+            if len(_seg_by_year) == 1:
+                _only_seg = next(iter(_seg_by_year.values()))
+            elif len({p[0] for p in pairs}) == 1:
+                _dm = _DUOI_NAM_KY.search(phrase)
+                if _dm:
+                    # The written year segment may carry a suffix word
+                    # right after the digits (a year particle); keep the
+                    # whole segment as it stands in the phrase.
+                    _end = _dm.end() + len(re.match(r"\w*", phrase[_dm.end():]).group(0))
+                    _only_seg = phrase[_dm.start():_end].strip().lstrip(",/").strip()
+                else:
+                    _only_seg = ""
+            else:
+                _only_seg = ""
+            for _pair in pairs:
+                if _pair not in pair_year_text:
+                    _seg = _seg_by_year.get(_pair[0]) or _only_seg
+                    if _seg:
+                        pair_year_text[_pair] = _seg
+            if not pair_year_text and toks:
+                # No digit-year segment anywhere: the year is the
+                # relative phrase trailing the last token, when the
+                # engine verifies an endpoint rebuilt with it.
+                _seg = phrase[toks[-1][0].end():].strip()
+                if _seg and _endpoint_subframe(next(iter(pairs.values())), None, _seg) is not None:
+                    for _pair in pairs:
+                        pair_year_text[_pair] = _seg
+        tu = _endpoint_subframe(pairs[tu_pair], tu_pair[0], pair_year_text.get(tu_pair, year_text))
+        den = _endpoint_subframe(pairs[den_pair], den_pair[0], pair_year_text.get(den_pair, year_text))
         if tu is None or den is None:
             return _ask_back_frame(flat)
         today = _today()
@@ -986,8 +1055,8 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         # back here instead of answering for a wrong period. A month
         # whose rebuilt endpoint infers another year asks back the same
         # way. No hieu_cau.py change; a C1 change would be a CAN-S2 item.
-        tu = _contiguous_endpoint(pairs[tu_pair], tu_pair[0], year_text, unit, tu)
-        den = _contiguous_endpoint(pairs[den_pair], den_pair[0], year_text, unit, den)
+        tu = _contiguous_endpoint(pairs[tu_pair], tu_pair[0], pair_year_text.get(tu_pair, year_text), unit, tu)
+        den = _contiguous_endpoint(pairs[den_pair], den_pair[0], pair_year_text.get(den_pair, year_text), unit, den)
         if tu is None or den is None:
             return _ask_back_frame(flat)
         tu_rg2 = _frame_range(tu, today) if today is not None else None
@@ -995,6 +1064,23 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         if tu_rg2 != tu_rg or den_rg2 != den_rg:
             return _ask_back_frame(flat)
         tu_rg, den_rg = tu_rg2, den_rg2
+        # GS E940 A1Q (3): for a listed quarter run, adjacency is read
+        # off the real dates the shared time reader computes for each
+        # quarter in time order: the previous quarter's last day plus
+        # one day must be the next quarter's first day (so Q4 of one
+        # year joins Q1 of the next). Any quarter that cannot be
+        # computed, or any gap, asks back instead of merging.
+        if unit == "quy" and list_shape:
+            from datetime import date as _date, timedelta as _timedelta
+            _prev_end = None
+            for _pair in ordered:
+                _ep = _endpoint_subframe(pairs[_pair], _pair[0], pair_year_text.get(_pair, year_text))
+                _rg = _frame_range(_ep, today) if _ep is not None and today is not None else None
+                if _rg is None:
+                    return _ask_back_frame(flat)
+                if _prev_end is not None and _prev_end + _timedelta(days=1) != _date.fromisoformat(_rg[0]):
+                    return _ask_back_frame(flat)
+                _prev_end = _date.fromisoformat(_rg[1])
         if _DUOI_NAM_KY.search(phrase) is not None and today is not None:
             spans = [x for x in hieu_thoi_gian(phrase, today)
                      if isinstance(x, dict) and x.get("loai") == "moc"
