@@ -1582,18 +1582,47 @@ def _khung_ngay_ten(frame: Any) -> Dict[str, Any]:
     # table; one number takes at most its adjacent unit on either side.
     # The narrower cut is chosen over guarding _parse_truong, which every
     # caller shares and which must keep reading a legit unit-before-digit
-    # year. Names here avoid time words on any line that calls re, so the
-    # B64-0 time-regex budget (0 for this file) still counts 0.
+    # year. V2: the cut uses plain string ops only, no regex at all:
+    # str.find with a digit boundary finds the year, then startswith /
+    # endswith on the lowered text (after stripping spaces) checks the
+    # shared unit right after / before it. V1 built the same cut with
+    # one re.sub from the unit list, which was a new time regex even
+    # though the grep counter (literal time word on the re line) read 0.
     _dv = sorted(
         {str(_u).strip().lower() for _u in
          ((_cau_hinh_gio().get("ngay") or {}).get("nam") or []) + _don_vi_nam_en()
          if str(_u).strip()},
         key=len, reverse=True)
-    _mau = "|".join(re.escape(_u) for _u in _dv)
 
     def _cat_so_nam(text: str, y: int) -> str:
-        return re.sub(r"(?:%s\s*)?(?<!\d)%d(?!\d)(?:\s*(?:%s))?" % (_mau, y, _mau),
-                      " ", text, count=1, flags=re.IGNORECASE)
+        s = str(y)
+        low = text.lower()
+        j = 0
+        while True:
+            j = low.find(s, j)
+            if j < 0:
+                return text
+            if (j == 0 or not low[j - 1].isdigit()) and (
+                    j + len(s) >= len(low) or not low[j + len(s)].isdigit()):
+                break
+            j += 1
+        start = j
+        end = j + len(s)
+        k = end
+        while k < len(text) and text[k].isspace():
+            k += 1
+        for u in _dv:
+            if low.startswith(u, k):
+                end = k + len(u)
+                break
+        k = start
+        while k > 0 and text[k - 1].isspace():
+            k -= 1
+        for u in _dv:
+            if low[:k].endswith(u):
+                start = k - len(u)
+                break
+        return text[:start] + " " + text[end:]
 
     distinct = sorted(set(y4))
     if len(distinct) >= 2:

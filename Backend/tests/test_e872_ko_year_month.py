@@ -86,7 +86,7 @@ check("'2025\uB144 9\uC6D4 15\uC77C' -> 2025-09-15",
 check("'15\uC77C 9\uC6D4 2025\uB144' -> 2025-09-15",
       _run("15\uC77C 9\uC6D4 2025\uB144") == ("2025-09-15", "2025-09-15"),
       _run("15\uC77C 9\uC6D4 2025\uB144"))
-# Note: a top-level ngay_ten ticket is not a real shape — kiem_khung
+# Note: a top-level ngay_ten ticket is not a real shape - kiem_khung
 # already rejects it as khong_ro (ngay_ten only rides as a khoang
 # sub-frame), so no ngay_ten case is asserted here.
 
