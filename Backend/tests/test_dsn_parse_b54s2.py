@@ -213,7 +213,10 @@ SA_CASES = [
 _PROBE = r"""
 import sys
 try:
-    import app.models.database
+    import app.models.database as _db
+    # E881A: engines are created lazily; the DSN is parsed at the getters.
+    _db._get_sync_engine()
+    _db._get_async_engine()
     print("IMPORT_OK")
 except Exception as e:
     print("LOAI=%s" % type(e).__name__)
@@ -235,7 +238,7 @@ def case_sqlalchemy_import():
         if crash is True:
             check("SQLAlchemy %s: import nem RuntimeError ten loai (rc=%s) %r" % (name, r.returncode, r.stdout),
                   r.returncode != 0 and "LOAI=RuntimeError" in r.stdout
-                  and "MSG=DATABASE_URL khong hop le (ValueError)" in r.stdout)
+                  and "MSG=DATABASE_URL is invalid (ValueError)" in r.stdout)
         if crash is False:
             check("SQLAlchemy %s: import van chay (rc=%s)" % (name, r.returncode),
                   r.returncode == 0 and "IMPORT_OK" in r.stdout)

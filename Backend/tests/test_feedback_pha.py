@@ -113,7 +113,7 @@ def part_p(c, dsn, cname):
     old_tables = [t for t in Base.metadata.sorted_tables if t.name != "message_feedback"]
 
     async def make_old():
-        async with database.async_engine.begin() as conn:
+        async with database._get_async_engine().begin() as conn:
             await conn.run_sync(lambda sc: Base.metadata.create_all(sc, tables=old_tables))
             # Schema prod truoc B56a = create_all + cac lenh bo sung tay cua init_db (chep nguyen van)
             for stmt in (
@@ -344,7 +344,7 @@ def main():
         app.include_router(admin_api.router)
         with TestClient(app, raise_server_exceptions=False) as c:
             part_p(c, dsn, cname)
-            c.portal.call(database.async_engine.dispose)
+            c.portal.call(database._get_async_engine().dispose)
     finally:
         if cname:
             sh(["docker", "rm", "-f", "-v", cname])

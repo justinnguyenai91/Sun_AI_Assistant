@@ -353,7 +353,11 @@ def case_fake():
 def _import(dsn, mod="app.models.database", cwd=BACKEND):
     env = dict(os.environ)
     env["DATABASE_URL"] = dsn
-    r = subprocess.run([sys.executable, "-c", "import %s" % mod], cwd=cwd, env=env,
+    # E881A: engines are created lazily, so the DSN is parsed at the getters;
+    # call them after the import to reach the same parse as the startup path.
+    code = ("import %s\nimport app.models.database as _db\n"
+            "_db._get_sync_engine()\n_db._get_async_engine()\n" % mod)
+    r = subprocess.run([sys.executable, "-c", code], cwd=cwd, env=env,
                        capture_output=True, text=True, timeout=180)
     return r.returncode, (r.stderr or "") + (r.stdout or "")
 
@@ -571,7 +575,8 @@ def case_mutants():
          "if isinstance(e, asyncpg.PostgresError):"),
         ("moi loi sau noi giu thong diep", dw, "if conn is not None and isinstance(e, asyncpg.PostgresError):",
          "if conn is not None:"),
-        ("bo boc create_engine", db, "    _engine_err = type(_e).__name__", "    raise"),
+        ("bo boc create_engine", db, "        err_type = type(e).__name__", "        raise"),
+        ("giu thong diep DSN", db, "        err_type = type(e).__name__", "        err_type = str(e)"),
     ]
     tmp = tempfile.mkdtemp(prefix="b54s2t2m_")
     try:
