@@ -16,7 +16,6 @@ truy vet, dem serial, nguong gia dinh). Duong do dat cac phan vao payload["_phan
 """
 from __future__ import annotations
 
-import calendar
 import logging
 import math
 import re
@@ -619,10 +618,9 @@ def khoang_ke_tiep(tu_ap: Any, yeu_cau: Any, thang: Any) -> Optional[tuple]:
         return None
     if a is None or r is None or m <= 0:
         return None
-    tong = a.year * 12 + (a.month - 1) - m
-    y, mo = divmod(tong, 12)
-    mo += 1
-    bat_dau = date(y, mo, min(a.day, calendar.monthrange(y, mo)[1]))
+    # B64-8: month arithmetic lives in time_expressions only (dot14 merge).
+    from app.planner import time_expressions as _te
+    bat_dau = _te._shift_months(a, -m)
     ket_thuc = a - timedelta(days=1)
     if bat_dau < r:
         bat_dau = r
@@ -635,7 +633,8 @@ def _moc_hien_thi(d_from: date, d_to: date, locale: Any) -> str:
     """Chuoi moc nguoi dung go lai duoc: tron thang -> thang/nam o ca hai dau;
     lech ngay -> ngay day du. Cac dang nay doi_moc doc duoc (kiem o test_e882)."""
     idx = ngon_ngu(locale)
-    tron = d_from.day == 1 and d_to.day == calendar.monthrange(d_to.year, d_to.month)[1]
+    from app.planner import time_expressions as _te  # B64-8: month end from one place
+    tron = d_from.day == 1 and d_to == _te._month_range(d_to.year, d_to.month)[1]
     if tron:
         if idx == 0:
             return "từ tháng %d/%d đến tháng %d/%d" % (d_from.month, d_from.year, d_to.month, d_to.year)
