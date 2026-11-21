@@ -186,6 +186,22 @@ def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
             return (value.strip(), True)
     return _frame_station_query(plan)
 
+def _running_equipment_codes(index, nodes):
+    """Codes of the scope machines whose KG node state is RUNNING.
+
+    E942 V4: kg.equipment_of covers every machine linked to the station,
+    including DELETED / HIDDEN ones, so a zero-loss machine must only
+    count towards the station total while it is still running. The state
+    is read off the KG node itself (dw_reader.kg_index stores it).
+    """
+    out = []
+    for node in kg.equipment_of(index, nodes):
+        code = str(node.get("code") or "").strip()
+        if code and str(node.get("state") or "").strip().upper() == "RUNNING":
+            out.append(code)
+    return out
+
+
 async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any = None,
                         index_loader: Any = None, locale: Any = "vi", index: Any = None) -> Optional[Dict[str, Any]]:
     """Resolve one typed name against one factory KG index.
@@ -208,6 +224,7 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
         return {"kind": "scope", "status": res["status"], "nodes": res["nodes"],
                 "station_codes": kg.station_codes(index, res["nodes"]),
                 "equipment_codes": kg.equipment_codes(index, res["nodes"]),
+                "running_equipment_codes": _running_equipment_codes(index, res["nodes"]),
                 "process_codes": kg.process_codes(index, res["nodes"]),
                 "typed": query}
     if res["status"] == "ambiguous":
@@ -226,11 +243,16 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
         # error, never 'not in the catalogue'.
         _fb = await dw_reader.catalog_fallback(factory, query, ("work_station", "equipment_id"))
         if _fb.get("found"):
+            # E942 V4: the catalogue answer carries no state, so a machine
+            # from the API counts as RUNNING unless the answer says
+            # otherwise; a station node has no equipment under it here.
             _node = {"node_type": _fb["node_type"], "code": _fb["code"],
-                     "name": _fb.get("name") or _fb["code"]}
+                     "name": _fb.get("name") or _fb["code"],
+                     "state": _fb.get("state") or "RUNNING"}
             return {"kind": "scope", "status": "single", "nodes": [_node],
                     "station_codes": kg.station_codes(index, [_node]),
                     "equipment_codes": kg.equipment_codes(index, [_node]),
+                    "running_equipment_codes": _running_equipment_codes(index, [_node]),
                     "process_codes": kg.process_codes(index, [_node]),
                     "typed": query}
         if not _fb.get("available"):

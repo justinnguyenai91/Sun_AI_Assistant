@@ -1561,6 +1561,10 @@ class OeeService:
         station's single process (scope.process_codes, else the process
         of the detail rows); when no single process can be named, that
         machine contributes nothing rather than a guessed calendar.
+        V4: a machine with no loss row only joins the set while it is in
+        scope.running_equipment_codes (RUNNING now); a machine with a loss
+        row always joins, whatever its current state (the KG is last
+        night's snapshot), and a scope without that key keeps the V3 set.
         Only a single aggregate row with positive total planned time is
         recomputed; anything else is returned unchanged.
         """
@@ -1581,6 +1585,14 @@ class OeeService:
                 if code and code.upper() not in {str(m).upper() for m in machines}:
                     machines.append(code)
             missing = [c for c in machines if c.upper() not in have]
+            if isinstance(scope, dict) and "running_equipment_codes" in scope:
+                # E942 V4: a zero-loss machine only adds planned time while
+                # it is RUNNING. A machine with a loss row is in `have`, so
+                # it is never filtered here even when DELETED / HIDDEN (the
+                # KG is last night's snapshot). A scope without the key
+                # (old / fake scope) keeps the V3 behaviour.
+                _running = {str(c).upper() for c in scope.get("running_equipment_codes") or []}
+                missing = [c for c in missing if c.upper() in _running]
             if missing:
                 proc = None
                 scope_procs = {str(c).upper() for c in (scope or {}).get("process_codes") or []
@@ -1739,7 +1751,11 @@ class OeeService:
         else:
             rows = self._view_oee(data, dims)
             if view == "oee" and station_filtered:
-                if not (isinstance(_scope, dict) and _scope.get("equipment_codes")):
+                # E942 V4: an old / fake scope without running_equipment_codes
+                # also notes, since its zero-loss machines cannot be told
+                # apart from deleted ones (V3 behaviour, note as in (3)).
+                if not (isinstance(_scope, dict) and _scope.get("equipment_codes")) or \
+                        (isinstance(_scope, dict) and "running_equipment_codes" not in _scope):
                     _ghi_chu_tram_thieu_may()
                 station_detail = self._view_loss_machine(data, ["equipment"])
                 rows = self._station_oee_aggregate(rows, station_detail, _scope, data)
