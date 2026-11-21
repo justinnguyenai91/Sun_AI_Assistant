@@ -1548,6 +1548,11 @@ khung:
     unsupported_dimension_generic: {vi: "cách nhóm này", en: "this breakdown", ko: "이 기준"}
     rerun_previous: {vi: "Chạy lại câu trước: %(cau)s", en: "Re-running the previous question: %(cau)s", ko: "이전 질문을 다시 실행합니다: %(cau)s"}
     rerun_clarify_prefix: {vi: "Câu trước: %(cau)s —", en: "Previous question: %(cau)s —", ko: "이전 질문: %(cau)s —"}
+    # E933: no-parameter variants for dem_serial ask-backs raised without parameters.
+    no_param_window_future: {vi: "Khung giờ bạn hỏi ở ngày chưa tới nên chưa có số. Bạn muốn đếm ngày nào đã qua? Ví dụ *hôm qua* hoặc *15/10*.", en: "The window you asked about is on a day that has not come yet, so there is no data. Which past day should I count? E.g. *yesterday* or *15/10*.", ko: "물어보신 시간대는 아직 오지 않은 날입니다. 지난 날짜 중 어느 날로 집계할까요? 예: *어제* 또는 *15/10*."}
+    no_param_window_midnight: {vi: "Khung giờ bạn hỏi vắt qua nửa đêm; mình chỉ đếm trong một ngày. Bạn tách thành hai khung trong cùng một ngày, kèm ngày nhé.", en: "The window you asked about crosses midnight; I can only count within one day. Please split it into two windows within one day, with the day.", ko: "물어보신 시간대는 자정을 넘습니다. 하루 안에서만 집계할 수 있으니 날짜와 함께 하루 안의 두 시간대로 나눠 주세요."}
+    no_param_time_unreadable: {vi: "Mình không đọc được mốc thời gian bạn hỏi. Bạn cho lại khung giờ, ví dụ *từ 19h04 đến 20h04* nhé.", en: "I could not read the time you asked about. Please give the window again, e.g. *from 19:04 to 20:04*.", ko: "물어보신 시각을 읽을 수 없습니다. 시간대를 다시 알려 주세요. 예: *19:04부터 20:04까지*."}
+    no_param_shift_not_started: {vi: "Chưa vào ca hôm nay nên chưa có số serial để đếm.", en: "Today's shift has not started yet, so there are no serials to count.", ko: "오늘 교대가 아직 시작되지 않아 집계할 시리얼이 없습니다."}
   # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
   # A non-null value must be a filter key the layers below already accept; null means the new path
   # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph

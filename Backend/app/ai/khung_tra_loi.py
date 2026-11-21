@@ -2918,14 +2918,48 @@ _CAU["ds_no_shift_running"] = _CAU["hoi_ky_chua_vao_ca"]
 _CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
 
 
+# E933: no-parameter variants for templates that dem_serial_service can raise
+# without parameters (see _CAU_NO_PARAM below). The variant text lives in the
+# common source (ontology.yaml, khung.cau_chung) via _cau_chung, never here.
+_CAU_NO_PARAM = {
+    "ds_khung_tuong_lai": "no_param_window_future",
+    "ds_khung_qua_nua_dem": "no_param_window_midnight",
+    "ds_khung_hong": "no_param_time_unreadable",
+    "ds_chua_vao_ca": "no_param_shift_not_started",
+}
+_CAU_NO_PARAM_TEXT = {ma: _cau_chung(khoa) for ma, khoa in _CAU_NO_PARAM.items()}
+
+
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
-    """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
-    mau = _CAU[ma][ngon_ngu(locale)]
+    """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot).
+
+    E933: a template never returns a raw placeholder. The new branch only
+    runs when the template holds a '%(name)s' / '%(name)d' placeholder:
+    a template without one is returned verbatim (a bare '%' such as in
+    'OEE 95%' is literal text, not a format), and a template with one is
+    formatted only when every named key is present. A missing key (or any
+    other format failure) falls back to the registered no-parameter variant
+    for that key, else to the existing generic ask-back 'llm_unclear'.
+    Full parameters keep the byte-identical old behaviour.
+    """
+    idx = ngon_ngu(locale)
+    mau = _CAU[ma][idx]
     if ma == "cat_pham_vi" and "goi_y" not in tham_so:
         # E882: goi y tinh ben trong khung_tra_loi tu tham so co san (tu / yeu_cau / thang);
         # app.py khong truyen them tham so nao.
         tham_so["goi_y"] = _goi_y_cat(locale, tham_so.get("tu"), tham_so.get("yeu_cau"), tham_so.get("thang"))
-    return (mau % tham_so) if tham_so else mau
+    if "%(" not in mau:
+        return mau
+    try:
+        return mau % tham_so
+    except (KeyError, TypeError, ValueError):
+        pass
+    thieu = sorted(set(re.findall(r"%\(([A-Za-z_][A-Za-z0-9_]*)\)", mau)) - set(tham_so))
+    logger.warning("[khung_tra_loi] cau %s thieu tham so: %s", ma, ",".join(thieu) if thieu else "format")
+    bien_the = _CAU_NO_PARAM_TEXT.get(ma)
+    if bien_the is not None:
+        return bien_the[idx]
+    return _CAU["llm_unclear"][idx]
 
 
 # ---- ly do / cach gop cua chi_so.gop (BAI 56 v5). chi_so tra MA + tham so THO (`ly_do_ma`: list dict {"ma": ...},
