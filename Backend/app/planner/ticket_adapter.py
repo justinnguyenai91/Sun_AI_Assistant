@@ -555,7 +555,8 @@ def _standalone_digit(value: str, cau_chuan: str) -> bool:
 
 
 def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str,
-                       question: Optional[str] = None) -> Optional[str]:
+                       question: Optional[str] = None,
+                       extra_consumed=frozenset()) -> Optional[str]:
     """First value field the frame carries but its kind neither owns nor
     consumes structurally, or None. A non-empty verbatim value (a day, a
     month, a year, an endpoint, an hour) that belongs to another kind is
@@ -572,7 +573,7 @@ def _stray_value_field(flat: Dict[str, str], owned: set, kieu: str,
     if not question:
         return None
     from .hieu_cau import _bo_dau, _chuan, _la_chuoi_con
-    consumed = _STRUCTURE_CONSUMED_VALUE_FIELDS.get(kieu, frozenset())
+    consumed = _STRUCTURE_CONSUMED_VALUE_FIELDS.get(kieu, frozenset()) | frozenset(extra_consumed)
     cau_chuan = _chuan(question)
     for field in _VALUE_FIELDS:
         if flat.get(field) and field not in owned and field not in consumed:
@@ -724,6 +725,16 @@ def _ask_back_frame(flat: Dict[str, str]) -> Dict[str, Any]:
     if flat.get("nguyen_van"):
         out["nguyen_van"] = flat["nguyen_van"]
     return out
+
+
+# The ticket fields _listed_periods reads (the shared year comes from
+# nam_nguyen_van, the period tokens from nguyen_van / thang_nguyen_van).
+# When _period_list_frame settles a ticket, exactly these fields are
+# consumed by it, so _legacy_thoi_gian does not count them as stray
+# (GS E949 A1Q2: a ky_lich listed-quarter ticket carrying its year in
+# the separate nam_nguyen_van field merged like the same ticket with
+# the year inside nguyen_van). Any other value field stays stray.
+_LISTED_PERIOD_FIELDS = ("nguyen_van", "thang_nguyen_van", "nam_nguyen_van")
 
 
 def _listed_periods(flat: Dict[str, str]):
@@ -1128,8 +1139,23 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else None
     bang = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
     owned = _kind_owned_fields(bang if isinstance(bang, dict) else {}, kieu)
-    if _stray_value_field(flat, owned, kieu, question) is not None or _stray_subframe(thoi_gian, kieu) is not None:
+    if _stray_subframe(thoi_gian, kieu) is not None:
         out: Dict[str, Any] = {"kieu": "khong_ro"}
+        if flat.get("nguyen_van"):
+            out["nguyen_van"] = flat["nguyen_van"]
+        return out
+    # GS E949 A1Q2: the listed-period frame is settled before the stray
+    # check, because the fields it consumes (see _LISTED_PERIOD_FIELDS)
+    # are not stray for a ticket it settles: a ky_lich ticket listing
+    # contiguous quarters with the year in the separate nam_nguyen_van
+    # field merges under H34 instead of asking back. A ticket it does
+    # not settle (a single period, another kind) keeps the stray check
+    # exactly as before, and a value field it does not consume stays
+    # stray even when it settles the ticket.
+    listed_frame = _period_list_frame(flat, kieu)
+    if _stray_value_field(flat, owned, kieu, question,
+                          extra_consumed=_LISTED_PERIOD_FIELDS if listed_frame is not None else ()) is not None:
+        out = {"kieu": "khong_ro"}
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
         return out
@@ -1142,7 +1168,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     # GS E856: a ticket naming several quarters or months in its own
     # fields (ngay_ten / ky_lich) is settled here, from those field
     # values only — disjoint periods ask back, consecutive ones merge.
-    listed_frame = _period_list_frame(flat, kieu)
+    # (Already settled above, before the stray check: GS E949 A1Q2.)
     if listed_frame is not None:
         return listed_frame
     out: Dict[str, Any] = {"kieu": kieu}
