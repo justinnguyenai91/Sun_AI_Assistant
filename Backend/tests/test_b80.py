@@ -18,7 +18,38 @@ for _k, _v in ENV.items():
 import app.app as A  # noqa: E402
 from app.ai import nguong_gia_dinh as NG  # noqa: E402
 from app.ai import nhan_dinh as N  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
 from app.planner import chi_so as CS  # noqa: E402
+
+# E881B: fixed clock (same pattern as tests/test_32r_acceptance.py:123).
+# The plan cases below ask for September, but with no frame reconcile drops
+# the period and the engine defaults to the current month-to-date, which the
+# open-period cut then trims at the working day (before 06:00 VN the working
+# day is yesterday, so the cut marker _open_period_cut appears and the
+# narrow-filter check fails). Pinning the shared clock after 06:00 keeps the
+# working day equal to the calendar day, so no cut happens.
+VN = timezone(timedelta(hours=7))
+PINNED_NOW = datetime(2026, 11, 20, 10, 30, tzinfo=VN)
+
+
+class Clock:
+    """Fixed clock through the single shared source (gio_vn.bay_gio)."""
+
+    real = gio_vn.bay_gio
+    now = PINNED_NOW
+
+    @classmethod
+    def on(cls, now=PINNED_NOW):
+        cls.now = now
+        gio_vn.bay_gio = lambda n=None: cls.now if n is None else cls.real(n)
+
+    @classmethod
+    def off(cls):
+        gio_vn.bay_gio = cls.real
+
+
+Clock.on()
 
 fails = 0
 n_ca = 0
@@ -136,5 +167,6 @@ for ten, ap in (("state tro lai trung lap", lambda: setattr(A, "_KHOA_TRUNG_LAP"
     check("DOT BIEN '%s' phai lam test do" % ten, do > 0, do)
 check("sau hoan nguyen: van xanh", (a_cases(), fails)[1] == _f0)
 
+Clock.off()
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

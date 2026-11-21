@@ -14,8 +14,39 @@ for _k, _v in {"BACKEND": "groq", "API_KEYS": "khoa-thu-b80t", "RATE_LIMIT": "10
                "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b80:x@127.0.0.1:1/khong_co"}.items():
     os.environ.setdefault(_k, _v)
 
+from datetime import datetime, timedelta, timezone  # noqa: E402
 import app.app as A  # noqa: E402
 from app.ai import nguong_gia_dinh as NG  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+
+# E881B: fixed clock (same pattern as tests/test_32r_acceptance.py:123).
+# The top-N plan cases below ask for September, but with no frame reconcile
+# drops the period and the engine defaults to the current month-to-date,
+# which the open-period cut then trims at the working day (before 06:00 VN
+# the working day is yesterday, so the cut marker _open_period_cut appears
+# and the narrow-filter check fails). Pinning the shared clock after 06:00
+# keeps the working day equal to the calendar day, so no cut happens.
+VN = timezone(timedelta(hours=7))
+PINNED_NOW = datetime(2026, 11, 20, 10, 30, tzinfo=VN)
+
+
+class Clock:
+    """Fixed clock through the single shared source (gio_vn.bay_gio)."""
+
+    real = gio_vn.bay_gio
+    now = PINNED_NOW
+
+    @classmethod
+    def on(cls, now=PINNED_NOW):
+        cls.now = now
+        gio_vn.bay_gio = lambda n=None: cls.now if n is None else cls.real(n)
+
+    @classmethod
+    def off(cls):
+        gio_vn.bay_gio = cls.real
+
+
+Clock.on()
 
 fails = 0
 n_ca = 0
@@ -122,5 +153,6 @@ check("templates.yaml co pageSize/size", len(sizes) >= 8, sizes)
 check("templates.yaml moi pageSize/size >= 1000", all(s >= 1000 for s in sizes), sorted(set(sizes)))
 check("templates.yaml moi pageNumber/page = 0", all(int(m) == 0 for m in re.findall(r"^\s*(?:pageNumber|page):\s*(-?\d+)\s*$", _raw, re.M)))
 
+Clock.off()
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

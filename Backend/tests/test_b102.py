@@ -23,13 +23,46 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 PROBE = os.path.join(HERE, "_b102_hanh_vi.py")
 GOC = os.environ.get("B102_GOC", "16eff9e")
+
+sys.path.insert(0, BACKEND)
+from app.dw import gio_vn  # noqa: E402
+
+# E881B: fixed clock (same pattern as tests/test_32r_acceptance.py:123).
+# The expectations below (NAY/HQ/TUAN) used to read datetime.now directly,
+# while the probe subprocess resolved "today" through the app's shared clock
+# (gio_vn.bay_gio). Before 06:00 VN the working day is yesterday, so the
+# open-period cut trimmed the week-to-date period one day early and the
+# vi_404_tuan chain failed. Pinning the shared clock after 06:00 keeps the
+# working day equal to the calendar day, so no cut happens; NAY/HQ/TUAN are
+# derived from the pinned clock, and the probe subprocess gets the same
+# pinned clock through the launcher wrapper in chay_probe.
+VN = timezone(timedelta(hours=7))
+PINNED_NOW = datetime(2026, 11, 20, 10, 30, tzinfo=VN)
+
+
+class Clock:
+    """Fixed clock through the single shared source (gio_vn.bay_gio)."""
+
+    real = gio_vn.bay_gio
+    now = PINNED_NOW
+
+    @classmethod
+    def on(cls, now=PINNED_NOW):
+        cls.now = now
+        gio_vn.bay_gio = lambda n=None: cls.now if n is None else cls.real(n)
+
+    @classmethod
+    def off(cls):
+        gio_vn.bay_gio = cls.real
+
+
+Clock.on()
 
 fails = total = 0
 
@@ -42,8 +75,22 @@ def check(name, cond):
         print("SAI ", name)
 
 
+# E881B: launch the probe with the same pinned clock. The probe is a separate
+# process, so the in-process Clock above cannot reach it; the wrapper pins
+# gio_vn.bay_gio in the child before running the probe file (the probe file
+# itself and the app are untouched). argv stays [backend, chains] for the probe.
+_PROBE_WRAPPER = (
+    "import sys; sys.path.insert(0, sys.argv[1]); "
+    "from datetime import datetime as _dt; "
+    "from app.dw import gio_vn as _gv; "
+    "_f = _dt.fromisoformat(%r); _r = _gv.bay_gio; "
+    "_gv.bay_gio = lambda n=None, _f=_f, _r=_r: _f if n is None else _r(n); "
+    "import runpy; runpy.run_path(%r, run_name='__main__')"
+) % (PINNED_NOW.isoformat(), PROBE)
+
+
 def chay_probe(backend, chon=None):
-    args = [sys.executable, PROBE, backend] + ([",".join(chon)] if chon else [])
+    args = [sys.executable, "-c", _PROBE_WRAPPER, backend] + ([",".join(chon)] if chon else [])
     r = subprocess.run(args, cwd=BACKEND, capture_output=True, text=True, timeout=1500)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -52,7 +99,7 @@ def chay_probe(backend, chon=None):
         return {"kq": {}, "log": ""}
 
 
-NAY = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+NAY = Clock.now.date()  # E881B: from the pinned clock, never datetime.now
 HN = NAY.isoformat()
 HQ = (NAY - timedelta(days=1)).isoformat()
 T2 = NAY - timedelta(days=NAY.weekday())
@@ -265,5 +312,6 @@ for ten_db, sua in DOT_BIEN.items():
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
+Clock.off()
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
