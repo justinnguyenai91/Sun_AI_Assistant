@@ -16,11 +16,12 @@ truy vet, dem serial, nguong gia dinh). Duong do dat cac phan vao payload["_phan
 """
 from __future__ import annotations
 
+import calendar
 import logging
 import math
 import re
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -585,6 +586,74 @@ def _cau_chung(ma: str) -> tuple:
     return (str(entry["vi"]), str(entry["en"]), str(entry["ko"]))
 
 
+# ---- E882 (GS E882, phuong an A cua BAO-KHOANH-E880B): goi y cat_pham_vi co moc cu the.
+_THANG_EN = ("January", "February", "March", "April", "May", "June", "July",
+             "August", "September", "October", "November", "December")
+
+
+def khoang_ke_tiep(tu_ap: Any, yeu_cau: Any, thang: Any) -> Optional[tuple]:
+    """Khoang lien truoc khoang da ap dung (cat_pham_vi): cung do dai `thang`
+    thang, ket thuc ngay truoc `tu_ap` (applied_from), khong lui qua `yeu_cau`
+    (requested_from). Tra (tu, den) dang date, hoac None khi thieu du lieu
+    (tu_ap / yeu_cau khong doc duoc, thang khong phai so duong, khoang rong).
+    THUAN: khong doc trang thai, khong goi ngoai."""
+    a, r = _ngay(tu_ap), _ngay(yeu_cau)
+    try:
+        m = int(thang)
+    except (TypeError, ValueError):
+        return None
+    if a is None or r is None or m <= 0:
+        return None
+    tong = a.year * 12 + (a.month - 1) - m
+    y, mo = divmod(tong, 12)
+    mo += 1
+    bat_dau = date(y, mo, min(a.day, calendar.monthrange(y, mo)[1]))
+    ket_thuc = a - timedelta(days=1)
+    if bat_dau < r:
+        bat_dau = r
+    if bat_dau > ket_thuc:
+        return None
+    return (bat_dau, ket_thuc)
+
+
+def _moc_hien_thi(d_from: date, d_to: date, locale: Any) -> str:
+    """Chuoi moc nguoi dung go lai duoc: tron thang -> thang/nam o ca hai dau;
+    lech ngay -> ngay day du. Cac dang nay doi_moc doc duoc (kiem o test_e882)."""
+    idx = ngon_ngu(locale)
+    tron = d_from.day == 1 and d_to.day == calendar.monthrange(d_to.year, d_to.month)[1]
+    if tron:
+        if idx == 0:
+            return "từ tháng %d/%d đến tháng %d/%d" % (d_from.month, d_from.year, d_to.month, d_to.year)
+        if idx == 2:
+            return "%d년 %d월부터 %d년 %d월까지" % (d_from.year, d_from.month, d_to.year, d_to.month)
+        return "from %s %d to %s %d" % (_THANG_EN[d_from.month - 1], d_from.year, _THANG_EN[d_to.month - 1], d_to.year)
+    if idx == 0:
+        return "từ %s đến %s" % (d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y"))
+    if idx == 2:
+        return "%d년 %d월 %d일부터 %d년 %d월 %d일까지" % (d_from.year, d_from.month, d_from.day, d_to.year, d_to.month, d_to.day)
+    return "from %s to %s" % (d_from.isoformat(), d_to.isoformat())
+
+
+_GOI_Y_CAT_CU = ("Cần xa hơn, bạn hỏi theo từng giai đoạn nhé.",
+                 "Ask per-period for older history.",
+                 "더 이전 기록은 기간별로 질문해 주세요.")
+
+
+def _goi_y_cat(locale: Any, tu_ap: Any, yeu_cau: Any, thang: Any) -> str:
+    """Cau goi y cua cat_pham_vi: moc cu the cua khoang ke tiep khi tinh duoc
+    tu (tu, yeu_cau, thang); thieu du lieu -> cau goi y cu."""
+    idx = ngon_ngu(locale)
+    kt = khoang_ke_tiep(tu_ap, yeu_cau, thang)
+    if kt is None:
+        return _GOI_Y_CAT_CU[idx]
+    moc = _moc_hien_thi(kt[0], kt[1], locale)
+    if idx == 0:
+        return "Cần xa hơn, bạn hỏi *%s* nhé." % moc
+    if idx == 2:
+        return "더 이전 기록은 *%s* 질문해 주세요." % moc
+    return "For older history, ask *%s*." % moc
+
+
 _CAU: Dict[str, tuple] = {
     # ---- tra loi khong qua LLM trong app.py
     "xep_hang_thap": ("**%(ten)s** có **%(chi_so)s = %(gt)s** — thấp nhất trong %(n)d dòng của bảng vừa xem.",
@@ -930,12 +999,9 @@ _CAU: Dict[str, tuple] = {
                     "ℹ️ No period was given, so I used this month (%(tu)s → %(den)s).",
                     "ℹ️ 기간이 지정되지 않아 이번 달(%(tu)s → %(den)s)을 사용했습니다."),
     "cat_pham_vi": (
-        "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến %(den)s thay vì %(yeu_cau)s. Cần xa "
-        "hơn, bạn hỏi theo từng giai đoạn nhé.",
-        "⚠️ Query window capped at %(thang)s months — data from %(tu)s to %(den)s instead of %(yeu_cau)s. Ask per-period for "
-        "older history.",
-        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 %(den)s까지의 데이터를 가져왔습니다. "
-        "더 이전 기록은 기간별로 질문해 주세요."),
+        "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến %(den)s thay vì %(yeu_cau)s. %(goi_y)s",
+        "⚠️ Query window capped at %(thang)s months — data from %(tu)s to %(den)s instead of %(yeu_cau)s. %(goi_y)s",
+        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 %(den)s까지의 데이터를 가져왔습니다. %(goi_y)s"),
     # B107 (GS E816/E817): the one common reconcile line and its clauses.
     # The line states only the mismatch part, with names taken from the
     # data (object code, real end date, factory name); the period clause
@@ -2822,6 +2888,10 @@ _CAU["table_total_row"] = ("Tổng", "Total", "\ud569\uacc4")
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
     """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
     mau = _CAU[ma][ngon_ngu(locale)]
+    if ma == "cat_pham_vi" and "goi_y" not in tham_so:
+        # E882: goi y tinh ben trong khung_tra_loi tu tham so co san (tu / yeu_cau / thang);
+        # app.py khong truyen them tham so nao.
+        tham_so["goi_y"] = _goi_y_cat(locale, tham_so.get("tu"), tham_so.get("yeu_cau"), tham_so.get("thang"))
     return (mau % tham_so) if tham_so else mau
 
 
