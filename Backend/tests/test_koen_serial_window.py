@@ -38,6 +38,8 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from app.planner import hieu_cau as hc  # noqa: E402
+from app.planner import ticket_adapter as ta  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 
@@ -196,20 +198,70 @@ def ticket_with_frame(frame, args=None, missing=None):
     t["khung"] = frame
     return t
 
+# E916: _rule_tool_params -> reconcile_with_text reads the period ONLY from
+# the turn frame on the _khung_luot contextvar (tool_selector.py:2736-2757).
+# Production sets that var in goi_tool_select from the validated frame of
+# the turn's own ticket: ticket -> to_legacy_obj (tool_selector.py:3506) ->
+# kiem_khung (tool_selector.py:3519) -> _khung_luot.set (tool_selector.py:3523).
+# Cases (a), (c) and (d) therefore build their turn frame through that same
+# real path -- never a hand-written frame dict -- and reset the var after the
+# call, so the other cases keep running with no turn frame, as before. The
+# frame resolves against the real clock (as in the QS loop above), so the
+# expected day for these three cases is _TODAY, not the fixed REF day.
+def _ticket_time(**kw):
+    base = {"kieu": "", "nguyen_van": "", "don_vi": "", "vi_tri": "",
+            "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "",
+            "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+            "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+            "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": "",
+            "from": "", "to": ""}
+    base.update(kw)
+    return base
+
+
+def _llm_ticket(doi_tuong, thoi_gian):
+    return {"loai_cau": "du_lieu", "cong_cu": "dem_serial", "chi_so": [],
+            "y_dinh": "", "nha_may": "", "nha_may_nguyen_van": "",
+            "thoi_gian": thoi_gian, "doi_tuong": doi_tuong, "pham_vi": [],
+            "chia_theo": [], "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+            "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+            "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+            "tham_chieu": "khong", "thieu": [],
+            "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+
+
+def _turn_frame(ticket, question):
+    """The turn frame production puts on _khung_luot for this ticket."""
+    return hc.kiem_khung(ta.to_legacy_obj(ticket, question=question), question, {})
+
+
+def _rule_with_turn_frame(plan, question, frame):
+    token = ts._khung_luot.set(frame)
+    try:
+        return ts._rule_tool_params(plan, question, {})
+    finally:
+        ts._khung_luot.reset(token)
+
+
 # (a) Fabricated machine: the ticket names 'plasma 9', the question names no machine.
-rp = ts._rule_tool_params(
+_q_a = "\uc624\ub298 \uc2dc\ub9ac\uc5bc \uba87 \uac1c"
+_frame_a = _turn_frame(
+    _llm_ticket([{"nguyen_van": "plasma 9", "loai": "may"}],
+                _ticket_time(kieu="ky_lich", nguyen_van="\uc624\ub298",
+                             don_vi="ngay", vi_tri="nay")), _q_a)
+rp = _rule_with_turn_frame(
     ticket_with_frame({"doi_tuong": [{"nguyen_van": "plasma 9", "loai": "may"}],
                        "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "오늘"}},
                       args={"equipment": "PLASMA9"}),
-    "오늘 시리얼 몇 개", {})
+    _q_a, _frame_a)
 check("fabricated machine keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
 check("fabricated machine asks back for may", "may" in (rp.get("missing") or []), rp.get("missing"))
 check("fabricated machine drops equipment", "equipment" not in (rp.get("args") or {}), rp.get("args"))
 check("fabricated machine drops span from frame",
       all(str(i.get("nguyen_van") or "") != "plasma 9"
           for i in ((rp.get("khung") or {}).get("doi_tuong") or [])), (rp.get("khung") or {}).get("doi_tuong"))
-check("fabricated machine keeps stated day", (rp.get("args") or {}).get("from") == DAY
-      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+check("fabricated machine keeps stated day", (rp.get("args") or {}).get("from") == _TODAY
+      and (rp.get("args") or {}).get("to") == _TODAY, rp.get("args"))
 
 # (b) Fabricated time: the ticket states 8-10h, the question states no such window.
 rp = ts._rule_tool_params(
@@ -223,25 +275,38 @@ check("fabricated time asks back for time", (rp.get("time_result") or {}).get("h
 check("fabricated time drops span from frame", "thoi_gian" not in (rp.get("khung") or {}), rp.get("khung"))
 
 # (c) Stated machine + stated time are kept untouched.
-rp = ts._rule_tool_params(
+_q_c = "bao nhiêu serial qua máy plasma 1 từ 8h đến 10h hôm nay"
+_frame_c = _turn_frame(
+    _llm_ticket([{"nguyen_van": "máy plasma 1", "loai": "may"}],
+                _ticket_time(kieu="trong_ngay",
+                             nguyen_van="từ 8h đến 10h hôm nay",
+                             gio_bat_dau_nguyen_van="8h",
+                             gio_ket_thuc_nguyen_van="10h", vi_tri="nay")), _q_c)
+rp = _rule_with_turn_frame(
     ticket_with_frame({"doi_tuong": [{"nguyen_van": "máy plasma 1", "loai": "may"}],
                        "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "từ 8h đến 10h hôm nay",
                                      "gio_bat_dau_nguyen_van": "8h", "gio_ket_thuc_nguyen_van": "10h"}},
                       args={"equipment": "PLASMA1"}, missing=[]),
-    "bao nhiêu serial qua máy plasma 1 từ 8h đến 10h hôm nay", {})
+    _q_c, _frame_c)
 check("stated spans keep dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
 check("stated machine keeps equipment", (rp.get("args") or {}).get("equipment") == "PLASMA1", rp.get("args"))
 check("stated machine asks nothing back", (rp.get("missing") or []) == [], rp.get("missing"))
-check("stated time keeps window", (rp.get("args") or {}).get("from") == DAY
-      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+check("stated time keeps window", (rp.get("args") or {}).get("from") == _TODAY
+      and (rp.get("args") or {}).get("to") == _TODAY, rp.get("args"))
 check("stated time asks nothing back", not (rp.get("time_result") or {}).get("hoi_lai"), rp.get("time_result"))
 
-# (d) No object and no period in the ticket: missing stays as it is.
-rp = ts._rule_tool_params(ticket_with_frame({}, missing=["may"]), "hôm nay có bao nhiêu serial", {})
+# (d) No object and no period in the ticket plan: missing stays as it is.
+# The stated day still arrives through the turn frame (the ticket's own
+# validated frame, set on _khung_luot above), exactly as in production.
+_q_d = "hôm nay có bao nhiêu serial"
+_frame_d = _turn_frame(
+    _llm_ticket([], _ticket_time(kieu="ky_lich", nguyen_van="hôm nay",
+                                 don_vi="ngay", vi_tri="nay")), _q_d)
+rp = _rule_with_turn_frame(ticket_with_frame({}, missing=["may"]), _q_d, _frame_d)
 check("no object no period keeps dem_serial", isinstance(rp, dict) and rp.get("tool") == "dem_serial", rp)
 check("no object no period keeps missing", rp.get("missing") == ["may"], rp.get("missing"))
-check("no object no period keeps stated day", (rp.get("args") or {}).get("from") == DAY
-      and (rp.get("args") or {}).get("to") == DAY, rp.get("args"))
+check("no object no period keeps stated day", (rp.get("args") or {}).get("from") == _TODAY
+      and (rp.get("args") or {}).get("to") == _TODAY, rp.get("args"))
 
 
 # FIX-V1 (A): a span already settled in the previous turn / topic / history
