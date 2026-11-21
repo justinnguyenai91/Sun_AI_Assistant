@@ -242,6 +242,25 @@ def _year_words() -> frozenset:
                      if w and " " not in w and w.lower() != "yearly")
 
 
+def _yw_alt() -> str:
+    words = sorted(_year_words(), key=len, reverse=True)
+    return "|".join(re.escape(w) for w in words)
+
+
+def _ytok_re():
+    alt = _yw_alt()
+    if alt:
+        return re.compile(r"(?:%s\s*)?(?P<y>(?:19|20)\d{2})(?!\d)(?:\s*%s)?" % (alt, alt), re.I)
+    return re.compile(r"(?P<y>(?:19|20)\d{2})(?!\d)")
+
+
+def _ytail_re():
+    alt = _yw_alt()
+    if alt:
+        return re.compile(r"(?:%s\s*)?(?:19|20)\d{2}(?:\s*%s)?\s*$" % (alt, alt), re.I)
+    return re.compile(r"(?:19|20)\d{2}\s*$")
+
+
 def _bare_year_subframe(text: str) -> Optional[Dict[str, Any]]:
     """A khoang endpoint that is exactly one year, as a ngay_ten
     sub-frame in the same shape the engine branch of _parse_time_span
@@ -770,17 +789,25 @@ def _listed_periods(flat: Dict[str, str]):
                 shared_year = year
                 break
         texts = [flat.get("nguyen_van", ""), flat.get("thang_nguyen_van", "")]
+        # GS E950 A1Q3 (3b): a separate year field carrying more than one
+        # year ('nam 2025 va nam 2026') gives its years to the listed
+        # periods in written order, for a period token that carries no
+        # year of its own; a single year keeps the shared-year path.
+        _nsrc = flat.get("nam_nguyen_van", "")
+        field_yrs = [int(s) for s in re.findall(r"(?:19|20)\d{2}", _nsrc)]
         found = []
         for unit, pat, limit in (("quy", _TOK_QUY, 4), ("thang", _TOK_THANG, 12)):
             pairs = {}
             per_text = []
             for text in texts:
                 toks = []
+                unnamed = 0
                 for m in pat.finditer(text):
                     n = _so_ky(m, unit)
                     if not isinstance(n, int) or not 1 <= n <= limit:
                         continue
                     year = None
+                    token_text = m.group(0)
                     ym = _DUOI_NAM_KY.search(m.group(0))
                     if ym:
                         year = int(ym.group("y"))
@@ -788,15 +815,64 @@ def _listed_periods(flat: Dict[str, str]):
                         ym = _NAM_SAU_TOK.match(text, m.end())
                         if ym:
                             year = int(ym.group("y"))
+                            if ym.group(0).strip().startswith("/"):
+                                # A slash year is part of the token as
+                                # written ('thang 12/2025'); keep it so the
+                                # endpoint rebuild reads the same period.
+                                token_text = text[m.start():ym.end()].strip()
+                    if year is None:
+                        # A year written right before the token (the
+                        # Korean order) is that token's own year.
+                        _pre = None
+                        for _pm in re.finditer(r"(?:19|20)\d{2}(?:\s*\ub144)?", text[:m.start()]):
+                            _pre = _pm
+                        if _pre is not None and not text[_pre.end():m.start()].strip():
+                            year = int(_pre.group(0)[:4])
+                    if year is None and len(field_yrs) > 1 and unnamed < len(field_yrs):
+                        year = field_yrs[unnamed]
+                        unnamed += 1
                     if year is None:
                         year = shared_year
-                    pairs.setdefault((year, n), m.group(0))
+                    pairs.setdefault((year, n), token_text)
                     toks.append((m, n, year))
                 per_text.append(toks)
             if len(pairs) < 2:
                 continue
             phrase, toks = max(zip(texts, per_text), key=lambda tp: len(tp[1]))
             found.append((unit, pairs, phrase, toks))
+        # GS E950 A1Q3: listed years are periods of the unit 'nam'. A year
+        # already consumed as the suffix of a quarter/month token (its
+        # token span extended by the year segment right after it) is not
+        # a listed year; the remaining standalone year mentions are.
+        tok_nam = _ytok_re()
+        pairs = {}
+        per_text = []
+        for text in texts:
+            masked = []
+            for pat in (_TOK_QUY, _TOK_THANG):
+                for m in pat.finditer(text):
+                    start = m.start()
+                    end = m.end()
+                    ym = _NAM_SAU_TOK.match(text, end)
+                    if ym:
+                        end = ym.end()
+                    pre = _ytail_re().search(text[:start])
+                    if pre:
+                        start = pre.start()
+                    masked.append((start, end))
+            toks = []
+            for m in tok_nam.finditer(text):
+                if any(a <= m.start() < b for a, b in masked):
+                    continue
+                if m.start() > 0 and text[m.start() - 1] in "/-.":
+                    continue
+                y = int(m.group("y"))
+                pairs.setdefault((y, y), m.group(0).strip())
+                toks.append((m, y, y))
+            per_text.append(toks)
+        if len(pairs) >= 2:
+            phrase, toks = max(zip(texts, per_text), key=lambda tp: len(tp[1]))
+            found.append(("nam", pairs, phrase, toks))
         return found
     except Exception as exc:
         logger.warning("[TicketAdapter] loi dem ky trong phieu: %s", exc)
@@ -952,10 +1028,15 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
             return _ask_back_frame(flat)
     if len(listed) > 1:
         return _ask_back_frame(flat)
-    # GS E940 A1Q: a ky_lich ticket listing quarters settles here like a
-    # ngay_ten one (the merge below is unit-driven); a ky_lich ticket
-    # listing any other unit still only ever asks back.
-    if kieu == "ky_lich" and listed[0][0] != "quy":
+    # GS E940 A1Q / GS E950 A1Q3: a ky_lich ticket listing quarters or
+    # months settles here like a ngay_ten one (the merge below is
+    # unit-driven, H34 makes no unit exception); a ky_lich ticket
+    # listing years is not settled here (a ky_lich year ticket is a
+    # relative-period ticket, as on the root), and any other unit
+    # still only ever asks back.
+    if kieu == "ky_lich" and listed[0][0] == "nam":
+        return None
+    if kieu == "ky_lich" and listed[0][0] not in ("quy", "thang"):
         return _ask_back_frame(flat)
     unit, pairs, phrase, toks = listed[0]
     try:
@@ -996,12 +1077,11 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
             list_shape = True
             if any(gaps) or between:
                 return _ask_back_frame(flat)
-            # GS E940 A1Q (3): quarter adjacency is settled below from
-            # the real dates the shared time reader computes for each
-            # quarter (previous end + 1 day == next start), like C1;
-            # other units keep the engine's _ke_tiep pair check.
-            if unit != "quy" and not all(_next(ordered[i], ordered[i + 1]) for i in range(len(ordered) - 1)):
-                return _ask_back_frame(flat)
+            # GS E940 A1Q (3) / GS E950 A1Q3: adjacency of every unit
+            # (quarter, month, year) is settled below from the real
+            # dates the shared time reader computes for each period
+            # (previous end + 1 day == next start), like C1; no unit
+            # is checked by its period number alone.
             tu_pair, den_pair = ordered[0], ordered[-1]
         year_text = flat.get("nam_nguyen_van", "")
         # GS E940 A1Q: quarters may each carry their own year right after
@@ -1009,6 +1089,42 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         # year field; that year segment (the engine's own _NAM_SAU_TOK
         # match on the ticket phrase) is then each pair's year text.
         pair_year_text: Dict[tuple, str] = {}
+        # GS E950 A1Q3 (3b): a year segment written right after a token
+        # in the ticket phrase is that period's own year text, for every
+        # unit and whether or not the ticket also carries a separate
+        # year field (the field used to override both endpoints with
+        # one shared year, so a cross-year list asked back).
+        for _m, _n, _y in toks:
+            if _y is None:
+                continue
+            _ym = _NAM_SAU_TOK.match(phrase, _m.end())
+            if _ym:
+                pair_year_text[(_y, _n)] = _ym.group(0).strip()
+            else:
+                _pre = _ytail_re().search(phrase[:_m.start()])
+                if _pre:
+                    pair_year_text[(_y, _n)] = _pre.group(0).strip()
+        _yt_src = year_text or ""
+        _field_yrs = {int(s) for s in re.findall(r"(?:19|20)\d{2}", _yt_src)}
+
+        def _yt_for(_pair):
+            # The year text for one endpoint: its own segment when the
+            # phrase carries one; the shared field when it names at most
+            # one year; otherwise the segment of the field that names
+            # this pair's own year (a contiguous substring of the
+            # field), so each endpoint of a cross-year list is built
+            # with its own year, never the other endpoint's.
+            if _pair in pair_year_text:
+                return pair_year_text[_pair]
+            if len(_field_yrs) <= 1:
+                return year_text
+            if _pair[0] is not None:
+                _alt = _yw_alt()
+                _seg = re.search(r"(?:%s\s*)?%d(?:\s*%s)?" % (_alt, _pair[0], _alt), _yt_src, re.I) if _alt else None
+                if _seg:
+                    return _seg.group(0).strip()
+            return ""
+
         if unit == "quy" and not year_text:
             _seg_by_year: Dict[int, str] = {}
             for _m, _n, _y in toks:
@@ -1048,8 +1164,18 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
                 if _seg and _endpoint_subframe(next(iter(pairs.values())), None, _seg) is not None:
                     for _pair in pairs:
                         pair_year_text[_pair] = _seg
-        tu = _endpoint_subframe(pairs[tu_pair], tu_pair[0], pair_year_text.get(tu_pair, year_text))
-        den = _endpoint_subframe(pairs[den_pair], den_pair[0], pair_year_text.get(den_pair, year_text))
+        def _ep_for(_pair):
+            # One endpoint of the run: the shared endpoint builder, plus
+            # the bare-year gate for a listed year (a year token is a
+            # whole period here, exactly as a khoang year endpoint is
+            # read by _khoang_endpoint_range).
+            _sub = _endpoint_subframe(pairs[_pair], _pair[0], _yt_for(_pair))
+            if _sub is None and unit == "nam":
+                _sub = _bare_year_subframe(pairs[_pair])
+            return _sub
+
+        tu = _ep_for(tu_pair)
+        den = _ep_for(den_pair)
         if tu is None or den is None:
             return _ask_back_frame(flat)
         today = _today()
@@ -1066,8 +1192,8 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         # back here instead of answering for a wrong period. A month
         # whose rebuilt endpoint infers another year asks back the same
         # way. No hieu_cau.py change; a C1 change would be a CAN-S2 item.
-        tu = _contiguous_endpoint(pairs[tu_pair], tu_pair[0], pair_year_text.get(tu_pair, year_text), unit, tu)
-        den = _contiguous_endpoint(pairs[den_pair], den_pair[0], pair_year_text.get(den_pair, year_text), unit, den)
+        tu = _contiguous_endpoint(pairs[tu_pair], tu_pair[0], _yt_for(tu_pair), unit, tu)
+        den = _contiguous_endpoint(pairs[den_pair], den_pair[0], _yt_for(den_pair), unit, den)
         if tu is None or den is None:
             return _ask_back_frame(flat)
         tu_rg2 = _frame_range(tu, today) if today is not None else None
@@ -1081,11 +1207,11 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         # one day must be the next quarter's first day (so Q4 of one
         # year joins Q1 of the next). Any quarter that cannot be
         # computed, or any gap, asks back instead of merging.
-        if unit == "quy" and list_shape:
+        if list_shape:
             from datetime import date as _date, timedelta as _timedelta
             _prev_end = None
             for _pair in ordered:
-                _ep = _endpoint_subframe(pairs[_pair], _pair[0], pair_year_text.get(_pair, year_text))
+                _ep = _ep_for(_pair)
                 _rg = _frame_range(_ep, today) if _ep is not None and today is not None else None
                 if _rg is None:
                     return _ask_back_frame(flat)
@@ -1396,6 +1522,17 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
                 group_by.append(dim)
         if group_by:
             args["group_by"] = group_by
+        elif tool_name != "danh_muc":
+            # GS E950 A1Q3 (H34): a listed-years ticket that the shared
+            # listed-period merge settles into one khoang, with no split
+            # context of its own, splits by the unit asked (year); a
+            # ticket carrying its own chia_theo keeps it untouched.
+            _tg_flat = {k: v.strip() for k, v in (ticket.get("thoi_gian") or {}).items()
+                        if isinstance(v, str) and v.strip()} if isinstance(ticket.get("thoi_gian"), dict) else {}
+            if _tg_flat and any(_u == "nam" for _u, *_rest in _listed_periods(_tg_flat)):
+                _merged = _period_list_frame(_tg_flat, _tg_flat.get("kieu", ""))
+                if isinstance(_merged, dict) and _merged.get("kieu") == "khoang":
+                    args["group_by"] = ["year"]
     sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
     num = _first_number_text(_str(sap_xep.get("so_luong_nguyen_van")))
     if num and "top" in allowed:

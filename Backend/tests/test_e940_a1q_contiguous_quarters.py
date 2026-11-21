@@ -11,7 +11,9 @@ for digit years and for a relative year the shared time engine reads,
 and across a year boundary (Q4 2025 + Q1 2026, GS E944: adjacency is by
 real dates, previous end + 1 day == next start). Listed quarters with
 no year anywhere still ask back (E856 V4), a comparison ticket keeps
-the C1 behavior, and listed months are unchanged.
+the C1 behavior. GS E950 A1Q3: listed contiguous months on a ky_lich
+ticket now merge like quarters (case (c) below); listed months on a
+ngay_ten ticket were already merged.
 
 Real path, no LLM / MES / DB / Redis: ticket dict ->
 ticket_adapter.to_legacy_obj -> hieu_cau.kiem_khung -> doi_moc. Today is
@@ -183,9 +185,10 @@ _range_is("c en ngay_ten: Q4 2025 + Q1 2026 -> 2025-10-01..2026-03-31 (GS E944)"
           "output for Q4 2025 and Q1 2026",
           {"kieu": "ngay_ten", "nguyen_van": "Q4 2025 and Q1 2026"},
           "2025-10-01", "2026-03-31")
-_ask_back("c vi ky_lich thang: T2+T3 listed months on ky_lich -> khong_ro as root",
+_range_is("c vi ky_lich thang: T2+T3 listed months on ky_lich -> 2026-02-01..03-31 (GS E950 A1Q3)",
           "san luong thang 2 va thang 3 nam 2026",
-          {"kieu": "ky_lich", "don_vi": "thang", "nguyen_van": "thang 2 va thang 3 nam 2026"})
+          {"kieu": "ky_lich", "don_vi": "thang", "nguyen_van": "thang 2 va thang 3 nam 2026"},
+          "2026-02-01", "2026-03-31")
 
 # --- (d) months and the C1 comparison behavior are unchanged -----------
 _range_is("d vi ngay_ten: T7+T8 2025 -> 2025-07-01..08-31 as root",
