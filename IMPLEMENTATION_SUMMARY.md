@@ -275,7 +275,7 @@ REDIS_URL=redis://redis:6379/0
 REDIS_ENABLED=true
 
 # PostgreSQL
-DATABASE_URL=postgresql://sun_user:sun_pass_2026@postgres:5432/sun_mes
+DATABASE_URL=postgresql://sun_user:<redacted>@postgres:5432/sun_mes
 DATABASE_ENABLED=true
 ```
 

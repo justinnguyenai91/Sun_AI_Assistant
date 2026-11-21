@@ -13,8 +13,11 @@ from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO no
 logger = logging.getLogger(__name__)
 
 # Database configuration
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://sun_user:sun_pass_2026@localhost:5432/sun_mes")
+# DATABASE_URL comes only from the environment: there is no default DSN.
 DATABASE_ENABLED = os.getenv("DATABASE_ENABLED", "true").lower() in ("true", "1", "yes")
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip()
+if DATABASE_ENABLED and not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL environment variable is required")
 
 # Convert postgresql:// to postgresql+asyncpg:// for async
 if DATABASE_URL.startswith("postgresql://"):
@@ -22,30 +25,32 @@ if DATABASE_URL.startswith("postgresql://"):
 else:
     ASYNC_DATABASE_URL = DATABASE_URL
 
-# B54s2: SQLAlchemy phan tich DATABASE_URL ngay luc import; mat khau chua ma hoa co '@' roi ':' -> ValueError in
-# MANH mat khau ("invalid literal for int(): 'Tail7Q@h:1'") va uvicorn in traceback tho ngoai tam che log cua Sun.
-# Chi giu ten loai loi; nem NGOAI khoi except de loi goc khong nam trong __context__/__cause__ cua traceback.
+# SQLAlchemy parses DATABASE_URL at import time; an unencoded password
+# containing '@' or ':' used to leak into a ValueError traceback, so only
+# the exception type name is kept and re-raised outside the except block.
 _engine_err = None
-try:
-    # Sync engine for migrations
-    sync_engine = create_engine(
-        DATABASE_URL.replace("+asyncpg", ""),
-        pool_pre_ping=True,
-        echo=False
-    )
-
-    # Async engine for application
-    async_engine = create_async_engine(
-        ASYNC_DATABASE_URL,
-        pool_pre_ping=True,
-        echo=False,
-        pool_size=10,
-        max_overflow=20
-    )
-except Exception as _e:  # noqa: BLE001 — loi cau hinh/phan tich URL hoac thieu driver: khong chac an toan
-    _engine_err = type(_e).__name__
-if _engine_err is not None:
-    raise RuntimeError("DATABASE_URL khong hop le (%s)" % _engine_err)
+sync_engine = None
+async_engine = None
+if DATABASE_ENABLED:
+    try:
+        # Sync engine for migrations
+        sync_engine = create_engine(
+            DATABASE_URL.replace("+asyncpg", ""),
+            pool_pre_ping=True,
+            echo=False
+        )
+        # Async engine for application
+        async_engine = create_async_engine(
+            ASYNC_DATABASE_URL,
+            pool_pre_ping=True,
+            echo=False,
+            pool_size=10,
+            max_overflow=20
+        )
+    except Exception as _e:  # noqa: BLE001
+        _engine_err = type(_e).__name__
+    if _engine_err is not None:
+        raise RuntimeError("DATABASE_URL khong hop le (%s)" % _engine_err)
 
 # Session factory
 AsyncSessionLocal = async_sessionmaker(
