@@ -636,6 +636,13 @@ _vnl.VIET_NGOAI_LE[("app/planner/tool_selector.py", "<module>")] = (19, "PR")
 _vnl.VIET_NGOAI_LE[("app/mes_screens/read_client.py", "read_screen_api")] = (3, "LOG")
 for _k in (("app/planner/semantic_resolver.py", "<module>"), ("app/planner/semantic_resolver.py", "_map_sort_dir"), ("app/planner/semantic_resolver.py", "_map_sort_field"), ("app/planner/semantic_resolver.py", "resolve")):
     _vnl.VIET_NGOAI_LE.pop(_k, None)
+# database.py: 9fdc21fa (KHOAN-E881A-M4, per de-bai; not in this one-commit
+# snapshot's git log) moved the DSN error string from module level into
+# _require_database_url, so the (1, 'LOG') count moves with it: '<module>'
+# drops to 0 and '_require_database_url' becomes 1. The English string is
+# unchanged; rule D of _bai56_quet_cau.py counts it as sentence-like.
+_vnl.VIET_NGOAI_LE[("app/models/database.py", "_require_database_url")] = (1, "LOG")
+_vnl.VIET_NGOAI_LE.pop(("app/models/database.py", "<module>"), None)
 
 _thuc_i: dict = {}
 for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):

@@ -41,6 +41,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from app.ai import day_start  # noqa: E402
 from app.planner import dau_hieu_ca, shift_frame  # noqa: E402
 
 FAILS = []
@@ -192,11 +193,22 @@ f = resolve(CAL_A, {"kind": "night"})
 inside = [t for t in INSTANTS_A3 if f["start"] <= t < f["end"]]
 check("half-open count inside the night frame across midnight is 4", len(inside) == 4)
 
-# shift_frame stays a pure stdlib module (design section 2, layer 2).
+# shift_frame stays a pure stdlib module (design section 2, layer 2), except
+# the one E902 anchor import: app.ai.day_start, which itself is pinned to
+# its three stdlib imports (logging, contextvars, typing), so the frame
+# layer stays I/O-free (no MES call, no file/DB, no os/sys import).
 tree = ast.parse(open(shift_frame.__file__, encoding="utf-8").read())
 imports = sorted({(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} |
                  {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names})
-check("shift_frame imports stdlib only", set(imports) <= {"datetime", "typing"}, )
+full_imports = sorted({n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module} |
+                      {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names})
+day_tree = ast.parse(open(day_start.__file__, encoding="utf-8").read())
+day_imports = sorted({(n.module or "").split(".")[0] for n in ast.walk(day_tree) if isinstance(n, ast.ImportFrom)} |
+                     {a.name.split(".")[0] for n in ast.walk(day_tree) if isinstance(n, ast.Import) for a in n.names})
+check("shift_frame imports stdlib only",
+      set(imports) <= {"datetime", "typing", "app"}
+      and {m for m in full_imports if m == "app" or m.startswith("app.")} == {"app.ai.day_start"}
+      and set(day_imports) <= {"logging", "contextvars", "typing"}, )
 # ---- Language layer: each invariant, positive and negative, in vi / en / ko ----
 SPECIFIC = [
     ("vi night", "sản lượng ca đêm hôm qua line MO01"),
