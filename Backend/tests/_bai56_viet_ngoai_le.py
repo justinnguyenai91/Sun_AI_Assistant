@@ -105,8 +105,8 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): ValueError noi bo khi LLM tra khong phai JSON (bat o planner, khong ra chat)
     ('app/ai/decision_parser.py', 'parse_ai_response'): (1, 'LOG'),
     # MUSE-M1B-KENH: the original Groq bodies moved unchanged into _chat_async_groq / _chat_sync_groq
-    ('app/ai/groq_keys.py', '_chat_async_groq'): (0, 'PR'),  # E870: file absent from snapshot, 0 strings counted
-    ('app/ai/groq_keys.py', '_chat_sync_groq'): (0, 'PR'),  # E870: file absent from snapshot, 0 strings counted
+    ('app/ai/groq_keys.py', '_chat_async_groq'): (4, 'PR'),  # E870 V3: file exists on the real tree (S2 .venv run counts 4); snapshot lacks groq_keys.py, so do not trust the snapshot count of 0
+    ('app/ai/groq_keys.py', '_chat_sync_groq'): (3, 'PR'),  # E870 V3: file exists on the real tree (S2 .venv run counts 3); snapshot lacks groq_keys.py, so do not trust the snapshot count of 0
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
     ('app/ai/lich_ca.py', 'dau_ca_ngay_lich'): (4, 'KEY'),
     ('app/ai/lich_ca.py', 'doan_tu_api'): (12, 'KEY'),

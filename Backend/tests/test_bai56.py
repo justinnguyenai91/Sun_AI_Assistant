@@ -298,8 +298,8 @@ for loc in ("vi", "en", "ko", "fr", "ja"):
     ct = v.get("chat_text", "")
     check("D8 chan so %s: HTTP 200, cau co dinh dung ngon ngu, khong con so la 987654" % loc,
           v.get("http") == 200 and "987654" not in ct and bool(_HAN.search(ct)) == (loc == "ko") and len(ct) > 20)
-    check("D9 chan so %s: dung dong 'AI tam khong kha dung' cua khung_tra_loi" % loc,
-          ktl._MAU[("vi", "en", "ko")[ktl.ngon_ngu(loc)]]["khong_ai"] in ct)
+    check("D9 chan so %s: dung cau co dinh CO_DINH_BANG cua khung_tra_loi (GS E871)" % loc,
+          ktl.CO_DINH_BANG[("vi", "en", "ko")[ktl.ngon_ngu(loc)]] in ct)
 check("D10 ca 3 ma MES xuat hien o ba ngon ngu",
       all(any(v["error"] == m and ("_%s_" % loc) in n for n, v in kq.items())
           for m in ("mes_http_error", "mes_unreachable", "mes_du_lieu_hong", "no_permission", "mes_unauthorized")
