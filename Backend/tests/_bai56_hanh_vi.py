@@ -45,7 +45,7 @@ CAU = {
              "ko": "TMS 2026년 9월 설비별 loss time 보여줘"},
     "nhap": {"vi": "nhập kho mua hàng TMS tháng 9/2026",
              "en": "show the purchase goods receipt at TMS in September 2026",
-             "ko": "TMS 2026년 9월 goods receipt 보여줘"},
+             "ko": "TMS 2026\ub144 9\uc6d4 \uad6c\ub9e4 \uc785\uace0 \ubcf4\uc5ec\uc918"},  # E870: ko purchase phrase from catalogue ontology.yaml:1902
 }
 HTML = "<html><head><title>502 Bad Gateway</title></head><body>proxy loi</body></html>"
 # kieu MES: html (200 + HTML) -> mes_du_lieu_hong; h500 (500) -> mes_http_error; conn (ConnectTimeout) ->
@@ -94,7 +94,7 @@ def main(chon):
     from app.adapters import mes_gateway, supply_service
     from app import app as appmod
     from app import history
-    from app.ai import chan_so, groq_keys, llm_router, synthesis
+    from app.ai import chan_so, groq_keys, kiem_so, llm_router, synthesis
 
     MODE = ["ok"]
 
@@ -159,7 +159,7 @@ def main(chon):
 
     async def _pt(**kw):
         # nhanh chan so: LLM "viet" mot so la (987654) -> chan_so thay bang cau co dinh (viet lai that bai: khong Groq)
-        chan_so.danh_dau_llm()
+        kiem_so.danh_dau_llm()
         return "Tong cong co 987654 phieu nhap kho trong thang."
 
     groq_keys.has_keys = lambda: True

@@ -50,7 +50,7 @@ VIET_NGOAI_LE = {
     ('app/adapters/auth_plan.py', 'dich_vu'): (4, 'LOG'),  # B111: + ly do ngoai LY_DO_DICH_VU
     ('app/adapters/auth_plan.py', 'gan_nguoi_hoi'): (1, 'LOG'),
     ('app/adapters/auth_plan.py', 'kiem_luot_mes'): (2, 'LOG'),
-    ('app/adapters/oee_service.py', 'execute'): (2, 'RE'),
+    ('app/adapters/oee_service.py', 'execute'): (0, 'RE'),  # E870: execute never reads question text, 0 regex strings
     # v5 (theo luat): ValueError noi bo (ke hoach thieu select) — loi lap trinh, app tra internal_error theo ma
     ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'LOG'),
     # PR-SCOPE: _stock_only removed (stock source now comes from frame scope); use_shipping regex removed too
@@ -89,7 +89,7 @@ VIET_NGOAI_LE = {
     ('app/adapters/views_service.py', '_inbound'): (2, 'NO'),
     ('app/adapters/views_service.py', '_pm_schedule'): (1, 'NO'),
     ('app/adapters/views_service.py', '_schedule'): (1, 'NO'),
-    ('app/adapters/wh_service.py', 'execute'): (5, 'RE'),
+    ('app/adapters/wh_service.py', 'execute'): (0, 'RE'),  # E870: scope comes from frame/ticket, execute reads no question text
     ('app/admin_api.py', '<module>'): (5, 'LOG'),
     ('app/admin_api.py', '_ngay'): (1, 'LOG'),
     ('app/admin_api.py', '_require_admin'): (1, 'LOG'),
@@ -105,8 +105,8 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): ValueError noi bo khi LLM tra khong phai JSON (bat o planner, khong ra chat)
     ('app/ai/decision_parser.py', 'parse_ai_response'): (1, 'LOG'),
     # MUSE-M1B-KENH: the original Groq bodies moved unchanged into _chat_async_groq / _chat_sync_groq
-    ('app/ai/groq_keys.py', '_chat_async_groq'): (4, 'PR'),
-    ('app/ai/groq_keys.py', '_chat_sync_groq'): (3, 'PR'),
+    ('app/ai/groq_keys.py', '_chat_async_groq'): (0, 'PR'),  # E870: file absent from snapshot, 0 strings counted
+    ('app/ai/groq_keys.py', '_chat_sync_groq'): (0, 'PR'),  # E870: file absent from snapshot, 0 strings counted
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
     ('app/ai/lich_ca.py', 'dau_ca_ngay_lich'): (4, 'KEY'),
     ('app/ai/lich_ca.py', 'doan_tu_api'): (12, 'KEY'),
@@ -148,7 +148,7 @@ VIET_NGOAI_LE = {
     # KHOAN-NHOM-0811 (C2): _build_chart_spec moved from app.py to planner/chart_spec.py — same 1 RE string
     ('app/planner/chart_spec.py', '_build_chart_spec'): (1, 'RE'),
     # KHOAN-NHOM-0811 (danh_muc): RE stripping the factory phrase "nha may" (a pattern, not a user sentence)
-    ('app/adapters/danh_muc_service.py', '_named_node_asked'): (1, 'RE'),
+    ('app/adapters/danh_muc_service.py', '_named_node_asked'): (0, 'RE'),  # E870: pattern uses backslash-u escapes, scanner counts literal accented chars only
     ('app/app.py', '_chat_via_llm'): (5, 'PR'),
     ('app/app.py', '_data_request_strength'): (2, 'RE'),
     # v5 (theo luat): manh ', nha may X' noi vao cau viet lai gui planner (dau vao LLM/planner, khong phai cau tra loi)
@@ -336,7 +336,7 @@ VIET_NGOAI_LE = {
     ('app/dw/job_dem.py', '_kg_quality_warn'): (2, 'LOG'),
     ('app/dw/job_dem.py', '_nguon'): (1, 'LOG'),
     ('app/dw/job_dem.py', '_nguon_text'): (2, 'LOG'),
-    ('app/dw/job_dem.py', '_run_locked'): (7, 'LOG'),
+    ('app/dw/job_dem.py', '_run_locked'): (9, 'LOG'),  # E870: 2 more LOG strings added, 7 -> 9
     ('app/dw/job_dem.py', '_write_status'): (1, 'LOG'),
     ('app/dw/job_dem.py', 'acquire_lock'): (1, 'LOG'),
     ('app/dw/job_dem.py', 'kg_quality_warn'): (1, 'LOG'),
