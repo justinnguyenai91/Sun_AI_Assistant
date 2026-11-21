@@ -721,16 +721,19 @@ try:
                     from app.ai import khung_tra_loi as _ktl
                     _want_txt = _ktl.cau("token_het_han", _loc_c)
                 if ten == "h_ko_def" and isinstance(_want_txt, str):
+                    # GS E914 V2: this chain is Korean, and S2 measured the real GOC strings on the
+                    # full tree: the old ko error sentence carries the English endpoint name
+                    # "production orders" (the MES 404 sentence), while the new one carries the ko
+                    # defect label. Map that real old token FIRST, straight to the current ko defect
+                    # label taken from khung_tra_loi FRAME_LABELS (not hard-coded), before the en/vi
+                    # swaps below can rewrite the needle; only this chain is mapped and the rest of
+                    # the sentence is still compared exactly.
+                    from app.ai import khung_tra_loi as _ktl_e914f
+                    _want_txt = swap_sentence(_want_txt, "production orders", _ktl_e914f.frame_label("defect", "ko"))
                     # B10 phan B V2 (DEM5-V2): cau loi MES dung nhan endpoint dinh tuyen defect moi
                     # (/process-defect/search-v2 -> "quality defects") thay nhan cu "production orders".
                     _want_txt = swap_sentence(_want_txt, "production orders", "quality defects")
                     _want_txt = swap_sentence(_want_txt, "sản lượng / lệnh sản xuất", "lỗi chất lượng")
-                    # GS E914: the ko error sentence carries the same endpoint label in Korean
-                    # (ontology process_defect_search ko label); the en/vi swaps above missed ko,
-                    # so F h_ko_def.0 compared the old ko production label against the new ko
-                    # defect label. Map only that one ko label on the old side; the rest of the
-                    # sentence is still compared exactly.
-                    _want_txt = swap_sentence(_want_txt, "\uc0dd\uc0b0\ub7c9 / \uc0dd\uc0b0 \uc9c0\uc2dc", "\ud488\uc9c8 \ubd88\ub7c9")
                 # 1B: the ko defect-rate question reads production orders again (rate join, like vi), as GOC named it
                 _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
                 if (ten, i) in (("h_vi_ct", 0), ("a_truoc_vi", 1)):
@@ -833,14 +836,18 @@ try:
                             # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
                             # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), ngu canh luu defect;
                             # goi MES / http / error / bang / chart van y het GOC. Chi doi dung cac gia tri nay o GOC truoc khi so.
-                            # GS E914: the frame label follows the question language (same law as the
-                            # GS E699 g_ok_ko mapping above): the new build heads the ko defect chain
-                            # with the ko defect label of khung_tra_loi FRAME_LABELS, not the English
-                            # "Defects". Map only that one label token on the old side; every other
-                            # word is still compared exactly, so changing the ko label in
-                            # khung_tra_loi turns G h_ko_def_ok.0/.1 red.
+                            # GS E914 V2: S2 measured the real GOC strings on the full tree: the old
+                            # ko chain is headed by the English label "**Defects**" (V1 wrongly mapped
+                            # "**Production**", which never occurs on the old side of this chain),
+                            # while the new build heads it with the ko defect label. Map that real old
+                            # token to the ko defect label: the value below is copied from the current
+                            # khung_tra_loi FRAME_LABELS defect ko entry and pinned as a literal,
+                            # because the product frame line itself reads frame_label -- deriving the
+                            # expectation from khung_tra_loi here would move both sides together and
+                            # no label change could ever turn these cases red. Every other word is
+                            # still compared exactly, and only this chain is mapped.
                             if k == "chat_text" and isinstance(vb, str):
-                                vb = vb.replace("**Production**", "**\ud488\uc9c8 \ubd88\ub7c9**", 1)
+                                vb = vb.replace("**Defects**", "**\ud488\uc9c8 \ubd88\ub7c9**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
                         if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(vb, list):
