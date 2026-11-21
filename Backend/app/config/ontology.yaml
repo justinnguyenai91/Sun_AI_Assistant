@@ -1561,6 +1561,7 @@ khung:
     # E937 V2: station total + overlap note for dem_serial (read via khung_tra_loi._cau_chung).
     ds_tl_station: {vi: "%(ap)s **%(n)d** serial lên hệ thống trên trạm **%(station_name)s (%(station_code)s, %(machine_count)d máy)**, từ %(tu)s đến %(den)s ngày %(ngay)s.", en: "%(ap)s **%(n)d** serials registered at station **%(station_name)s (%(station_code)s, %(machine_count)d machines)**, %(tu)s to %(den)s on %(ngay)s.", ko: "스테이션 **%(station_name)s (%(station_code)s, %(machine_count)d대)**에서 %(ngay)s일 %(tu)s~%(den)s 동안 시스템에 올라간 시리얼: %(ap)s**%(n)d**개."}
     ds_station_overlap: {vi: "(Trong đó %(m)d serial qua >=2 máy của trạm, chỉ tính 1 lần.)", en: "(Of these, %(m)d serials passed through 2+ machines of the station and are counted once.)", ko: "(이 중 %(m)d개 시리얼은 스테이션 내 2대 이상 설비를 거쳐 한 번만 집계되었습니다.)"}
+    oee_tram_thieu_may: {vi: "Chưa rõ danh sách máy của trạm này: tổng OEE chỉ tính các máy đã dừng trong kỳ, máy không dừng có thể chưa được tính.", en: "The station's machine list is not known: the OEE total only counts machines that stopped in the period; machines that did not stop may not be counted.", ko: "이 스테이션의 설비 목록을 알 수 없습니다: OEE 합계는 해당 기간에 정지한 설비만 포함하며, 정지하지 않은 설비는 포함되지 않았을 수 있습니다."}
   # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
   # A non-null value must be a filter key the layers below already accept; null means the new path
   # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph

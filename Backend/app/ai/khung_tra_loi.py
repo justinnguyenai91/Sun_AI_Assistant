@@ -2641,6 +2641,7 @@ _CAU: Dict[str, tuple] = {
     # E937 V2: station total + overlap note for dem_serial.
     'ds_tl_station': _cau_chung("ds_tl_station"),
     'ds_station_overlap': _cau_chung("ds_station_overlap"),
+    'oee_tram_thieu_may': _cau_chung("oee_tram_thieu_may"),
     'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
           'From %(tu)s to %(den)s: %(tong)s products.',
           '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),

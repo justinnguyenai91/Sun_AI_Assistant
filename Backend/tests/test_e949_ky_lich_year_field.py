@@ -130,15 +130,15 @@ _range_is("b ko ky_lich: Q1+Q2, nam ca hai cho -> 2026-01-01..06-30",
 # and the ticket asks back exactly as on the root (verified on the
 # root and after the fix; recorded in XONG.txt for S2). Cross-year
 # WITHOUT the separate field merges, as test_e940 (c) pins.
-_ask_back("c vi ky_lich: Q4 2025 + Q1 2026, nam rieng -> khong_ro (ghim goc)",
+_range_is("c vi ky_lich: Q4 2025 + Q1 2026, nam rieng -> one range (A1Q3 (3b), GS E950)",
           "san luong quy 4 nam 2025 va quy 1 nam 2026",
           {"kieu": "ky_lich", "don_vi": "quy",
            "nguyen_van": "quy 4 nam 2025 va quy 1 nam 2026",
-           "nam_nguyen_van": "nam 2025"})
-_ask_back("c en ky_lich: Q4 2025 + Q1 2026, nam rieng -> khong_ro (ghim goc)",
+           "nam_nguyen_van": "nam 2025"}, "2025-10-01", "2026-03-31")
+_range_is("c en ky_lich: Q4 2025 + Q1 2026, nam rieng -> one range (A1Q3 (3b), GS E950)",
           "output for Q4 2025 and Q1 2026",
           {"kieu": "ky_lich", "don_vi": "quy", "nguyen_van": "Q4 2025 and Q1 2026",
-           "nam_nguyen_van": "2025"})
+           "nam_nguyen_van": "2025"}, "2025-10-01", "2026-03-31")
 
 # --- (d) single ky_lich period + year field in the question: as root ----
 _ask_back("d vi ky_lich don: quy 2 + truong nam -> khong_ro nhu goc",
@@ -160,10 +160,10 @@ _ask_back("e vi ky_lich: Q1+Q2 khong nam -> khong_ro",
           {"kieu": "ky_lich", "don_vi": "quy", "nguyen_van": "quy 1 va quy 2"})
 
 # --- (f) listed months on ky_lich + year field: as root (ask back) ------
-_ask_back("f vi ky_lich: thang 2+3 liet ke + nam rieng -> khong_ro nhu goc",
+_range_is("f vi ky_lich: thang 2+3 liet ke + nam rieng -> one range (H34, A1Q3 GS E950)",
           "san luong thang 2 va thang 3 nam 2026",
           {"kieu": "ky_lich", "don_vi": "thang", "nguyen_van": "thang 2 va thang 3",
-           "nam_nguyen_van": "nam 2026"})
+           "nam_nguyen_van": "nam 2026"}, "2026-02-01", "2026-03-31")
 
 # --- (g) a value field the listed frame does NOT consume stays stray ---
 _ask_back("g vi ky_lich: Q1+Q2 + ngay rieng khong tieu thu -> khong_ro",
