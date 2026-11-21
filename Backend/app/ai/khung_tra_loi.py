@@ -1043,6 +1043,10 @@ _CAU: Dict[str, tuple] = {
     "lech_nha_may": ("nhà máy của số liệu là %(nhan)s (phiếu ghi %(yeu_cau)s)",
                      "the figures are for factory %(nhan)s (the ticket says %(yeu_cau)s)",
                      "\uc218\uce58\ub294 %(nhan)s \uacf5\uc7a5 \uae30\uc900\uc785\ub2c8\ub2e4 (\ud45c\uc5d0\ub294 %(yeu_cau)s)"),
+    # E920: a requested breakdown the executed plan dropped (s4). The
+    # dimension name comes from unsupported_reason.label, never hard-coded.
+    "lech_chua_chia": ("Số liệu chưa chia theo %(chieu)s được", "The figures are not split by %(chieu)s",
+                      "\uc218\uce58\ub294 %(chieu)s \uae30\uc900\uc73c\ub85c \ub098\ub204\uc5b4\uc9c0\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4"),
     "ngay_lich": ("số ngày còn lại tính theo ngày lịch (gồm hôm nay), chưa trừ ngày nghỉ",
                   "days left are calendar days (incl. today), holidays not excluded",
                   "남은 일수는 달력 기준(오늘 포함)이며 휴일은 제외하지 않았습니다"),

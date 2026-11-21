@@ -27,6 +27,49 @@ _DIM_KEYS: Dict[str, tuple] = {
     "model": ("modelCode", "model"),
 }
 _ALL_DIM_KEYS = tuple(dict.fromkeys(k for v in _DIM_KEYS.values() for k in v))
+
+# Row keys that prove a table really is split by one requested dimension
+# (frame chieu). A dimension absent here is judged by its own name as the
+# column key, so an unknown dimension never silences on another column.
+_SPLIT_KEYS: Dict[str, tuple] = {
+    "shift": ("shift", "shiftCode", "shift_code", "shiftName"),
+    "line": ("lineCode", "line", "line_code"),
+    "process": ("processCode", "process", "processType", "stationCode", "station", "workStationCode"),
+    "processType": ("processCode", "process", "processType", "stationCode", "station", "workStationCode"),
+    "tram": ("processCode", "process", "stationCode", "station", "workStationCode"),
+    "model": ("modelCode", "model"),
+    "may": ("equipmentCode", "equipment", "machineCode"),
+    "equipment": ("equipmentCode", "equipment", "machineCode"),
+    "date": ("date",),
+    "week": ("week",),
+    "month": ("month",),
+    "symptom": ("symptom", "symptomCode"),
+    "prodStatus": ("prodStatus", "status"),
+}
+
+# Existing note codes that already state a breakdown was not done (B105
+# unsupported sentence names the dimension), so s4 stays silent.
+_SPLIT_COVER = frozenset(("multi_unsupported",))
+
+
+def _canon_dim(value: Any) -> str:
+    """Canonical dimension name: the process/processType alias pair is one."""
+    text = str(value or "").strip()
+    return "processType" if text in ("process", "processType") else text
+
+
+def _executed_group_by(plan: Dict[str, Any]) -> set:
+    """Dimensions the executed plan really groups by (plan args group_by,
+    string or list; process/processType count as one)."""
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    raw = args.get("group_by")
+    if raw is None:
+        raw = plan.get("group_by")
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return set()
+    return {_canon_dim(v) for v in raw if str(v).strip()}
 _CODE_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*-[0-9][A-Za-z0-9-]*|[A-Za-z]+[0-9]+[A-Za-z0-9]*")
 
 # Existing note codes that already state the same mismatch (brief item 2).
@@ -175,10 +218,31 @@ def find_mismatches(frame: Any, plan: Any, rows: Any,
                 out.append({"loai": "s3", "truong": "nha_may",
                             "yeu_cau": named.strip(), "nhan": disp})
 
+    # S4: a requested breakdown the executed plan dropped (E916: the tool
+    # declares group_by [] so _validate drops it) and the returned rows do
+    # not carry either: the answer would show a TOTAL the user reads as
+    # split. A table that does carry the dimension column really is split,
+    # so it stays silent, as does an empty table or no requested breakdown.
+    row_list = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if row_list:
+        executed = _executed_group_by(plan)
+        dims = frame.get("chieu") if isinstance(frame.get("chieu"), list) else []
+        seen_dims = set()
+        for dim in dims:
+            canon = _canon_dim(dim)
+            if not canon or canon in seen_dims:
+                continue
+            seen_dims.add(canon)
+            if canon in executed or (cov & _SPLIT_COVER):
+                continue
+            keys = _SPLIT_KEYS.get(canon, (canon,))
+            if any(r.get(k) for r in row_list for k in keys):
+                continue
+            out.append({"loai": "s4", "truong": "chieu", "yeu_cau": canon})
+
     # S1 + missing object: a stated object with a code of its own that no
     # returned row carries. Judged only when the rows carry that object's
     # dimension at all; empty rows and code-less phrases stay silent.
-    row_list = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
     if row_list:
         plan_vals = _plan_values(plan)
         seen = set()
@@ -213,6 +277,14 @@ def fragment(mismatch: Dict[str, str], locale: Any) -> str:
     if loai == "s3":
         return ktl.cau("lech_nha_may", locale, nhan=mismatch["nhan"],
                        yeu_cau=mismatch["yeu_cau"])
+    if loai == "s4":
+        from app.planner import unsupported_reason as _ur
+        i = ktl.ngon_ngu(locale)
+        name = _ur.label("dimension", mismatch["yeu_cau"], i)
+        if not name:
+            generic = _ur._generic_sentence("unsupported_dimension_generic").get(_ur._LOCALES[i]) or ""
+            name = generic or str(mismatch["yeu_cau"])
+        return ktl.cau("lech_chua_chia", locale, chieu=name)
     raise KeyError(loai)
 
 
