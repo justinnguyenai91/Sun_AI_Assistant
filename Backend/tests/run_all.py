@@ -1179,6 +1179,7 @@ UNIT = [
     ("E898 — gio -> het_ca window reaches tier 4 when only the shift calendar is missing", ["tests/test_e898_hour_to_shift_end.py"], ""),
     ("E900 — quarter endpoints inside a khoang read as that quarter (vi/en/ko), 'thang 4/2025' stays a month", ["tests/test_e900_quarter_range.py"], ""),
     ("E900 — het_ca window shows the real end hour and end date from the adapter (PI + DS)", ["tests/test_e900_shift_end_hours_shown.py"], ""),
+    ("E902 — one production-day start per turn (contextvar, default 06:00, minute-aware) read by lich_ca/shift_frame/scan_count", ["tests/test_e902_day_start_ctx.py"], ""),
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),
     ("B12-VET-V10 — a clarify ticket that follows up, names a valid tool and misses only the object is equivalent to data with an empty object slot (GS E123): the checked frame is filled from the data topic and the plan loses missing [may]; any condition missing keeps the ask-back", ["tests/test_b12_vet_v10.py"], ""),
     ("B12-VET-V11 — R2.6 links the support question to R4.3 (GS E125/E126): asking if a quantity is supported is khai_niem only when R4.3 does not apply (no data topic); sentence_kind budget 3176 approved", ["tests/test_b12_vet_v11.py"], ""),
