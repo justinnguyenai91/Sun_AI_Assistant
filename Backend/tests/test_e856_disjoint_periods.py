@@ -321,10 +321,11 @@ _range_is_leg("e khoang ticket T2->T5 unchanged (legacy only)",
              {"kieu": "khoang", "nguyen_van": "từ tháng 2 đến tháng 5 năm 2025",
               "tu_nguyen_van": "tháng 2 năm 2025", "den_nguyen_van": "tháng 5 năm 2025"},
              "2025-02-01", "2025-05-31")
-_dropped("e khoang ticket T2->T5: kiem_khung drops thoi_gian (CAN-S2, C1)",
+_range_is("e khoang ticket T2->T5: kiem_khung keeps thoi_gian khoang (GS E863/E864 C1)",
           "sản lượng từ tháng 2 đến tháng 5 năm 2025",
           {"kieu": "khoang", "nguyen_van": "từ tháng 2 đến tháng 5 năm 2025",
-           "tu_nguyen_van": "tháng 2 năm 2025", "den_nguyen_van": "tháng 5 năm 2025"})
+           "tu_nguyen_van": "tháng 2 năm 2025", "den_nguyen_van": "tháng 5 năm 2025"},
+          "2025-02-01", "2025-05-31")
 
 
 def _single_is(name, cau, tg, frm, to):

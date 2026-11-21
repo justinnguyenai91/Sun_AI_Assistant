@@ -1751,7 +1751,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 # as its token, with the year carried to nam_nguyen_van. A
                 # split quarter reads as the whole year (E856 V2), so it is
                 # kept only when the khoang uses its true bound (Q1 as tu,
-                # Q4 as den) — any other split quarter asks back.
+                # Q4 as den) - any other split quarter asks back.
                 _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau, other_text)
                 if _split is not None and (_split[3] is None
                                            or (khoang_side == 'tu' and _split[3] == 1)
@@ -1775,7 +1775,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 # contiguous quarter keeps its whole text (it reads as the
                 # quarter); a split quarter reads as the whole year, so it
                 # is kept only when the khoang uses its true bound (Q1 as
-                # tu, Q4 as den) — any other split quarter asks back.
+                # tu, Q4 as den) - any other split quarter asks back.
                 _side = 'tu' if khoa == 'tu_nguyen_van' else 'den'
                 if _side not in tg:
                     _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau,
