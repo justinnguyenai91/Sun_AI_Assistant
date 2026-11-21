@@ -1563,6 +1563,219 @@ def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
     return (_token_seg, _year_seg, _role, _quarter)
 
 
+def _e868_endpoint_gop(ep: Any) -> Optional[Dict[str, int]]:
+    """Digit groups a ngay_ten endpoint names, from its own sub-frame
+    fields through the shared reader (kieu_thoi_gian._gop_ngay_thang),
+    else None. Any reader failure fails closed: the caller leaves the
+    frame untouched instead of guessing a year."""
+    if not isinstance(ep, dict) or ep.get('kieu') != 'ngay_ten':
+        return None
+    try:
+        from . import kieu_thoi_gian as _kt
+    except Exception:  # noqa: BLE001 - shared reader unavailable: fail closed
+        return None
+    try:
+        _gop = _kt._gop_ngay_thang(ep)
+    except Exception:  # noqa: BLE001 - unreadable endpoint: fail closed
+        return None
+    return _gop if isinstance(_gop, dict) else None
+
+
+def _e868_endpoint_named(ep: Any, gop: Dict[str, int]) -> bool:
+    """True when a ngay_ten endpoint names an absolute period that needs
+    a year to resolve: a month, a day, a whole year, or a quarter (the
+    quarter token comes from the shared time_expressions table, no new
+    table here)."""
+    if 'thang' in gop or 'ngay' in gop or 'nam' in gop:
+        return True
+    try:
+        from . import time_expressions as _te
+        _nv = ep.get('nguyen_van') if isinstance(ep, dict) else None
+        return isinstance(_nv, str) and bool(list(_te._TOK_QUY.finditer(_nv)))
+    except Exception:  # noqa: BLE001 - fail closed
+        return False
+
+
+def _e868_endpoint_relative_year(ep: Any) -> bool:
+    """True when an endpoint names its year relatively (last / next /
+    counted years back), read through the existing date-free readers in
+    kieu_thoi_gian plus the shared next-year pattern in
+    time_expressions. Such an endpoint already carries a year phrase,
+    so it neither donates nor receives an absolute year."""
+    try:
+        from . import kieu_thoi_gian as _kt
+        from . import time_expressions as _te
+    except Exception:  # noqa: BLE001 - readers unavailable: no relative year
+        return False
+    for _k in ('nguyen_van', 'thang_nguyen_van', 'ngay_nguyen_van', 'nam_nguyen_van'):
+        _v = ep.get(_k) if isinstance(ep, dict) else None
+        if not isinstance(_v, str) or not _v.strip():
+            continue
+        _t = ' '.join(_v.strip().lower().split())
+        try:
+            if _kt._dem_nam_bang_so(_t) is not None:
+                return True
+            if _kt._dem_nam_bang_chu(_t):
+                return True
+            if _kt._nam_truoc_thuan(_t):
+                return True
+            if _te._NAM_SAU_KHONG_DAU.fullmatch(_t):
+                return True
+        except Exception:  # noqa: BLE001 - one unreadable text: try the next
+            continue
+    return False
+
+
+def _e868_year_text(ep: Any, year: int, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """The donor endpoint's own year phrase, as a segment of the
+    question: its nam_nguyen_van field first, then the year match of
+    the shared time_expressions year suffix on its verbatim fields,
+    then the bare year digits. None when no such segment anchors."""
+    try:
+        from . import kieu_thoi_gian as _kt
+        from . import time_expressions as _te
+    except Exception:  # noqa: BLE001 - readers unavailable: no segment
+        return None
+    _nv_field = ep.get('nam_nguyen_van') if isinstance(ep, dict) else None
+    if isinstance(_nv_field, (str, int, float)) and not isinstance(_nv_field, bool):
+        _txt = str(_nv_field).strip()
+        try:
+            _ok = _kt._parse_truong(_nv_field, 'nam').get('nam') == year
+        except Exception:  # noqa: BLE001 - unreadable field: try the next source
+            _ok = False
+        if _ok:
+            _seg = _la_chuoi_con(_txt, cau_chuan, cau_bo_dau)
+            if _seg is not None:
+                return _seg
+    for _k in ('nguyen_van', 'thang_nguyen_van', 'ngay_nguyen_van'):
+        _v = ep.get(_k) if isinstance(ep, dict) else None
+        if not isinstance(_v, str) or not _v.strip():
+            continue
+        try:
+            _m = _te._DUOI_NAM_KY.search(_v)
+        except Exception:  # noqa: BLE001 - no match on this field
+            continue
+        if _m is None:
+            continue
+        try:
+            _y = _m.group('y')
+        except Exception:  # noqa: BLE001 - no year group: try the next field
+            continue
+        if _y != str(year):
+            continue
+        _seg = _la_chuoi_con(_m.group(0).strip(), cau_chuan, cau_bo_dau)
+        if _seg is not None:
+            return _seg
+    return _la_chuoi_con(str(year), cau_chuan, cau_bo_dau)
+
+
+def _e868_build_flat_borrower(out: Dict[str, Any], borrower: int, year_text: str,
+                              cau_chuan: str, cau_bo_dau: str, dm: Any = None) -> bool:
+    """Install a validated ngay_ten sub-frame for a flat khoang endpoint
+    borrowing a shared year (the same shape the composed-endpoint branch
+    builds, validated the same way). The flat verbatim stays the
+    sub-frame's own nguyen_van; its month / day role fields come from
+    the shared digit reader. Returns True in every case: a failed build
+    simply leaves the flat endpoint untouched (no answer, never a guess)."""
+    _side = ('tu', 'den')[borrower]
+    _flat = out.get(_side + '_nguyen_van')
+    if not isinstance(_flat, str) or not _flat.strip() or not isinstance(dm, dict):
+        return True
+    try:
+        from . import kieu_thoi_gian as _kt
+        _gop = _kt._parse_truong(_flat, None)
+    except Exception:  # noqa: BLE001 - unreadable flat endpoint: leave it
+        return True
+    if 'thang' not in _gop and 'ngay' not in _gop:
+        # A quarter-only flat endpoint is left alone: its quarter is
+        # read from the composed nguyen_van text, so a built frame with
+        # only a nam field would resolve as the whole year (wrong),
+        # while leaving it flat asks back (khoang_la).
+        return True
+    _sub = {'kieu': 'ngay_ten', 'nguyen_van': _flat, 'nam_nguyen_van': year_text}
+    if 'thang' in _gop:
+        _sub['thang_nguyen_van'] = _flat
+    if 'ngay' in _gop:
+        _sub['ngay_nguyen_van'] = _flat
+    try:
+        _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None, ly_do=None)
+    except Exception:  # noqa: BLE001 - validation failed: leave the flat endpoint
+        return True
+    if _con is None:
+        return True
+    out[_side] = _con
+    del out[_side + '_nguyen_van']
+    return True
+
+
+def _e868_share_khoang_year(out: Dict[str, Any], cau_chuan: str, cau_bo_dau: str,
+                            ly_do: Any = None, dm: Any = None) -> bool:
+    """KHOAN-E868 (GS E868): one shared year across a khoang span.
+
+    Both endpoints must be named ngay_ten sub-frames. Exactly one
+    endpoint carrying an absolute year lends it to the other (the year
+    lands in the borrower's nam_nguyen_van, as a segment of the
+    question); two year-carrying endpoints keep their own years. No
+    endpoint carrying any year phrase at all (absolute or relative)
+    means the year is unknowable: report 'khoang_khong_nam' through
+    ly_do and return False so the caller drops the frame and the E721
+    decision asks back instead of guessing a year. Anything
+    unrecognized (relative endpoints, ky_lich endpoints, a multi-year
+    endpoint, an unanchored year segment) leaves the frame untouched
+    and returns True."""
+    _eps = []
+    _real = [isinstance(out.get(_s), dict) for _s in ('tu', 'den')]
+    for _side, _is_real in zip(('tu', 'den'), _real):
+        if _is_real:
+            _eps.append(out[_side])
+        elif isinstance(out.get(_side + '_nguyen_van'), str):
+            # A flat endpoint the span parser could not rebuild: read
+            # its year from the verbatim itself (synthetic sub-frame,
+            # never written back). The sharing path below may still
+            # install a validated built sub-frame for it.
+            _eps.append({'kieu': 'ngay_ten', 'nguyen_van': out[_side + '_nguyen_van']})
+        else:
+            return True
+    _tu, _den = _eps
+    _gops = [_e868_endpoint_gop(_tu), _e868_endpoint_gop(_den)]
+    if _gops[0] is None or _gops[1] is None:
+        return True
+    if any('nam_cuoi' in _g for _g in _gops):
+        return True
+    if not all(_e868_endpoint_named(_ep, _g) for _ep, _g in ((_tu, _gops[0]), (_den, _gops[1]))):
+        return True
+    _years = [_g.get('nam') for _g in _gops]
+    _has = [(_y is not None) or _e868_endpoint_relative_year(_ep)
+            for _y, _ep in zip(_years, (_tu, _den))]
+    if _has[0] and _has[1]:
+        return True
+    if not _has[0] and not _has[1]:
+        if isinstance(ly_do, list):
+            ly_do.append('khoang_khong_nam')
+        return False
+    _donor = 0 if _has[0] else 1
+    _borrower = 1 - _donor
+    if _years[_donor] is None:
+        return True
+    _text = _e868_year_text((_tu, _den)[_donor], _years[_donor], cau_chuan, cau_bo_dau)
+    if _text is None:
+        return True
+    if not _real[_borrower]:
+        _e868_build_flat_borrower(out, _borrower, _text, cau_chuan, cau_bo_dau, dm)
+    else:
+        (_tu, _den)[_borrower]['nam_nguyen_van'] = _text
+    if not _real[_donor]:
+        # The flat donor's own year segment anchors its sub-frame too:
+        # without it doi_moc cannot read the start at all (khoang_la).
+        # Only fires on the sharing path (exactly one year in the span),
+        # so the E863 refusals (two years, wrong year, token twice) are
+        # untouched: those return before this point.
+        _donor_text = _e868_year_text((_tu, _den)[_donor], _years[_donor], cau_chuan, cau_bo_dau)
+        if _donor_text is not None:
+            _e868_build_flat_borrower(out, _donor, _donor_text, cau_chuan, cau_bo_dau, dm)
+    return True
+
+
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
                      kieu_ok: Any = None, echo_ok: bool = False,
                      trang_thai: bool = False, ly_do: Any = None,
@@ -1864,6 +2077,9 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             logger.info('[HieuCau] bo thoi_gian: nguyen_van khong khop cum_ky')
             return None
+    if kieu == 'khoang' and not _e868_share_khoang_year(out, cau_chuan, cau_bo_dau, ly_do, dm):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
     DEM_THOI_GIAN['giu'] += 1
     return out
 
@@ -2707,6 +2923,14 @@ def _e721_decide_frame(frame: Any, ly_do: Any = None, cum: Any = None,
         return ('khong_ro', {'kieu': 'khong_ro'})
     # (4) A named-date sub-frame carried as a time-value field: dropping it would widen to the enclosing period.
     if _e721_has_ngay_ten_subframe(frame) and 'foreign_time_value' in _ly:
+        _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
+        if _doan is not None:
+            return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
+        return ('khong_ro', {'kieu': 'khong_ro'})
+    # (4c) KHOAN-E868 (GS E868): a khoang of named ngay_ten endpoints
+    # with no year phrase at all asks back instead of guessing a year;
+    # _kiem_thoi_gian reports it through ly_do 'khoang_khong_nam'.
+    if kieu == 'khoang' and 'khoang_khong_nam' in _ly:
         _doan = _e721_anchored_phrase(frame, cum, cau_chuan, cau_bo_dau)
         if _doan is not None:
             return ('khong_ro', {'kieu': 'khong_ro', 'nguyen_van': _doan})
