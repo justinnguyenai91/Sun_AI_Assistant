@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-E942-A1-TRAM-SL-OEE-V1+V2 (GS E942 + E943): production and the
-OEE view go through the same station gate as defect/loss
+"""KHOAN-E942-A1-TRAM-SL-OEE-V1+V2+V3 (GS E942 + E943): production and
+the OEE view go through the same station gate as defect/loss
 (station_scope.resolve_for_plan), instead of answering a one-station
 question with whole-line figures. Expectations come from the brief and
 hand computation, not product code: the B08d probe fixture
@@ -12,9 +12,22 @@ below are hand-computed from the fake numbers in this file.
 defects 2 -> OA 75.0, operating 720, OP 4.17, OQ 93.33, OEE 2.92;
 per-machine OA is 87.5 / 62.5. (V1 pinned the wrong OA 50.0 here:
 planned time taken once instead of summed per machine.)
-(b2) planned 480 + 240 = 720, loss 240, operating 480 -> OA 66.67,
-OP 6.25, OQ 93.33, OEE 3.89; per-machine OA 87.5 / 25.0, whose plain
-average 56.25 is not the aggregate.
+(b2) V3: the calendar is the PROCESS calendar (P1: shift 1 = 480,
+shift 2 = 240), so EACH machine's planned time is 480 + 240 = 720
+— a machine that stopped in shift 1 still counts shift 2. Total
+planned 720 + 720 = 1440, loss 240, operating 1200 -> OA 83.33,
+OP 30/1200 = 2.5, OQ 93.33, OEE 1.94; per-machine OA 91.67 /
+75.0, the original _view_loss_machine(data, ["equipment"]) detail.
+(V2 grouped by (equipment, shift) and pinned the wrong 720 / 66.67
+and detail 240 / 25.0 for EQ-2.)
+(b4) V3: station with 3 machines in scope, EQ-3 never stopped:
+planned 3 x 480 = 1440, loss 240, operating 1200 -> OA 83.33,
+OP 2.5, OQ 93.33, OEE 1.94; EQ-3 has no detail row (the detail is
+the original per-equipment rows) but its 480 is in the total.
+(3) V3: a scope with no equipment_codes counts only the machines
+that stopped and adds the oee_tram_thieu_may note (vi/en/ko; the
+key is proposed for ontology.yaml, S2 adds it at merge — the test
+monkeypatches ktl._CAU with the triple).
 No Groq / MES / DB / Redis. Run from Backend:
 python3 tests/test_e942_station_production_oee.py
 """
@@ -89,6 +102,37 @@ INDEX = {"factory": "FAC01", "version": "e942-sample", "nodes": [
 
 async def _fake_kg_index(factory, node_types=None, **kw):
     return INDEX
+
+
+# (b4) V3: the same station with a third machine EQ-3 that never stopped
+# (no loss row anywhere); its planned time must still be in the total.
+INDEX_B4 = {"factory": "FAC01", "version": "e942-sample-b4", "nodes": INDEX["nodes"] + [
+    _node("equipment_id", 202, "EQ-3", "Stamping machine 3"),
+], "edges": INDEX["edges"] + [
+    _edge("work_station", 100, "equipment_id", 202),
+]}
+
+
+async def _fake_kg_index_b4(factory, node_types=None, **kw):
+    return INDEX_B4
+
+
+# (3) V3: the station exists in the KG but no machine is listed under it,
+# so the resolved scope carries equipment_codes == [].
+INDEX_NOEQ = {"factory": "FAC01", "version": "e942-sample-noeq", "nodes": [
+    _node("line", 1, "L1", "Line 1"),
+    _node("process", 10, "P1", "Press process"),
+    _node("work_station", 100, "WS-STAMP-07", "STAMP 07"),
+    _node("work_station", 101, "WS-OTHER", "OTHER STATION"),
+], "edges": [
+    _edge("line", 1, "process", 10),
+    _edge("process", 10, "work_station", 100),
+    _edge("process", 10, "work_station", 101),
+]}
+
+
+async def _fake_kg_index_noeq(factory, node_types=None, **kw):
+    return INDEX_NOEQ
 
 
 async def _fake_catalog(factory, query, types):
@@ -278,7 +322,7 @@ def _install_oee(with_ws=True, variant=None):
     svc = get_oee_service()
     saved = (svc._fetch_all, dw_reader.kg_index, dw_reader.catalog_fallback, auth_plan.token_nguoi_hoi)
     svc._fetch_all = fetch
-    dw_reader.kg_index = _fake_kg_index
+    dw_reader.kg_index = {"b4": _fake_kg_index_b4, "noeq": _fake_kg_index_noeq}.get(variant, _fake_kg_index)
     dw_reader.catalog_fallback = _fake_catalog
     auth_plan.token_nguoi_hoi = lambda: "tok-e942"
     return calls, svc, saved
@@ -337,12 +381,18 @@ def _case_oee_station():
 
 
 def _case_oee_station_b2():
-    # (b2) Two machines with DIFFERENT planned minutes: EQ-1 stopped in
-    # SHIFT 1 (calendar 480) and EQ-2 in SHIFT 2 (calendar 240), same
-    # process and station. Hand-computed: planned 480 + 240 = 720, loss
-    # 60 + 180 = 240, operating 480, OA 66.67 (= 480/720), OP 30/480 =
-    # 6.25, OQ 93.33, OEE 3.89. The plain average of the per-machine OA
-    # (87.5 + 25.0) / 2 = 56.25 is NOT the aggregate.
+    # (b2) V3: EQ-1 stopped in SHIFT 1 and EQ-2 in SHIFT 2, same process
+    # P1 and station. The calendar is the PROCESS calendar (shift 1 =
+    # 480, shift 2 = 240), so EACH machine's planned time is 480 + 240
+    # = 720 — a machine that stopped in one shift still counts the
+    # other shift's calendar. Hand-computed: planned 720 + 720 = 1440,
+    # loss 60 + 180 = 240, operating 1200, OA 83.33 (= 1200/1440),
+    # OP 30/1200 = 2.5, OQ 93.33, OEE 1.94. Per-machine OA is 91.67 /
+    # 75.0 (the original _view_loss_machine(data, ["equipment"])
+    # detail); the plain average (91.67 + 75.0) / 2 = 83.33 happens to
+    # equal the aggregate here because both machines share one process
+    # calendar, so the check below pins the summed components instead.
+    # (V2 pinned the wrong 720 / 66.67 and detail 240 / 25.0.)
     calls, svc, saved = _install_oee(variant="b2")
     try:
         data_notes.begin()
@@ -355,17 +405,82 @@ def _case_oee_station_b2():
     if len(agg) == 1:
         a = agg[0]
         check("oee (b2): station figures",
-              (a.get("work_minutes"), a.get("loss_minutes"), a.get("operating_minutes")) == (720.0, 240.0, 480.0), a)
+              (a.get("work_minutes"), a.get("loss_minutes"), a.get("operating_minutes")) == (1440.0, 240.0, 1200.0), a)
         check("oee (b2): ratios from summed components",
-              (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (66.67, 6.25, 93.33, 3.89), a)
-        check("oee (b2): aggregate is not the plain average of OA",
-              a.get("oa_pct") != (87.5 + 25.0) / 2, a)
+              (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (83.33, 2.5, 93.33, 1.94), a)
         check("oee (b2): aggregate names the station",
               (a.get("station"), a.get("workstation_code")) == ("STAMP 07", "WS-STAMP-07"), a)
     check("oee (b2): per-machine detail EQ-1",
-          (det.get("EQ-1", {}).get("work_minutes"), det.get("EQ-1", {}).get("availability_pct")) == (480.0, 87.5), det.get("EQ-1"))
+          (det.get("EQ-1", {}).get("work_minutes"), det.get("EQ-1", {}).get("availability_pct")) == (720.0, 91.67), det.get("EQ-1"))
     check("oee (b2): per-machine detail EQ-2",
-          (det.get("EQ-2", {}).get("work_minutes"), det.get("EQ-2", {}).get("availability_pct")) == (240.0, 25.0), det.get("EQ-2"))
+          (det.get("EQ-2", {}).get("work_minutes"), det.get("EQ-2", {}).get("availability_pct")) == (720.0, 75.0), det.get("EQ-2"))
+
+
+
+def _case_oee_station_b4():
+    # (b4) V3: station with 3 machines in scope, EQ-3 never stopped.
+    # Calendar (b): one shift, 480 per machine. Hand-computed: planned
+    # 3 x 480 = 1440, loss 60 + 180 + 0 = 240, operating 1200,
+    # OA 83.33 (= 1200/1440), OP 30/1200 = 2.5, OQ 93.33, OEE 1.94.
+    # The 1440 (not 960 = the two detail rows' planned time) proves
+    # EQ-3's 480 is in the total although EQ-3 has no detail row: the
+    # detail is the original per-equipment _view_loss_machine rows.
+    calls, svc, saved = _install_oee(variant="b4")
+    try:
+        data_notes.begin()
+        rows = run(svc.execute(_oee_plan("STAMP 07")))
+    finally:
+        _restore_oee(svc, saved)
+    agg = [r for r in rows if "oee_pct" in r]
+    det = {r.get("equipment"): r for r in rows if r.get("equipment")}
+    check("oee (b4): one aggregate row", len(agg) == 1, rows)
+    if len(agg) == 1:
+        a = agg[0]
+        check("oee (b4): station figures",
+              (a.get("work_minutes"), a.get("loss_minutes"), a.get("operating_minutes")) == (1440.0, 240.0, 1200.0), a)
+        check("oee (b4): ratios from summed components",
+              (a.get("oa_pct"), a.get("op_pct"), a.get("oq_pct"), a.get("oee_pct")) == (83.33, 2.5, 93.33, 1.94), a)
+        check("oee (b4): aggregate names the station",
+              (a.get("station"), a.get("workstation_code")) == ("STAMP 07", "WS-STAMP-07"), a)
+    check("oee (b4): per-machine detail EQ-1",
+          (det.get("EQ-1", {}).get("work_minutes"), det.get("EQ-1", {}).get("availability_pct")) == (480.0, 87.5), det.get("EQ-1"))
+    check("oee (b4): per-machine detail EQ-2",
+          (det.get("EQ-2", {}).get("work_minutes"), det.get("EQ-2", {}).get("availability_pct")) == (480.0, 62.5), det.get("EQ-2"))
+    check("oee (b4): zero-loss machine has no detail row", "EQ-3" not in det, det)
+
+
+# (3) V3: proposed triple for the oee_tram_thieu_may key (ontology.yaml
+# khung.cau_chung, S2 adds it at merge, GS E946); the test monkeypatches
+# ktl._CAU with it because the key does not exist in the tree yet.
+_TRAM_THIEU_MAY = {
+    "vi": "Chưa rõ danh sách máy của trạm này: tổng OEE chỉ tính các máy đã dừng trong kỳ, máy không dừng có thể chưa được tính.",
+    "en": "The station's machine list is not known: the OEE total only counts machines that stopped in the period; machines that did not stop may not be counted.",
+    "ko": "이 스테이션의 설비 목록을 알 수 없습니다: OEE 합계는 해당 기간에 정지한 설비만 포함하며, 정지하지 않은 설비는 포함되지 않았을 수 있습니다.",
+}
+
+
+def _case_oee_no_equipment_codes():
+    # (3) V3: scope with no equipment_codes — the total counts only the
+    # machines that stopped, and the note says so in vi/en/ko.
+    from app.adapters.oee_service import _OEE_TRAM_THIEU_MAY
+    key = _OEE_TRAM_THIEU_MAY
+    had = ktl._CAU.get(key)
+    ktl._CAU[key] = (_TRAM_THIEU_MAY["vi"], _TRAM_THIEU_MAY["en"], _TRAM_THIEU_MAY["ko"])
+    calls, svc, saved = _install_oee(variant="noeq")
+    try:
+        data_notes.begin()
+        rows = run(svc.execute(_oee_plan("STAMP 07")))
+        txt = {lg: _notes_text(lg) for lg in ("vi", "en", "ko")}
+    finally:
+        _restore_oee(svc, saved)
+        if had is None:
+            ktl._CAU.pop(key, None)
+        else:
+            ktl._CAU[key] = had
+    agg = [r for r in rows if "oee_pct" in r]
+    check("oee (3): one aggregate row", len(agg) == 1, rows)
+    for lg in ("vi", "en", "ko"):
+        check("oee (3): oee_tram_thieu_may %s" % lg, _TRAM_THIEU_MAY[lg] in txt[lg], txt[lg][:200])
 
 
 
@@ -438,6 +553,8 @@ if __name__ == "__main__":
     _case_oee_unknown()
     _case_oee_station()
     _case_oee_station_b2()
+    _case_oee_station_b4()
+    _case_oee_no_equipment_codes()
     _case_oee_no_ws()
     _case_oee_dw()
     _case_oee_controls()

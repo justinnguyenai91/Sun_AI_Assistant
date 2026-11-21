@@ -507,6 +507,23 @@ def _station_label(scope):
     return None, None
 
 
+# E942 V3 (3): note when a station scope carries no machine list, so the
+# station total can only count the machines that stopped in the period.
+# Key proposed for ontology.yaml khung.cau_chung (S2 adds it at merge,
+# GS E946) — the test monkeypatches ktl._CAU with the triple below;
+# until the key exists, the guard skips the note instead of raising
+# KeyError (ktl.cau raises for a missing key), numbers stay correct.
+# vi: "Chưa rõ danh sách máy của trạm này: tổng OEE chỉ tính các máy đã dừng trong kỳ, máy không dừng có thể chưa được tính."
+# en: "The station's machine list is not known: the OEE total only counts machines that stopped in the period; machines that did not stop may not be counted."
+# ko: "이 스테이션의 설비 목록을 알 수 없습니다: OEE 합계는 해당 기간에 정지한 설비만 포함하며, 정지하지 않은 설비는 포함되지 않았을 수 있습니다."
+_OEE_TRAM_THIEU_MAY = "oee_tram_thieu_may"
+
+
+def _ghi_chu_tram_thieu_may() -> None:
+    if _OEE_TRAM_THIEU_MAY in ktl._CAU:
+        data_notes.ghi_cau(_OEE_TRAM_THIEU_MAY, dau=True)
+
+
 def filter_oee_station_data(data, scope):
     """Keep only the OEE data of the resolved stations (E942/E943).
     Scans filter by the station NAME; machine loss by equipment code,
@@ -1292,6 +1309,27 @@ class OeeService:
         _ghi_chu_am(am)
         return rows
 
+    @staticmethod
+    def _machine_work_minutes(data, process, shift=None, month_date=None):
+        """Planned minutes of ONE machine: its process calendar (cal_proc
+        is per process, not per machine), over the whole period / shifts
+        being filtered. A shift / month restricts only when the caller
+        passes one (the per-(equipment, shift) detail groups do; the
+        per-equipment detail and the station aggregate do not, so a
+        machine that stopped in shift 1 still counts shift 2's calendar).
+        The single shared computation for a machine's planned time (E942
+        V3): _view_loss_machine and _station_oee_aggregate both use it."""
+        w = 0.0
+        for (pc, d, sh), m in (data.get("cal_proc") or {}).items():
+            if pc != process:
+                continue
+            if shift is not None and sh != shift:
+                continue
+            if month_date is not None and _month(d) != _month(month_date):
+                continue
+            w += m
+        return w
+
     def _view_loss_machine(self, data, dims):
         dims = [d for d in dims if d in ("equipment", "line", "shift", "month", "process")] or ["equipment"]
         if "equipment" not in dims:
@@ -1309,15 +1347,10 @@ class OeeService:
         for k, l in sorted(loss.items(), key=lambda x: -x[1]):
             r = meta[k]
             # working minutes = the machine's process calendar, restricted to the group's shift/month
-            w = 0.0
-            for (pc, d, sh), m in data["cal_proc"].items():
-                if pc != r["process"]:
-                    continue
-                if "shift" in dims and sh != r["shift"]:
-                    continue
-                if "month" in dims and _month(d) != _month(r["date"]):
-                    continue
-                w += m
+            w = self._machine_work_minutes(
+                data, r["process"],
+                shift=r["shift"] if "shift" in dims else None,
+                month_date=r["date"] if "month" in dims else None)
             row = dict(zip(dims, k))
             row.update({
                 "equipment_name": r["equipment_name"], "line": r["line"], "process": r["process"],
@@ -1497,40 +1530,72 @@ class OeeService:
         _ghi_chu_am(am)
         return rows
 
-    def _station_oee_aggregate(self, rows, detail, scope):
+    def _station_oee_aggregate(self, rows, detail, scope, data=None):
         """Recompute the single OEE aggregate row of a station from its
-        per-machine detail rows (E942 V2, GS E943).
+        per-machine detail rows (E942 V2, GS E943; V3 machine set).
 
         _view_oee takes planned time once per line (its calendar is
         deduped by line in _line_work) while it sums the loss of every
         machine of the station, so a two-machine station came out below
         both machines (OA 50.0 under 87.5 / 62.5). Every component is
-        summed over the machines first and the ratios are taken after,
-        from the same _view_loss_machine rows that are shown as the
-        per-machine detail (same planned-time source per machine, so a
-        machine whose calendar differs from the others counts its own
-        minutes): total planned = sum of the machines' work_minutes,
-        total loss = sum of their loss_minutes, operating = planned -
-        loss, OP = ideal minutes / operating, OQ from the station-
-        filtered actual / defect totals already on the aggregate row,
-        OEE = OA * OP * OQ with the existing chi_so formulas. Ratios
-        are never averaged. A ratio _view_oee left blank (no tact,
-        truncated scans, by-shift) stays blank. The aggregate row is
-        also labelled with the station it is about (b3). Only a single
-        aggregate row with detail rows and positive total planned time
-        is recomputed; anything else is returned unchanged. A machine
-        with no loss row has no detail row, so its planned time is not
-        in the sum (inherited from _view_loss_machine).
+        summed over the machines first and the ratios are taken after:
+        total planned = sum of the machines' work_minutes, total loss =
+        sum of their loss_minutes, operating = planned - loss, OP =
+        ideal minutes / operating, OQ from the station-filtered actual
+        / defect totals already on the aggregate row, OEE = OA * OP *
+        OQ with the existing chi_so formulas. Ratios are never
+        averaged. A ratio _view_oee left blank (no tact, truncated
+        scans, by-shift) stays blank. The aggregate row is also labelled
+        with the station it is about (b3).
+
+        V3 machine set: the station's machines from the KG scope
+        (scope.equipment_codes) UNION the machines with a (station-
+        filtered) loss row. The detail rows are the per-equipment
+        _view_loss_machine rows, so each machine's planned time is the
+        process calendar over the whole period / shifts being filtered
+        — a machine that stopped in shift 1 still counts shift 2's
+        calendar (V2 grouped by (equipment, shift) and lost it). A
+        machine of the station with no loss row has no detail row, but
+        it still has planned time: its loss is 0 and its planned time
+        comes from the same _machine_work_minutes computation, for the
+        station's single process (scope.process_codes, else the process
+        of the detail rows); when no single process can be named, that
+        machine contributes nothing rather than a guessed calendar.
+        Only a single aggregate row with positive total planned time is
+        recomputed; anything else is returned unchanged.
         """
-        if len(rows) != 1 or not detail:
+        if len(rows) != 1:
             return rows
         agg = rows[0]
         if not isinstance(agg, dict) or "oee_pct" not in agg:
             return rows
-        total_work = sum(float(r.get("work_minutes") or 0.0)
-                         for r in detail if isinstance(r, dict))
-        total_loss = sum(float(r.get("loss_minutes") or 0.0)
-                         for r in detail if isinstance(r, dict))
+        detail = [r for r in (detail or []) if isinstance(r, dict)]
+        total_work = sum(float(r.get("work_minutes") or 0.0) for r in detail)
+        total_loss = sum(float(r.get("loss_minutes") or 0.0) for r in detail)
+        if data is not None:
+            have = {str(r.get("equipment") or "").upper() for r in detail if r.get("equipment")}
+            machines = []
+            for code in list((scope or {}).get("equipment_codes") or []) + \
+                    [r.get("equipment") for r in detail if r.get("equipment")]:
+                code = str(code or "").strip()
+                if code and code.upper() not in {str(m).upper() for m in machines}:
+                    machines.append(code)
+            missing = [c for c in machines if c.upper() not in have]
+            if missing:
+                proc = None
+                scope_procs = {str(c).upper() for c in (scope or {}).get("process_codes") or []
+                               if str(c or "").strip()}
+                if len(scope_procs) == 1:
+                    proc = next(iter(scope_procs))
+                    # cal_proc keys keep the source case; match case-insensitively
+                    proc = next((k[0] for k in (data.get("cal_proc") or {}) if str(k[0]).upper() == proc), proc)
+                else:
+                    detail_procs = {r.get("process") for r in detail if r.get("process")}
+                    if len(detail_procs) == 1:
+                        proc = next(iter(detail_procs))
+                if proc is not None:
+                    for _code in missing:
+                        total_work += self._machine_work_minutes(data, proc)
         if total_work <= 0:
             return rows
         operating = total_work - total_loss
@@ -1654,12 +1719,18 @@ class OeeService:
             data_notes.ghi_cau("scope_ca_chua_loc", dau=True)
         if _ca_filter and "shift" not in dims:
             dims = dims + ["shift"]
-        # E942 V2: per-machine detail of a filtered station OEE, computed
-        # once here so the aggregate below and the detail rows at the end
-        # share the same rows (a second call would duplicate its notes).
-        # Grouped by equipment AND shift: the calendar is per shift, so a
-        # machine that stopped in another shift counts that shift's
-        # planned minutes, not the other shift's.
+        # E942 V2/V3: per-machine detail of a filtered station OEE,
+        # computed once here so the aggregate below and the detail rows
+        # at the end share the same rows (a second call would duplicate
+        # its notes). V3: detail is per equipment, exactly as the
+        # original _view_loss_machine(data, ["equipment"]) — each
+        # machine's planned time is its process calendar over the whole
+        # period / shifts, NOT only the shift it stopped in (V2 grouped
+        # by (equipment, shift) and lost the other shifts' calendar).
+        # The aggregate adds the planned time of station machines with
+        # no loss row (scope.equipment_codes); with no machine list in
+        # the scope it counts only the machines that stopped, and notes
+        # that (V3 (3)).
         station_detail: List[Dict[str, Any]] = []
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
@@ -1668,8 +1739,10 @@ class OeeService:
         else:
             rows = self._view_oee(data, dims)
             if view == "oee" and station_filtered:
-                station_detail = self._view_loss_machine(data, ["equipment", "shift"])
-                rows = self._station_oee_aggregate(rows, station_detail, _scope)
+                if not (isinstance(_scope, dict) and _scope.get("equipment_codes")):
+                    _ghi_chu_tram_thieu_may()
+                station_detail = self._view_loss_machine(data, ["equipment"])
+                rows = self._station_oee_aggregate(rows, station_detail, _scope, data)
             if data.get("dw_oee"):
                 from app.planner.factory_registry import display_name
                 self._dw_oee_after(rows, display_name(factory))
@@ -1680,7 +1753,9 @@ class OeeService:
         # E942/E943: per-machine detail for a filtered station OEE. The
         # aggregate above already sums the filtered components before
         # taking ratios (never a plain average of per-machine ratios).
-        # The detail rows are the ones the aggregate was summed from.
+        # The detail rows are the per-equipment rows the aggregate was
+        # summed from, plus (V3) the planned time of station machines
+        # with no loss row, which have no detail row of their own.
         if view == "oee" and station_filtered:
             rows = rows + station_detail
         for r in rows:
