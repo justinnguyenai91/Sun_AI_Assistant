@@ -1270,12 +1270,6 @@ BASELINE_BO_SUNG_DOT13 = {
     'planner/tool_selector.py': {
         '559085a6cd8c': 1,  # GS approved earlier: prompt text naming the khung field
     },
-    'planner/hieu_cau.py': {
-        # GS E893 tam 21/11, go khi chuyen ontology: Korean year suffix token
-        # (C1 composed endpoint, reads the ticket span value); M1 moves it into
-        # the ontology (E869 khung.* pattern) and removes this pin in dot 14.
-        'e23df8834a58': 6,
-    },
 }
 for _f, _cnt in BASELINE_BO_SUNG_DOT13.items():
     _b = BASELINE_RATCHET.setdefault(_f, {})

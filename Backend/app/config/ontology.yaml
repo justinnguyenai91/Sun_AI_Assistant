@@ -1585,6 +1585,12 @@ khung:
   # under thoi_gian_kieu.ngay_ten would be a REQUIRED frame field there
   # (hieu_cau._kiem_thoi_gian), so the list lives here at khung level.
   period_end_markers: [end, 말]
+  # year_suffix_markers: Korean year-suffix surface forms (GS E893/E894);
+  # read by hieu_cau._split_composed_endpoint (E869 pattern), never as
+  # literals in code. A new key under thoi_gian_kieu.ngay_ten would be a
+  # REQUIRED frame field there (hieu_cau._kiem_thoi_gian), so the list
+  # lives here at khung level.
+  year_suffix_markers: [년]
   # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
   # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
   # are matched against diacritic-stripped lowercase text; raw lists against the original text.

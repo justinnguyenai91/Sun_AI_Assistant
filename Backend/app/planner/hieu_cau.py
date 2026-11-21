@@ -426,6 +426,13 @@ def tro_tu_han_nhom() -> str:
     return _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
 
 
+def _year_suffix_markers() -> Tuple[str, ...]:
+    """Korean year-suffix surface forms (GS E893/E894, E869 pattern): read
+    from ontology.khung.year_suffix_markers. Missing / broken -> (): no
+    suffix split, the other branches stay unchanged."""
+    return tuple(s for s in _chuoi_list(_khung_ontology().get("year_suffix_markers")) if s.strip())
+
+
 @functools.lru_cache(maxsize=8)
 def _tro_tu_han(tu: Tuple[str, ...]) -> str:
     """tro_tu_han -> MOT nhom regex "khong co / mot chuoi tro tu" (ghep duoc: "에서는", "까지도"); rong -> ""."""
@@ -1461,19 +1468,21 @@ def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
     _m = _te._DUOI_NAM_KY.search(value)
     if _m is None:
         return None
+    _sufs = _year_suffix_markers()
     _year_digits = _m.group('y')
     _prefix = value[:_m.start()].strip()
     _suffix = value[_m.end():].strip()
-    if _prefix and _suffix and _suffix != '\uB144':
+    if _prefix and _suffix and _suffix not in _sufs:
         return None
     _year_text = value[_m.start():_m.end()].strip().lstrip(',/').strip()
+    _lead = next((m for m in _sufs if _suffix.startswith(m)), None)
     if _prefix:
         _token = _prefix
-        if _suffix == '\uB144':
-            _year_text += '\uB144'
-    elif _suffix.startswith('\uB144'):
-        _year_text += '\uB144'
-        _token = _suffix[1:].strip()
+        if _suffix in _sufs:
+            _year_text += _suffix
+    elif _lead is not None:
+        _year_text += _lead
+        _token = _suffix[len(_lead):].strip()
     else:
         _token = _suffix
     if not _token or not _year_text:
@@ -1515,7 +1524,7 @@ def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
         else:
             _other_pre = other_text[:_om.start()].strip()
             _other_suf = other_text[_om.end():].strip()
-            _other_token = _other_pre if _other_pre else _other_suf.lstrip('\uB144').strip()
+            _other_token = _other_pre if _other_pre else _other_suf.lstrip(''.join(_sufs)).strip()
         _other_q = _bo_dau(_chuan(_other_token)) if _bo_dau else _chuan(_other_token)
         _other_hits = _cac_khop_ranh_tu(_other_q, cau_bo_dau if _bo_dau else cau_chuan)
         if not _other_hits or len(_other_hits) != 1:
