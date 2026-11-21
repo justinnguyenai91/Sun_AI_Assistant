@@ -2632,8 +2632,8 @@ def frame_scope_params(khung: Any, tool: Any) -> Dict[str, Any]:
                 params["_display"] = {"name_code": mode}
     return params
 
-def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
-    """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM."""
+def _time_window_for_frame(frame: Any, mark: Any, today: Any, ask_reason: Any = None) -> Optional[dict]:
+    """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM. KHOAN-E898: when doi_moc asked back only because tier 1 has no shift calendar (ask_reason het_ca_la), a gio -> het_ca frame still builds a window: its start hour is read from the frame itself with the shared kieu_thoi_gian reader, and het_ca stays a symbol for tier 4 to resolve from the MES calendar, exactly like dau_ca -> het_ca. Any other ask-back reason, or an unreadable hour/day, keeps the old ask-back (None here)."""
     if not isinstance(frame, dict):
         return None
     kind = frame.get("kieu")
@@ -2665,6 +2665,19 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
         start = bat
     elif bat == "gio" and isinstance(mark, dict) and mark.get("gio_tu"):
         start = "%sT%s+07:00" % (day, mark["gio_tu"])
+    elif bat == "gio" and ket == "het_ca" and str(ask_reason or "") == "het_ca_la":
+        # KHOAN-E898: doi_moc asked back only for want of a shift calendar,
+        # so the start hour comes from the frame itself (shared reader, no
+        # new parsing) and the day above already came from the frame's
+        # ngay.vi_tri, exactly as doi_moc reads it. het_ca stays symbolic.
+        try:
+            from .kieu_thoi_gian import _gio_khung as _kt_gio_khung
+            _hour = _kt_gio_khung(frame.get("gio_bat_dau_nguyen_van"), phrase)
+        except Exception:
+            return None
+        if not _hour:
+            return None
+        start = "%sT%s+07:00" % (day, _hour)
     elif bat == "dau_ngay_lam_viec":
         start = "%sT06:00+07:00" % day
     else:
@@ -2808,13 +2821,15 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                     # The mark-like time_result carries only the day
                     # (from/to), so the gate sees a valid mark and
                     # does not ask; HH:MM stays symbolic in the
-                    # window. If no symbolic window can be built
-                    # (e.g. gio -> het_ca, whose start needs a mark),
-                    # the reason stays a question, as in v2.
+                    # window. KHOAN-E898: gio -> het_ca also builds
+                    # one now when the reason is het_ca_la (its start
+                    # hour is read from the frame itself); any other
+                    # reason, or an unreadable hour, keeps the
+                    # question, as in v2.
                     _win0 = None
                     if reason in _schedule_dependent_reasons():
                         try:
-                            _win0 = _time_window_for_frame(tg, None, bay_gio.date())
+                            _win0 = _time_window_for_frame(tg, None, bay_gio.date(), reason)
                         except Exception:
                             _win0 = None
                     if _win0 is not None:
