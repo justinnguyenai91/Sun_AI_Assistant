@@ -9,7 +9,11 @@ set '06:00' explicitly -> is_set() True, gio_tu '06:00' and the source
 unchanged (an explicit 06:00 is set, the unset default is not);
 set 'abc' -> is_set() False with exactly one warning and the default
 (6, 0); reset -> is_set() False; two asyncio tasks keep different
-is_set() values.
+is_set() values. Place 3b reads the except-branch day_start tuple itself
+off the giai_khung frame (sys.settrace): the returned frame already carries
+the turn value through moc_tu_sang, so dropping _ctx in that branch leaves
+every return check green; unset -> ('06:00', SOURCE_DEFAULT), '07:00' ->
+('07:00', SOURCE_DEFAULT), explicit '06:00' -> ('06:00', SOURCE_DEFAULT).
 Run from Backend: python3 tests/test_e910_day_start_is_set.py
 """
 import asyncio
@@ -207,6 +211,60 @@ check("07:00 giai_khung nguon still mac_dinh", _ks.get("nguon") == "mac_dinh", _
 _ngay, _tu, _den, _ks = _giai("06:00")
 check("explicit 06:00 giai_khung gio_tu 06:00", _tu == "06:00", (_tu, _ks))
 check("explicit 06:00 giai_khung nguon still mac_dinh", _ks.get("nguon") == "mac_dinh", _ks)
+
+# ---------------------------------------------------------------- (B) place 3b: giai_khung except-branch day_start tuple
+# The returned frame already carries the turn value through moc_tu_sang
+# (dem_serial_service.py:310), so the tuple built in the except branch
+# (dem_serial_service.py:784-785) is invisible in the return value:
+# dropping _ctx there leaves every place-3 return check green. The ticket
+# names that tuple itself, so read it off the giai_khung frame with
+# sys.settrace. factory_day_start raises, so day_start can only be bound
+# by the except branch; capture it when the frame returns, and require
+# exactly one capture so a missed frame fails loudly instead of passing.
+
+
+def _trace_day_start(value):
+    _seen = []
+
+    def _local(frame, event, arg):
+        if event == "return":
+            _seen.append(frame.f_locals.get("day_start", "<unbound>"))
+        return _local
+
+    def _global(frame, event, arg):
+        if frame.f_code.co_name == "giai_khung" and frame.f_code.co_filename.endswith("dem_serial_service.py"):
+            return _local
+        return None
+
+    _orig_factory = dss.factory_day_start
+    _orig_now = gio_vn.bay_gio
+    dss.factory_day_start = _raising
+    gio_vn.bay_gio = lambda: at(DAY, "12:30")
+    try:
+        sys.settrace(_global)
+        try:
+            if value is None:
+                asyncio.run(dss.giai_khung("dau_ca", "bay_gio", _Svc(), "TMS", None))
+            else:
+                _tok = day_start.set_day_start(value)
+                try:
+                    asyncio.run(dss.giai_khung("dau_ca", "bay_gio", _Svc(), "TMS", None))
+                finally:
+                    day_start.reset(_tok)
+        finally:
+            sys.settrace(None)
+    finally:
+        dss.factory_day_start = _orig_factory
+        gio_vn.bay_gio = _orig_now
+    return _seen
+
+
+_seen = _trace_day_start(None)
+check("unset except day_start is ('06:00', SOURCE_DEFAULT)", _seen == [("06:00", dss.SOURCE_DEFAULT)], _seen)
+_seen = _trace_day_start("07:00")
+check("07:00 except day_start is ('07:00', SOURCE_DEFAULT)", _seen == [("07:00", dss.SOURCE_DEFAULT)], _seen)
+_seen = _trace_day_start("06:00")
+check("explicit 06:00 except day_start is ('06:00', SOURCE_DEFAULT)", _seen == [("06:00", dss.SOURCE_DEFAULT)], _seen)
 
 print("Passed: %d/%d" % (n - fails, n))
 sys.exit(1 if fails else 0)
