@@ -1698,7 +1698,8 @@ def _e868_build_flat_borrower(out: Dict[str, Any], borrower: int, year_text: str
     if 'ngay' in _gop:
         _sub['ngay_nguyen_van'] = _flat
     try:
-        _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None, ly_do=None)
+        _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None, ly_do=None,
+                               khung_goc=False)
     except Exception:  # noqa: BLE001 - validation failed: leave the flat endpoint
         return True
     if _con is None:
@@ -1786,7 +1787,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                      kieu_ok: Any = None, echo_ok: bool = False,
                      trang_thai: bool = False, ly_do: Any = None,
                      khoang_endpoint: bool = False, other_text: Any = None,
-                     khoang_side: Any = None) -> Optional[Dict[str, Any]]:
+                     khoang_side: Any = None, khung_goc: bool = True) -> Optional[Dict[str, Any]]:
     if not isinstance(tg, dict):
         DEM_THOI_GIAN['bo'] += 1
         return None
@@ -1861,7 +1862,8 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             _kia = _khoang_dau.get('den' if khoa == 'tu' else 'tu') if _ep else None
             con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc, ly_do=ly_do,
                                   khoang_endpoint=_ep, other_text=_kia,
-                                  khoang_side=khoa if _ep else None) if isinstance(gia, dict) else None
+                                  khoang_side=khoa if _ep else None,
+                                  khung_goc=False) if isinstance(gia, dict) else None
             if con is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
@@ -1872,7 +1874,8 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 DEM_THOI_GIAN['bo'] += 1
                 return None
             if 'kieu' in gia:
-                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',), ly_do=ly_do)
+                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',), ly_do=ly_do,
+                                      khung_goc=False)
                 if con is None:
                     DEM_THOI_GIAN['bo'] += 1
                     return None
@@ -1935,9 +1938,14 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 out[khoa] = gia.strip()
                 continue
             doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
-            if doan is None and khoa == 'nguyen_van':
-                # Only the frame's whole period phrase may be joined across a
-                # separating word; day / count spans stay one substring.
+            if doan is None and khoa == 'nguyen_van' and khung_goc:
+                # KHOAN-E873 (GS E873): only the ROOT frame's whole period
+                # phrase may be joined across a separating word; a sub-frame
+                # (moc, tu/den, ngay) keeps the one-substring rule, so a
+                # paraphrased moc cannot join across a word the asker used
+                # ('start of month' across 'the' / 'last' must not read as
+                # 'start of the / last month'). Day / count spans stay one
+                # substring.
                 doan = _joined_phrase_span(gia, cau_chuan, cau_bo_dau)
             if doan is None and khoa in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
                 # GS E447 L1: an hour span may anchor through a range
@@ -2013,7 +2021,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                             _sub['nam_nguyen_van'] = _split[1]
                         if _sub is not None:
                             _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None,
-                                                   ly_do=ly_do)
+                                                   ly_do=ly_do, khung_goc=False)
                             if _con is not None:
                                 out[_side] = _con
                                 continue
