@@ -19,9 +19,10 @@ hand-written from the ticket, serial labels distinct per shift so the
 group counts add up to the total):
 (a) ['shift'], 2 shifts in the day -> 2 rows with the right counts,
     hours on the rows, total sentence above, sum == total;
-(b) a scan outside every shift -> an 'outside shift' row, sum matches;
+(b) a scan outside every shift -> an 'outside shift' row (plain label
+    ds_outside_shift_label, never the pt_71 forecast sentence), sum matches;
 (c) no calendar (dau_ca with lich None, and explicit hours) -> 1 total
-    row + the no-calendar sentence, no shift row;
+    row + the no-calendar statement ds_shift_split_no_calendar, no shift row;
 (d) ['line', 'shift'] -> per line per shift, sum matches;
 (e) ['line'] adds exactly the per-line rows to the no-split answer and
     no group_by leaves the answer unchanged;
@@ -29,8 +30,16 @@ group counts add up to the total):
     the night shift (helper level, two-day calendar entries);
 (g) en/ko shift rows go through khung_tra_loi, no raw '%(' placeholder;
 (h) MES call counts (scan fetch + calendar read) are identical with and
-    without the shift split.
+    without the shift split on the dau_ca path; on the ticket-frame path
+    the split costs exactly one extra calendar read (the no-split ticket
+    turn reads no calendar at all).
 (i) is covered in test_e926_dem_serial_line.py case (8), updated there.
+(j) V2: a ky_lich 'hom qua' ticket + group_by ['shift'] through the real
+    khung_tu_phieu path (no giai_khung) -> shift rows from the one calendar
+    read for the counted day.
+(k) V2: one serial passing in two shifts -> counted in both shift rows,
+    once in the total, plus the ds_shift_rows_overlap note; with no
+    overlap the note is absent.
 
 Run: python tests/test_e935_dem_serial_shift.py (from Backend).
 """
@@ -139,6 +148,19 @@ LICH_2LINE = lich_entry(NGAY, [seg("L1", "Ca 1", "06:00", "14:00"),
                                seg("L1", "Ca 2", "14:00", "22:00"),
                                seg("L2", "Ca 1", "06:00", "14:00"),
                                seg("L2", "Ca 2", "14:00", "22:00")])
+# (j) 'hom qua' = the day before the fake now (2026-10-18): same shape as
+# DATA_A / LICH_2CA, dated that day, plus the ky_lich ticket frame.
+HOMQUA = NGAY - timedelta(days=1)
+LICH_HOMQUA = lich_entry(HOMQUA, [seg("L1", "Ca 1", "06:00", "14:00", HOMQUA),
+                                  seg("L1", "Ca 2", "14:00", "22:00", HOMQUA)])
+DATA_HOMQUA = [row("07:10", "L1", "S1", ngay=HOMQUA), row("09:20", "L1", "S2", ngay=HOMQUA),
+               row("15:10", "L1", "S3", ngay=HOMQUA), row("17:40", "L1", "S4", ngay=HOMQUA),
+               row("20:05", "L1", "S5", ngay=HOMQUA)]
+KHUNG_HOMQUA = {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc", "nguyen_van": "hom qua"}
+# (k) serial S passes in both shifts (07:10 Ca 1, 15:10 Ca 2); the other two
+# serials are distinct per shift.
+DATA_TRUNG = [row("07:10", "L1", "S"), row("09:20", "L1", "S2"),
+              row("15:10", "L1", "S"), row("17:40", "L1", "S4")]
 
 # 5 scans inside 06:00-21:00 VN: Ca 1 x2, Ca 2 x3 (distinct labels).
 DATA_A = [row("07:10", "L1", "S1"), row("09:20", "L1", "S2"), row("15:10", "L1", "S3"),
@@ -182,7 +204,7 @@ class Env:
     async def co_quyen(self, fac, args=None):
         return []
 
-    def run(self, args, locale="vi"):
+    def run(self, args, locale="vi", khung_tg=None):
         svc = get_oee_service()
         sv = (svc._fetch_all, svc.lich_hom_nay, D._cong_doan, thuc_the.nap_danh_muc_may,
               thuc_the.nha_may_co_quyen, gio_vn.bay_gio, time_expressions.find)
@@ -193,6 +215,8 @@ class Env:
                                                         "key": "time_window", "gio_tu": "19:04", "gio_den": "20:04"}
         try:
             khung = {"doi_tuong": [{"nguyen_van": "airleak test 1", "loai": "may"}]}
+            if khung_tg is not None:
+                khung["thoi_gian"] = khung_tg
             plan = {"filters": {"factoryCode": "TMS"}, "args": dict(args or {}), "text": CAU,
                     "locale": locale, "khung": khung}
             from app.adapters import auth_plan as _ap
@@ -233,8 +257,16 @@ check("b outside: rows Ca 1=2 Ca 2=2 outside=1",
       == [("Ca 1", False, 2), ("Ca 2", False, 2), ("", True, 1)], _r["rows"])
 check("b outside: group counts add up to the total",
       sum(x["so_serial"] for x in _r["rows"]) == 5, _r["rows"])
-check("b outside: chat names the outside-shift group",
-      "ngoài ca" in _r["chat_text"], _r["chat_text"])
+check("b outside: chat names the outside-shift group with the plain label",
+      "Ngoài ca" in _r["chat_text"], _r["chat_text"])
+check("b outside: no pt_71 forecast sentence is used for the label",
+      "đang ngoài ca" not in _r["chat_text"] and "không dự báo" not in _r["chat_text"],
+      _r["chat_text"])
+for _loc, _word in (("en", "Outside shift"), ("ko", "교대 외")):
+    _rb = Env(DATA_GAP, LICH_GAP).run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio",
+                                       "group_by": ["shift"]}, locale=_loc)
+    check("b outside %s: label renders in the turn locale" % _loc,
+          _word in _rb["chat_text"], _rb["chat_text"])
 
 # (c) No calendar: one total row plus the no-calendar sentence, no shift row.
 _r = Env(DATA_A, None).run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio", "group_by": ["shift"]})
@@ -242,7 +274,10 @@ check("c no calendar: 1 total row of 5, no shift key",
       len(_r["rows"]) == 1 and _r["rows"][0]["so_serial"] == 5 and "shift" not in _r["rows"][0],
       _r["rows"])
 check("c no calendar: chat says the shift split was not possible",
-      "Ca này chưa có lịch ca" in _r["chat_text"], _r["chat_text"])
+      "Chưa chia theo ca được vì không có lịch ca cho ngày này." in _r["chat_text"],
+      _r["chat_text"])
+check("c no calendar: no ask-back sentence follows the answer",
+      "Ca này chưa có lịch ca" not in _r["chat_text"], _r["chat_text"])
 check("c no calendar: total sentence stays", "**5** serial" in _r["chat_text"], _r["chat_text"])
 _r = Env(DATA_A, None).run({"gio_tu": "06:00", "gio_den": "21:00", "ngay": "2026-10-19",
                             "group_by": ["shift"]})
@@ -250,7 +285,8 @@ check("c explicit hours: 1 total row of 5, no shift key",
       len(_r["rows"]) == 1 and _r["rows"][0]["so_serial"] == 5 and "shift" not in _r["rows"][0],
       _r["rows"])
 check("c explicit hours: chat says the shift split was not possible",
-      "Ca này chưa có lịch ca" in _r["chat_text"], _r["chat_text"])
+      "Chưa chia theo ca được vì không có lịch ca cho ngày này." in _r["chat_text"],
+      _r["chat_text"])
 check("c unit: _dem_theo_ca with no entries is None",
       D._dem_theo_ca(DATA_A, NGAY, "06:00", "21:00", None) is None)
 
@@ -314,6 +350,48 @@ _env_n.run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio"})
 check("h MES calls: splitting by shift makes no extra MES call",
       (_env_s.fetch_calls, _env_s.lich_calls) == (_env_n.fetch_calls, _env_n.lich_calls) == (1, 1),
       (_env_s.fetch_calls, _env_s.lich_calls, _env_n.fetch_calls, _env_n.lich_calls))
+# (h) ticket-frame path: the no-split turn reads no calendar at all, the
+# split turn reads it exactly once (V2 (1)).
+_env_js = Env(DATA_HOMQUA, LICH_HOMQUA)
+_env_js.run({"group_by": ["shift"]}, khung_tg=KHUNG_HOMQUA)
+_env_jn = Env(DATA_HOMQUA, LICH_HOMQUA)
+_env_jn.run({}, khung_tg=KHUNG_HOMQUA)
+check("h ticket path: split = no-split + exactly 1 calendar read",
+      (_env_js.fetch_calls, _env_js.lich_calls) == (1, 1)
+      and (_env_jn.fetch_calls, _env_jn.lich_calls) == (1, 0),
+      (_env_js.fetch_calls, _env_js.lich_calls, _env_jn.fetch_calls, _env_jn.lich_calls))
+check("h ticket path: no group_by shift reads no calendar",
+      _env_jn.lich_calls == 0, _env_jn.lich_calls)
+
+# (j) V2: ky_lich 'hom qua' ticket + group_by ['shift'] through the real
+# khung_tu_phieu path (no giai_khung, no args hours) -> shift rows.
+_r = Env(DATA_HOMQUA, LICH_HOMQUA).run({"group_by": ["shift"]}, khung_tg=KHUNG_HOMQUA)
+check("j ticket path: rows Ca 1=2 Ca 2=3 with shift key",
+      [(x.get("shift"), x["so_serial"]) for x in _r["rows"]] == [("Ca 1", 2), ("Ca 2", 3)], _r["rows"])
+check("j ticket path: group counts add up to the total",
+      sum(x["so_serial"] for x in _r["rows"]) == 5, _r["rows"])
+check("j ticket path: total sentence stays above the shift rows",
+      _total_before_shift(_r["chat_text"], "Ca 1", 5), _r["chat_text"])
+check("j ticket path: counted day is yesterday, not today",
+      "18/10/2026" in _r["chat_text"], _r["chat_text"])
+
+# (k) V2: one serial in two shifts -> both rows count it, total counts it
+# once, and the overlap note appears; with no overlap there is no note.
+_r = Env(DATA_TRUNG, LICH_2CA).run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio",
+                                    "group_by": ["shift"]})
+check("k overlap: rows Ca 1=2 Ca 2=2, serial S in both",
+      [(x.get("shift"), x["so_serial"]) for x in _r["rows"]] == [("Ca 1", 2), ("Ca 2", 2)], _r["rows"])
+check("k overlap: total counts the shared serial once (3, not 4)",
+      "**3** serial" in _r["chat_text"], _r["chat_text"])
+check("k overlap: rows add up to more than the total",
+      sum(x["so_serial"] for x in _r["rows"]) == 4, _r["rows"])
+check("k overlap: the overlap note is present",
+      "Một số serial đi qua nhiều ca nên cộng các dòng lớn hơn tổng." in _r["chat_text"],
+      _r["chat_text"])
+_r = Env(DATA_A, LICH_2CA).run({"bat_dau": "dau_ca", "ket_thuc": "bay_gio",
+                                "group_by": ["shift"]})
+check("k no overlap: the overlap note is absent",
+      "cộng các dòng lớn hơn tổng" not in _r["chat_text"], _r["chat_text"])
 
 if fails:
     print("SAI %d/%d" % (fails, total))

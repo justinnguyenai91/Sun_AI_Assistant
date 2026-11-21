@@ -1952,6 +1952,27 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(_gb, list) and any(str(g).strip() == "shift" for g in _gb):
         _nhom_ca = True
         _entries = khung_sang.get("calendar_entries") if isinstance(khung_sang, dict) else None
+        if _entries is None and khung_sang is None:
+            # V2 (1): the ticket-frame path (khung_tu_phieu) and the plain
+            # args-hours path never ran giai_khung, so no calendar was read
+            # in this turn at all. Read it once, exactly like giai_khung
+            # reads it, for the counted day only: lich_hom_nay(ngay) is the
+            # calendar of one production day (06:00 -> 06:00), and its entry
+            # already carries the shifts starting on that day, including the
+            # night shift crossing midnight (doan segments + real end in
+            # ket_ca_ngay_lich). A second read for the previous day would
+            # only add the 00:00-06:00 tail of its night shift, so it is not
+            # made (the ticket path stays at +1 calendar call); scans in
+            # that tail fall in the outside-shift group, never dropped.
+            # A turn that already ran giai_khung never re-reads here, even
+            # when that read returned no usable calendar.
+            try:
+                _lich_phieu = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            except auth_plan.LOI_KHAI_BAO:
+                raise
+            except Exception:
+                _lich_phieu = {"_loi": "mes"}
+            _entries = [_lich_phieu] if isinstance(_lich_phieu, dict) else None
         _theo_ca = _dem_theo_ca(items, ngay, gio_tu, gio_den, _entries, line_windows,
                                 theo_line=_nhom_line)
         _khong_lich_ca = _theo_ca is None
@@ -1980,13 +2001,16 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         # Total sentence above stays; one line per shift, counts from that
         # shift. The label is the calendar's own shift name plus its hours
         # (data, not a new sentence); with line+shift the line code leads.
-        # The outside-shift group keeps the closest existing key (pt_71);
-        # its proper key is proposed in the round report (GS E936).
+        # The outside-shift group uses the plain label
+        # ds_outside_shift_label (V2 (2)).
         _lg = _lang(locale)
         _dong_ca = []
         for d in _theo_ca:
             if d.get("ngoai_ca"):
-                _nhan_ca = ktl.cau("pt_71", _lg)
+                # V2 (2): the outside-shift row is a plain label, not the
+                # pt_71 forecast sentence ('outside shift hours - no
+                # forecast'), which is about forecasting, not counting.
+                _nhan_ca = ktl.cau("ds_outside_shift_label", _lg)
             elif _nhom_line:
                 _nhan_ca = "%s %s %s-%s" % (
                     ktl.cau("ds_line_unknown", _lg) if not d["line"] else d["line"],
@@ -1995,11 +2019,18 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 _nhan_ca = "%s %s-%s" % (d["shift"], d["gio_tu"], d["gio_den"])
             _dong_ca.append(ktl.cau("ds_line_row", _lg, line=_nhan_ca, so=d["so_serial"]))
         chat += "\n" + "\n".join(_dong_ca)
+        # V2 (3): each shift row counts DISTINCT serials in that shift, so
+        # one serial passing in two shifts is counted in two rows while the
+        # total above counts it once. When the rows add up to more than the
+        # total, say so in one note sentence; otherwise add nothing.
+        if sum(d["so_serial"] for d in _theo_ca) != kq["so_serial"]:
+            chat += "\n" + ktl.cau("ds_shift_rows_overlap", _lang(locale))
     if _nhom_ca and _khong_lich_ca:
         # No usable calendar for this day/line: one total row above, plus
-        # the closest existing no-calendar sentence (ds_ca_chua_co_lich);
-        # its proper wording is proposed in the round report (GS E936).
-        chat += "\n" + ktl.cau("ds_ca_chua_co_lich", _lang(locale))
+        # the plain statement that the shift split was not possible
+        # (V2 (2): not the ds_ca_chua_co_lich ask-back, which asks the user
+        # to name a shift and a day).
+        chat += "\n" + ktl.cau("ds_shift_split_no_calendar", _lang(locale))
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:

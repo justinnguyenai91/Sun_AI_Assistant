@@ -20,7 +20,8 @@ field; (8) E935: service with validated ['shift'] args no longer drops
 the split: it tries to split by shift from the calendar read in the
 turn, but this fixture has no calendar (explicit hours, no lich stub),
 so it falls back to 1 total row of 5, no line/shift key, plus the
-no-calendar sentence; the real split is pinned in test_e935 (a);
+no-calendar statement (ds_shift_split_no_calendar, V2); the real split
+is pinned in test_e935 (a);
 (9) mixed validated args -> service still splits by line only here
 (no calendar, so the shift half falls back); (10) reconcile shift-only: frame chieu ['shift'], the grouping
 the service really performed ([]) and total rows -> exactly one s4
@@ -242,16 +243,19 @@ check("service line: rows split L1=2 L2=3 with line field",
 
 # (8) E935: service with validated ['shift'] args no longer drops the split:
 # it tries to split by shift from the calendar read in the turn. This
-# fixture has no calendar (explicit hours, no lich stub), so it falls back
-# to one total row plus the no-calendar sentence (ds_ca_chua_co_lich),
-# with no line/shift key on the row. The real split is pinned in
-# test_e935 (a): 2 shifts -> 2 rows with the right counts.
+# fixture has no calendar (explicit hours, no lich stub; V2 reads the
+# calendar once on this path and the read returns no usable calendar), so
+# it falls back to one total row plus the no-calendar statement
+# (ds_shift_split_no_calendar, V2 (2)), with no line/shift key on the row.
+# The real split is pinned in test_e935 (a): 2 shifts -> 2 rows with the
+# right counts.
 _obj, _khung_s, _v = flow(["shift"])
 _r = Env(DATA).run(_v.get("args") or {})
 check("service shift: 1 total row of 5, no split key, no-calendar note",
       len(_r["rows"]) == 1 and _r["rows"][0]["so_serial"] == 5
       and "line" not in _r["rows"][0] and "shift" not in _r["rows"][0]
-      and "Ca này chưa có lịch ca" in _r["chat_text"], _r["rows"])
+      and "Chưa chia theo ca được vì không có lịch ca cho ngày này." in _r["chat_text"]
+      and "Ca này chưa có lịch ca" not in _r["chat_text"], _r["rows"])
 
 # (9) Service with mixed validated args still splits by line only.
 _obj, _khung_m, _v = flow(["line", "shift"])

@@ -2632,6 +2632,11 @@ _CAU: Dict[str, tuple] = {
     'ds_line_row': ('\u2022 %(line)s: %(so)s serial',
           '\u2022 %(line)s: %(so)s serials',
           '\u2022 %(line)s: %(so)s\uAC1C \uC2DC\uB9AC\uC5BC'),
+    # E935 V2: shift-split sentences for dem_serial; text lives in
+    # ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul here).
+    'ds_outside_shift_label': _cau_chung("ds_outside_shift_label"),
+    'ds_shift_split_no_calendar': _cau_chung("ds_shift_split_no_calendar"),
+    'ds_shift_rows_overlap': _cau_chung("ds_shift_rows_overlap"),
     'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
           'From %(tu)s to %(den)s: %(tong)s products.',
           '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),
