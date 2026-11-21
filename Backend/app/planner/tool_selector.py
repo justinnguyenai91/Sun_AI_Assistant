@@ -1826,6 +1826,13 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # (including the LLM hoi_sau plan, which skips reconcile) can carry it to a service.
 
     allowed =[str(x) for x in (t.get("group_by") or [])]
+    # E916: a tool that declares group_by: [] (an empty list, explicitly
+    # declared) offers no breakdown dimension, so a group_by the model
+    # wrote is dropped below instead of leaking through the
+    # known-dimension filter (an empty allowed list must not read as
+    # "unlimited"). A tool that does not declare group_by keeps the old
+    # behaviour, and a non-empty allowed list keeps E158-D-V2 as is.
+    _group_by_empty = "group_by" in t and not allowed
     # E158-D-V2: a dimension the user asked for but this tool does not offer
     # must reach QueryBuilder (its diagnose decides unsupported, B105), not
     # be silently dropped here: keep every dimension of the known vocabulary
@@ -1846,8 +1853,10 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         if g not in seen:
             seen.add(g)
             gb_clean.append(g)
-    if gb_clean:
+    if gb_clean and not _group_by_empty:
         out["args"]["group_by"] = gb_clean[:2]          # template chi ho tro toi da 2 chieu
+    elif _group_by_empty and args.get("group_by") is not None:
+        logger.debug("[Schema] %s declares group_by: []; dropping group_by", t["name"])
 
     # d(B): the object keys come from tools.yaml common_args (object_arg_keys), so an
     # object kind the config adds (process) is not dropped by a hand-written list.
