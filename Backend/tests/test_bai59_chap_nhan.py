@@ -1242,6 +1242,24 @@ for _f, _cnt in BASELINE_BO_SUNG_DOT5.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# GS E887 approved 21/11: E882 user-facing cut-hint text (cat_pham_vi vi/en/ko output),
+# not a question-parsing pattern. Written as \uXXXX in ai/khung_tra_loi.py; the ratchet
+# hashes the decoded AST value (_bam), so these are the value hashes. Same documented
+# exception as BASELINE_BO_SUNG_B102C1 (ko reply text in the shared source).
+BASELINE_BO_SUNG_E882 = {
+    'ai/khung_tra_loi.py': {
+        'f2d2ff6cb767': 1,  # cat_pham_vi ko template with %(goi_y)s
+        'e5800f9c9aa6': 1,  # ko hint naming the next range (*%s*)
+        '346949b09fc5': 1,  # ko month range "%d year %d month .. %d year %d month"
+        'f5a798f6c06d': 1,  # ko day range
+        'e450c9708cfb': 1,  # ko fallback hint (_GOI_Y_CAT_CU, old wording)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_E882.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()

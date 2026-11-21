@@ -625,18 +625,18 @@ def _moc_hien_thi(d_from: date, d_to: date, locale: Any) -> str:
         if idx == 0:
             return "từ tháng %d/%d đến tháng %d/%d" % (d_from.month, d_from.year, d_to.month, d_to.year)
         if idx == 2:
-            return "%d년 %d월부터 %d년 %d월까지" % (d_from.year, d_from.month, d_to.year, d_to.month)
+            return "%d\ub144 %d\uc6d4\ubd80\ud130 %d\ub144 %d\uc6d4\uae4c\uc9c0" % (d_from.year, d_from.month, d_to.year, d_to.month)
         return "from %s %d to %s %d" % (_THANG_EN[d_from.month - 1], d_from.year, _THANG_EN[d_to.month - 1], d_to.year)
     if idx == 0:
         return "từ %s đến %s" % (d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y"))
     if idx == 2:
-        return "%d년 %d월 %d일부터 %d년 %d월 %d일까지" % (d_from.year, d_from.month, d_from.day, d_to.year, d_to.month, d_to.day)
+        return "%d\ub144 %d\uc6d4 %d\uc77c\ubd80\ud130 %d\ub144 %d\uc6d4 %d\uc77c\uae4c\uc9c0" % (d_from.year, d_from.month, d_from.day, d_to.year, d_to.month, d_to.day)
     return "from %s to %s" % (d_from.isoformat(), d_to.isoformat())
 
 
 _GOI_Y_CAT_CU = ("Cần xa hơn, bạn hỏi theo từng giai đoạn nhé.",
                  "Ask per-period for older history.",
-                 "더 이전 기록은 기간별로 질문해 주세요.")
+                 "\ub354 \uc774\uc804 \uae30\ub85d\uc740 \uae30\uac04\ubcc4\ub85c \uc9c8\ubb38\ud574 \uc8fc\uc138\uc694.")
 
 
 def _goi_y_cat(locale: Any, tu_ap: Any, yeu_cau: Any, thang: Any) -> str:
@@ -650,7 +650,7 @@ def _goi_y_cat(locale: Any, tu_ap: Any, yeu_cau: Any, thang: Any) -> str:
     if idx == 0:
         return "Cần xa hơn, bạn hỏi *%s* nhé." % moc
     if idx == 2:
-        return "더 이전 기록은 *%s* 질문해 주세요." % moc
+        return "\ub354 \uc774\uc804 \uae30\ub85d\uc740 *%s* \uc9c8\ubb38\ud574 \uc8fc\uc138\uc694." % moc
     return "For older history, ask *%s*." % moc
 
 
@@ -1001,7 +1001,7 @@ _CAU: Dict[str, tuple] = {
     "cat_pham_vi": (
         "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến %(den)s thay vì %(yeu_cau)s. %(goi_y)s",
         "⚠️ Query window capped at %(thang)s months — data from %(tu)s to %(den)s instead of %(yeu_cau)s. %(goi_y)s",
-        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 %(den)s까지의 데이터를 가져왔습니다. %(goi_y)s"),
+        "⚠️ \uc870\ud68c \ubc94\uc704\ub294 \ud55c \ubc88\uc5d0 \ucd5c\ub300 %(thang)s\uac1c\uc6d4\uc785\ub2c8\ub2e4 — %(yeu_cau)s \ub300\uc2e0 %(tu)s\ubd80\ud130 %(den)s\uae4c\uc9c0\uc758 \ub370\uc774\ud130\ub97c \uac00\uc838\uc654\uc2b5\ub2c8\ub2e4. %(goi_y)s"),
     # B107 (GS E816/E817): the one common reconcile line and its clauses.
     # The line states only the mismatch part, with names taken from the
     # data (object code, real end date, factory name); the period clause
