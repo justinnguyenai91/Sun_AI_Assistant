@@ -135,7 +135,10 @@ def run_cases(client):
             check("e2e %s names 19:00 + yesterday" % case, "19:00" in txt and "hôm qua" in txt, txt[:220])
             check("e2e %s no raw phrase / year-month tip" % case,
                   "7h toi" not in txt and "năm nay" not in txt and "tháng trước" not in txt, txt[:220])
-            check("e2e %s no MES scan fetched" % case, not base.ENV["fetch"], len(base.ENV["fetch"]))
+            _cfg_e201 = [f for f in base.ENV["fetch"] if f[1] == "/factory-configuration/search"]
+            _data_e201 = [f for f in base.ENV["fetch"] if f[1] != "/factory-configuration/search"]
+            check("e2e %s no MES data fetched" % case, not _data_e201, _data_e201)
+            assert len(_cfg_e201) <= 1, (case, len(_cfg_e201))
         else:
             check("e2e %s keeps old sentence" % case, "2027" in txt and "năm nay" in txt and "tháng trước" in txt, txt[:220])
             check("e2e %s no hour sentence" % case, "19:00" not in txt and "hôm qua" not in txt, txt[:220])

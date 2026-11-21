@@ -27,6 +27,27 @@ from . import time_expressions
 
 VN = gio_vn.VN
 _GIO_MAC_DINH = "06:00"
+# E909: _GIO_MAC_DINH is the DEFAULT day start only (kept: app.py imports
+# it). The effective value is _day_start_hhmm() / _day_start_hm(), read
+# fresh from app.ai.day_start on every call (a contextvar, never cached
+# at module level), so one turn sees one Factory Configuration value
+# and concurrent turns keep their own. Unset it is the 06:00 default.
+
+
+def _day_start_hm() -> Tuple[int, int]:
+    """Effective production-day start as (hour, minute) for this turn."""
+    try:
+        from app.ai.day_start import current_day_start
+        hour, minute = current_day_start()
+        return int(hour), int(minute)
+    except Exception:  # noqa: BLE001 - unreadable config keeps the default
+        return 6, 0
+
+
+def _day_start_hhmm() -> str:
+    """Effective production-day start as 'HH:MM' for this turn."""
+    hour, minute = _day_start_hm()
+    return "%02d:%02d" % (hour, minute)
 
 # KHOAN-NGAY-TUAN (GS E472 #4): ngay_tuan enum value -> weekday() (Mon=0),
 # from ontology khung.thoi_gian_kieu.ky_lich.ngay_tuan.
@@ -1720,8 +1741,8 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
             khung_sang = _moc(lich, ngay_out, bg)
         else:
             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
-            khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
-                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _GIO_MAC_DINH,
+            khung_sang = {"gio_tu": _day_start_hhmm(), "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _day_start_hhmm(),
                           "ngay": ngay_out, "rang_sang": bg.date() == ngay_out and bg.hour < 6}
         if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
             raise HoiLai("chua_vao_ca", khung_sang=khung_sang)
@@ -1753,8 +1774,8 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
                 raise
         else:
             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
-            khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
-                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _GIO_MAC_DINH,
+            khung_sang = {"gio_tu": _day_start_hhmm(), "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _day_start_hhmm(),
                           "ngay": ngay_out, "rang_sang": bg.date() == ngay_out and bg.hour < 6,
                           "bat_dau_dt": None, "ket_thuc_dt": None}
         if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
@@ -1902,8 +1923,8 @@ def _closed_end(span: Any, cum: Any, frame_day: date, today: date) -> Optional[T
     the day AFTER the frame day is accepted, and only when the hour is at
     or before the working-day start: the frame then names one working day
     (H59), the same D+1 shape the het_ca branches accept. The day start
-    is _GIO_MAC_DINH because the doi_moc path receives no Factory
-    Configuration day start (GS E889 item 1 fallback). No hit, a range, a
+    is the effective value _day_start_hhmm() (Factory Configuration via
+    current_day_start(); unset it is the 06:00 default). No hit, a range, a
     day on or before the frame day, a day further out, an hour past the
     day start, or an hour that still does not read returns None, and the
     caller keeps the old ask-back. No day word is listed here: every day
@@ -1930,7 +1951,7 @@ def _closed_end(span: Any, cum: Any, frame_day: date, today: date) -> Optional[T
     if not stripped or stripped == raw:
         return None
     hour = _gio_khung(stripped, cum)
-    if hour is None or hour > _GIO_MAC_DINH:
+    if hour is None or hour > _day_start_hhmm():
         return None
     return hour, end_day
 
@@ -2027,7 +2048,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
         d, gio_tu, gio_den, khung = giai_khung("dau_ca", ket_dt, bg, lich=entry, ngay=ngay)
         return _ket_qua(d, d, "trong_ngay:dau_ca", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
     if bd == "dau_ngay_lam_viec":
-        gio_tu = _GIO_MAC_DINH
+        gio_tu = _day_start_hhmm()
         if kt in ("", "bay_gio"):
             if ngay != hom_nay:
                 raise HoiLai("khung_nhieu_ngay")
@@ -2093,7 +2114,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             # (3.1a: "7h toi" asked at 16:40). khung_dao is only for two marks
             # the user named themselves in the wrong order.
             if kt in ("", "bay_gio") and ngay == hom_nay:
-                raise HoiLai("chua_vao_ca" if gio_bay_gio <= _GIO_MAC_DINH else "tuong_lai")
+                raise HoiLai("chua_vao_ca" if gio_bay_gio <= _day_start_hhmm() else "tuong_lai")
             raise HoiLai("khung_dao")
         if ngay == hom_nay and gio_tu >= gio_bay_gio:
             # A window whose BOTH ends the user named (kt == "gio") and
@@ -2675,7 +2696,13 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             if rg is None:
                 return HoiLai("ky_lich_la")
             frm, to = rg
-            gio_tu = _GIO_MAC_DINH if (truc == "06:00" and thoi_gian.get("don_vi") == "ngay"
+            # E909 (B): truc is the ontology day axis (ontology.yaml
+            # truc_ngay_loai_so: san_xuat "06:00", kho/mua_hang/ke_hoach/
+            # bao_tri "lich"), so the == "06:00" test identifies the
+            # production axis and stays literal; only the returned hour
+            # follows the effective day start.
+
+            gio_tu = _day_start_hhmm() if (truc == "06:00" and thoi_gian.get("don_vi") == "ngay"
                                        and str(thoi_gian.get("vi_tri") or "").strip() in ("nay", "truoc", "truoc_nua")) else None
             return _ket_qua(frm, to, "ky_lich", "khung", gio_tu)
         if kieu == "ngay_ten":

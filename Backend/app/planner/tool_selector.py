@@ -488,23 +488,25 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
     is cut by the same rule, same table (ontology cat_ky_mo):
     planned figures keep the full period, unknown kinds are left as read.
 
-    GS E750: "today" here is the current WORKING day (H59: 06:00 -> 06:00 next
-    calendar day), not the calendar day: before 06:00 VN the working day is
-    still yesterday. A period that carries resolved hours (gio_tu/gio_den of
-    the resolved mark, never the raw question text) and whose end point is at
-    or before 06:00 on the day after the current working day is a finished
-    shift/hour frame inside that working day, so it is kept whole; any other
-    open period is still cut, to the working day. No shift name is read."""
+    GS E750: "today" here is the current WORKING day (H59: the working-day
+    start -> the same time next calendar day), not the calendar day: before
+    the working-day start (Factory Configuration, default 06:00) VN the
+    working day is still yesterday. A period that carries resolved hours
+    (gio_tu/gio_den of the resolved mark, never the raw question text) and
+    whose end point is at or before the working-day start on the day after
+    the current working day is a finished shift/hour frame inside that
+    working day, so it is kept whole; any other open period is still cut,
+    to the working day. No shift name is read."""
     loai_so = _loai_so_tang2(plan, tool, reg)
     if loai_so is None:
         return period
     try:
-        from .kieu_thoi_gian import _loai_info
+        from .kieu_thoi_gian import _day_start_hhmm, _day_start_hm, _loai_info
         if not _loai_info(loai_so).get("cat_ky_mo"):
             return period
         now = gio_vn.bay_gio()
         work_day = now.date()
-        if (now.hour, now.minute) < (6, 0):
+        if (now.hour, now.minute) < _day_start_hm():
             work_day = date.fromordinal(work_day.toordinal() - 1)
         today = work_day.isoformat()
     except Exception:
@@ -517,12 +519,12 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
                 # GS E828 (B): this end hour was resolved from the shift
                 # calendar itself (a doi_moc mark with nguon 'lich'), so
                 # it IS the real chain end of the frame's shift: the
-                # frame is kept whole, never cut at the fixed 06:00 mark.
+                # frame is kept whole, never cut at the working-day-start mark.
                 # A period whose hours did not come from the calendar
                 # keeps the E750 rule below unchanged.
                 return period
             limit = date.fromordinal(work_day.toordinal() + 1).isoformat()
-            if (to, gio_den) <= (limit, "06:00"):
+            if (to, gio_den) <= (limit, _day_start_hhmm()):
                 return period
         return dict(period, to=today)
     return period
@@ -2679,7 +2681,8 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any, ask_reason: Any = 
             return None
         start = "%sT%s+07:00" % (day, _hour)
     elif bat == "dau_ngay_lam_viec":
-        start = "%sT06:00+07:00" % day
+        from .kieu_thoi_gian import _day_start_hhmm
+        start = "%sT%s+07:00" % (day, _day_start_hhmm())
     else:
         return None
     if ket in ("", "bay_gio", None):
