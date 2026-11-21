@@ -1441,6 +1441,103 @@ def _is_time_value_field(khoa: Any, known: Set[str]) -> bool:
     so it carries a time value; dropping it would widen the period."""
     return isinstance(khoa, str) and khoa in known
 
+def _endpoint_token_text(text: str, _te: Any) -> Optional[str]:
+    """The period-token part of a composed endpoint text: what remains
+    once its year part (digit year via the shared year table, or the
+    quarter token itself for a relative year) is taken away."""
+    _m = _te._DUOI_NAM_KY.search(text)
+    if _m is not None:
+        _pre = text[:_m.start()].strip()
+        if _pre:
+            return _pre
+        _suf = text[_m.end():].strip()
+        return _suf.lstrip(''.join(_year_suffix_markers())).strip() or None
+    _qs = list(_te._TOK_QUY.finditer(text))
+    if len(_qs) != 1:
+        return None
+    return text[_qs[0].start():_qs[0].end()].strip() or None
+
+
+def _split_relative_quarter_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
+                                     other_text: Any = None) -> Optional[Tuple[str, str, None, int, bool]]:
+    """KHOAN-E940 (GS E940 (ii) B1): relative-year counterpart of the
+    E863 composed-endpoint split, for a quarter endpoint whose year is
+    relative (this year / last year and their vi/ko equivalents).
+    Returns (token_segment, year_segment, None, quarter, True) or None.
+
+    The year is never computed here and no new pattern or word is added:
+    the shared time engine must read the endpoint value, on its own (the
+    ticket field only, never the question), as exactly one quarter_year
+    anchor. The token comes from the shared quarter token table; the
+    year segment is the rest of the value. Anchoring mirrors E863
+    (a)/(c): token and year phrase are each a segment of the question
+    and the token (and the sibling token) occurs exactly once. Anything
+    else fails closed: the caller keeps the old rejection. A relative
+    cluster is kept whole by the readers downstream, so the E863
+    split-quarter bound gate does not apply to it (flagged by the fifth
+    element)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        from . import time_expressions as _te
+    except Exception:  # noqa: BLE001 - shared engine unavailable: fail closed
+        return None
+    try:
+        _els = _te.hieu_thoi_gian(value)
+    except Exception:  # noqa: BLE001 - engine cannot read it: fail closed
+        return None
+    if not isinstance(_els, list) or len(_els) != 1 or not isinstance(_els[0], dict):
+        return None
+    _el = _els[0]
+    if _el.get('key') != 'quarter_year' or _el.get('loai') != 'moc':
+        return None
+    _frm = _el.get('from')
+    if not isinstance(_frm, str) or not isinstance(_el.get('to'), str):
+        return None
+    try:
+        _qs = list(_te._TOK_QUY.finditer(value))
+        _n_thang = len(list(_te._TOK_THANG.finditer(value)))
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if len(_qs) != 1 or _n_thang:
+        return None
+    _qm = _qs[0]
+    try:
+        _quarter = _te._so_ky(_qm, 'quy')
+        _engine_quarter = (int(_frm[5:7]) - 1) // 3 + 1
+    except Exception:  # noqa: BLE001 - unreadable quarter: fail closed
+        return None
+    if not isinstance(_quarter, int) or _engine_quarter != _quarter:
+        return None
+    _token = value[_qm.start():_qm.end()].strip()
+    _year_text = ' '.join((value[:_qm.start()] + ' ' + value[_qm.end():]).split()).strip(' ,')
+    if not _token or not _year_text:
+        return None
+    _token_seg = _la_chuoi_con(_token, cau_chuan, cau_bo_dau)
+    _year_seg = _la_chuoi_con(_year_text, cau_chuan, cau_bo_dau)
+    if _token_seg is None or _year_seg is None:
+        return None
+    _bo_dau_flag = False
+    _hits = _cac_khop_ranh_tu(_chuan(_token), cau_chuan)
+    if not _hits:
+        _hits = _cac_khop_ranh_tu(_bo_dau(_chuan(_token)), cau_bo_dau)
+        _bo_dau_flag = True
+    if not _hits or len(_hits) != 1:
+        return None
+    if isinstance(other_text, str) and other_text.strip():
+        try:
+            _other_token = _endpoint_token_text(other_text.strip(), _te)
+        except Exception:  # noqa: BLE001 - sibling unreadable: fail closed
+            return None
+        if _other_token is None:
+            return None
+        _other_q = _bo_dau(_chuan(_other_token)) if _bo_dau_flag else _chuan(_other_token)
+        _other_hits = _cac_khop_ranh_tu(_other_q, cau_bo_dau if _bo_dau_flag else cau_chuan)
+        if not _other_hits or len(_other_hits) != 1:
+            return None
+    return (_token_seg, _year_seg, None, _quarter, True)
+
+
 def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
                              other_text: Any = None) -> Optional[Tuple[str, str, Optional[str], Optional[int]]]:
     """KHOAN-E863 (GS E863 C1): split a composed khoang endpoint value
@@ -1467,7 +1564,11 @@ def _split_composed_endpoint(value: Any, cau_chuan: str, cau_bo_dau: str,
         return None
     _m = _te._DUOI_NAM_KY.search(value)
     if _m is None:
-        return None
+        # KHOAN-E940 B1: no digit year - a relative-year quarter endpoint
+        # may still split through the shared engine; gates (a)/(b)/(c)
+        # below stay exactly as they are for the digit-year path.
+        return _split_relative_quarter_endpoint(value, cau_chuan, cau_bo_dau,
+                                                other_text)
     _sufs = _year_suffix_markers()
     _year_digits = _m.group('y')
     _prefix = value[:_m.start()].strip()
@@ -2001,7 +2102,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 # kept only when the khoang uses its true bound (Q1 as tu,
                 # Q4 as den) - any other split quarter asks back.
                 _split = _split_composed_endpoint(gia, cau_chuan, cau_bo_dau, other_text)
-                if _split is not None and (_split[3] is None
+                if _split is not None and (len(_split) > 4 or _split[3] is None
                                            or (khoang_side == 'tu' and _split[3] == 1)
                                            or (khoang_side == 'den' and _split[3] == 4)):
                     out[khoa] = _split[0]
@@ -2033,7 +2134,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                         if doan is not None and _split[3] is not None:
                             _sub = {'kieu': 'ngay_ten', 'nguyen_van': doan,
                                     'nam_nguyen_van': _split[1]}
-                        elif doan is None and (_split[3] is None
+                        elif doan is None and (len(_split) > 4 or _split[3] is None
                                               or (_side == 'tu' and _split[3] == 1)
                                               or (_side == 'den' and _split[3] == 4)):
                             _sub = {'kieu': 'ngay_ten', 'nguyen_van': _split[0]}
