@@ -64,7 +64,7 @@ tools:
 
   - name: dung_may
     entity: loss_time
-    metrics: [loss_minutes, downtime_hours]
+    metrics: [loss_minutes, loss_count, downtime_hours]
     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
     contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead."
     group_by: [equipment, line, shift, month, process]
