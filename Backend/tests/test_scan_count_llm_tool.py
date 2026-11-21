@@ -434,6 +434,5 @@ validate_cases()
 prompt_cases()
 live_cases()
 
-print("%d/%d cases passed" % (cases - fails, cases))
-print("DAT - 0 failures" if not fails else "HONG - %d failures" % fails)
+print("Passed: %d/%d" % (cases - fails, cases))
 sys.exit(1 if fails else 0)
