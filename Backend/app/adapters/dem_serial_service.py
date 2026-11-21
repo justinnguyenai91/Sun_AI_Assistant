@@ -767,6 +767,7 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
                 raise HoiLai("het_ca_la")
             _ks_het = dict(khung_sang)
             _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
+            _ks_het["ngay_den"] = _end_dt.date().isoformat()
             _start_dt = khung_sang.get("bat_dau_dt")
             return (_start_dt.date() if _start_dt is not None else ngay,
                     khung_sang["gio_tu"], _end_dt.strftime("%H:%M"), _ks_het)
@@ -787,12 +788,14 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             if _end_dt is not None:
                 _ks_het = dict(khung_sang)
                 _ks_het["gio_den"] = _end_dt.strftime("%H:%M")
+                _ks_het["ngay_den"] = _end_dt.date().isoformat()
                 return ngay, gio_tu, _end_dt.strftime("%H:%M"), _ks_het
             _het = _kt._het_ca_gio(lich, ngay, gio_tu) if isinstance(lich, dict) else None
             if _het is None:
                 raise HoiLai("het_ca_la")
             _ks_het = dict(khung_sang)
             _ks_het["gio_den"] = _het[0]
+            _ks_het["ngay_den"] = _het[1].isoformat()
             return ngay, gio_tu, _het[0], _ks_het
     else:
         t_tu = _doc_dt_vn(bd)
@@ -817,7 +820,7 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             _het = _kt._het_ca_gio(_entry, ngay, gio_tu) if isinstance(_entry, dict) else None
             if _het is None:
                 raise HoiLai("het_ca_la")
-            return ngay, gio_tu, _het[0], {"gio_tu": gio_tu, "gio_den": _het[0], "nguon": "lich", "ten_ca": "", "chua_vao_ca": False, "ngay": ngay, "rang_sang": False}
+            return ngay, gio_tu, _het[0], {"gio_tu": gio_tu, "gio_den": _het[0], "nguon": "lich", "ten_ca": "", "chua_vao_ca": False, "ngay": ngay, "rang_sang": False, "ngay_den": _het[1].isoformat()}
     # Logic thuan dung chung o kieu_thoi_gian.giai_khung; cac kiem tren la kiem hieu luc
     # cua dich vu nay (da_kiem_tra=True de kiem do khong bi che lap, dot bien B99 van bat duoc).
     try:
@@ -1731,6 +1734,14 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    # E900: a het_ca end resolved by giai_khung carries its real end date
+    # (khung_sang["ngay_den"], from the calendar chain/segment end); the
+    # _mo_cua_so end date is only the fallback when the resolver left none.
+    _het_ds = isinstance(_khung_args, dict) and str(_khung_args.get("ket_thuc") or "").strip().lower() == "het_ca"
+    _ngay_den_ds = None
+    if _het_ds:
+        _nd_ds = khung_sang.get("ngay_den") if isinstance(khung_sang, dict) else None
+        _ngay_den_ds = str(_nd_ds)[:10] if _nd_ds else t1.date().isoformat()
     bay_gio = gio_vn.bay_gio()
     if t0 >= bay_gio:
         raise KhongThay("tuong_lai", tu=gio_tu, den=gio_den, ngay_vi=ngay.strftime("%d/%m/%Y"), ngay_iso=ngay.isoformat())
@@ -1811,13 +1822,15 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
         return {"chat_text": chat, "rows": chi_tiet[:TRAN_CHI_TIET], "bi_cat_chi_tiet": bi_cat_chi_tiet,
-                "ngay": ngay.isoformat()}
+                "ngay": ngay.isoformat(), **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {})}
     if _nhom_line and _theo_line:
-        return {"chat_text": chat,
+        return {"chat_text": chat, **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
                 "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                          **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
                           "line": d["line"], "so_serial": d["so_serial"], "so_luot": d["so_luot"],
                           "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_line]}
-    return {"chat_text": chat,
+    return {"chat_text": chat, **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                      **({"ngay_den": _ngay_den_ds} if _ngay_den_ds else {}),
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
                       "manual_qty": kq["manual_qty"]}]}

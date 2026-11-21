@@ -304,6 +304,7 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     shift = None
     day = _parse_day(window.get("day")) or now.date()
     end_is_het = isinstance(end, str) and end.strip().lower() == "het_ca"
+    _ngay_den_pi = None  # E900: real end date of a het_ca window, per branch below
     if start.lower() == "current_shift" or end_is_het:
         _err, _rows_today = await _shift_rows_day(svc, routing, day)
         _err_prev, _rows_prev = await _shift_rows_day(svc, routing, day - timedelta(days=1))
@@ -398,6 +399,8 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         t0 = shift[0]
         khung_sang = {"nguon": "lich", "ten_ca": shift[2]}
         gio_den = shift[1].strftime("%H:%M")
+        if end_is_het:
+            _ngay_den_pi = shift[1].date().isoformat()
         t1 = min(shift[1], now)
     # E201: the old single-window current_shift branch is gone — it read
     # the same day + previous-day fetch as the per-line resolution above,
@@ -422,7 +425,9 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         gio_tu = _earliest[0].strftime("%H:%M")
         if isinstance(end, str) and end.strip().lower() == "het_ca":
             t1 = max(w[1] for w in _all)
-            gio_den = (max(w[1] for w in _cal) if _cal else (frame_top_win or line_default)[1]).strftime("%H:%M")
+            _end_w = max(w[1] for w in _cal) if _cal else (frame_top_win or line_default)[1]
+            gio_den = _end_w.strftime("%H:%M")
+            _ngay_den_pi = _end_w.date().isoformat()
         else:
             t1 = now
             gio_den = now.strftime("%H:%M")
@@ -444,6 +449,8 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         t0 = parsed_start
         khung_sang = None
         gio_den = shift[1].strftime("%H:%M")
+        if end_is_het:
+            _ngay_den_pi = shift[1].date().isoformat()
         t1 = min(shift[1], now)
     else:
         # No resolved shift here (end is bay_gio or an ISO time):
@@ -454,6 +461,15 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
                 raise dss.HoiLai("khung_nhieu_ngay")
         ngay, gio_tu, gio_den, khung_sang = await dss.giai_khung(
             start, end if end not in (None, "") else "bay_gio", svc, routing, token)
+        if end_is_het:
+            _nd_pi = khung_sang.get("ngay_den") if isinstance(khung_sang, dict) else None
+            _kt_pi = khung_sang.get("ket_thuc_dt") if isinstance(khung_sang, dict) else None
+            if _nd_pi:
+                _ngay_den_pi = str(_nd_pi)[:10]
+            elif isinstance(_kt_pi, datetime):
+                _ngay_den_pi = _kt_pi.date().isoformat()
+            else:
+                _ngay_den_pi = (ngay + timedelta(days=1) if gio_den < gio_tu else ngay).isoformat()
         t0 = datetime(ngay.year, ngay.month, ngay.day, int(gio_tu[:2]), int(gio_tu[3:5]), tzinfo=VN)
         t1 = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
     fac_api = api_code(routing)
@@ -525,6 +541,8 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         lines.append(ktl.cau("pi_window_truncated", locale))
     return {"chat_text": "\n".join(lines),
             "rows": [{"factory": routing, "day": ngay.isoformat(), "start": gio_tu, "end": gio_den,
+                      **({"gio_tu": gio_tu, "gio_den": gio_den, "ngay_den": _ngay_den_pi}
+                         if end_is_het and _ngay_den_pi else {}),
                       "total": total, "groups": result["groups"],
                       # GS E441: names the group column when response_blocks spreads groups into rows.
                       "group_by": list(dims)}]}

@@ -3152,10 +3152,23 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
         _tgk = _kh.get("thoi_gian") if isinstance(_kh.get("thoi_gian"), dict) else {}
         _gt = _tr.get("gio_tu") or fs.get("gio_tu")
         _gd = _tr.get("gio_den") or fs.get("gio_den")
-        if _gt and _gd and ("het_ca" in _detail or "het-ca" in _detail or str(_tgk.get("ket_thuc") or "") == "het_ca"):
+        # GS E900 (plan A of E899): the tier-4 adapters resolve a het_ca
+        # end to real hours + the real end date, and _ke_pi / _ke_ds copy
+        # gio_tu / gio_den / ngay_den into filters when the plan window
+        # ends at het_ca. A full trio is the gate: the end date comes
+        # from the adapter (ngay_den), never from fs["to"] (the run day)
+        # and never computed here. A plan whose adapter returned no
+        # hours keeps the day-only frame line, as before.
+        _nd = _tr.get("ngay_den") or fs.get("ngay_den")
+        _khoang = ""
+        if _gt and _gd and _nd:
+            _khoang = _ktl.dong_khoang_het_ca(fs.get("from"), _gt, _nd, _gd, locale)
+        elif _gt and _gd and ("het_ca" in _detail or "het-ca" in _detail or str(_tgk.get("ket_thuc") or "") == "het_ca"):
+            # E889 fallback, kept for plans that carry the hours on
+            # time_result with from/to already naming both days.
             _khoang = _ktl.dong_khoang_het_ca(fs.get("from"), _gt, fs.get("to"), _gd, locale)
-            if _khoang:
-                k = "%s\n%s" % (k, _khoang)
+        if _khoang:
+            k = "%s\n%s" % (k, _khoang)
         kiem_so.ghi_nguon(van_ban=k)  # B65-2: dong khung do ma gan -> ngay / gio co nguon
         return k
     except Exception as e:  # noqa: BLE001
@@ -5270,8 +5283,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _dec_pi = {"mode": "table" if _pi_rows else _pi_int, "viz": "table" if _pi_rows else None,
                        "target": None, "entity": "production", "filters": {"factoryCode": _fc_pi}}
             _ngay_pi = str((_pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}).get("day") or "")[:10]
+            # E900 step 2: a het_ca window whose adapter row carries the
+            # resolved hours + end date copies them into filters, so the
+            # frame line can state the real window (see _khung_tu_ke_hoach).
+            _row_pi = _pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}
+            _tw_pi = _args_pi.get("time_window") if isinstance(_args_pi.get("time_window"), dict) else {}
+            _het_pi = {}
+            if str(_tw_pi.get("end") or "").strip().lower() == "het_ca":
+                _gt_pi, _gd_pi, _nd_pi = (_row_pi.get("gio_tu") or _row_pi.get("start"),
+                                          _row_pi.get("gio_den") or _row_pi.get("end"), _row_pi.get("ngay_den"))
+                if _gt_pi and _gd_pi and _nd_pi:
+                    _het_pi = {"gio_tu": str(_gt_pi)[:5], "gio_den": str(_gd_pi)[:5], "ngay_den": str(_nd_pi)[:10]}
             _ke_pi = dict(_dec_pi, filters=dict(_dec_pi["filters"], **({"from": _ngay_pi, "to": _ngay_pi}
-                                                                         if _ngay_pi else {})))
+                                                                         if _ngay_pi else {}), **_het_pi))
             # KHOAN-NGUON-LECH (A)+(B): the actual run path is intraday -> source "final-scan counting";
             # per-line numbers go into the session's own cache key, so a later turn from another source
             # adds a diff note.
@@ -5652,8 +5676,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
             # B98+B101: ngay da dem (dong ket qua) = ky cua cau tra loi -> khung (lap o lap_payload); decision giu nguyen
             _ngay_ds = str(((_kq_ds or {}).get("ngay") or (_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or ""))[:10]
+            # E900 step 2: same copy as _ke_pi, from the dem_serial row
+            # (window end het_ca via time_window or the tier-1 ket_thuc).
+            _row_ds = _ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}
+            _args_ds = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+            _tw_ds = _args_ds.get("time_window") if isinstance(_args_ds.get("time_window"), dict) else {}
+            _het_ds = {}
+            if str(_tw_ds.get("end") or _args_ds.get("ket_thuc") or "").strip().lower() == "het_ca":
+                _gt_ds, _gd_ds = _row_ds.get("gio_tu"), _row_ds.get("gio_den")
+                _nd_ds = _row_ds.get("ngay_den") or (_kq_ds or {}).get("ngay_den")
+                if _gt_ds and _gd_ds and _nd_ds:
+                    _het_ds = {"gio_tu": str(_gt_ds)[:5], "gio_den": str(_gd_ds)[:5], "ngay_den": str(_nd_ds)[:10]}
             _ke_ds = dict(_dec_ds, filters=dict(_dec_ds["filters"], **({"from": _ngay_ds, "to": _ngay_ds}
-                                                                         if _ngay_ds else {})))
+                                                                         if _ngay_ds else {}), **_het_ds))
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
