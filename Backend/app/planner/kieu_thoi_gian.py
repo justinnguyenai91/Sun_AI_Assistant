@@ -865,6 +865,28 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_
         return None
     gop = _gop_ngay_thang(frame, hom_nay)
     ngay, thang, nam = gop.get("ngay"), gop.get("thang"), gop.get("nam")
+    # E900: a verbatim naming exactly one quarter (shared _TOK_QUY)
+    # reads as that quarter, never as the month the slash spelling
+    # suggests ('quy 4/2025' parses as month 4) nor as the whole
+    # year (a split {token, nam} frame has no month/day for the
+    # field path). A relative-year hit wins first (it already
+    # carries its year); otherwise the year beside the token gives
+    # the quarter through the shared _quarter_range. A token naming
+    # no real quarter ('quy 5') names no period at all: fail closed,
+    # never the whole year.
+    _nv = frame.get("nguyen_van")
+    if isinstance(_nv, str):
+        _ms = list(time_expressions._TOK_QUY.finditer(_nv))
+        if len(_ms) == 1:
+            _q = time_expressions._so_ky(_ms[0], "quy")
+            if not (isinstance(_q, int) and 1 <= _q <= 4):
+                return None
+            _pr = _relative_period_range(_nv, hom_nay)
+            if _pr is not None:
+                return _cat_mo(_pr[0], _pr[1], hom_nay, cat)
+            if nam is not None:
+                _a, _b = time_expressions._quarter_range(nam, _q)
+                return _cat_mo(_a, _b, hom_nay, cat)
     # E814: a consecutive-year span (nam_cuoi from _parse_truong) is the
     # whole span 01/01 first year .. 31/12 last year, cut to today by the
     # existing open-period law; a month/day beside it has no year to

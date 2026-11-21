@@ -150,7 +150,9 @@ _TIME_COPY_FIELDS = ("don_vi", "vi_tri", "ngay_tuan", "so_nguyen_van", "ngay_ngu
                      "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van",
                      "ca_nguyen_van")
 _TICKET_ONLY_SCOPE = ("huong_truy_vet", "cung_lo")
-_RELATIVE_KEYS = ("yesterday", "today", "tomorrow", "day_before_yesterday")
+# E900: the engine key 'now' ('now', '\uC9C0\uAE08', 'bay gio') reads
+# as today, like 'today'.
+_RELATIVE_KEYS = ("yesterday", "today", "tomorrow", "day_before_yesterday", "now")
 
 
 def _today() -> Any:
@@ -1005,6 +1007,24 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                     # verified through _frame_range. Only endpoint field
                     # values reach this gate, never the whole question.
                     sub = _bare_year_subframe(text)
+                if sub is None:
+                    # E900: a quarter endpoint the engine reads but the
+                    # legacy grammar has no slot for ('quy 3 nam 2025',
+                    # 'Q3 2025', 'quy 4/2025'): the verbatim-only
+                    # sub-frame passes _kiem only with its year field
+                    # alongside, taken from the year segment of this
+                    # same value (shared _DUOI_NAM_KY, as _split does).
+                    sub = _single_period_subframe(text)
+                    if sub is not None:
+                        try:
+                            from .time_expressions import _DUOI_NAM_KY
+                            _m = _DUOI_NAM_KY.search(text)
+                        except Exception:
+                            _m = None
+                        if _m is not None:
+                            _yt = _m.group(0).strip().lstrip(",/").strip()
+                            if _yt:
+                                sub = dict(sub, nam_nguyen_van=_yt)
                 if sub:
                     out[side] = sub
                 else:

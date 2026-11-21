@@ -1696,16 +1696,28 @@ def _e868_build_flat_borrower(out: Dict[str, Any], borrower: int, year_text: str
     except Exception:  # noqa: BLE001 - unreadable flat endpoint: leave it
         return True
     if 'thang' not in _gop and 'ngay' not in _gop:
-        # A quarter-only flat endpoint is left alone: its quarter is
-        # read from the composed nguyen_van text, so a built frame with
-        # only a nam field would resolve as the whole year (wrong),
-        # while leaving it flat asks back (khoang_la).
-        return True
-    _sub = {'kieu': 'ngay_ten', 'nguyen_van': _flat, 'nam_nguyen_van': year_text}
-    if 'thang' in _gop:
-        _sub['thang_nguyen_van'] = _flat
-    if 'ngay' in _gop:
-        _sub['ngay_nguyen_van'] = _flat
+        # E900: a quarter-only flat endpoint borrows the shared year
+        # as {token, nam}: the range reader now reads that shape as
+        # the quarter, never the whole year. Exactly one shared
+        # quarter token, else the endpoint stays flat (ask back).
+        try:
+            from . import time_expressions as _te
+            _ms = list(_te._TOK_QUY.finditer(_flat))
+        except Exception:  # noqa: BLE001 - no shared token table: leave it
+            return True
+        if len(_ms) != 1:
+            return True
+        # A token naming no real quarter ('quy 5') borrows nothing.
+        _q = _te._so_ky(_ms[0], "quy")
+        if not (isinstance(_q, int) and 1 <= _q <= 4):
+            return True
+        _sub = {'kieu': 'ngay_ten', 'nguyen_van': _flat, 'nam_nguyen_van': year_text}
+    else:
+        _sub = {'kieu': 'ngay_ten', 'nguyen_van': _flat, 'nam_nguyen_van': year_text}
+        if 'thang' in _gop:
+            _sub['thang_nguyen_van'] = _flat
+        if 'ngay' in _gop:
+            _sub['ngay_nguyen_van'] = _flat
     try:
         _con = _kiem_thoi_gian(_sub, cau_chuan, cau_bo_dau, dm, None, ly_do=None,
                                khung_goc=False)
