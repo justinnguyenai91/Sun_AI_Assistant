@@ -588,10 +588,18 @@ class OeeService:
         _tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())  # None (dich vu) -> "-"
         key = (factory, path, json.dumps(params, sort_keys=True), _tok)
         now = time.time()
+        # E941: a Factory Configuration read is not answer data — it only
+        # supplies the day-start hour — so it must not mark the API origin.
+        # The path check lives here, the one shared fetch entry point, so
+        # both config callers (factory_start_hour and the
+        # dem_serial_service fallback) are covered without touching them.
+        from app.adapters import dem_serial_service as _dss_cfg
+        is_config = path == _dss_cfg.FACTORY_CONFIG_PATH
         hit = self._cache.get(key)
         if hit and now - hit[0] < CACHE_TTL:
             data_notes.mark_fetch(hit[0])
-            data_notes.mark_origin(data_notes.ORIGIN_API)
+            if not is_config:
+                data_notes.mark_origin(data_notes.ORIGIN_API)
             if len(hit) > 2 and hit[2]:
                 data_notes.mark_truncated(path, max(1, int(hit[2])), None,
                                           hit[3] if len(hit) > 3 else data_notes.REASON_CAP)
@@ -606,7 +614,10 @@ class OeeService:
         tong = None  # B72b: totalPages lon nhat da doc o cac trang truoc
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
-            resp = await mes_gateway.request("GET", url, params=q, headers=headers, timeout=120)
+            # E941: the gateway marks ORIGIN_API only for cacheable reads, so a
+            # config read goes through uncacheable and never marks the origin;
+            # this method's own cache above still applies to config reads.
+            resp = await mes_gateway.request("GET", url, params=q, headers=headers, timeout=120, cacheable=not is_config)
             if resp.status_code in (401, 403, 601):
                 raise mes_gateway.loi_quyen(resp, path)  # B93d: khong mang than MES vao thong diep loi
             if not 200 <= resp.status_code < 300:
