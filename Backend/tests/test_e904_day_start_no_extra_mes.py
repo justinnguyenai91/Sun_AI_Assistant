@@ -3,16 +3,21 @@
 
 E904 wired every /analyze turn to read the factory day start right after
 the selector ran; S2's wider scoring (E910 round) showed that turns which
-never read MES data still paid that one MES call: a future-hour suggestion
-(test_e201_future_hour), an about_result turn without the asker's token
-(test_b65_4b C4), and by the same gate every token-less or non-data turn.
+never read MES data still paid that one MES call: an about_result turn
+without the asker's token (test_b65_4b C4), and by the same gate every
+token-less or non-data turn. V3 (GS E913) narrows that gate again: a
+future-hour suggestion turn (test_e201_future_hour) does read the
+configuration exactly once, because its hint closes at the factory day
+start (GS E889/E910).
 
 Through POST /analyze on the test_e163_b1_replay harness (fake selector,
 fake MES / calendar / clock), with a call-through spy on
 dem_serial_service.factory_day_start (the one Factory Configuration
 resolver the wiring uses):
-- a future-hour suggestion turn (asker token present) makes 0 calls and
-  fetches no MES scan, and is still answered by the future-period hint;
+- a future-hour suggestion turn (asker token present) makes exactly 1
+  call (GS E913: its hint closes at the factory day start), fetches no
+  MES data besides that configuration read, and is still answered by
+  the future-period hint;
 - an about_result turn without the asker token makes 0 calls and is
   stopped as mes_login_required;
 - a data turn without the asker token makes 0 calls, fetches nothing and
@@ -132,8 +137,9 @@ def main():
         code, b = base.ask(client, Q_FUTURE, None, "e904v2-future")
         txt = str(b.get("chat_text") or "")
         check("future suggestion 200 with the hour hint", code == 200 and "19:00" in txt, (code, txt[:160]))
-        check("future suggestion: 0 factory_day_start calls", len(calls) == 0, calls)
-        check("future suggestion: no MES fetch", not base.ENV["fetch"], base.ENV["fetch"])
+        check("future suggestion: exactly 1 factory_day_start call", len(calls) == 1, calls)
+        check("future suggestion: no MES data fetch beyond config",
+              all(f[1] == "/factory-configuration/search" for f in base.ENV["fetch"]), base.ENV["fetch"])
 
         fresh()
         code, b = ask_no_token(client, Q_ABOUT, "e904v2-about-nt", saved=NS.get("NC_SX"))
