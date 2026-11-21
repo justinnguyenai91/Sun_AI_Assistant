@@ -3288,7 +3288,7 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
             hour, day_iso = st
             if day_iso == str(today or gio_vn.hom_nay())[:10]:
                 # GS E889 item 2: the hint is closed at the working-day
-                # start (day_end): from the hour yesterday to day_end this
+                # start (day_end): from the hour on the previous day to day_end this
                 # morning is one working day (H59) and can be retyped as
                 # one frame. This path receives no Factory Configuration
                 # day start, so day_end is the shared default hour (the
