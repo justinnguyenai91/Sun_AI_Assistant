@@ -141,6 +141,15 @@ for _loc, _cum_t, _end_t in DONG:
 check("unset window dau_ngay starts T06:00", (_win() or {}).get("start") == "2026-11-20T06:00+07:00", _win())
 check("unset E750 06:30 is cut", _cut("06:30", at(D20, "10:00")).get("to") == D20.isoformat(), _cut("06:30", at(D20, "10:00")))
 check("unset E750 07:30 is cut", _cut("07:30", at(D20, "10:00")).get("to") == D20.isoformat(), _cut("07:30", at(D20, "10:00")))
+_real = gio_vn.bay_gio
+try:
+    gio_vn.bay_gio = lambda now_=None: at(D20, "06:30")
+    _out = TS._cut_open_period({"from": D19.isoformat(), "to": D20.isoformat(), "gio_tu": "20:00", "gio_den": "07:30"}, {"entity": "production"}, None, _REG)
+    check("unset E750 at 06:30 period ending 07:30 is left at D20", _out.get("to") == D20.isoformat(), _out)
+    _out = TS._cut_open_period({"from": D20.isoformat(), "to": D21.isoformat(), "gio_tu": "20:00", "gio_den": "07:30"}, {"entity": "production"}, None, _REG)
+    check("unset E750 at 06:30 period from D20 is cut to D20", _out.get("to") == D20.isoformat(), _out)
+finally:
+    gio_vn.bay_gio = _real
 
 # ---------------------------------------------------------------- set 07:00
 _tok7 = day_start.set_day_start("07:00")
@@ -182,6 +191,10 @@ try:
         gio_vn.bay_gio = lambda now_=None: at(D20, "06:30")
         _out = TS._cut_open_period({"from": D19.isoformat(), "to": D20.isoformat(), "gio_tu": "20:00", "gio_den": "06:30"}, {"entity": "production"}, None, _REG)
         check("07:00 E750 at 06:30 the working day is still D19, frame kept", _out.get("to") == D20.isoformat(), _out)
+        _out = TS._cut_open_period({"from": D19.isoformat(), "to": D20.isoformat(), "gio_tu": "20:00", "gio_den": "07:30"}, {"entity": "production"}, None, _REG)
+        check("07:00 E750 at 06:30 period ending 07:30 is cut to D19", _out.get("to") == D19.isoformat(), _out)
+        _out = TS._cut_open_period({"from": D20.isoformat(), "to": D21.isoformat(), "gio_tu": "20:00", "gio_den": "07:30"}, {"entity": "production"}, None, _REG)
+        check("07:00 E750 at 06:30 period starting D20 is left whole to D21", _out.get("to") == D21.isoformat(), _out)
     finally:
         gio_vn.bay_gio = _real
 finally:
