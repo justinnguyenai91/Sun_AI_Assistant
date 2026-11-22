@@ -1570,6 +1570,140 @@ def _needs_period_question(tool_plan, saved_ctx=None, time_result=None, text="",
     return True
 
 
+# --- GS E940 C2 V2: two non-contiguous periods run as two single-period runs ---
+# V1 (in the root) resolves the pair onto plan['hai_ky'] =
+# [{'from', 'to'}, {'from', 'to'}] while thoi_gian still asks back. The
+# helpers below are the run point of V2: they validate that pair, decide
+# whether the plan's tool is a one-period figure tool at all, build the
+# single-period plan of one element (same plan, only from/to changed),
+# and join the two single-period answers. Nothing here reads the
+# question text; every fact comes from the plan itself.
+
+def hai_ky_ranges_of(tool_plan):
+    """The plan's hai_ky pair as [{'from', 'to'}, {'from', 'to'}], or None
+    when the pair is not exactly two well-formed ranges (each a dict with
+    a real from/to date pair, from <= to). Any other shape keeps the base
+    behaviour byte for byte (the period ask-back)."""
+    if not isinstance(tool_plan, dict):
+        return None
+    hk = tool_plan.get("hai_ky")
+    if not isinstance(hk, list) or len(hk) != 2:
+        return None
+    from datetime import date as _date
+    out = []
+    for el in hk:
+        if not isinstance(el, dict):
+            return None
+        f, t = str(el.get("from") or "")[:10], str(el.get("to") or "")[:10]
+        try:
+            df, dt_ = _date.fromisoformat(f), _date.fromisoformat(t)
+        except ValueError:
+            return None
+        if df > dt_:
+            return None
+        out.append({"from": f, "to": t})
+    return out
+
+
+def hai_ky_applies(tool_plan):
+    """The validated hai_ky pair when this plan may run as two runs, else
+    None. The tool must be a data tool that answers one period with
+    figures: that is read from the places the code already uses to know a
+    tool takes a period -- the tool registry entry of the plan's tool
+    (tool_selector.tool_by_name: a figure tool declares its metrics) and
+    the period-optional entity set behind _needs_period_question
+    (ontology entities.<name>.period_optional). A tool with no period
+    (catalogue, configuration) never applies, so its turns stay byte for
+    byte as on the root. No tool name is written here."""
+    ranges = hai_ky_ranges_of(tool_plan)
+    if ranges is None:
+        return None
+    if not isinstance(tool_plan, dict) or tool_plan.get("kind") != "data":
+        return None
+    try:
+        from app.planner import tool_selector as _ts_hk
+        tool = _ts_hk.tool_by_name(str(tool_plan.get("tool") or ""))
+    except Exception:  # noqa: BLE001 - no registry readable -> keep the ask-back
+        return None
+    if not isinstance(tool, dict):
+        return None
+    entity = str(tool_plan.get("entity") or tool.get("entity") or "")
+    if not entity or entity in _PERIOD_OPTIONAL_ENTITIES:
+        return None
+    khung = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else {}
+    asked = khung.get("chi_so") if isinstance(khung.get("chi_so"), list) else []
+    if not tool.get("metrics") and not asked:
+        return None
+    return ranges
+
+
+def hai_ky_single_plan(tool_plan, period_range):
+    """The single-period plan of one hai_ky element: a deep copy of the
+    plan with only the period changed (args from/to and time_result carry
+    the element's range; the frame's thoi_gian becomes the ky_lich frame
+    of that range, the same shape an inherited single period takes in
+    multi_metric_prior_frame). The hai_ky pair itself is dropped, so the
+    run can never recurse into two runs again."""
+    import copy as _copy_hk
+    plan = _copy_hk.deepcopy(tool_plan)
+    plan.pop("hai_ky", None)
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    args = dict(args)
+    args["from"], args["to"] = period_range["from"], period_range["to"]
+    args.pop("time_window", None)
+    plan["args"] = args
+    plan["time_result"] = {"from": period_range["from"], "to": period_range["to"]}
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    khung = dict(khung)
+    khung.pop("hai_ky", None)
+    khung["thoi_gian"] = {"kieu": "ky_lich", "from": period_range["from"], "to": period_range["to"]}
+    plan["khung"] = khung
+    return plan
+
+
+def hai_ky_join_answers(texts):
+    """The V2 answer: the two single-period answers in period order,
+    separated by one blank line. No new sentence key, no difference
+    figure (that is V3)."""
+    return "\n\n".join(str(t) for t in texts)
+
+
+async def hai_ky_run_two(tool_plan, run_one, error_text):
+    """Run a hai_ky plan as exactly two single-period runs.
+
+    run_one(single_plan) is the existing single-period run path (the same
+    callable a one-period question uses); it returns that run's answer
+    text. A run that raises keeps its place: error_text(exc, single_plan)
+    is the sentence that same failure produces when the period is asked
+    alone, and the other run still answers. Returns None when the plan
+    does not apply (no valid pair / no-period tool): the caller then
+    keeps the base ask-back byte for byte and run_one is never called."""
+    ranges = hai_ky_applies(tool_plan)
+    if ranges is None:
+        return None
+    texts = []
+    for period_range in ranges:
+        single = hai_ky_single_plan(tool_plan, period_range)
+        try:
+            texts.append(await run_one(single))
+        except Exception as exc:  # noqa: BLE001 - one failed run keeps its own sentence, the other still answers
+            texts.append(error_text(exc, single))
+    return hai_ky_join_answers(texts)
+
+
+def hai_ky_context_updates(tool_plan, ranges):
+    """Session-context updates of a two-run turn (GS E958 (i)): the turn
+    record keeps BOTH period pairs, so a follow-up that names its own
+    period ('and July?') inherits this turn's tool and filters from the
+    same plan the runs used. last_frame carries the frame with its
+    hai_ky pair, the channel multi-metric already uses for its frame;
+    last_hai_ky carries the resolved ranges themselves."""
+    khung = tool_plan.get("khung") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("khung"), dict) else {}
+    frame = dict(khung)
+    frame["hai_ky"] = [dict(r) for r in ranges]
+    return {"last_hai_ky": [dict(r) for r in ranges], "last_frame": frame}
+
+
 def multi_metric_prior_frame(saved_ctx):
     """The prior frame the multi-metric path inherits its period from (1B-G6b-v3:
     extracted unchanged from the multi-metric block so it can be unit-tested).
@@ -6180,7 +6314,26 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
-        if _needs_period_question(tool_plan, saved_ctx or {}, time_result=time_result, text=user_input, rewritten=effective_input):
+        # GS E940 C2 V2: a valid plan['hai_ky'] pair (two non-contiguous
+        # periods, V1) does NOT ask back here. The plan is turned into
+        # the single-period plan of its first element and the turn runs
+        # the existing one-period path for it; the second element runs
+        # at the generic execution site below through hai_ky_run_two's
+        # single-plan builder, and the two answers are joined there.
+        # _hk_ranges stays None for every other plan, so the ask-back
+        # below is byte for byte as on the root.
+        _hk_ranges = hai_ky_applies(tool_plan) if isinstance(tool_plan, dict) else None
+        _hk_plan_goc = None
+        if _hk_ranges is not None:
+            import copy as _copy_hk_gate
+            _hk_plan_goc = _copy_hk_gate.deepcopy(tool_plan)
+            _single_hk = hai_ky_single_plan(tool_plan, _hk_ranges[0])
+            tool_plan.clear()
+            tool_plan.update(_single_hk)
+            if isinstance(planner_request, dict):
+                planner_request["_tool_plan"] = tool_plan
+            time_result = tool_plan.get("time_result")
+        if _hk_ranges is None and _needs_period_question(tool_plan, saved_ctx or {}, time_result=time_result, text=user_input, rewritten=effective_input):
             ask_p = _hoi_ky(locale, time_result=time_result)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
             await _persist_exchange(ask_p)
@@ -6777,6 +6930,51 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 logger.warning("[MultiMetric] frame store failed: %s", type(_e_store).__name__)
                 else:
                     planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                    if _hk_ranges is not None and isinstance(planner_response, dict):
+                        # GS E940 C2 V2: run 1 (the first period) has just
+                        # run through the existing one-period path above.
+                        # Run 2 is the same path with the second element's
+                        # single-period plan (hai_ky_single_plan of the
+                        # original plan); the two runs ride the existing
+                        # per-run parts channel (_multi_parts_mm), so each
+                        # answer keeps its own frame line (factory /
+                        # object / metric / its own period) and its own
+                        # source block, exactly as when asked alone. A
+                        # failed run 2 keeps its place as an error part;
+                        # run 1's answer is untouched.
+                        _hk_resp2 = None
+                        _hk_err2 = None
+                        try:
+                            import copy as _copy_hk2
+                            _req_hk2 = _copy_hk2.deepcopy(planner_request)
+                            _req_hk2["_tool_plan"] = hai_ky_single_plan(_hk_plan_goc, _hk_ranges[1])
+                            _hk_resp2 = await _execute_tra_kho_chon_lai(_req_hk2)
+                        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors surface, never swallowed
+                            raise
+                        except Exception as _e_hk2:  # noqa: BLE001 - run 2 failed: its own error part, run 1 still answers
+                            _hk_err2 = _e_hk2
+                            logger.warning("[HaiKy] run 2 failed: %s", type(_e_hk2).__name__)
+                        _rows_hk1 = planner_response.get("data") if isinstance(planner_response.get("data"), list) else []
+                        _rows_hk2 = _hk_resp2.get("data") if isinstance(_hk_resp2, dict) and isinstance(_hk_resp2.get("data"), list) else []
+                        _err_txt_hk2 = None
+                        if _hk_err2 is not None:
+                            try:
+                                _err_txt_hk2 = ktl.run_error_sentence(_hk_err2, str(tool_plan.get("tool") or ""), locale, bool(_mes_user_token), "", None)
+                            except Exception:  # noqa: BLE001 - fall back to the plain error kind sentence
+                                _err_txt_hk2 = ktl.cau("multi_run_error", locale, ten=str(tool_plan.get("tool") or ""), loi=ktl.cau("multi_run_error_detail", locale))
+                        _multi_parts_mm = [
+                            {"rows": _rows_hk1, "execution_plan": planner_response.get("_execution_plan"), "error": None, "factory": None, "run": 0},
+                            {"rows": _rows_hk2, "execution_plan": _hk_resp2.get("_execution_plan") if isinstance(_hk_resp2, dict) else None, "error": _err_txt_hk2, "error_kind": "chung" if _hk_err2 is not None else None, "factory": None, "run": 1},
+                        ]
+                        planner_response["data"] = list(_rows_hk1) + list(_rows_hk2)
+                        planner_response["count"] = len(planner_response["data"])
+                        try:
+                            from app.planner import turn_record as _tr_hk
+                            _tr_hk.note_context_updates(hai_ky_context_updates(_hk_plan_goc, _hk_ranges))
+                        except _auth_plan.LOI_KHAI_BAO:
+                            raise
+                        except Exception as _e_hk_store:  # noqa: BLE001 - recording the pair never breaks the answer
+                            logger.warning("[HaiKy] context update failed: %s", type(_e_hk_store).__name__)
             except httpx.TransportError as e:
                 # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
                 fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
