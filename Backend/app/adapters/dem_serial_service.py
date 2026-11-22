@@ -1217,10 +1217,17 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     if _tram:
         # E937 V2: the station total sentence comes from the shared
         # ds_tl_station template (ontology.yaml khung.cau_chung); no
-        # user-facing word is built in code.
-        dong = [ktl.cau("ds_tl_station", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
-                        station_name=_tram.get("ten") or kq["may_ma"], station_code=_tram.get("ma") or "",
-                        machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
+        # user-facing word is built in code. E937B: a machine-class
+        # group is not a station, so it uses the class template
+        # instead (ds_tl_class, CAN-S2: S2 adds it at merge, GS E946).
+        if _tram.get("nhom"):
+            dong = [ktl.cau("ds_tl_class", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
+                            class_name=_tram.get("ten") or kq["may_ma"], class_code=_tram.get("ma") or "",
+                            machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
+        else:
+            dong = [ktl.cau("ds_tl_station", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
+                            station_name=_tram.get("ten") or kq["may_ma"], station_code=_tram.get("ma") or "",
+                            machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
     else:
         may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
         dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
@@ -1233,8 +1240,10 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
             dong.append(ktl.cau("ds_line_row", L, line=_m.get("ma") or "", so=_m.get("so_serial", 0)))
         # E937 V2: when some DISTINCT serials passed through 2+ machines
         # of the station, the row sum exceeds the total; say so once.
+        # E937B: a class group uses its own overlap note (ds_class_overlap,
+        # CAN-S2), never the station one.
         if (_tram.get("overlap") or 0) > 0:
-            dong.append(ktl.cau("ds_station_overlap", L, m=_tram["overlap"]))
+            dong.append(ktl.cau("ds_class_overlap" if _tram.get("nhom") else "ds_station_overlap", L, m=_tram["overlap"]))
     if kq.get("rong"):
         dong.append(ktl.cau("ds_tl_rong", L))
     if kq["co_nhan"]:
@@ -1685,26 +1694,38 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                 _eq = _kg.equipment_codes(_idx, _res["nodes"])
                 if _eq:
                     _node = _res["nodes"][0]
-                    if str(_node.get("node_type") or "") == _kg.STATION:
-                        # E937: a station node counts ALL its machines, not
-                        # just the first one. Machines are deduped by code
-                        # (a duplicated KG edge must not count twice).
-                        _ten_may = {str(n.get("code") or ""): str(n.get("name") or "")
-                                    for n in _kg.equipment_of(_idx, _res["nodes"])}
-                        _may_ds, _da_co = [], set()
-                        for _ma in _eq:
-                            if _ma in _da_co:
-                                continue
-                            _da_co.add(_ma)
-                            _may_ds.append({"ma": _ma, "ten": _ten_may.get(_ma) or _ma})
-                        if _may_ds:
-                            _ma_tram = str(_node.get("code") or _mt).strip() or _eq[0]
-                            _ten_tram = str(_node.get("name") or _ma_tram).strip()
-                            kq = {"chon": {"ma": _ma_tram, "ten": _ten_tram, "tram": True,
-                                            "tram_ma": _ma_tram, "tram_ten": _ten_tram,
-                                            "may_ds": _may_ds},
-                                  "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
-                            break
+                    _la_tram = str(_node.get("node_type") or "") == _kg.STATION
+                    # E937: a station node counts ALL its machines, not just
+                    # the first one. E937B: so does any other single node
+                    # whose KG equipment codes hold 2+ machines (a machine
+                    # class / equipment_class node); a single machine keeps
+                    # the old _eq[0] path below. Machines are deduped by
+                    # code (a duplicated KG edge must not count twice).
+                    _ten_may = {str(n.get("code") or ""): str(n.get("name") or "")
+                                for n in _kg.equipment_of(_idx, _res["nodes"])}
+                    _may_ds, _da_co = [], set()
+                    for _ma in _eq:
+                        if _ma in _da_co:
+                            continue
+                        _da_co.add(_ma)
+                        _may_ds.append({"ma": _ma, "ten": _ten_may.get(_ma) or _ma})
+                    if _may_ds and (_la_tram or len(_may_ds) >= 2):
+                        _ma_nhom = str(_node.get("code") or _mt).strip() or _eq[0]
+                        _ten_nhom = str(_node.get("name") or _ma_nhom).strip()
+                        # The "tram" flag is the E937 multi-machine counting
+                        # path (chay() + soan_tra_loi() branch on it); a class
+                        # group is not a station, so it also carries "nhom"
+                        # so the answer can use the class sentence
+                        # (ds_tl_class / ds_class_overlap, CAN-S2) instead
+                        # of the station one.
+                        _chon = {"ma": _ma_nhom, "ten": _ten_nhom, "tram": True,
+                                 "tram_ma": _ma_nhom, "tram_ten": _ten_nhom,
+                                 "may_ds": _may_ds}
+                        if not _la_tram:
+                            _chon["nhom"] = True
+                        kq = {"chon": _chon,
+                              "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                        break
                     kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
                           "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
                     break
@@ -1813,10 +1834,14 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
         # E937: a station has no single process; chay() reads the process
         # of each machine below, so there is nothing to resolve here.
         _chon = kq["chon"]
-        return {"ma": _chon["ma"], "ten": _chon["ten"], "process_id": None,
+        _tra = {"ma": _chon["ma"], "ten": _chon["ten"], "process_id": None,
                 "so_may": len(_chon["may_ds"]), "tram": True,
                 "tram_ma": _chon["tram_ma"], "tram_ten": _chon["tram_ten"],
                 "may_ds": _chon["may_ds"]}
+        if _chon.get("nhom"):
+            # E937B: a machine-class group, not a station.
+            _tra["nhom"] = True
+        return _tra
     ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
     try:
         cd = await _cong_doan(fac_api, ma)
@@ -2112,7 +2137,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 _so_nhom_theo_nhan[_nhan] = _so_nhom_theo_nhan.get(_nhan, 0) + 1
         _overlap = sum(1 for _c in _so_nhom_theo_nhan.values() if _c >= 2)
         kq["tram"] = {"ma": _tram["tram_ma"], "ten": _tram["tram_ten"], "may_ds": _chi_tiet_may,
-                      "fetch_calls": len(_nhom_tram), "overlap": _overlap}
+                      "fetch_calls": len(_nhom_tram), "overlap": _overlap,
+                      **({"nhom": True} if _tram.get("nhom") else {})}
     # E846: split by line ONLY when the ticket's group_by field asks for it
     # (plan/args, never the question text). group_by reaches chay() in args
     # (ticket_adapter chia_theo -> args, _validate/_align keep the known
