@@ -297,6 +297,7 @@ for _name, _cau7 in (("i vi", "con thang 7?"), ("i en", "and July?"), ("i ko", "
 sys.path.insert(0, HERE)
 from fastapi.testclient import TestClient  # noqa: E402
 from app import history  # noqa: E402
+from app.adapters import dem_serial_service as _dss  # noqa: E402
 from app.adapters import mes_gateway  # noqa: E402
 from app.ai import llm_router, synthesis  # noqa: E402
 from app.planner import turn_record as _tr_e2e  # noqa: E402
@@ -427,18 +428,63 @@ try:
           (_st, (_body.get("planner_result") or {}).get("count"), len(_tables(_body))))
     check("e2e d3: run 1's part is the MES-unreachable sentence of a single ask",
           appmod.ktl.cau_loi_mes_unreachable("vi", "TMS") in _texts(_body), _texts(_body)[:300])
+    # GS E967 (2): dem_serial runs two runs only for a pair of single
+    # days; a multi-day pair keeps the base ask-back, byte as on the root.
+    # The spy records the service call of each run (its args from/to),
+    # so the two-single-days case is pinned by the calls, not only by
+    # the answer: both runs ask back for the machine here (no doi_tuong
+    # phrase in the plan), so the answer is the first day asked alone.
     _CAU_DS = "dem serial thang 9 so voi thang 6 nam 2026"
     _plan_ds = {"kind": "data", "tool": "dem_serial", "entity": "serial_count",
                 "args": {"factory": "TMS"}, "khung": {"chi_so": ["so_serial"], "thoi_gian": {"kieu": "khong_ro", "nguyen_van": _CAU_DS}},
                 "hai_ky": [{"from": a, "to": b} for a, b in _A]}
-    _PLAN_E2E[0] = _plan_ds
-    _st1, _body1, _calls1 = _hoi_e2e("ok", _CAU_DS)
-    _plan_ds2 = copy.deepcopy(_plan_ds); _plan_ds2.pop("hai_ky")
-    _PLAN_E2E[0] = _plan_ds2
-    _st2, _body2, _calls2 = _hoi_e2e("ok", _CAU_DS)
-    check("e2e dem_serial hai_ky: byte as root (same answer, same MES calls)",
-          _body1.get("chat_text") == _body2.get("chat_text") and len(_calls1) == len(_calls2),
-          (str(_body1.get("chat_text"))[:120], str(_body2.get("chat_text"))[:120], len(_calls1), len(_calls2)))
+    _DS_CALLS = []
+    _real_ds_chay = _dss.chay
+
+    async def _spy_ds_chay(plan):
+        _a = plan.get("args") or {}
+        _DS_CALLS.append((_a.get("from"), _a.get("to")))
+        return await _real_ds_chay(plan)
+
+    _dss.chay = _spy_ds_chay
+    try:
+        _PLAN_E2E[0] = _plan_ds
+        _DS_CALLS.clear()
+        _st1, _body1, _calls1 = _hoi_e2e("ok", _CAU_DS)
+        _ds_multi = list(_DS_CALLS)
+        _plan_ds2 = copy.deepcopy(_plan_ds); _plan_ds2.pop("hai_ky")
+        _PLAN_E2E[0] = _plan_ds2
+        _DS_CALLS.clear()
+        _st2, _body2, _calls2 = _hoi_e2e("ok", _CAU_DS)
+        _ds_single = list(_DS_CALLS)
+        check("e2e dem_serial hai_ky multi-day: byte as root (same answer, same MES calls)",
+              _body1.get("chat_text") == _body2.get("chat_text") and len(_calls1) == len(_calls2),
+              (str(_body1.get("chat_text"))[:120], str(_body2.get("chat_text"))[:120], len(_calls1), len(_calls2)))
+        check("e2e dem_serial hai_ky multi-day: the service ran once, on the pair plan (no single-day split)",
+              _ds_multi == _ds_single == [(None, None)], (_ds_multi, _ds_single))
+        _D2 = [("2026-10-05", "2026-10-05"), ("2026-10-12", "2026-10-12")]
+        _plan_ds3 = copy.deepcopy(_plan_ds); _plan_ds3["hai_ky"] = [{"from": a, "to": b} for a, b in _D2]
+        # The ticket's own ngay_ten element frames: the runs read the day
+        # from them (_dss.khung_tu_phieu cannot read a bare ky_lich frame).
+        _plan_ds3["khung"]["hai_ky"] = [
+            {"kieu": "ngay_ten", "nguyen_van": "ngay 5 thang 10 nam 2026", "ngay_nguyen_van": "ngay 5 thang 10 nam 2026"},
+            {"kieu": "ngay_ten", "nguyen_van": "ngay 12 thang 10 nam 2026", "ngay_nguyen_van": "ngay 12 thang 10 nam 2026"}]
+        _PLAN_E2E[0] = _plan_ds3
+        _DS_CALLS.clear()
+        _st3, _body3, _calls3 = _hoi_e2e("ok", _CAU_DS)
+        check("e2e dem_serial hai_ky two single days: the service ran twice, once per day in order",
+              list(_DS_CALLS) == _D2, _DS_CALLS)
+        _plan_ds4 = copy.deepcopy(_plan_ds3); _plan_ds4.pop("hai_ky")
+        _plan_ds4["args"] = {"factory": "TMS"}
+        _plan_ds4["khung"] = copy.deepcopy(_plan_ds4["khung"])
+        _plan_ds4["khung"]["thoi_gian"] = _plan_ds3["khung"]["hai_ky"][0]
+        _PLAN_E2E[0] = _plan_ds4
+        _st4, _body4, _calls4 = _hoi_e2e("ok", _CAU_DS)
+        check("e2e dem_serial hai_ky two single days, both ask back: answer is the first day asked alone",
+              _body3.get("chat_text") == _body4.get("chat_text"),
+              (str(_body3.get("chat_text"))[:120], str(_body4.get("chat_text"))[:120]))
+    finally:
+        _dss.chay = _real_ds_chay
 finally:
     ts.select = _REAL_E2E["select"]; mes_gateway.request = _REAL_E2E["req"]
     appmod.context_manager = _REAL_E2E["ctx"]; history.record_exchange = _REAL_E2E["record"]

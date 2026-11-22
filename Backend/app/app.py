@@ -1722,6 +1722,27 @@ def hai_ky_context_updates(tool_plan, ranges):
     return {"last_hai_ky": [dict(r) for r in ranges], "last_frame": frame}
 
 
+def hai_ky_failed_run_text(exc, tool, locale, factory, user_token):
+    """Text of one failed hai_ky run in a fast branch, as when its period is asked alone.
+
+    A clarify exception (ScanClarify / HoiLai / KhongThay) carries its own
+    fixed sentence; a transport failure is the MES-unreachable sentence;
+    anything else is the generic two-run error sentence (the same
+    classification the generic execution site uses for a failed run).
+    """
+    _text = getattr(exc, "text", None)
+    if callable(_text):
+        return _text(locale)
+    if isinstance(exc, httpx.TransportError):
+        return ktl.cau_loi_mes_unreachable(locale, factory)
+    try:
+        _sent, _kind = ktl.run_error_sentence(exc, tool, locale, bool(user_token), "", factory)
+        return _sent
+    except Exception:  # noqa: BLE001 - fall back to the plain error kind sentence
+        return ktl.cau("multi_run_error", locale, ten=str(tool or ""), loi=ktl.cau("multi_run_error_detail", locale))
+
+
+
 def multi_metric_prior_frame(saved_ctx):
     """The prior frame the multi-metric path inherits its period from (1B-G6b-v3:
     extracted unchanged from the multi-metric block so it can be unit-tested).
@@ -5588,11 +5609,57 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
+            # GS E967 (1): a hai_ky scan_count question runs BOTH periods
+            # through the same service call a one-period question uses,
+            # once per element (hai_ky_run_two_outcomes, the single
+            # two-run path -- no second two-run loop is written here). A
+            # failed run keeps its own text, the sentence that same
+            # failure produces when the period is asked alone, and the
+            # other run still answers. Both runs failing answers exactly
+            # as the first period asked alone.
+            _hk_sc = hai_ky_applies(tool_plan)
+            _sc_two = False
+            if _hk_sc is not None:
+                async def _run_one_sc(_single_sc):
+                    return await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": _single_sc.get("args") or {},
+                                            "text": user_input, "locale": locale,
+                                            **({"khung": _single_sc["khung"]} if isinstance(_single_sc.get("khung"), dict) else {})})
+
+                _out_sc = await hai_ky_run_two_outcomes(tool_plan, _run_one_sc)
+                _parts_sc = []
+                for _single_sc, _kq_sc2, _exc_sc in (_out_sc or []):
+                    if _exc_sc is None:
+                        _parts_sc.append({"ok": True, "text": _kq_sc2["chat_text"], "rows": _kq_sc2["rows"],
+                                          "intent": "query", "missing": None})
+                    elif isinstance(_exc_sc, _scs.ScanClarify):
+                        _parts_sc.append({"ok": False, "text": hai_ky_failed_run_text(_exc_sc, "scan_count", locale, _fc_sc, _mes_user_token),
+                                          "rows": [], "intent": "clarify", "missing": _clarify_missing(_exc_sc.reason)})
+                    else:
+                        _parts_sc.append({"ok": False, "text": hai_ky_failed_run_text(_exc_sc, "scan_count", locale, _fc_sc, _mes_user_token),
+                                          "rows": [], "intent": "query", "missing": None})
+                if _parts_sc and not any(_p["ok"] for _p in _parts_sc):
+                    _sc_txt, _sc_rows, _sc_int, _sc_missing = _parts_sc[0]["text"], [], _parts_sc[0]["intent"], _parts_sc[0]["missing"]
+                else:
+                    _sc_txt = hai_ky_join_answers([_p["text"] for _p in _parts_sc])
+                    _sc_rows = [_r for _p in _parts_sc for _r in _p["rows"]]
+                    _sc_int = "query"
+                    _sc_missing = next((_p["missing"] for _p in _parts_sc if _p["missing"]), None)
+                    try:
+                        from app.planner import turn_record as _tr_sc
+                        _tr_sc.note_context_updates(hai_ky_context_updates(tool_plan, _hk_sc))
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_sc_store:  # noqa: BLE001 - recording the pair never breaks the answer
+                        logger.warning("[HaiKy] context update failed: %s", type(_e_sc_store).__name__)
+                _sc_two = True
             try:
-                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
-                                          "text": user_input, "locale": locale,
-                                          **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
-                _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
+                if _sc_two:
+                    pass
+                else:
+                    _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
+                                              "text": user_input, "locale": locale,
+                                              **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
+                    _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
                 _sc_txt, _sc_rows, _sc_int, _sc_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_sc_txt[:4000])
@@ -6001,6 +6068,133 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _needs_period_question(tool_plan, saved_ctx or {}, text=user_input,
                                           rewritten=effective_input) and not _dss.needs_machine_question(tool_plan):
                 await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
+            # GS E967 (2): a hai_ky dem_serial question runs BOTH periods
+            # only when every element is ONE day (from == to). A multi-day
+            # element keeps the base ask-back below, byte as on the root.
+            # Each run is the same _dss.chay call a one-period question
+            # uses (hai_ky_run_two_outcomes, the single two-run path -- no
+            # second two-run loop is written here). A failed run keeps its
+            # own text, the sentence that same failure produces when the
+            # period is asked alone, and the other run still answers.
+            # Both runs failing answers exactly as the first period asked
+            # alone. The tail below mirrors the single-run tail.
+            _hk_ds = hai_ky_applies(tool_plan)
+            if _hk_ds is not None and all(_r["from"] == _r["to"] for _r in _hk_ds):
+                await _wire_turn_day_start(request, hai_ky_single_plan(tool_plan, _hk_ds[0]), saved_ctx, factory_code, _mes_user_token)
+
+                async def _run_one_ds(_single_ds):
+                    # The generic single plan carries the period only as a
+                    # bare ky_lich {from, to} frame, which _dss.khung_tu_phieu
+                    # cannot read (doi_moc answers ky_lich_la for a frame
+                    # with no named day/month, so the run would ask the
+                    # window back). Give the run the ticket's own element
+                    # frame for this day instead -- the ngay_ten frame the
+                    # question names the day with, exactly what the run
+                    # carries when the day is asked alone. The element is
+                    # found by the day its frame resolves to, never by
+                    # position, so element order does not matter. Without
+                    # a matching element frame the generic plan is used.
+                    import copy as _copy_ds
+                    _one_ds = _copy_ds.deepcopy(_single_ds)
+                    _a_ds = _one_ds.get("args") or {}
+                    _day_ds = str(_a_ds.get("from") or "")
+                    for _el_ds in (tool_plan.get("khung") or {}).get("hai_ky") or []:
+                        if not isinstance(_el_ds, dict):
+                            continue
+                        try:
+                            from app.dw import gio_vn as _gv_ds
+                            from app.planner import kieu_thoi_gian as _kt_ds
+                            _moc_ds = _kt_ds.doi_moc(_el_ds, _gv_ds.hom_nay(), _gv_ds.bay_gio(), "san_xuat")
+                        except Exception:
+                            continue
+                        if isinstance(_moc_ds, dict):
+                            _day_el_ds = str(_moc_ds.get("from") or "")
+                        else:
+                            _ts_ds = getattr(_moc_ds, "tham_so", {}) or {}
+                            _day_el_ds = str(_ts_ds.get("from") or "")
+                        if _day_el_ds and _day_el_ds == _day_ds:
+                            _kh_ds = _one_ds.get("khung")
+                            if isinstance(_kh_ds, dict):
+                                _kh_ds["thoi_gian"] = _copy_ds.deepcopy(_el_ds)
+                            break
+                    return await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": _one_ds.get("args") or {},
+                                            "text": user_input, "locale": locale,
+                                            **({"khung": _one_ds["khung"]} if isinstance(_one_ds.get("khung"), dict) else {})})
+
+                _out_ds = await hai_ky_run_two_outcomes(tool_plan, _run_one_ds)
+                _parts_ds = []
+                for _single_ds, _kq_ds2, _exc_ds in (_out_ds or []):
+                    if _exc_ds is None:
+                        _parts_ds.append({"ok": True, "text": _kq_ds2["chat_text"], "rows": _kq_ds2["rows"],
+                                          "intent": "query", "missing": None, "kq": _kq_ds2})
+                    elif isinstance(_exc_ds, _dss.HoiLai):
+                        _parts_ds.append({"ok": False, "text": hai_ky_failed_run_text(_exc_ds, "dem_serial", locale, _fc_ds, _mes_user_token),
+                                          "rows": [], "intent": "clarify", "missing": [_exc_ds.missing] if getattr(_exc_ds, "missing", None) else None, "kq": {}})
+                    elif isinstance(_exc_ds, _dss.KhongThay):
+                        _parts_ds.append({"ok": False, "text": hai_ky_failed_run_text(_exc_ds, "dem_serial", locale, _fc_ds, _mes_user_token),
+                                          "rows": [], "intent": "chat", "missing": None, "kq": {}})
+                    elif isinstance(_exc_ds, MesAuthError):
+                        # Same sentence as _tra_loi_mes_auth for this run,
+                        # without its save (the joined text is saved below).
+                        if la_loi_cau_hinh(_exc_ds):
+                            _txt_auth = ktl.cau_loi_quyen("cau_hinh", locale, nhan=_endpoint_label(_exc_ds.endpoint, locale))
+                        elif bool(_mes_user_token) and la_loi_token(_exc_ds):
+                            _txt_auth = ktl.cau("token_het_han", locale)
+                        elif bool(_mes_user_token):
+                            _txt_auth = ktl.cau_loi_quyen("user", locale, nhan=_endpoint_label(_exc_ds.endpoint, locale))
+                        else:
+                            _txt_auth = _cau_token_tich_hop(_exc_ds, locale)
+                        _parts_ds.append({"ok": False, "text": _txt_auth, "rows": [], "intent": "query", "missing": None, "kq": {}})
+                    else:
+                        _parts_ds.append({"ok": False, "text": hai_ky_failed_run_text(_exc_ds, "dem_serial", locale, _fc_ds, _mes_user_token),
+                                          "rows": [], "intent": "query", "missing": None, "kq": {}})
+                    if isinstance(_exc_ds, _dss.HoiLai):
+                        if getattr(_exc_ds, "ly_do", None) == "nhieu_may":
+                            _cands_ds2 = getattr(_exc_ds, "candidates", None)
+                            if _cands_ds2:
+                                from app.planner import turn_record as _tr_cands2
+                                _tr_cands2.note_candidates(_cands_ds2)
+                        if getattr(_exc_ds, "ly_do", None) in ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                                                                "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay"):
+                            try:
+                                from app.planner import cho_bo_sung as _cho_bs_ds2
+                                await context_manager.update_context(session_id, {"cho_bo_sung": _cho_bs_ds2.ghi(
+                                    str(tool_plan.get("tool") or "dem_serial"), user_input, "khung_gio")})
+                            except _auth_plan.LOI_KHAI_BAO:
+                                raise
+                            except Exception as _e_cho2:
+                                logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho2).__name__)
+                if _parts_ds and not any(_p["ok"] for _p in _parts_ds):
+                    _ds_txt, _ds_rows, _ds_int, _ds_missing = _parts_ds[0]["text"], [], _parts_ds[0]["intent"], _parts_ds[0]["missing"]
+                    _kq_ds = {}
+                else:
+                    _ds_txt = hai_ky_join_answers([_p["text"] for _p in _parts_ds])
+                    _ds_rows = [_r for _p in _parts_ds for _r in _p["rows"]]
+                    _ds_int = "query"
+                    _ds_missing = next((_p["missing"] for _p in _parts_ds if _p["missing"]), None)
+                    _kq_ds = next((_p["kq"] for _p in _parts_ds if _p["ok"]), {})
+                    try:
+                        from app.planner import turn_record as _tr_ds2
+                        _tr_ds2.note_context_updates(hai_ky_context_updates(tool_plan, _hk_ds))
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_ds_store:  # noqa: BLE001 - recording the pair never breaks the answer
+                        logger.warning("[HaiKy] context update failed: %s", type(_e_ds_store).__name__)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
+                _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
+                           "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
+                _day_ds = str(((_kq_ds or {}).get("ngay") or (_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or ""))[:10]
+                _ke_ds = dict(_dec_ds, filters=dict(_dec_ds["filters"], **({"from": _day_ds, "to": _day_ds} if _day_ds else {})))
+                return JSONResponse(content={
+                    "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                    "intent": {"intent": _ds_int, "source": "dem_serial"},
+                    "decision": _dec_ds,
+                    "planner_result": {"data": _ds_rows, "count": len(_ds_rows), **({"truncated_detail": True} if (_kq_ds or {}).get("bi_cat_chi_tiet") else {})},
+                    "chat_text": _ds_txt,
+                    "session_id": session_id,
+                    **({"missing": _ds_missing} if _ds_missing else {}),
+                    **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_ds, locale)}} if _ds_rows else {}),
+                })
             _kq_ds: dict = {}
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
