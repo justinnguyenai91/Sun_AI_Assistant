@@ -309,6 +309,7 @@ finally:
         else:
             os.environ[k] = v
 
+# KHOAN-E982 V2: dong cuoi phai la verdict DAT/HONG (run_all._verdict) vi kiem E o
+# tester cha doc dong cuoi va doi no bat dau bang "DAT"; khong in them dong "Passed:".
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
-print("Passed: %d/%d" % (total - fails, total))
 sys.exit(1 if fails else 0)

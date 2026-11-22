@@ -715,7 +715,10 @@ CHO_TEN_TOKENHONG = {("app/adapters/mes_token.py", None), ("app/adapters/auth_pl
 CHO_BAT_KHAI = {("app/adapters/auth_plan.py", None)} | CUA_HEADER_MES  # B111: + export_last_result (xem R3)
 # BAI 54 v7: _analyze_chinh (vo cua /analyze, trong `with nguoi_hoi`) goi ham chung khi loi khai bao da ghi tren khai
 # bao ma bi nuot o tang duoi (auth_plan.loi_khai_bao_bi_nuot) - van MOT chu anh xa, them MOT cho goi co ten
-CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl"), ("app/app.py", "_analyze_chinh")}
+# KHOAN-E982 V2 (E904 521d2360, GS E988): E904 tach _analyze_chinh thanh vo + _analyze_chinh_body; loi goi
+# ham chung chuyen vao _analyze_chinh_body (app.py:8366), vo chi goi than + _reset_turn_day_start -> bo
+# _analyze_chinh khoi danh sach, them _analyze_chinh_body.
+CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl"), ("app/app.py", "_analyze_chinh_body")}
 
 
 def r6(nguon):

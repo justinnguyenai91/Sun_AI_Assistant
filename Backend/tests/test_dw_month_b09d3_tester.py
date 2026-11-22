@@ -419,6 +419,10 @@ def case_regression():
             r"cal_thieu|cal_tong|po_thieu|po_tong|chi_so\.so\(|if m is None:|if p is None:|^\s*else:\s*$|"
             r'"plan": (p|float\(r\.get\("planQty"\) or 0\)),|'
             r'cal_proc\[\(pc, s\.get\("workDate"\) or "", sh\)\] \+= (m|float\(s\.get\("workTime"\) or 0\))', x)]
+        # KHOAN-E982 V2 (GS E988, S2 tra): KHOAN-E942-A1-TRAM-SL-OEE V1 (e7274b39) + V2 (90757a99) co y doi
+        # _load: giu 'workstation' tren dong scan va 'workstation_code' tren dong defect de loc du lieu tram.
+        # Chi cho phep cac dong doi mang dung 2 khoa do; dong doi khac van do.
+        lech = [x for x in lech if not _re.search(r"[\"']workstation(_code)?[\"']\s*:", x)]
         check("(R) _load cua oee_service chi doi phan B09d3b so voi 7652d91 %r" % lech[:3], not lech)
         # B65-1 co y doi ma _view_oee (phep chia qua chi_so, B53c2 ghi chu) -> khong so nguyen van nua ma so SO:
         # 300 bo du lieu (lich + dung + quet / ke hoach / loi) x 5 nhom: moi dong view moi = view 7652d91

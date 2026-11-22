@@ -456,6 +456,23 @@ def defect_rate_calls_ok(new_calls, old_calls):
     return True
 
 
+def en_dt_config_call_ok(new_calls, old_calls):
+    """KHOAN-E982 V2 (GS E975/E988): an en downtime turn reads the work
+    calendar, and the calendar read gate (E975) fetches Factory
+    Configuration once, first, before the old calls. Accept exactly that:
+    the new calls are the old calls with one leading
+    /factory-configuration/search call prepended. Any other extra, a
+    missing old call, a second config call, or a config call anywhere
+    but first fails."""
+    new_c = [tuple(c) for c in (new_calls or [])]
+    old_c = [tuple(c) for c in (old_calls or [])]
+    if len(new_c) != len(old_c) + 1:
+        return False
+    if len(new_c[0]) < 2 or new_c[0][1] != "/factory-configuration/search":
+        return False
+    return new_c[1:] == old_c
+
+
 def _ctx_sans_metrics(ctx):
     """last_metrics is no longer written (the one-brain plan has no execution_plan['metrics'], and nothing reads the field
     any more: the selector reads the turn record instead); every other context key is compared as before.
@@ -867,6 +884,11 @@ try:
                             # defect_percent chains: old calls must be a subset of the new calls, and the only
                             # allowed extra is the productionOrder denominator call (see defect_rate_calls_ok).
                             _eq = defect_rate_calls_ok(va, vb)
+                        if k == "goi" and ten == "h_en_dt_ok" and i in (0, 1) and isinstance(va, list) and isinstance(vb, list):
+                            # KHOAN-E982 V2 (GS E975/E988): the en downtime turns read the work calendar, so
+                            # the E975 read gate fetches Factory Configuration once, first; that one leading
+                            # config call is the ONLY extra allowed here (see en_dt_config_call_ok).
+                            _eq = en_dt_config_call_ok(va, vb)
                         check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and _eq,
                               "(moi %r / cu %r)" % (str(va)[:900], str(vb)[:900]))
                 check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),

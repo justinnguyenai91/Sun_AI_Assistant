@@ -195,8 +195,11 @@ check("half-open count inside the night frame across midnight is 4", len(inside)
 
 # shift_frame stays a pure stdlib module (design section 2, layer 2), except
 # the one E902 anchor import: app.ai.day_start, which itself is pinned to
-# its three stdlib imports (logging, contextvars, typing), so the frame
-# layer stays I/O-free (no MES call, no file/DB, no os/sys import).
+# its stdlib imports, so the frame layer stays I/O-free (no MES call, no
+# file/DB, no os/sys import). KHOAN-E982 V2 (GS E988, B64-2): day_start may
+# also import app.dw.gio_vn (the one shared VN clock, a product law) and
+# app.planner.factory_registry (api_code for the E928/E722(i) memo key);
+# no other app.* import is allowed there.
 tree = ast.parse(open(shift_frame.__file__, encoding="utf-8").read())
 imports = sorted({(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} |
                  {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names})
@@ -205,10 +208,13 @@ full_imports = sorted({n.module for n in ast.walk(tree) if isinstance(n, ast.Imp
 day_tree = ast.parse(open(day_start.__file__, encoding="utf-8").read())
 day_imports = sorted({(n.module or "").split(".")[0] for n in ast.walk(day_tree) if isinstance(n, ast.ImportFrom)} |
                      {a.name.split(".")[0] for n in ast.walk(day_tree) if isinstance(n, ast.Import) for a in n.names})
+full_day_imports = sorted({(n.module, a.name) for n in ast.walk(day_tree) if isinstance(n, ast.ImportFrom) and n.module for a in n.names} |
+                          {(a.name, "") for n in ast.walk(day_tree) if isinstance(n, ast.Import) for a in n.names})
 check("shift_frame imports stdlib only",
       set(imports) <= {"datetime", "typing", "app"}
       and {m for m in full_imports if m == "app" or m.startswith("app.")} == {"app.ai.day_start"}
-      and set(day_imports) <= {"logging", "contextvars", "typing"}, )
+      and set(day_imports) <= {"logging", "contextvars", "typing", "threading", "time", "weakref", "app"}
+      and {(m, n) for (m, n) in full_day_imports if m == "app" or m.startswith("app.")} == {("app.dw", "gio_vn"), ("app.planner.factory_registry", "api_code")}, )
 # ---- Language layer: each invariant, positive and negative, in vi / en / ko ----
 SPECIFIC = [
     ("vi night", "sản lượng ca đêm hôm qua line MO01"),
