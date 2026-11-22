@@ -2450,6 +2450,47 @@ def _buoi_cua_cum(text: Any) -> Optional[str]:
     return None
 
 
+def _hai_buoi_khac_nhau(raw: Any) -> bool:
+    """GS E986 (ii) / E987 (a): True when a trong_ngay TICKET frame's own
+    nguyen_van names two or more DIFFERENT day-parts (morning vs afternoon
+    and the like): the day-part hours are not defined, so the turn must ask
+    back instead of silently answering one merged period. Day-part words
+    come from ontology khung.buoi_trong_ngay only (no literal here), keyed
+    by canonical part; text and words are accent-folded so an unaccented
+    ticket phrase matches the accented table. Only the ticket fields are
+    read, never the user sentence. Two distinctions ride the ticket fields
+    alone: a frame carrying clock-hour spans (gio start/end kind or a
+    gio_*_nguyen_van span) is an explicit hour range, not two bare
+    day-parts; and only trong_ngay is guarded -- a khoang frame is ONE
+    range whose tu/den endpoints may name day-parts (GS E991), and a ca
+    frame names shifts, not day-parts. Never raises."""
+    try:
+        if not isinstance(raw, dict) or raw.get("kieu") != "trong_ngay":
+            return False
+        if raw.get("bat_dau") == "gio" or raw.get("ket_thuc") == "gio":
+            return False
+        for key in ("gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van"):
+            v = raw.get(key)
+            if isinstance(v, str) and v.strip():
+                return False
+        nv = raw.get("nguyen_van")
+        if not isinstance(nv, str) or not nv.strip():
+            return False
+        cfg = _khung_ontology().get("buoi_trong_ngay")
+        if not isinstance(cfg, dict) or not cfg:
+            return False
+        from . import kieu_thoi_gian as _kt
+        t = _bo_dau(_chuan(nv))
+        found = set()
+        for part, words in cfg.items():
+            folded = [_bo_dau(_chuan(str(w))) for w in _chuoi_list(words)]
+            if folded and _kt._tim_tu(t, folded):
+                found.add(str(part))
+        return len(found) >= 2
+    except Exception:
+        return False
+
+
 def _trong_ngay_lech_buoi(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> bool:
     """True when a trong_ngay frame reads a bare hour range below 12 while
     its anchored span -- or the word touching that span in the sentence --
@@ -3473,6 +3514,16 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                                      cum=out.get("cum_ky_nguyen_van"), co_ky_ke_thua=_co_ky_ke_thua)
             if _giu is not None:
                 out["thoi_gian"] = _giu
+        # GS E986 (ii): a trong_ngay frame whose TICKET nguyen_van names two
+        # different day-parts is not one period: replace it with the same
+        # khong_ro ask-back shape the other time guards produce (phrase
+        # kept), so the existing period ask-back path answers and no MES
+        # run happens. The raw ticket frame decides (_hai_buoi_khac_nhau),
+        # never the sentence; one day-part keeps the frame byte as base.
+        if isinstance(out.get("thoi_gian"), dict) and out["thoi_gian"].get("kieu") == "trong_ngay" \
+                and _hai_buoi_khac_nhau(thoi_gian):
+            out["thoi_gian"] = {"kieu": "khong_ro",
+                                "nguyen_van": out["thoi_gian"].get("nguyen_van")}
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT
