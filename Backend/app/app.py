@@ -1637,13 +1637,39 @@ def hai_ky_applies(tool_plan):
     return ranges
 
 
+def _hai_ky_period_unit(period_range):
+    """The time dimension a hai_ky element's own period already carries:
+    'year' for Jan 1..Dec 31 of one year, 'quarter' for an aligned
+    quarter, 'month' for the 1st..last day of one month, else None. The
+    dimension is read from the range itself, never from the question."""
+    import calendar as _cal_hk
+    from datetime import date as _date_hk
+    try:
+        f = _date_hk.fromisoformat(str(period_range.get("from") or "")[:10])
+        t = _date_hk.fromisoformat(str(period_range.get("to") or "")[:10])
+    except (ValueError, AttributeError):
+        return None
+    if f == _date_hk(f.year, 1, 1) and t == _date_hk(f.year, 12, 31):
+        return "year"
+    if f.year == t.year and f.month == t.month and f.day == 1 and t.day == _cal_hk.monthrange(t.year, t.month)[1]:
+        return "month"
+    if f.month in (1, 4, 7, 10) and f.day == 1 and t.year == f.year and t.month == f.month + 2 and t.day == _cal_hk.monthrange(t.year, t.month)[1]:
+        return "quarter"
+    return None
+
+
 def hai_ky_single_plan(tool_plan, period_range):
     """The single-period plan of one hai_ky element: a deep copy of the
     plan with only the period changed (args from/to and time_result carry
     the element's range; the frame's thoi_gian becomes the ky_lich frame
     of that range, the same shape an inherited single period takes in
     multi_metric_prior_frame). The hai_ky pair itself is dropped, so the
-    run can never recurse into two runs again."""
+    run can never recurse into two runs again. The dimension that
+    duplicates the element's own period unit (month for a one-month
+    element, quarter, year) is dropped from the run's group_by and from
+    the frame's chieu: one period is one value of that dimension, so
+    grouping by it would split one run into one row per period again.
+    Every other dimension (line, ...) stays."""
     import copy as _copy_hk
     plan = _copy_hk.deepcopy(tool_plan)
     plan.pop("hai_ky", None)
@@ -1658,6 +1684,18 @@ def hai_ky_single_plan(tool_plan, period_range):
     khung.pop("hai_ky", None)
     khung["thoi_gian"] = {"kieu": "ky_lich", "from": period_range["from"], "to": period_range["to"]}
     plan["khung"] = khung
+    _unit_hk = _hai_ky_period_unit(period_range)
+    if _unit_hk is not None:
+        _gb_hk = args.get("group_by")
+        if isinstance(_gb_hk, list):
+            args["group_by"] = [g for g in _gb_hk if str(g) != _unit_hk]
+        elif isinstance(_gb_hk, str) and _gb_hk == _unit_hk:
+            args["group_by"] = []
+        _ch_hk = khung.get("chieu")
+        if isinstance(_ch_hk, list):
+            khung["chieu"] = [c for c in _ch_hk if str(c) != _unit_hk]
+        elif isinstance(_ch_hk, str) and _ch_hk == _unit_hk:
+            khung["chieu"] = []
     return plan
 
 
@@ -1740,6 +1778,12 @@ def hai_ky_failed_run_text(exc, tool, locale, factory, user_token):
         return _sent
     except Exception:  # noqa: BLE001 - fall back to the plain error kind sentence
         return ktl.cau("multi_run_error", locale, ten=str(tool or ""), loi=ktl.cau("multi_run_error_detail", locale))
+
+
+class _HaiKyFutureRun(Exception):
+    """One hai_ky run whose period is entirely in the future: its part is
+    the fixed future sentence (the same sentence that period gets when
+    asked alone), never a MES call. The sentence itself is the message."""
 
 
 
@@ -6701,7 +6745,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _mm_frame = None
                     _mm_mode = "tat"
                 _mm_is_data = isinstance(tool_plan, dict) and tool_plan.get("kind") == "data"
-                if _mm_mode == "bong" and isinstance(_mm_frame, dict) and _mm_is_data:
+                # KHOAN-E971: a valid hai_ky plan never enters either
+                # multi-metric branch here (che_do_khung always says
+                # 'bat' on the real frame, so the block below would run
+                # only the first period). It falls through to the else
+                # below, whose hai_ky branch runs both periods through
+                # hai_ky_run_two_outcomes. Non-hai_ky plans are
+                # unaffected: _hk_ranges is None for them, so both
+                # conditions below read exactly as on the root.
+                if _hk_ranges is None and _mm_mode == "bong" and isinstance(_mm_frame, dict) and _mm_is_data:
                     try:
                         from app.planner.domain_registry import get_registry as _greg_bong
                         from app.planner.multi_metric import plan_metrics as _plan_bong
@@ -6713,7 +6765,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
                     planner_response = await _execute_tra_kho_chon_lai(planner_request)
-                elif _mm_mode == "bat" and isinstance(_mm_frame, dict) and _mm_is_data:
+                elif _hk_ranges is None and _mm_mode == "bat" and isinstance(_mm_frame, dict) and _mm_is_data:
                     from app.columns import nhan as _nhan_mm
                     from app.adapters.data_notes import ghi_cau as _ghi_cau_mm
                     import copy as _copy_mm
@@ -7156,9 +7208,63 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         # outer handler below) -- and the other run still answers.
                         async def _run_one_hk(_single_hk_run):
                             import copy as _copy_hk_run
-                            _req_hk_run = _copy_hk_run.deepcopy(planner_request)
-                            _req_hk_run["_tool_plan"] = _single_hk_run
-                            return await _execute_tra_kho_chon_lai(_req_hk_run)
+                            # A future element answers as when asked alone:
+                            # the fixed future sentence, never a MES call.
+                            _future_hk = _cau_ky_tuong_lai(locale=locale, tool_plan=_single_hk_run, text=user_input)
+                            if isinstance(_future_hk, str) and _future_hk.strip():
+                                raise _HaiKyFutureRun(_future_hk)
+                            try:
+                                from app.planner import tool_selector as _ts_hk_mm
+                                from app.planner.domain_registry import get_registry as _greg_hk_mm
+                                from app.planner.multi_metric import plan_metrics as _plan_hk_mm
+                                from app.planner.query_builder import QueryBuilder as _qb_hk_mm
+                                _frame_hk = _single_hk_run.get("khung") if isinstance(_single_hk_run.get("khung"), dict) else {}
+                                _runnable_hk = {str(t.get("entity")).strip() for t in _qb_hk_mm()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
+                                _mm_hk = _plan_hk_mm(_frame_hk, getattr(_greg_hk_mm(), "_doc", None) or {}, _ts_hk_mm.tools(), prior_frame=multi_metric_prior_frame(saved_ctx), runnable_entities=_runnable_hk, chosen_tool=(_single_hk_run.get("tool") if isinstance(_single_hk_run, dict) else None))
+                            except Exception:
+                                _mm_hk = None
+                            _runs_hk = _mm_hk.get("runs") if isinstance(_mm_hk, dict) else None
+                            _unsup_hk = _mm_hk.get("unsupported") if isinstance(_mm_hk, dict) else None
+                            if not isinstance(_runs_hk, list) or len(_runs_hk) < 2 or _unsup_hk or (_mm_hk or {}).get("clarify"):
+                                _req_hk_run = _copy_hk_run.deepcopy(planner_request)
+                                _req_hk_run["_tool_plan"] = _single_hk_run
+                                return await _execute_tra_kho_chon_lai(_req_hk_run)
+                            # This period is itself multi-metric: each metric
+                            # runs the existing one-period path with that
+                            # metric's tool/entity, and the rows merge into
+                            # the first response, as the multi-metric block
+                            # merges its own runs. A metric that fails keeps
+                            # its error only when every metric fails (then the
+                            # period fails as a whole); otherwise the runs
+                            # that answered carry the period.
+                            _hk_mm_parts = []
+                            _hk_mm_first = None
+                            _hk_mm_err = None
+                            for _run_hk in _runs_hk:
+                                _tool_hk = _ts_hk_mm.tool_by_name(str(_run_hk.get("tool") or "")) if isinstance(_run_hk, dict) else None
+                                if _tool_hk is None:
+                                    continue
+                                _tp_hk = _copy_hk_run.deepcopy(_single_hk_run)
+                                _tp_hk["tool"] = _tool_hk["name"]
+                                _tp_hk["entity"] = _tool_hk["entity"]
+                                _req_hk = _copy_hk_run.deepcopy(planner_request)
+                                _req_hk["_tool_plan"] = _tp_hk
+                                try:
+                                    _resp_hk = await _execute_tra_kho_chon_lai(_req_hk)
+                                except _auth_plan.LOI_KHAI_BAO:
+                                    raise
+                                except Exception as _e_hk_mm:
+                                    if _hk_mm_err is None:
+                                        _hk_mm_err = _e_hk_mm
+                                    continue
+                                _hk_mm_parts.append(_resp_hk)
+                                if _hk_mm_first is None:
+                                    _hk_mm_first = _resp_hk
+                            if _hk_mm_first is None:
+                                raise _hk_mm_err if _hk_mm_err is not None else RuntimeError("hai_ky: no metric run")
+                            _hk_mm_first["data"] = [r for _p_hk in _hk_mm_parts for r in (_p_hk.get("data") if isinstance(_p_hk, dict) and isinstance(_p_hk.get("data"), list) else [])]
+                            _hk_mm_first["count"] = len(_hk_mm_first["data"])
+                            return _hk_mm_first
 
                         _hk_outcomes = await hai_ky_run_two_outcomes(_hk_plan_goc, _run_one_hk)
                         _hk_parts = []
@@ -7173,7 +7279,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     _hk_first_resp = _hk_resp
                             else:
                                 logger.warning("[HaiKy] run %d failed: %s", _hk_idx + 1, type(_hk_exc).__name__)
-                                if isinstance(_hk_exc, httpx.TransportError):
+                                if isinstance(_hk_exc, _HaiKyFutureRun):
+                                    _hk_err_txt = str(_hk_exc)
+                                elif isinstance(_hk_exc, httpx.TransportError):
                                     _hk_err_txt = ktl.cau_loi_mes_unreachable(locale, str((planner_request.get("context") or {}).get("factoryCode") or ""))
                                 else:
                                     try:
