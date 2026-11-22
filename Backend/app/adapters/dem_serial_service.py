@@ -1122,31 +1122,64 @@ def _process_keys_of_row(row: Any) -> List[str]:
     return [str(_p).strip()] if str(_p or "").strip() else []
 
 
+def _workstation_keys_of_row(row: Any) -> List[str]:
+    """Station identities carried by one scan row: the row's `workstation`
+    value as a string, or a dict's code/name — the same two spellings a
+    scan row's `process` value can carry. Only the row's own value is
+    read here; no station is guessed from another field."""
+    _w = row.get("workstation") if isinstance(row, dict) else None
+    if isinstance(_w, dict):
+        return [str(_w.get(k) or "").strip() for k in ("code", "name")
+                if str(_w.get(k) or "").strip()]
+    return [str(_w).strip()] if str(_w or "").strip() else []
+
+
 def _dem_theo_tram_line(rows: Any, tram_ds: Any, ngay: date, gio_tu: str, gio_den: str,
                        line_windows: Any = None) -> Tuple[List[Dict[str, Any]], int, int]:
     """Count the passing scans per station of one line, from the rows of
     that line only (the caller keeps only this line's lineCode rows).
 
-    A row belongs to a station when its process is one of that station's
-    process keys (KG process ancestors, code or name) and to no other
-    station of the line. Each station's count is dem() on its own rows,
-    so a serial through two stations is counted in both station rows
-    while the line total (dem() on all rows) counts it once. Returns
-    (per-station counts, overlap, unattributed): overlap is the number of
-    DISTINCT serial labels seen in 2+ station row sets; unattributed is
-    the number of DISTINCT serial labels that appear only in rows whose
-    process belongs to no station, or to more than one station, of the
-    line — those serials are in the line total but in no station row, and
-    are never split by guessing. Every station of tram_ds is listed,
-    even one with no passing row (count 0)."""
+    A row belongs to a station by its `workstation` value first: the
+    row's workstation (station code or name, the same exact-string
+    matching as for process keys) names exactly one station of the line.
+    Only a row with NO workstation falls back to its process: it belongs
+    to a station when its process is one of that station's process keys
+    (KG process ancestors, code or name) and to no other station of the
+    line. A row whose workstation names no station, or more than one, is
+    never re-read through its process and never split by guessing. Each
+    station's count is dem() on its own rows, so a serial through two
+    stations is counted in both station rows while the line total (dem()
+    on all rows) counts it once. Returns (per-station counts, overlap,
+    unattributed): overlap is the number of DISTINCT serial labels seen
+    in 2+ station row sets; unattributed is the number of DISTINCT serial
+    labels that appear only in rows that could not be placed in a station
+    — no workstation and a process belonging to no station, or to more
+    than one station, of the line, or a workstation naming no station or
+    more than one — those serials are in the line total but in no station
+    row. Every station of tram_ds is listed, even one with no passing row
+    (count 0). With no stations at all every label is unattributed."""
     _khoa: Dict[str, set] = {}
+    _tram_ws: Dict[str, set] = {}
     for _i, _t in enumerate(tram_ds or []):
         for _k in (isinstance(_t, dict) and _t.get("process_keys")) or []:
             _khoa.setdefault(str(_k), set()).add(_i)
+        for _k in (str(_t.get("ma") or "").strip(), str(_t.get("ten") or "").strip()) if isinstance(_t, dict) else ():
+            if _k:
+                _tram_ws.setdefault(_k, set()).add(_i)
     _theo_tram: List[List[Dict[str, Any]]] = [[] for _ in (tram_ds or [])]
     _khong_phan: List[Dict[str, Any]] = []
     for _r in rows or []:
         if not isinstance(_r, dict):
+            continue
+        _ws = _workstation_keys_of_row(_r)
+        if _ws:
+            _idxs_ws: set = set()
+            for _k in _ws:
+                _idxs_ws |= _tram_ws.get(_k, set())
+            if len(_idxs_ws) == 1:
+                _theo_tram[next(iter(_idxs_ws))].append(_r)
+            else:
+                _khong_phan.append(_r)
             continue
         _idxs: set = set()
         for _k in _process_keys_of_row(_r):
@@ -1840,9 +1873,9 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                     # per station (never per machine). It therefore carries
                     # its own "line" choice with the line's stations, and
                     # never falls through to the station-group path below.
-                    # A line with no station descendant keeps the old
-                    # group path (its machines are still counted per
-                    # process there); a line with <2 machines keeps the
+                    # E937B-V3: a line with no station descendant keeps
+                    # the line path too (tram_ds []: total only, 0 station
+                    # rows); a line with <2 machines keeps the
                     # single-machine path below. _may_ds is built here,
                     # before the line branch, because both branches need it.
                     _ten_may = {str(n.get("code") or ""): str(n.get("name") or "")
@@ -1854,16 +1887,22 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                         _da_co.add(_ma)
                         _may_ds.append({"ma": _ma, "ten": _ten_may.get(_ma) or _ma})
                     if _la_line and len(_may_ds) >= 2:
+                        # E937B-V3: a line with 2+ machines always takes the
+                        # line path — ONE line-wide fetch, DISTINCT total,
+                        # detail per station. A line with NO station
+                        # descendant keeps that path too (tram_ds []: total
+                        # only, 0 station rows); it never falls back to the
+                        # per-process group path below, which would fetch
+                        # once per process.
                         _tram_ds = _stations_of_line(_idx, _node)
-                        if _tram_ds:
-                            _ma_line = str(_node.get("code") or _mt).strip() or _eq[0]
-                            _ten_line = str(_node.get("name") or _ma_line).strip()
-                            _chon = {"ma": _ma_line, "ten": _ten_line, "line": True,
-                                     "line_ma": _ma_line, "line_ten": _ten_line,
-                                     "may_ds": _may_ds, "tram_ds": _tram_ds}
-                            kq = {"chon": _chon,
-                                  "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
-                            break
+                        _ma_line = str(_node.get("code") or _mt).strip() or _eq[0]
+                        _ten_line = str(_node.get("name") or _ma_line).strip()
+                        _chon = {"ma": _ma_line, "ten": _ten_line, "line": True,
+                                 "line_ma": _ma_line, "line_ten": _ten_line,
+                                 "may_ds": _may_ds, "tram_ds": _tram_ds}
+                        kq = {"chon": _chon,
+                              "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                        break
                     if _may_ds and (_la_tram or len(_may_ds) >= 2):
                         _ma_nhom = str(_node.get("code") or _mt).strip() or _eq[0]
                         _ten_nhom = str(_node.get("name") or _ma_nhom).strip()

@@ -8,6 +8,12 @@ like E937, with one detail row per machine; (h) one serial through two
 stations of a line counts once in the total and once in each station row;
 (i) a station of the line with no scans is still listed, with 0.
 
+V3 (E937B-V3) adds: (j) a process shared by two stations of a line is
+placed by the row's workstation (code); (k) the same shared process
+with NO workstation on the row is unplaceable (total + unattributed);
+(l) workstation by station NAME still matches; (m) a line with no
+station in the KG keeps the 1-fetch line path (total only, 0 rows).
+
 The line / process total sentences come from the new keys (ds_tl_line /
 ds_line_tram_row / ds_line_overlap / ds_line_unattributed, ds_tl_process /
 ds_process_overlap, CAN-S2: S2 adds them at merge, GS E946). On this base
@@ -144,13 +150,15 @@ LICH_2CA = lich_entry(NGAY, [seg("L1", "Ca 1", "06:00", "14:00"),
                             seg("L1", "Ca 2", "14:00", "22:00")])
 
 
-def row(hhmm, proc, serial=None, line="L1", ngay=NGAY):
+def row(hhmm, proc, serial=None, line="L1", ngay=NGAY, workstation=None):
     r = {"factoryCode": "FAC01", "process": proc, "serialQty": 1,
          "productionTime": _vn_dt(ngay, hhmm).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
          "actualDate": ngay.isoformat(), "modelCode": "M1", "prodOrderNo": "PO1",
          "lineCode": line}
     if serial is not None:
         r["serialNo"] = serial
+    if workstation is not None:
+        r["workstation"] = workstation
     return r
 
 
@@ -313,6 +321,45 @@ DATA_LINE_I = [row("07:10", "PROC-504", "Y1", line="LINE-902")]
 DATA_G = {701: [row("07:10", "PROC-701", "S1"), row("09:20", "PROC-701", "S2")],
           702: [row("15:10", "PROC-702", "S1"), row("17:40", "PROC-702", "S3")],
           703: []}
+
+# V3: LINE-903 has ONE process (PROC-501) shared by two stations A and B
+# of the line (the same process code under both stations in the KG), so
+# process alone cannot place a scan: only its workstation can.
+KG_JK = _kg_index([], [], lines=[("LINE-903", "Fictional line 7", [
+    ("PROC-501", "Fictional process 501", "STN-903-A", "Fictional station 7A", [
+        ("LINE-903-0001", "LINE-903-0001"), ("LINE-903-0002", "LINE-903-0002")]),
+    ("PROC-501", "Fictional process 501", "STN-903-B", "Fictional station 7B", [
+        ("LINE-903-0003", "LINE-903-0003"), ("LINE-903-0004", "LINE-903-0004")])])])
+
+# V3: LINE-904 has 2 machines hanging straight off the line node, with no
+# workstation descendant at all in the KG.
+KG_NOSTATION = {"nodes": [_node("line", 1, "LINE-904", "Fictional line 6"),
+                          _node("equipment", 2, "LINE-904-0001", "LINE-904-0001"),
+                          _node("equipment", 3, "LINE-904-0002", "LINE-904-0002")],
+                "edges": [{"rel": "chua", "src_type": "line", "src_id": 1,
+                           "dst_type": "equipment", "dst_id": 2},
+                          {"rel": "chua", "src_type": "line", "src_id": 1,
+                           "dst_type": "equipment", "dst_id": 3}]}
+
+# (j) LINE-903, shared PROC-501, rows carry workstation = station CODE.
+DATA_LINE_J = [row("07:10", "PROC-501", "S1", line="LINE-903", workstation="STN-903-A"),
+               row("09:20", "PROC-501", "S2", line="LINE-903", workstation="STN-903-A"),
+               row("15:10", "PROC-501", "S3", line="LINE-903", workstation="STN-903-B")]
+
+# (k) LINE-903, shared PROC-501, rows carry NO workstation: unplaceable.
+DATA_LINE_K = [row("07:10", "PROC-501", "S1", line="LINE-903"),
+               row("09:20", "PROC-501", "S2", line="LINE-903")]
+
+# (l) LINE-903, shared PROC-501, rows carry workstation = station NAME.
+DATA_LINE_L = [row("07:10", "PROC-501", "S1", line="LINE-903", workstation="Fictional station 7A"),
+               row("09:20", "PROC-501", "S2", line="LINE-903", workstation="Fictional station 7B")]
+
+# (m) LINE-904, no stations in the KG: two serials, one shared process.
+DATA_LINE_M = [row("07:10", "PROC-506", "Z1", line="LINE-904"),
+               row("09:20", "PROC-506", "Z2", line="LINE-904")]
+
+CAU_LINE_903 = "line LINE-903 hom nay co bao nhieu so serial len he thong"
+CAU_LINE_904 = "line LINE-904 hom nay co bao nhieu so serial len he thong"
 
 
 class Env:
@@ -667,6 +714,90 @@ if _txt_i is not None:
 check("i fetches: 1 line-wide detail fetch, no processPks",
       _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
 check("i cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (j) line LINE-903, process PROC-501 shared by stations A and B; rows carry
+# workstation = station CODE, so each row goes to its workstation's station.
+_line903 = _node_by_code(KG_JK, "LINE-903")
+_env = Env({}, LICH_2CA, KG_JK, resolve_nodes=[_line903], line_data=DATA_LINE_J)
+_gm = _env.giai_may(CAU_LINE_903, ["LINE-903"])
+check("j giai_may: line flag is set, so_may is 4", _gm.get("line") is True and _gm["so_may"] == 4, _gm)
+check("j giai_may: 2 stations in code order",
+      [t["ma"] for t in (_gm.get("tram_ds") or [])] == ["STN-903-A", "STN-903-B"], _gm)
+check("j giai_may: both stations share PROC-501 in process keys",
+      "PROC-501" in (_gm["tram_ds"][0].get("process_keys") or [])
+      and "PROC-501" in (_gm["tram_ds"][1].get("process_keys") or []), _gm)
+check("j count: DISTINCT total is 3", D.dem(DATA_LINE_J, NGAY, "06:00", "21:00")["so_serial"] == 3)
+_chi_j, _ov_j, _kp_j = D._dem_theo_tram_line(DATA_LINE_J, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("j count: station rows are A:2, B:1 (workstation places the shared process)",
+      {c["ma"]: c["so_serial"] for c in _chi_j} == {"STN-903-A": 2, "STN-903-B": 1}, _chi_j)
+check("j count: no overlap, nothing unattributed", _ov_j == 0 and _kp_j == 0, (_ov_j, _kp_j))
+_txt_j, _missing_j = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                             [{"nguyen_van": "LINE-903", "loai": "line"}], CAU_LINE_903)
+check("j chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_j is not None or _missing_j in _LINE_KEYS, _missing_j)
+if _txt_j is not None:
+    check("j total: **3** serial in the total line", "**3** serial" in _txt_j, _txt_j)
+check("j fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("j cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (k) same shared process, rows carry NO workstation: nothing can be placed.
+_env = Env({}, LICH_2CA, KG_JK, resolve_nodes=[_line903], line_data=DATA_LINE_K)
+_gm = _env.giai_may(CAU_LINE_903, ["LINE-903"])
+check("k count: DISTINCT total is 2", D.dem(DATA_LINE_K, NGAY, "06:00", "21:00")["so_serial"] == 2)
+_chi_k, _ov_k, _kp_k = D._dem_theo_tram_line(DATA_LINE_K, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("k count: station rows are A:0, B:0 (no workstation, shared process unplaceable)",
+      {c["ma"]: c["so_serial"] for c in _chi_k} == {"STN-903-A": 0, "STN-903-B": 0}, _chi_k)
+check("k count: no overlap, both serials unattributed", _ov_k == 0 and _kp_k == 2, (_ov_k, _kp_k))
+_txt_k, _missing_k = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                             [{"nguyen_van": "LINE-903", "loai": "line"}], CAU_LINE_903)
+check("k chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_k is not None or _missing_k in _LINE_KEYS, _missing_k)
+if _txt_k is not None:
+    check("k total: **2** serial in the total line", "**2** serial" in _txt_k, _txt_k)
+check("k fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("k cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (l) same shared process, rows carry workstation = station NAME.
+_env = Env({}, LICH_2CA, KG_JK, resolve_nodes=[_line903], line_data=DATA_LINE_L)
+_gm = _env.giai_may(CAU_LINE_903, ["LINE-903"])
+check("l count: DISTINCT total is 2", D.dem(DATA_LINE_L, NGAY, "06:00", "21:00")["so_serial"] == 2)
+_chi_l, _ov_l, _kp_l = D._dem_theo_tram_line(DATA_LINE_L, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("l count: station rows are A:1, B:1 (workstation by NAME places them)",
+      {c["ma"]: c["so_serial"] for c in _chi_l} == {"STN-903-A": 1, "STN-903-B": 1}, _chi_l)
+check("l count: no overlap, nothing unattributed", _ov_l == 0 and _kp_l == 0, (_ov_l, _kp_l))
+_txt_l, _missing_l = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                             [{"nguyen_van": "LINE-903", "loai": "line"}], CAU_LINE_903)
+check("l chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_l is not None or _missing_l in _LINE_KEYS, _missing_l)
+if _txt_l is not None:
+    check("l total: **2** serial in the total line", "**2** serial" in _txt_l, _txt_l)
+check("l fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("l cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (m) line LINE-904 with NO station in the KG: still 1 line-wide fetch,
+# DISTINCT total, 0 station rows — never a per-process fallback.
+_line904 = _node_by_code(KG_NOSTATION, "LINE-904")
+_env = Env({}, LICH_2CA, KG_NOSTATION, resolve_nodes=[_line904], line_data=DATA_LINE_M)
+_gm = _env.giai_may(CAU_LINE_904, ["LINE-904"])
+check("m giai_may: line flag is set, so_may is 2", _gm.get("line") is True and _gm["so_may"] == 2, _gm)
+check("m giai_may: no stations in the KG", _gm.get("tram_ds") == [], _gm)
+check("m count: DISTINCT total is 2", D.dem(DATA_LINE_M, NGAY, "06:00", "21:00")["so_serial"] == 2)
+_chi_m, _ov_m, _kp_m = D._dem_theo_tram_line(DATA_LINE_M, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("m count: 0 station rows", _chi_m == [], _chi_m)
+check("m count: no overlap", _ov_m == 0, _ov_m)
+check("m count: every label unattributed (no station exists to place it in)", _kp_m == 2, _kp_m)
+_txt_m, _missing_m = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                             [{"nguyen_van": "LINE-904", "loai": "line"}], CAU_LINE_904)
+check("m chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_m is not None or _missing_m in _LINE_KEYS, _missing_m)
+if _txt_m is not None:
+    check("m total: **2** serial in the total line", "**2** serial" in _txt_m, _txt_m)
+check("m fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("m cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
 
 if fails:
     print("SAI %d/%d" % (fails, total))
