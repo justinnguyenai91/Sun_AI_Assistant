@@ -63,7 +63,6 @@ def con():
     if not os.path.exists(os.path.join(CAY, "app", "planner", "turn_record.py")):
         os.environ["TOOL_SCHEMA_ENABLED"] = "false"
     import _fake_selector as fs
-    import _mig_plan as mp
     import httpx
     CAP = []
 
@@ -123,16 +122,34 @@ def con():
             print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         raise RuntimeError("b102b: khong Groq")
 
-    # the plan a correct LLM returns per question (verbatim frame substrings; the factory comes from the request)
-    _yesterday = mp.cal("hôm qua", "ngay", "truoc")
-    _this_week = mp.cal("tuần này", "tuan", "nay")
+    # The ticket a correct LLM returns per question (flat ticket shape of
+    # test_e138r3v4_analyze_e2e.py; to_legacy_obj converts it before the
+    # frame check and validation). Periods keep the verbatim substrings;
+    # the factory comes from the request context unless the ticket names
+    # it. Receipts need their scope: bare "nhap kho" is a purchase receipt
+    # (pham_vi loai_nhap "mua", as in test_b62_token_gia.py), otherwise
+    # the warehouse service asks back thieu_loai_nhap and no MES call runs.
+    def ticket(tool, factory="", factory_words="", period=None, metrics=None, split=None, scope=None):
+        return {"loai_cau": "du_lieu", "cong_cu": tool, "chi_so": list(metrics or []), "y_dinh": "",
+                "nha_may": factory, "nha_may_nguyen_van": factory_words,
+                "thoi_gian": dict(period or {"kieu": "", "nguyen_van": ""}),
+                "doi_tuong": [], "pham_vi": list(scope or []), "chia_theo": list(split or []),
+                "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+                "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+                "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+                "nguong": {"che_do": "", "nguyen_van": []},
+                "tham_chieu": "khong", "thieu": [], "chua_hieu": []}
+
+    _yesterday = fs.calendar("hôm qua", "ngay", "truoc")
+    _this_week = fs.calendar("tuần này", "tuan", "nay")
     PLANS = {
-        "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _yesterday, "line", nm="TMS"),
-        "nhập kho hôm qua": mp.plan("nhap_kho", per=_yesterday),
-        "tồn kho hiện tại": mp.plan("ton_kho", per=mp.cal("hiện tại", "ngay", "nay")),
-        "cân đối vật tư tuần này": mp.plan("can_doi_vat_tu", per=_this_week),
-        "lịch sản xuất tuần này": mp.plan("lich_san_xuat", per=_this_week),
-        "OEE by line yesterday": mp.plan("oee", per=mp.cal("yesterday", "ngay", "truoc"), gb="line"),
+        "OEE theo line TMS hôm qua": ticket("oee", "TMS", "TMS", _yesterday, ["oee"], ["line"]),
+        "nhập kho hôm qua": ticket("nhap_kho", "", "", _yesterday, [], [],
+                                   [{"khoa": "loai_nhap", "gia_tri": "mua", "nguyen_van": "nhập kho"}]),
+        "tồn kho hiện tại": ticket("ton_kho", "", "", fs.calendar("hiện tại", "ngay", "nay"), ["ton_kho"]),
+        "cân đối vật tư tuần này": ticket("can_doi_vat_tu", "", "", _this_week),
+        "lịch sản xuất tuần này": ticket("lich_san_xuat", "", "", _this_week),
+        "OEE by line yesterday": ticket("oee", "", "", fs.calendar("yesterday", "ngay", "truoc"), ["oee"], ["line"]),
     }
 
 
@@ -154,7 +171,7 @@ def con():
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
     supply_service.SupplyService._read_dw = staticmethod(_rd_none)
     RC.get, RC.set, RC.delete = st_get, st_set, st_del
-    ts.ENABLED = False
+    ts.ENABLED = True  # one brain: the selector must run; False made select() return None
     client = TestClient(appmod.app, raise_server_exceptions=False)
     HDR = {"Authorization": "Bearer " + os.environ["API_KEYS"]}
 
@@ -256,6 +273,9 @@ def main():
     if len(dot_do) != len(CAU):
         sai += 1
     print("%s — %d sai" % ("HONG" if sai else "DAT", sai))
+    # GS E859: last line is the score run_all._verdict reads (unit=True).
+    _tong = len(CAU) * 6 + 1  # 6 conditions per question + the built-in mutant check
+    print("Passed: %d/%d" % (_tong - sai, _tong))
     return 1 if sai else 0
 
 
