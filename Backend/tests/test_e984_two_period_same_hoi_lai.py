@@ -91,7 +91,7 @@ check("a: kiem_khung thoi_gian stays the khong_ro ask-back frame", isinstance(_k
 check("a: plan hai_ky is None", _plan_a.get("hai_ky") is None, _plan_a.get("hai_ky"))
 check("a: plan keeps the period ask-back gate", appmod._needs_period_question(_plan_a, {}, time_result=_plan_a.get("time_result")), _plan_a.get("time_result"))
 _TR_A = _plan_a.get("time_result") or {}
-check("a/E985: ask-back sentence is the existing hoi_ky_khong_ro key", appmod._hoi_ky("vi", _TR_A) == ktl.cau("hoi_ky_khong_ro", "vi", phrase=_TR_A.get("phrase") or ""), appmod._hoi_ky("vi", _TR_A))
+check("a/E985->GS E994: ask-back sentence is the new hoi_ky_hai_ky_trung key", appmod._hoi_ky("vi", _TR_A) == ktl.cau("hoi_ky_hai_ky_trung", "vi", phrase=_TR_A.get("phrase") or _TR_A.get("nguyen_van") or ""), appmod._hoi_ky("vi", _TR_A))
 # --- (a) en/ko real tickets: state printed, NOT pinned
 _E984 = json.load(open(os.path.join(BACKEND, "..", "docs", "phien", "PHIEU-THAT-E984.json"), encoding="utf-8"))
 for _r in _E984:
@@ -192,7 +192,7 @@ try:
     _CLIENT_E2E = TestClient(appmod.app, raise_server_exceptions=False)
     _PLAN_E2E[0] = _plan_a
     _st, _body, _calls = _hoi_e2e(_CAU_A, "e984-a")
-    check("e2e a: HTTP 200 and the answer is the period ask-back", _st == 200 and ktl.cau("hoi_ky_khong_ro", "vi", phrase=_TR_A.get("phrase") or "") in str(_body.get("chat_text") or ""), (_st, str(_body.get("chat_text"))[:200]))
+    check("e2e a: HTTP 200 and the answer is the period ask-back (GS E994: new key)", _st == 200 and ktl.cau("hoi_ky_hai_ky_trung", "vi", phrase=_TR_A.get("phrase") or _TR_A.get("nguyen_van") or "") in str(_body.get("chat_text") or ""), (_st, str(_body.get("chat_text"))[:200]))
     check("e2e a: 0 production MES runs for the duplicate pair", _prod_ranges(_calls) == [], _prod_ranges(_calls))
     check("e2e a: no result table", _tables(_body) == [], _tables(_body))
     _PLAN_E2E[0] = _plan_b

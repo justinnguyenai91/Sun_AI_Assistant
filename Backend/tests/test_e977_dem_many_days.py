@@ -189,7 +189,7 @@ try:
           (_svc.calls[0].get("from"), _svc.calls[0].get("to")) == ("2026-11-15", "2026-11-23"), _svc.calls)
     check("a tuan truoc ngay", (_rows[0].get("ngay"), _kq.get("ngay_den")) == ("2026-11-16", "2026-11-22"), _kq)
     _txt = _kq.get("chat_text") or ""
-    check("a tuan truoc cau tra loi ghi khoang ngay", "16/11/2026-22/11/2026" in _txt, _txt)
+    check("a tuan truoc cau tra loi ghi khoang ngay (GS E994: cau dau nhieu ngay moi)", "16/11-22/11/2026" in _txt, _txt)
     check("a tuan truoc cau tra loi ghi cua so", "06:00 16/11/2026" in _txt and "06:00 23/11/2026" in _txt, _txt)
 
     # (a) 'last week' en: W (prod day 15/11) + E1 + E2 = 3; X (16/11) is out.
@@ -199,7 +199,7 @@ try:
     check("a last week en so_serial", (_rows_en[0].get("so_serial") if _rows_en else None) == 3, _rows_en)
     check("a last week en tham so MES",
           (_svc_en.calls[0].get("from"), _svc_en.calls[0].get("to")) == ("2026-11-08", "2026-11-16"), _svc_en.calls)
-    check("a last week en cau tra loi ghi khoang ngay", "09/11/2026-15/11/2026" in (_kq_en.get("chat_text") or ""), _kq_en.get("chat_text"))
+    check("a last week en cau tra loi ghi khoang ngay (GS E994: cau dau nhieu ngay moi)", "09/11-15/11/2026" in (_kq_en.get("chat_text") or ""), _kq_en.get("chat_text"))
 
     # (a) '3 ngay gan day': Z (prod 21/11) + V (prod 22/11) = 2.
     _kq_3, _svc_3 = _run(F_3NGAY, ROWS)

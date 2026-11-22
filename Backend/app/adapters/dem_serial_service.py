@@ -1440,8 +1440,21 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
                             machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
     else:
         may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
-        dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
-                        den=kq["gio_den"], ngay=ngay_s)]
+        if _d2 is not None and _d2 != d:
+            # GS E994: a multi-day count states its production-day range
+            # (first day short, last day full; both full across years)
+            # and the per-day window in the result's own hours, never a
+            # hard-coded day start. The exact window line below
+            # (dong_khoang_het_ca) stays byte as base.
+            if _d2.year == d.year:
+                _rg = "%02d/%02d-%02d/%02d/%04d" % (d.day, d.month, _d2.day, _d2.month, _d2.year)
+            else:
+                _rg = "%02d/%02d/%04d-%02d/%02d/%04d" % (d.day, d.month, d.year, _d2.day, _d2.month, _d2.year)
+            dong = [ktl.cau("ds_tl_dau_nhieu_ngay", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
+                            den=kq["gio_den"], ngay=_rg)]
+        else:
+            dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
+                            den=kq["gio_den"], ngay=ngay_s)]
     if _d2 is not None and _d2 != d:
         # The window runs to the day start AFTER the last production day.
         _khoang = ktl.dong_khoang_het_ca(d, kq["gio_tu"], _d2 + timedelta(days=1), kq["gio_den"], locale)

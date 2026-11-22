@@ -3038,7 +3038,7 @@ def _hoi_ky(locale: str, time_result=None) -> str:
         phrase = time_result.get("phrase") or time_result.get("nguyen_van") or ""
         ma = _bang_hoi_lai_thoi_gian().get(ly_do) or "hoi_ky_khong_ro"
         try:
-            return ktl.cau(ma, locale, phrase=phrase) if ma == "hoi_ky_khong_ro" else ktl.cau(ma, locale)
+            return ktl.cau(ma, locale, phrase=phrase) if ma in ("hoi_ky_khong_ro", "hoi_ky_hai_ky_trung") else ktl.cau(ma, locale)
         except Exception:
             pass
         try:

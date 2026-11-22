@@ -3380,6 +3380,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     # substring / invented-field rules) and does not come back
     # "khong_ro"; any failure leaves the key absent, byte as base.
     _hk_raw = k.get("hai_ky")
+    _hk_dup_mark = False
     if isinstance(_hk_raw, list) and len(_hk_raw) == 2:
         _hk_clean = []
         _hk_ok = True
@@ -3424,6 +3425,11 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                 _hk_dup = False
             if not _hk_dup:
                 out["hai_ky"] = _hk_clean
+            else:
+                # GS E994: a proven duplicate pair gets its own ask-back
+                # reason (hai_ky_trung). The mark is applied after the
+                # thoi_gian check below, which rebuilds out["thoi_gian"].
+                _hk_dup_mark = True
     out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
@@ -3524,6 +3530,20 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                 and _hai_buoi_khac_nhau(thoi_gian):
             out["thoi_gian"] = {"kieu": "khong_ro",
                                 "nguyen_van": out["thoi_gian"].get("nguyen_van")}
+    # GS E994: mark a proven duplicate hai_ky pair (E984) on the final
+    # checked frame, after the thoi_gian check above has rebuilt it. The
+    # reason hai_ky_trung (ontology thoi_gian_hoi_lai ->
+    # hoi_ky_hai_ky_trung) rides the frame's own fields: the selector
+    # forwards a frame carrying a time error verbatim as the time_result,
+    # so hoi_lai/loi carry the reason while kieu and nguyen_van (the
+    # ticket phrase) stay byte as base. Only a frame that already asks
+    # back (khong_ro) is marked; any other shape keeps the base behaviour.
+    if _hk_dup_mark and isinstance(out.get("thoi_gian"), dict) \
+            and out["thoi_gian"].get("kieu") == "khong_ro":
+        _tg_dup = dict(out["thoi_gian"])
+        _tg_dup["hoi_lai"] = "hai_ky_trung"
+        _tg_dup["loi"] = "hai_ky_trung"
+        out["thoi_gian"] = _tg_dup
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT

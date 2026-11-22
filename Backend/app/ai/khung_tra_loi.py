@@ -1124,6 +1124,11 @@ _CAU: Dict[str, tuple] = {
     "hoi_ky_khong_ro": ("Mình chưa hiểu rõ mốc thời gian “%(phrase)s” — bạn ghi rõ lại giúp mình nhé, ví dụ tháng 8/2026.",
                         "I could not pin down the period “%(phrase)s” — please name it again, e.g. August 2026.",
                         "기간 “%(phrase)s”을(를) 정확히 이해하지 못했습니다 — 다시 적어 주세요, 예: 2026년 8월."),
+    # GS E994: the two periods of a comparison resolve to the same window
+    # (E984 duplicate pair); the question names that fact and the phrase.
+    "hoi_ky_hai_ky_trung": ("Hai kỳ bạn nói đang trùng nhau (%(phrase)s), cho mình mốc riêng của từng kỳ nhé.",
+                        "The two periods you mentioned are the same (%(phrase)s); please give a separate time for each.",
+                        "말씀하신 두 기간이 같습니다 (%(phrase)s). 기간마다 시간을 따로 알려 주세요."),
     # 3.2-R v2: one question per user-understandable tier-2 HoiLai reason (ontology khung.thoi_gian_hoi_lai).
     "hoi_ky_bat_dau_la": ("Mốc bắt đầu chưa rõ — bạn ghi rõ bắt đầu từ đâu giúp mình nhé, ví dụ từ đầu ca hoặc từ 8 giờ sáng.",
                           "The start is unclear — please name where it starts, e.g. from shift start or from 8 in the morning.",
@@ -2752,6 +2757,11 @@ _CAU: Dict[str, tuple] = {
     'ds_tl_dau': ('%(ap)s **%(n)d** serial lên hệ thống trên máy **%(may)s**, từ %(tu)s đến %(den)s ngày %(ngay)s (không tính đúng %(den)s).',
           '%(ap)s **%(n)d** serials registered on machine **%(may)s**, %(tu)s to %(den)s on %(ngay)s (excluding exactly %(den)s).',
           '설비 **%(may)s**에서 %(ngay)s일 %(tu)s~%(den)s(%(den)s 제외) 동안 시스템에 올라간 시리얼: %(ap)s**%(n)d**개.'),
+    # GS E994: multi-day first sentence: production-day range instead of
+    # the single-day window wording; hours come from the result itself.
+    'ds_tl_dau_nhieu_ngay': ('%(ap)s **%(n)d** serial lên hệ thống trên máy **%(may)s**, ngày SX %(ngay)s (mỗi ngày từ %(tu)s đến %(den)s hôm sau).',
+          '%(ap)s **%(n)d** serials registered on machine **%(may)s**, production days %(ngay)s (each day from %(tu)s to %(den)s the next day).',
+          '설비 **%(may)s**에서 생산일 %(ngay)s (매일 %(tu)s부터 다음 날 %(den)s까지) 시스템에 올라간 시리얼: %(ap)s**%(n)d**개.'),
     'ds_tl_rong': ('MES không trả dòng nào cho khung giờ này (không có dòng dữ liệu), nên số 0 này có thể là chưa có dữ liệu chứ chưa chắc máy không chạy.',
           'MES returned no rows at all (no data) for this window, so this 0 may mean missing data rather than an idle machine.',
           'MES가 이 시간대에 대해 행을 하나도 돌려주지 않았습니다(데이터 없음). 이 0은 설비가 멈췄다는 뜻이 아닐 수 있습니다.'),

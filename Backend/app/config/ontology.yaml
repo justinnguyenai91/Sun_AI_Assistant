@@ -1737,6 +1737,7 @@ khung:
     chua_vao_ca: hoi_ky_chua_vao_ca
     don_vi_la: hoi_ky_khong_ro
     gio_la: hoi_ky_gio_la
+    hai_ky_trung: hoi_ky_hai_ky_trung
     het_ca_la: hoi_ky_het_ca_la
     ket_thuc_la: hoi_ky_ket_thuc_la
     khoang_la: hoi_ky_khoang_la
