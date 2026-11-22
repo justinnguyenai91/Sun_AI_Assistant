@@ -1783,6 +1783,14 @@ class OeeService:
                     # figures for a machine question; say so first.
                     from app.adapters import station_scope as _ss
                     _ss.note_machine_to_station(_scope, "oee")
+        # E959 V2: name the level the loss_machine table is about BEFORE
+        # any other first-note of this turn (the shift note below), so the
+        # level label is the first sentence of the answer (GS E959 (b)).
+        # It only needs the plan, and clarify / no-parent turns already
+        # returned above, so recording it here changes no other path.
+        if view == "loss_machine":
+            from app.adapters import station_scope as _ss
+            _ss.note_loss_level(plan)
         # PR-SCOPE: shift scope (ontology ca).
         # - oee view: output/plan/defects are not split by shift (_view_oee
         #   leaves OP/OQ/OEE blank on shift rows), so the OEE figure cannot
@@ -1853,10 +1861,6 @@ class OeeService:
                 station_detail = [r for r in station_detail
                                   if str(r.get("equipment") or "").upper() in _wanted]
             rows = rows + station_detail
-        if view == "loss_machine":
-            # E959: name the level the downtime table is about.
-            from app.adapters import station_scope as _ss
-            _ss.note_loss_level(plan)
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

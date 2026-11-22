@@ -16,12 +16,21 @@ New sentence keys are proposed for ontology.yaml (S2 adds them, GS
 E946); this file monkeypatches ktl._CAU with the triples, like test_e942
 did for oee_tram_thieu_may. No Groq / MES / DB / Redis. Run from Backend:
 python3 tests/test_e959_machine_to_station.py
+
+V2 (S2, GS E959 (b)): the V1 checks only read data_notes.warnings()[0],
+so with a single note a dau=False mutant still leaves the target note
+first. _case_v2_first_sentence therefore assembles the real chat_text
+with ktl.lap exactly as app.py does (khung, then truoc_chinh = dau notes
++ other truoc notes, then the main answer, then ghi_chu) and checks the
+target note is the FIRST SENTENCE of that chat_text, in a turn that also
+carries a second real note of the same path recorded after the target.
 """
 import asyncio
 import io
 import json
 import logging
 import os
+import re
 import sys
 from datetime import date
 
@@ -467,6 +476,184 @@ def _case_f_unchanged():
           len(agg) == 1 and agg[0].get("oee_pct") == 25.62 and agg[0].get("oa_pct") == 50.0 and "m\u00e1y" not in _notes_text("vi"), (agg, _notes_text("vi")))
 
 
+def _chat_text(lang, chinh, khung_label, extra_truoc=()):
+    """Assemble chat_text with ktl.lap the way app.py does (app.py:7379-
+    7381 + lap_payload): khung, then truoc_chinh = dau notes + other
+    truoc notes, then the main answer, then ghi_chu (canh_bao + ghi_chu).
+    No mac_dinh_ky: these turns carry an explicit from/to, so the real
+    flow has none either."""
+    p = data_notes.warnings_phan(lang == "vi", False, lang=lang)
+    khung = ktl.dong_khung(khung_label, "TMS", "2026-10-21", "2026-10-21", lang)
+    return ktl.lap(chinh, khung=khung, truoc_chinh=list(p["dau"]) + list(extra_truoc),
+                    ghi_chu=list(p["canh_bao"]) + list(p["ghi_chu"]), cuoi=list(p["tuoi"]))
+
+
+def _first_sentence(chat):
+    """First sentence of the answer: the khung line is a header, not a
+    sentence (it carries no sentence terminator), so the first sentence
+    is the first terminated sentence after it. Empty when the header
+    itself ends a sentence, so such a case fails loudly instead of
+    passing on a wrong split."""
+    head, sep, body = chat.partition("\n\n")
+    if not sep or re.search(r"[.!?\u3002]", head):
+        return ""
+    m = re.search(r"[.!?\u3002]", body)
+    return body[:m.end()] if m else body
+
+
+def _check_first_sentence(tag, lang, target, chat, extra_notes=()):
+    notes = data_notes.warnings(lang == "vi", False, lang=lang)
+    all_notes = list(notes) + [n for n in extra_notes]
+    p = data_notes.warnings_phan(lang == "vi", False, lang=lang)
+    expected = next((n for n in p["dau"] if target in n), None)
+    first = _first_sentence(chat)
+    check(tag + ": first sentence is the target note",
+          len(all_notes) >= 2 and expected is not None and first == expected, first)
+    others = [n for n in all_notes if target not in n]
+    check(tag + ": every other note is present, after the first sentence",
+          bool(others) and all(n in chat and n not in first for n in others),
+          [n for n in others if n not in chat or n in first])
+
+
+
+def _case_v2_first_sentence():
+    # Second notes, each a real note of its own path, recorded AFTER the
+    # target note (probe output, see XONG.txt): (a)/(c) scope_ca_chua_loc
+    # (PR-SCOPE): the plan carries a shift scope in filters["_scope"]["ca"]
+    # with the ontology ca_1 API code D001001 (ontology.yaml pham_vi.ca);
+    # the adapters cannot filter these figures by shift, so they note it
+    # dau=True after the machine->station note. (b) mes_loi_ngay_ghi_nhan
+    # (E759): the defect plan carries the cut marker
+    # filters["_open_period_cut"] written by _cut_open_actual_period; the
+    # note is a plain ghi_chu after the main answer. (e) scope_ca_chua_loc
+    # again, with the 12-hour ca_1_12h code D001004 (no distinct MES shift
+    # name, oee_service:1802-1803); the V2 fix in oee_service records the
+    # level label BEFORE it. (d) the no-parent adapter turn records only
+    # its own note, so the second note is the shift-frame note app.py
+    # appends to truoc_chinh for the same shift-scoped turn (ktl
+    # shift_frame_note, SHIFT 1 on 21/10/2026); in the real assembly dau
+    # notes precede it (app.py:7379).
+    _CA = "D001001"
+    _CA12 = "D001004"
+    # (a) production, vi/en/ko.
+    for lang, metric_key, chinh in (
+            ("vi", "may_len_tram_chi_so_san_luong",
+             "S\u1ea3n l\u01b0\u1ee3ng ng\u00e0y 21/10/2026: 30."),
+            ("en", "may_len_tram_chi_so_san_luong", "Production on 21/10/2026: 30."),
+            ("ko", "may_len_tram_chi_so_san_luong", "2026-10-21 \uc0dd\uc0b0\ub7c9: 30.")):
+        data_notes.begin()
+        plan = _prod_plan("EQ-1", lang)
+        plan["filters"]["_scope"] = {"ca": _CA}
+        _, saved = _install_stubs(PROD_ROWS)
+        try:
+            rows = run(ApiDataAdapter().execute(plan))
+        finally:
+            _restore_stubs(saved)
+        if lang == "vi":
+            check("v2 a prod: station total 30 with shift scope",
+                  sum(float(r.get("serialQty") or 0) for r in rows) == 30.0, rows)
+        target = ktl.cau("may_len_tram", lang, tram="STAMP 07", may="EQ-1",
+                         chi_so=ktl.cau(metric_key, lang))
+        chat = _chat_text(lang, chinh, ktl.frame_label("production", lang))
+        _check_first_sentence("v2 a prod %s" % lang, lang, target, chat)
+    # (b) defects, vi/en/ko.
+    for lang, metric_key, chinh in (
+            ("vi", "may_len_tram_chi_so_loi", "S\u1ed1 l\u1ed7i ng\u00e0y 21/10/2026: 12."),
+            ("en", "may_len_tram_chi_so_loi", "Defects on 21/10/2026: 12."),
+            ("ko", "may_len_tram_chi_so_loi", "2026-10-21 \ubd88\ub7c9: 12.")):
+        data_notes.begin()
+        plan = _defect_plan("EQ-1", lang)
+        plan["filters"]["_open_period_cut"] = {"to_after": "2026-10-21"}
+        _, saved = _install_stubs(DEFECT_ROWS)
+        try:
+            rows = run(ApiDataAdapter().execute(plan))
+        finally:
+            _restore_stubs(saved)
+        if lang == "vi":
+            check("v2 b defect: station total 12 with record-date note",
+                  _defect_total(rows) == 12.0, rows)
+        target = ktl.cau("may_len_tram", lang, tram="STAMP 07", may="EQ-1",
+                         chi_so=ktl.cau(metric_key, lang))
+        chat = _chat_text(lang, chinh, ktl.frame_label("defect", lang))
+        _check_first_sentence("v2 b defect %s" % lang, lang, target, chat)
+
+
+
+    # (c) OEE, vi/en/ko.
+    for lang, metric_key, chinh in (
+            ("vi", "may_len_tram_chi_so_oee", "OEE ng\u00e0y 21/10/2026: 2,92%."),
+            ("en", "may_len_tram_chi_so_oee", "OEE on 21/10/2026: 2.92%."),
+            ("ko", "may_len_tram_chi_so_oee", "2026-10-21 OEE: 2.92%.")):
+        data_notes.begin()
+        plan = _oee_plan("EQ-1", lang)
+        plan["filters"]["_scope"] = {"ca": _CA}
+        _, svc, saved = _install_oee()
+        try:
+            rows = run(svc.execute(plan))
+        finally:
+            _restore_oee(svc, saved)
+        if lang == "vi":
+            agg = [r for r in rows if "oee_pct" in r]
+            check("v2 c oee: station ratios 2.92/75.0 with shift scope",
+                  len(agg) == 1 and agg[0].get("oee_pct") == 2.92 and agg[0].get("oa_pct") == 75.0, agg)
+        target = ktl.cau("may_len_tram", lang, tram="STAMP 07", may="EQ-1",
+                         chi_so=ktl.cau(metric_key, lang))
+        chat = _chat_text(lang, chinh, ktl.frame_label("oee", lang))
+        _check_first_sentence("v2 c oee %s" % lang, lang, target, chat)
+    # (d) machine with no parent station, vi/en/ko: the answer has no
+    # figures, so the main answer is empty and chat_text is khung +
+    # truoc_chinh only.
+    for lang in ("vi", "en", "ko"):
+        data_notes.begin()
+        plan = _prod_plan("EQ-9", lang)
+        plan["filters"]["_scope"] = {"ca": _CA}
+        _, saved = _install_stubs(PROD_ROWS, INDEX_NO_PARENT)
+        try:
+            rows = run(ApiDataAdapter().execute(plan))
+        finally:
+            _restore_stubs(saved)
+        if lang == "vi":
+            check("v2 d no-parent: empty, no line total", rows == [], rows)
+        extra = [ktl.cau("shift_frame_note", lang, shift="SHIFT 1",
+                         start="06:00 21/10/2026", end="14:00 21/10/2026", work="21/10/2026")]
+        target = ktl.cau("may_khong_tram_cha", lang, may="EQ-9")
+        chat = _chat_text(lang, "", ktl.frame_label("production", lang), extra_truoc=extra)
+        _check_first_sentence("v2 d no-parent %s" % lang, lang, target, chat, extra_notes=extra)
+
+
+
+    # (e) loss_machine level label, vi/en/ko cong_doan + vi line.
+    for lang, kind, name, kind_key, chinh in (
+            ("vi", "cong_doan", "Press process", "dung_may_muc_cong_doan",
+             "T\u1ed5ng th\u1eddi gian d\u1eebng m\u00e1y: 240 ph\u00fat."),
+            ("en", "cong_doan", "Press process", "dung_may_muc_cong_doan",
+             "Total machine downtime: 240 minutes."),
+            ("ko", "cong_doan", "Press process", "dung_may_muc_cong_doan",
+             "\ucd1d \uc124\ube44 \uc815\uc9c0 \uc2dc\uac04: 240\ubd84."),
+            ("vi", "line", "Line 1", "dung_may_muc_line",
+             "T\u1ed5ng th\u1eddi gian d\u1eebng m\u00e1y: 240 ph\u00fat.")):
+        async def _fake_load_dw(*a, **k):
+            return dict(DW_LOSS)
+        data_notes.begin()
+        plan = _loss_plan(kind, name, lang)
+        plan["filters"]["_scope"] = {"ca": _CA12}
+        _, svc, saved = _install_oee()
+        old = svc._load_dw
+        svc._load_dw = _fake_load_dw
+        try:
+            rows = run(svc.execute(plan))
+        finally:
+            svc._load_dw = old
+            _restore_oee(svc, saved)
+        if lang == "vi" and kind == "cong_doan":
+            check("v2 e downtime: table 240 with 12h shift scope",
+                  sum(float(r.get("loss_minutes") or 0) for r in rows) == 240.0, rows)
+        target = ktl.cau("dung_may_theo_muc", lang, muc=ktl.cau(kind_key, lang), ten=name)
+        chat = _chat_text(lang, chinh, ktl.frame_label("loss_time", lang))
+        _check_first_sentence("v2 e downtime %s %s" % (lang, kind), lang, target, chat)
+
+
+
 def main():
     _case_a_production()
     _case_b_defects()
@@ -474,6 +661,7 @@ def main():
     _case_d_no_parent()
     _case_e_downtime_level()
     _case_f_unchanged()
+    _case_v2_first_sentence()
     print("Passed: %d/%d" % (COUNT[0] - len(FAILS), COUNT[0]))
     if FAILS:
         print("FAILURES: %s" % ", ".join(FAILS))
