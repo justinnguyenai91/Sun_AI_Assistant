@@ -727,6 +727,13 @@ def _ky_nguon(nguon: Any, cau_hoi: Any, today) -> Tuple[set, List[Tuple[Any, Any
     return ngay, khoang
 
 
+def _nhan_ky_mo(a, b, ds, cuoi_mo) -> bool:
+    """A label (a, b) names a calendar period still open (H67): some ran period starts
+    at a and ends at an open-period end (calendar today or the production day in progress),
+    with that end inside the label. Any other case keeps the old behaviour."""
+    return any(ra == a and rb in cuoi_mo and a <= rb <= b for ra, rb in ds)
+
+
 def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=None) -> List[Dict[str, Any]]:
     """[{gia_tri, loai, doan}] cac nhan / moc ky lech voi ky da chay (loai: nhan_ky | ngoai_ky | ky_mo_sai).
     ky rong -> []. Khong bao gio nem loi (loi -> [])."""
@@ -735,9 +742,26 @@ def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=No
         ds = [(a, b) for a, b in (ky or []) if a and b and a <= b][:MAX_KY_CHAY]
         if not ds or not isinstance(text, str) or not text.strip():
             return []
+        from datetime import datetime as _datetime
+        _co_gio = today is None or isinstance(today, _datetime)
+        _gio = today if isinstance(today, _datetime) else None
         if today is None:
             from app.planner.time_expressions import today_vn
             today = today_vn()
+        elif isinstance(today, _datetime):
+            today = time_expressions.gio_vn.bay_gio(today).date()
+        # Open-period ends (H67): calendar today, plus the production day in progress
+        # (before the day start it is still the previous calendar day). A bare date
+        # carries no time of day, so no production day is inferred from it.
+        cuoi_mo = {today}
+        if _co_gio:
+            try:
+                from app.ai.lich_ca import ngay_sx_cua
+                _ngay_sx = ngay_sx_cua(time_expressions.gio_vn.bay_gio(_gio))
+                if _ngay_sx is not None:
+                    cuoi_mo.add(_ngay_sx)
+            except Exception:  # noqa: BLE001 — not sure -> calendar today only
+                pass
         goc = _lam_sach(text)[:MAX_VAN_BAN]
         gap = "".join(_gap_ky_tu(c) for c in goc)
         ngay_nguon, khoang_nguon = _ky_nguon(nguon, cau_hoi, today)
@@ -768,7 +792,8 @@ def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=No
                 elif b < today and _KY_MO_CAU.search(gap[x["e"]:x["e"] + 25]):
                     _them_lech(x, "ky_mo_sai")
                 continue
-            if any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon):
+            # Plain mention only: an explicit "Ky / period" label above stays strict (B87).
+            if _nhan_ky_mo(a, b, ds, cuoi_mo) or any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon):
                 continue
             if a == b and (a == today or a in ngay_nguon or any(a == rb + timedelta(days=1) for _ra, rb in ds)):
                 continue
