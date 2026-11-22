@@ -1715,6 +1715,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
                       lambda: _chia_nhom(t, lead, cfg.get("groups") or {}, bytearray(phu), dict(bat_dau)))
     _tach_liet_ke(t, lead, out, bat_dau)
     _gop_ky_rieng(t, lead, out, phu, bat_dau)
+    _nam_liet_ke(t, lead, out, phu, bat_dau)
     _ky_nam_tuong_doi(t, lead, out, phu, bat_dau)
     out.extend(_chia_nhom(t, lead, cfg.get("groups") or {}, phu, bat_dau))
     _after_day_con_can(t, lead, out)
@@ -2735,6 +2736,50 @@ def _thanh_lien(t, lead, out, phu, bat_dau, chuoi, nuot, cuoi, a: date, b: date)
     out[:] = [y for y in out if id(y) not in bo] + [x]
     bat_dau[x["span"][0] - lead] = (x["key"], "moc")
     _danh_dau(phu, s, cuoi)
+
+
+_NAM_TRAN = re.compile(r"(?P<y>(?:19|20)\d{2})(?![\d\-/])")
+
+
+def _nam_liet_ke(t: str, lead: int, out: List[Dict[str, Any]], phu: bytearray,
+                 bat_dau: Dict[int, tuple]) -> None:
+    """Bare second year after a year anchor joined by a list connector (H34).
+
+    The year pattern only matches a year with a marker before it, so the
+    second year of "nam 2025 va 2026" never becomes an element. When a year
+    anchor is followed by a list join (_GAP_LIET_KE) and a bare year that no
+    element covers yet, inherit the anchor: consecutive years (B = A + 1)
+    merge into one linked span via _thanh_lien (same rule as month_span),
+    other years become two split parts via _thanh_roi (same as Q1 va Q3).
+    A bare year with no year anchor before it is never read (a bare number
+    alone may be a quantity, not a year).
+    """
+    for x in list(out):
+        if x["loai"] != "moc" or x["key"] != "year" or x.get("do_chi_tiet") != "nam":
+            continue
+        a = date.fromisoformat(x["from"])
+        gap = _GAP_LIET_KE.match(t, x["span"][1] - lead)
+        if gap is None:
+            continue
+        m = _NAM_TRAN.match(t, gap.end())
+        if m is None:
+            continue
+        s2, e2 = m.span()
+        if any(phu[s2:e2]) or any(y["span"][0] - lead < e2 and s2 < y["span"][1] - lead for y in out):
+            continue
+        b_nam = int(m.group("y"))
+        if b_nam == a.year + 1:
+            _thanh_lien(t, lead, out, phu, bat_dau, [x], None, e2,
+                        date(a.year, 1, 1), date(b_nam, 12, 31))
+        else:
+            y = _phan_tu(t, s2, e2, lead, key="year", loai="hoi_lai", nhom="roi", **{
+                "from": date(b_nam, 1, 1).isoformat(), "to": date(b_nam, 12, 31).isoformat(),
+                "do_chi_tiet": "nam"})
+            out.append(y)
+            _danh_dau(phu, s2, e2)
+            bat_dau[s2] = ("year", "hoi_lai")
+            _thanh_roi(x, (date(a.year, 1, 1), date(a.year, 12, 31)), bat_dau, lead)
+
 
 
 def co_thoi_gian(cau: str, today: Optional[date] = None) -> bool:

@@ -671,7 +671,11 @@ def _doc_moc(text: str, moc) -> Dict[Tuple[int, int], Tuple[Any, Any]]:
     out: Dict[Tuple[int, int], Tuple[Any, Any]] = {}
     for x in hieu_thoi_gian(text, moc):
         a, b = _ngay(x.get("from")), _ngay(x.get("to"))
-        if x.get("loai") != "moc" or x.get("key") == "now" or not (a and b) or a > b:
+        # Split parts (nhom roi) still carry their own valid from/to, so the
+        # second year/quarter of a list in the answer is checked too; a
+        # hoi_lai without from/to stays unread (same validity gate as before).
+        la_roi = x.get("loai") == "hoi_lai" and x.get("nhom") == "roi"
+        if (x.get("loai") != "moc" and not la_roi) or x.get("key") == "now" or not (a and b) or a > b:
             continue
         s, e = (x.get("span") or (0, 0))[:2]
         out[(s, e)] = (a, b)

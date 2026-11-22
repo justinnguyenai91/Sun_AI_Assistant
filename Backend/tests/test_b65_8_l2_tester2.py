@@ -156,10 +156,20 @@ t = tl("output Q1 2027 ok", "en") or ""
 check("en nhan Q1 2027", "Q1 2027" in t, t)
 t = tl("2027년 1월 생산량", "ko") or ""
 check("ko nhan 2027년 1월", "2027년 1월" in t and "아직" in t, t)
-# [LOI] cau mot ky nam bi bo lang
-for q in ("sản lượng năm 2025 và 2026", "sản lượng năm 2025 và 2027", "sản lượng năm 2025, 2026"):
-    n = len([x for x in hs(q) if x["key"] == "year"])
-    check("[NEN, co san?] 'nam A va B' khong duoc bo lang nam sau: " + q, n >= 2, [(x["key"], x["from"]) for x in hs(q)])
+# H34 + GS E97x: 'nam A va B' must not drop the second year. Consecutive
+# years form ONE linked span; non-consecutive years stay two split parts.
+for q in ("sản lượng năm 2025 và 2026", "sản lượng năm 2025, 2026"):
+    els = hs(q)
+    lien = [x for x in els if x.get("nhom") == "lien" and x.get("from") == "2025-01-01"
+            and x.get("to") == "2026-12-31"]
+    check("linked years 2025 and 2026 -> 1 linked span 2025-01-01..2026-12-31: " + q,
+          len(lien) == 1 and len(els) == 1,
+          [(x.get("key"), x.get("loai"), x.get("nhom"), x.get("from"), x.get("to")) for x in els])
+els = hs("sản lượng năm 2025 và 2027")
+roi = [x for x in els if x.get("nhom") == "roi" and x.get("key") == "year"]
+check("non-linked years 2025 and 2027 -> 2 split parts",
+      len(roi) == 2 and len(els) == 2 and [x.get("from") for x in roi] == ["2025-01-01", "2027-01-01"],
+      [(x.get("key"), x.get("loai"), x.get("nhom"), x.get("from"), x.get("to")) for x in els])
 
 # ---- D. ReDoS 20000+ ky tu < 2 s moi cau
 for ten, q in (("khung", "từ 7h đến 9h " * 2000), ("khung2", "7h-9h " * 4000 + "hôm qua"), ("khung3", "7h" * 10000 + "-9h"),
