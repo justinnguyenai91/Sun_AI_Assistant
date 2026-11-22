@@ -6195,18 +6195,66 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _needs_period_question(tool_plan, saved_ctx or {}, text=user_input,
                                           rewritten=effective_input) and not _dss.needs_machine_question(tool_plan):
                 await _wire_turn_day_start(request, tool_plan, saved_ctx, factory_code, _mes_user_token)
-            # GS E967 (2): a hai_ky dem_serial question runs BOTH periods
-            # only when every element is ONE day (from == to). A multi-day
-            # element keeps the base ask-back below, byte as on the root.
-            # Each run is the same _dss.chay call a one-period question
-            # uses (hai_ky_run_two_outcomes, the single two-run path -- no
+            # GS E967 (2) / E977B: a hai_ky dem_serial question runs BOTH
+            # periods when every element is readable from its own ticket
+            # frame. A multi-day element is readable when
+            # dem_serial_service.khung_tu_phieu reads it as the one
+            # multi-day window of E977 (d1, d2, day start, day start)
+            # matching the element's range; an element with an hour in a
+            # multi-day period raises HoiLai there and keeps the base
+            # ask-back below. A one-day element is readable when doi_moc
+            # resolves it to that day, as before: today and future days
+            # are served by chay itself (day-so-far / future), not by
+            # khung_tu_phieu. An element with no readable frame keeps the
+            # base ask-back below, byte as on the root. Each run is the
+            # same _dss.chay call a one-period question uses
+            # (hai_ky_run_two_outcomes, the single two-run path -- no
             # second two-run loop is written here). A failed run keeps its
             # own text, the sentence that same failure produces when the
             # period is asked alone, and the other run still answers.
             # Both runs failing answers exactly as the first period asked
             # alone. The tail below mirrors the single-run tail.
             _hk_ds = hai_ky_applies(tool_plan)
-            if _hk_ds is not None and all(_r["from"] == _r["to"] for _r in _hk_ds):
+            _hk_ds_ok = False
+            if _hk_ds is not None:
+                _els_ds = (tool_plan.get("khung") or {}).get("hai_ky") or []
+                _hk_ds_ok = True
+                for _r_ds in _hk_ds:
+                    _found_ds = False
+                    for _el_ds in _els_ds:
+                        if not isinstance(_el_ds, dict):
+                            continue
+                        if _r_ds["from"] != _r_ds["to"]:
+                            try:
+                                _w_ds = _dss.khung_tu_phieu({"thoi_gian": _el_ds})
+                            except Exception:
+                                continue
+                            if (isinstance(_w_ds, tuple) and len(_w_ds) == 4
+                                    and str(_w_ds[0]) == _r_ds["from"]
+                                    and str(_w_ds[1]) == _r_ds["to"]):
+                                _found_ds = True
+                                break
+                        else:
+                            try:
+                                from app.dw import gio_vn as _gv_ds2
+                                from app.planner import kieu_thoi_gian as _kt_ds2
+                                _m_ds2 = _kt_ds2.doi_moc(_el_ds, _gv_ds2.hom_nay(), _gv_ds2.bay_gio(), "san_xuat")
+                            except Exception:
+                                continue
+                            if isinstance(_m_ds2, dict):
+                                _f_ds2 = str(_m_ds2.get("from") or "")[:10]
+                                _t_ds2 = str(_m_ds2.get("to") or "")[:10]
+                            else:
+                                _ts_ds2 = getattr(_m_ds2, "tham_so", {}) or {}
+                                _f_ds2 = str(_ts_ds2.get("from") or "")[:10]
+                                _t_ds2 = str(_ts_ds2.get("to") or "")[:10]
+                            if _f_ds2 == _r_ds["from"] and _t_ds2 == _r_ds["to"]:
+                                _found_ds = True
+                                break
+                    if not _found_ds:
+                        _hk_ds_ok = False
+                        break
+            if _hk_ds is not None and _hk_ds_ok:
                 await _wire_turn_day_start(request, hai_ky_single_plan(tool_plan, _hk_ds[0]), saved_ctx, factory_code, _mes_user_token)
 
                 async def _run_one_ds(_single_ds):
@@ -6215,16 +6263,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     # cannot read (doi_moc answers ky_lich_la for a frame
                     # with no named day/month, so the run would ask the
                     # window back). Give the run the ticket's own element
-                    # frame for this day instead -- the ngay_ten frame the
-                    # question names the day with, exactly what the run
-                    # carries when the day is asked alone. The element is
-                    # found by the day its frame resolves to, never by
+                    # frame for this period instead -- the ngay_ten frame the
+                    # question names the period with, exactly what the run
+                    # carries when the period is asked alone. The element is
+                    # found by the range its frame resolves to, never by
                     # position, so element order does not matter. Without
                     # a matching element frame the generic plan is used.
                     import copy as _copy_ds
                     _one_ds = _copy_ds.deepcopy(_single_ds)
                     _a_ds = _one_ds.get("args") or {}
-                    _day_ds = str(_a_ds.get("from") or "")
+                    _from_ds = str(_a_ds.get("from") or "")[:10]
+                    _to_ds = str(_a_ds.get("to") or "")[:10]
                     for _el_ds in (tool_plan.get("khung") or {}).get("hai_ky") or []:
                         if not isinstance(_el_ds, dict):
                             continue
@@ -6235,11 +6284,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         except Exception:
                             continue
                         if isinstance(_moc_ds, dict):
-                            _day_el_ds = str(_moc_ds.get("from") or "")
+                            _from_el_ds = str(_moc_ds.get("from") or "")[:10]
+                            _to_el_ds = str(_moc_ds.get("to") or "")[:10]
                         else:
                             _ts_ds = getattr(_moc_ds, "tham_so", {}) or {}
-                            _day_el_ds = str(_ts_ds.get("from") or "")
-                        if _day_el_ds and _day_el_ds == _day_ds:
+                            _from_el_ds = str(_ts_ds.get("from") or "")[:10]
+                            _to_el_ds = str(_ts_ds.get("to") or "")[:10]
+                        if _from_el_ds and _from_el_ds == _from_ds and _to_el_ds == _to_ds:
                             _kh_ds = _one_ds.get("khung")
                             if isinstance(_kh_ds, dict):
                                 _kh_ds["thoi_gian"] = _copy_ds.deepcopy(_el_ds)
