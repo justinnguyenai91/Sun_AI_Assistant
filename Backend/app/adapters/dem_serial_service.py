@@ -1111,6 +1111,69 @@ def _dem_theo_line(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_window
     return out
 
 
+def _process_keys_of_row(row: Any) -> List[str]:
+    """Process identities carried by one scan row: the row's `process`
+    value as a string, or a dict's code/name. Only the row's own value is
+    read here; no process is guessed from another field."""
+    _p = row.get("process") if isinstance(row, dict) else None
+    if isinstance(_p, dict):
+        return [str(_p.get(k) or "").strip() for k in ("code", "name")
+                if str(_p.get(k) or "").strip()]
+    return [str(_p).strip()] if str(_p or "").strip() else []
+
+
+def _dem_theo_tram_line(rows: Any, tram_ds: Any, ngay: date, gio_tu: str, gio_den: str,
+                       line_windows: Any = None) -> Tuple[List[Dict[str, Any]], int, int]:
+    """Count the passing scans per station of one line, from the rows of
+    that line only (the caller keeps only this line's lineCode rows).
+
+    A row belongs to a station when its process is one of that station's
+    process keys (KG process ancestors, code or name) and to no other
+    station of the line. Each station's count is dem() on its own rows,
+    so a serial through two stations is counted in both station rows
+    while the line total (dem() on all rows) counts it once. Returns
+    (per-station counts, overlap, unattributed): overlap is the number of
+    DISTINCT serial labels seen in 2+ station row sets; unattributed is
+    the number of DISTINCT serial labels that appear only in rows whose
+    process belongs to no station, or to more than one station, of the
+    line — those serials are in the line total but in no station row, and
+    are never split by guessing. Every station of tram_ds is listed,
+    even one with no passing row (count 0)."""
+    _khoa: Dict[str, set] = {}
+    for _i, _t in enumerate(tram_ds or []):
+        for _k in (isinstance(_t, dict) and _t.get("process_keys")) or []:
+            _khoa.setdefault(str(_k), set()).add(_i)
+    _theo_tram: List[List[Dict[str, Any]]] = [[] for _ in (tram_ds or [])]
+    _khong_phan: List[Dict[str, Any]] = []
+    for _r in rows or []:
+        if not isinstance(_r, dict):
+            continue
+        _idxs: set = set()
+        for _k in _process_keys_of_row(_r):
+            _idxs |= _khoa.get(_k, set())
+        if len(_idxs) == 1:
+            _theo_tram[next(iter(_idxs))].append(_r)
+        else:
+            _khong_phan.append(_r)
+    _chi_tiet: List[Dict[str, Any]] = []
+    _nhan_theo_tram: List[set] = []
+    for _i, _t in enumerate(tram_ds or []):
+        _d = dem(_theo_tram[_i], ngay, gio_tu, gio_den, line_windows)
+        _chi_tiet.append({"ma": _t.get("ma") or "", "ten": _t.get("ten") or _t.get("ma") or "",
+                          "so_serial": _d["so_serial"], "so_luot": _d["so_luot"]})
+        _qua, _bo = _loc_dong(_theo_tram[_i], ngay, gio_tu, gio_den, line_windows)
+        _nhan_theo_tram.append({_nhan_dong(_r) for _r, _t2, _q in _qua if _q == 1 and _nhan_dong(_r)})
+    _so_tram_theo_nhan: Dict[str, int] = {}
+    for _nhan_set in _nhan_theo_tram:
+        for _nhan in _nhan_set:
+            _so_tram_theo_nhan[_nhan] = _so_tram_theo_nhan.get(_nhan, 0) + 1
+    _overlap = sum(1 for _c in _so_tram_theo_nhan.values() if _c >= 2)
+    _qua_k, _bo_k = _loc_dong(_khong_phan, ngay, gio_tu, gio_den, line_windows)
+    _nhan_k = {_nhan_dong(_r) for _r, _t2, _q in _qua_k if _q == 1 and _nhan_dong(_r)}
+    _moi_nhan_tram = set().union(*_nhan_theo_tram) if _nhan_theo_tram else set()
+    return _chi_tiet, _overlap, len(_nhan_k - _moi_nhan_tram)
+
+
 def _with_calendar(out: Any, entries: Any) -> Any:
     """Attach the calendar entries already read in this turn to a giai_khung result, so chay() can split by shift without another MES read. `out` is (ngay, gio_tu, gio_den, khung); a missing/empty khung passes through unchanged."""
     if not isinstance(out, tuple) or len(out) != 4 or not isinstance(out[3], dict):
@@ -1213,14 +1276,29 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     n, d = kq["so_serial"], kq["ngay"]
     ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
     _tram = kq.get("tram") if isinstance(kq.get("tram"), dict) else None
+    _line = kq.get("line") if isinstance(kq.get("line"), dict) else None
     cat = bool(kq.get("bi_cat"))
-    if _tram:
+    if _line:
+        # E937B-V2: the line total sentence comes from the shared
+        # ds_tl_line template (CAN-S2: S2 adds it at merge, GS E946);
+        # a line is never called a station, a class or a process here.
+        dong = [ktl.cau("ds_tl_line", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
+                        line_name=_line.get("ten") or kq["may_ma"], line_code=_line.get("ma") or "",
+                        station_count=len(_line.get("tram_ds") or []),
+                        machine_count=len(_line.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
+    elif _tram:
         # E937 V2: the station total sentence comes from the shared
         # ds_tl_station template (ontology.yaml khung.cau_chung); no
         # user-facing word is built in code. E937B: a machine-class
         # group is not a station, so it uses the class template
         # instead (ds_tl_class, CAN-S2: S2 adds it at merge, GS E946).
-        if _tram.get("nhom"):
+        # E937B-V2: a process group likewise uses its own template
+        # (ds_tl_process, CAN-S2), never the class or station one.
+        if _tram.get("nhom") and _tram.get("loai_nhom") == "process":
+            dong = [ktl.cau("ds_tl_process", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
+                            process_name=_tram.get("ten") or kq["may_ma"], process_code=_tram.get("ma") or "",
+                            machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
+        elif _tram.get("nhom"):
             dong = [ktl.cau("ds_tl_class", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n,
                             class_name=_tram.get("ten") or kq["may_ma"], class_code=_tram.get("ma") or "",
                             machine_count=len(_tram.get("may_ds") or []), tu=kq["gio_tu"], den=kq["gio_den"], ngay=ngay_s)]
@@ -1232,7 +1310,22 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
         dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
                         den=kq["gio_den"], ngay=ngay_s)]
-    if _tram:
+    if _line:
+        # E937B-V2: one detail row per station of the line (station +
+        # its own DISTINCT count), never one row per machine. The line
+        # total above is the DISTINCT union, not the sum of these rows.
+        for _t in _line.get("tram_ds") or []:
+            dong.append(ktl.cau("ds_line_tram_row", L, station_name=_t.get("ten") or _t.get("ma") or "",
+                                 station_code=_t.get("ma") or "", so=_t.get("so_serial", 0)))
+        # When some DISTINCT serials passed through 2+ stations of the
+        # line, the row sum exceeds the total; say so once. Serials in
+        # the total but in no station row (their process belongs to no
+        # station, or to more than one) are noted once, never guessed.
+        if (_line.get("overlap") or 0) > 0:
+            dong.append(ktl.cau("ds_line_overlap", L, m=_line["overlap"]))
+        if (_line.get("khong_phan_tram") or 0) > 0:
+            dong.append(ktl.cau("ds_line_unattributed", L, m=_line["khong_phan_tram"]))
+    elif _tram:
         # E937: one detail row per machine of the station (code + its own
         # DISTINCT count). The station total above is the DISTINCT union,
         # not the sum of these rows.
@@ -1241,9 +1334,12 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         # E937 V2: when some DISTINCT serials passed through 2+ machines
         # of the station, the row sum exceeds the total; say so once.
         # E937B: a class group uses its own overlap note (ds_class_overlap,
-        # CAN-S2), never the station one.
+        # CAN-S2), never the station one. E937B-V2: a process group uses
+        # its own overlap note (ds_process_overlap, CAN-S2) likewise.
         if (_tram.get("overlap") or 0) > 0:
-            dong.append(ktl.cau("ds_class_overlap" if _tram.get("nhom") else "ds_station_overlap", L, m=_tram["overlap"]))
+            dong.append(ktl.cau("ds_process_overlap" if _tram.get("loai_nhom") == "process"
+                                else ("ds_class_overlap" if _tram.get("nhom") else "ds_station_overlap"),
+                                L, m=_tram["overlap"]))
     if kq.get("rong"):
         dong.append(ktl.cau("ds_tl_rong", L))
     if kq["co_nhan"]:
@@ -1259,9 +1355,10 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         dong.append(ktl.cau("ds_cat", L))
     if kq.get("bi_cat_chi_tiet"):
         dong.append(ktl.cau("tk_bi_cat", L, n=TRAN_CHI_TIET))
-    if kq.get("so_may", 1) > 1 and not _tram:
+    if kq.get("so_may", 1) > 1 and not _tram and not _line:
         # E937: not for a station — its machines ARE split per machine below,
         # so the "MES does not split by machine" sentence does not apply.
+        # E937B-V2: not for a line either — its stations ARE split below.
         dong.append(ktl.cau("ds_nhieu_may_cd", L, n=kq["so_may"]))
     if kq.get("chua_het_khung"):
         dong.append(ktl.cau("ds_chua_het", L))
@@ -1652,6 +1749,41 @@ def needs_machine_question(plan_or_ticket: Any) -> bool:
     return not _machine_phrases(plan_or_ticket)
 
 
+def _stations_of_line(index: Any, line_node: Any) -> List[Dict[str, Any]]:
+    """Stations of a line node, each with its machines and its process
+    keys: [(station, [machines])] from the KG parent edges (the KG tree
+    is line -> process -> workstation -> machine, so a station's process
+    ancestors identify its scans), sorted by station code. A station's
+    process keys are its process ancestors' codes and names, the two
+    spellings a scan row's `process` value can carry. [] when the line
+    has no station descendant at all."""
+    from app.planner import kg_station_resolver as _kg
+    _stations = _kg.stations_of(index, [line_node])
+    if not _stations:
+        return []
+    _process_by_code: Dict[str, Any] = {}
+    for _n in (index or {}).get("nodes") or []:
+        if isinstance(_n, dict) and str(_n.get("node_type") or "") == _kg.PROCESS:
+            _process_by_code.setdefault(str(_n.get("code") or ""), _n)
+    out: List[Dict[str, Any]] = []
+    for _st, _machines in _kg.stations_with_machines(index, _stations):
+        _keys: set = set()
+        for _pc in _kg.process_codes(index, [_st]):
+            _keys.add(str(_pc))
+            _nd = _process_by_code.get(str(_pc))
+            if _nd is not None:
+                _nm = str(_nd.get("name") or "").strip()
+                if _nm:
+                    _keys.add(_nm)
+        out.append({"ma": str(_st.get("code") or ""),
+                    "ten": str(_st.get("name") or "") or str(_st.get("code") or ""),
+                    "may_ds": [{"ma": str(_m.get("code") or ""),
+                               "ten": str(_m.get("name") or "") or str(_m.get("code") or "")}
+                              for _m in _machines],
+                    "process_keys": sorted(_keys)})
+    return out
+
+
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
     may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
@@ -1695,12 +1827,24 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                 if _eq:
                     _node = _res["nodes"][0]
                     _la_tram = str(_node.get("node_type") or "") == _kg.STATION
+                    _la_line = str(_node.get("node_type") or "") == _kg.LINE
                     # E937: a station node counts ALL its machines, not just
                     # the first one. E937B: so does any other single node
                     # whose KG equipment codes hold 2+ machines (a machine
                     # class / equipment_class node); a single machine keeps
                     # the old _eq[0] path below. Machines are deduped by
                     # code (a duplicated KG edge must not count twice).
+                    # E937B-V2: a line node with 2+ machines is NOT a
+                    # station group: it counts DISTINCT serials over the
+                    # whole line from ONE line-wide MES fetch, with detail
+                    # per station (never per machine). It therefore carries
+                    # its own "line" choice with the line's stations, and
+                    # never falls through to the station-group path below.
+                    # A line with no station descendant keeps the old
+                    # group path (its machines are still counted per
+                    # process there); a line with <2 machines keeps the
+                    # single-machine path below. _may_ds is built here,
+                    # before the line branch, because both branches need it.
                     _ten_may = {str(n.get("code") or ""): str(n.get("name") or "")
                                 for n in _kg.equipment_of(_idx, _res["nodes"])}
                     _may_ds, _da_co = [], set()
@@ -1709,6 +1853,17 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                             continue
                         _da_co.add(_ma)
                         _may_ds.append({"ma": _ma, "ten": _ten_may.get(_ma) or _ma})
+                    if _la_line and len(_may_ds) >= 2:
+                        _tram_ds = _stations_of_line(_idx, _node)
+                        if _tram_ds:
+                            _ma_line = str(_node.get("code") or _mt).strip() or _eq[0]
+                            _ten_line = str(_node.get("name") or _ma_line).strip()
+                            _chon = {"ma": _ma_line, "ten": _ten_line, "line": True,
+                                     "line_ma": _ma_line, "line_ten": _ten_line,
+                                     "may_ds": _may_ds, "tram_ds": _tram_ds}
+                            kq = {"chon": _chon,
+                                  "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                            break
                     if _may_ds and (_la_tram or len(_may_ds) >= 2):
                         _ma_nhom = str(_node.get("code") or _mt).strip() or _eq[0]
                         _ten_nhom = str(_node.get("name") or _ma_nhom).strip()
@@ -1723,6 +1878,12 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                                  "may_ds": _may_ds}
                         if not _la_tram:
                             _chon["nhom"] = True
+                            # E937B-V2: a process node counts like a station
+                            # group (one detail row per machine), but the
+                            # answer must not call it a class: it carries
+                            # its own group kind for the sentence choice.
+                            _chon["loai_nhom"] = ("process" if str(_node.get("node_type") or "") == _kg.PROCESS
+                                                 else "class")
                         kq = {"chon": _chon,
                               "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
                         break
@@ -1830,6 +1991,16 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
             goi_y = ", ".join(kq["goi_y_nha_may"])
             raise KhongThay("khong_thay_may",
                             goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
+    if isinstance(kq.get("chon"), dict) and kq["chon"].get("line"):
+        # E937B-V2: a line has no single process either; chay() makes
+        # one line-wide fetch and splits by station, so there is nothing
+        # to resolve here. The line's stations (with their process keys)
+        # travel with the choice.
+        _chon = kq["chon"]
+        return {"ma": _chon["ma"], "ten": _chon["ten"], "process_id": None,
+                "so_may": len(_chon["may_ds"]), "line": True,
+                "line_ma": _chon["line_ma"], "line_ten": _chon["line_ten"],
+                "may_ds": _chon["may_ds"], "tram_ds": _chon["tram_ds"]}
     if isinstance(kq.get("chon"), dict) and kq["chon"].get("tram"):
         # E937: a station has no single process; chay() reads the process
         # of each machine below, so there is nothing to resolve here.
@@ -1841,6 +2012,8 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
         if _chon.get("nhom"):
             # E937B: a machine-class group, not a station.
             _tra["nhom"] = True
+            if _chon.get("loai_nhom"):
+                _tra["loai_nhom"] = _chon["loai_nhom"]
         return _tra
     ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
     try:
@@ -2035,8 +2208,33 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday); rows are cut by time below.
     d_from = ngay - timedelta(days=1)
     _tram = may if isinstance(may, dict) and may.get("tram") else None
+    _line = may if isinstance(may, dict) and may.get("line") else None
     _nhom_tram: List[Dict[str, Any]] = []
-    if _tram:
+    _bi_cat_line = False
+    if _line:
+        # E937B-V2: ONE line-wide MES detail fetch for the whole line —
+        # no processPks (the same unfiltered call production_intraday
+        # and oee _load make for a line), then keep only this line's own
+        # rows by their lineCode. No _cong_doan call and no per-process
+        # fetch, however many machines the line has. The per-station
+        # split below works on these rows only.
+        _params_line = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+                        "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual"}
+        try:
+            _items_line = await svc._fetch_all(routing, SCAN_PATH, _params_line, token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise
+        except MesAuthError as e:
+            if la_loi_token(e):
+                raise
+            return {"chat_text": ktl.cau("ds_khong_quyen", locale), "rows": []}
+        except Exception as e:  # noqa: BLE001 — 5xx / mang: khong co so
+            logger.warning("[DemSerial] MES loi %s", type(e).__name__)
+            return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
+        _bi_cat_line = bool(getattr(_items_line, "truncated", 0))
+        _ma_line = str(may.get("line_ma") or may.get("ma") or "").strip()
+        items = [r for r in _items_line if isinstance(r, dict) and _txt(r.get("lineCode")) == _ma_line]
+    elif _tram:
         # E937: scan rows carry no equipment code, only a process, and no
         # verified multi-process filter exists for the details endpoint,
         # so one fetch is made per DISTINCT process of the station's
@@ -2138,7 +2336,23 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         _overlap = sum(1 for _c in _so_nhom_theo_nhan.values() if _c >= 2)
         kq["tram"] = {"ma": _tram["tram_ma"], "ten": _tram["tram_ten"], "may_ds": _chi_tiet_may,
                       "fetch_calls": len(_nhom_tram), "overlap": _overlap,
-                      **({"nhom": True} if _tram.get("nhom") else {})}
+                      **({"nhom": True} if _tram.get("nhom") else {}),
+                      **({"loai_nhom": _tram["loai_nhom"]} if _tram.get("loai_nhom") else {})}
+    if _line:
+        # E937B-V2: the line total above is dem() on this line's rows
+        # (the DISTINCT union); each station's own count comes from
+        # dem() on the rows whose process belongs to that station only
+        # (_dem_theo_tram_line). A serial through two stations of the
+        # line is counted once in the total and once in each station row.
+        _chi_tiet_tram, _overlap_line, _khong_phan = _dem_theo_tram_line(
+            items, _line.get("tram_ds") or [], ngay, gio_tu, gio_den, line_windows)
+        kq["bi_cat"] = _bi_cat_line
+        kq["line"] = {"ma": _line.get("line_ma") or _line.get("ma") or "",
+                      "ten": _line.get("line_ten") or _line.get("ten") or "",
+                      "tram_ds": _chi_tiet_tram,
+                      "may_ds": _line.get("may_ds") or [],
+                      "fetch_calls": 1, "overlap": _overlap_line,
+                      "khong_phan_tram": _khong_phan}
     # E846: split by line ONLY when the ticket's group_by field asks for it
     # (plan/args, never the question text). group_by reaches chay() in args
     # (ticket_adapter chia_theo -> args, _validate/_align keep the known
