@@ -1,0 +1,947 @@
+[
+ {
+  "locale": "vi",
+  "question": "sản lượng tháng 7 và tháng 8 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "ngay_ten",
+    "nguyen_van": "tháng 7 và tháng 8 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "tháng 7 và tháng 8",
+    "nam_nguyen_van": "năm 2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-07-01",
+    "to": "2026-08-31",
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "sản lượng tháng 9 so với tháng 8 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "tháng 9 so với tháng 8 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "tháng 9",
+    "den_nguyen_van": "tháng 8 năm 2026"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "sản lượng tháng 9 so với tháng 6 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "tháng 9 so với tháng 6 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "năm 2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "tháng 6 năm 2026",
+    "den_nguyen_van": "tháng 9"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_lech",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": [
+    {
+     "from": "2026-06-01",
+     "to": "2026-06-30"
+    },
+    {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    }
+   ],
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "lỗi tháng 7 và tháng 8 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "loi",
+   "chi_so": [
+    "defect_count"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "ngay_ten",
+    "nguyen_van": "tháng 7 và tháng 8 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "tháng 7 và tháng 8",
+    "nam_nguyen_van": "năm 2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "loi",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-07-01",
+    "to": "2026-08-31",
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "lỗi tháng 9 so với tháng 8 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "loi",
+   "chi_so": [
+    "defect_count"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "tháng 9 so với tháng 8 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "tháng 8 năm 2026",
+    "den_nguyen_van": "tháng 9"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "loi",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-08-01",
+    "to": "2026-09-30",
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "OEE quý 2 và quý 3 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "oee",
+   "chi_so": [
+    "oee"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "quý 2 và quý 3 năm 2026",
+    "don_vi": "quy",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "quý 2",
+    "den_nguyen_van": "quý 3 năm 2026"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "oee",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-04-01",
+    "to": "2026-09-30",
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "vi",
+  "question": "OEE tháng 9 so với tháng 8 năm 2026 nhà máy TMS",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "oee",
+   "chi_so": [
+    "oee",
+    "availability_rate",
+    "performance_rate",
+    "quality_rate"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "tháng 9 so với tháng 8 năm 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "năm 2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "tháng 8 năm 2026",
+    "den_nguyen_van": "tháng 9"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "oee",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "en",
+  "question": "TMS output July and August 2026",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "ngay_ten",
+    "nguyen_van": "July and August 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "July and August",
+    "nam_nguyen_van": "2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-07-01",
+    "to": "2026-08-31",
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "en",
+  "question": "TMS output September vs August 2026",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "September vs August 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "August 2026",
+    "den_nguyen_van": "September 2026"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-08-01",
+    "to": "2026-09-30",
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "en",
+  "question": "TMS defects September compared with June 2026",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "loi",
+   "chi_so": [
+    "defect_count"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "September compared with June 2026",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "2026",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "June 2026",
+    "den_nguyen_van": "September"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "loi",
+   "hai_ky": [
+    {
+     "from": "2026-06-01",
+     "to": "2026-06-30"
+    },
+    {
+     "from": "2026-09-01",
+     "to": "2026-09-30"
+    }
+   ],
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "ko",
+  "question": "TMS 2026년 7월과 8월 생산량",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "2026년 7월과 8월",
+    "don_vi": "thang",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "7월과 8월",
+    "nam_nguyen_van": "2026년",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "2026년 7월",
+    "den_nguyen_van": "8월"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "ko",
+  "question": "TMS 2026년 9월 대비 8월 생산량",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "2026년 9월 대비 8월",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "8월",
+    "den_nguyen_van": "2026년 9월"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "san_luong",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": "2026-08-01",
+    "to": "2026-09-30",
+    "group_by": [
+     "line"
+    ]
+   }
+  }
+ },
+ {
+  "locale": "ko",
+  "question": "TMS 2026년 9월과 6월 불량 비교",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "loi",
+   "chi_so": [
+    "defect_count"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "2026년 9월과 6월",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "2026년",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "6월",
+    "den_nguyen_van": "9월"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [
+    "month"
+   ],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_plan_7462e8d4": {
+   "kind": "data",
+   "tool": "loi",
+   "hai_ky": null,
+   "args_from_to_group_by": {
+    "from": null,
+    "to": null,
+    "group_by": [
+     "month"
+    ]
+   }
+  }
+ }
+]

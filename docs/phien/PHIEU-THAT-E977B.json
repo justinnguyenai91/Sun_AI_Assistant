@@ -1,0 +1,381 @@
+[
+ {
+  "locale": "vi",
+  "question": "số serial máy airleak test 1 tháng 10 so với tháng 9",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "dem_serial",
+   "chi_so": [
+    "so_serial"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "",
+   "nha_may_nguyen_van": "",
+   "thoi_gian": {
+    "kieu": "ngay_ten",
+    "nguyen_van": "tháng 10",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "tháng 10",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [
+    {
+     "loai": "may",
+     "nguyen_van": "airleak test 1"
+    }
+   ],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": [
+    {
+     "nguyen_van": "tháng 9",
+     "loai": "ky"
+    }
+   ]
+  },
+  "plan": {
+   "kind": "data",
+   "tool": "dem_serial",
+   "entity": "serial_count",
+   "args": {
+    "factory": "TMS",
+    "equipment": "AIRLEAK TEST 1",
+    "from": "2026-10-01",
+    "to": "2026-10-31"
+   },
+   "_inherited": {
+    "factory": true
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky"
+   },
+   "time_result": {
+    "from": "2026-10-01",
+    "to": "2026-10-31",
+    "do_chi_tiet": "ngay_ten",
+    "nguon": "khung"
+   },
+   "khung": {
+    "kind": "data",
+    "chu_the": "san_xuat",
+    "tool": "dem_serial",
+    "args": {
+     "equipment": "AIRLEAK TEST 1"
+    },
+    "cum_ky_nguyen_van": "tháng 10",
+    "phep_tinh": {
+     "loai": "chenh_ky"
+    },
+    "y_dinh": "so_sanh",
+    "chi_so": [
+     "so_serial"
+    ],
+    "doi_tuong": [
+     {
+      "nguyen_van": "airleak test 1",
+      "loai": "may"
+     }
+    ],
+    "chua_hieu": [
+     {
+      "nguyen_van": "tháng 9",
+      "loai": "ky"
+     }
+    ],
+    "thoi_gian": {
+     "kieu": "ngay_ten",
+     "nguyen_van": "tháng 10",
+     "thang_nguyen_van": "tháng 10"
+    }
+   }
+  },
+  "s2_state": "vi: phieu chi giu 'thang 10' (mat thang 9), phep_tinh chenh_ky, plan 1 ky 01-31/10, KHONG hai_ky = SAI IM LANG o phieu (prompt, cum E979)"
+ },
+ {
+  "locale": "en",
+  "question": "air leak test 1 serial count October vs September",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "dem_serial",
+   "chi_so": [
+    "so_serial"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "",
+   "nha_may_nguyen_van": "",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "October vs September",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "September",
+    "den_nguyen_van": "October"
+   },
+   "doi_tuong": [
+    {
+     "loai": "tram",
+     "nguyen_van": "air leak test 1"
+    }
+   ],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "plan": {
+   "kind": "data",
+   "tool": "dem_serial",
+   "entity": "serial_count",
+   "args": {
+    "factory": "TMS",
+    "group_by": [
+     "month"
+    ],
+    "from": "2026-09-01",
+    "to": "2026-10-31"
+   },
+   "_inherited": {
+    "factory": true
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky"
+   },
+   "time_result": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "do_chi_tiet": "khoang",
+    "nguon": "khung"
+   },
+   "khung": {
+    "kind": "data",
+    "chu_the": "san_xuat",
+    "tool": "dem_serial",
+    "args": {
+     "group_by": [
+      "month"
+     ]
+    },
+    "cum_ky_nguyen_van": "October vs September",
+    "phep_tinh": {
+     "loai": "chenh_ky"
+    },
+    "y_dinh": "so_sanh",
+    "chi_so": [
+     "so_serial"
+    ],
+    "doi_tuong": [
+     {
+      "nguyen_van": "air leak test 1",
+      "loai": "tram"
+     }
+    ],
+    "thoi_gian": {
+     "kieu": "khoang",
+     "nguyen_van": "October vs September",
+     "tu": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "September",
+      "thang_nguyen_van": "September"
+     },
+     "den": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "October",
+      "thang_nguyen_van": "October"
+     }
+    }
+   }
+  },
+  "s2_state": "en: phieu khoang tu September den October -> plan 1 khoang 01/09-31/10 group_by month, KHONG hai_ky; dem_serial khong co group_by month"
+ },
+ {
+  "locale": "ko",
+  "question": "에어리크 테스트 1 시리얼 수 10월 대비 9월",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "dem_serial",
+   "chi_so": [
+    "so_serial"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "",
+   "nha_may_nguyen_van": "",
+   "thoi_gian": {
+    "kieu": "khoang",
+    "nguyen_van": "10월 대비 9월",
+    "don_vi": "",
+    "vi_tri": "",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "9월",
+    "den_nguyen_van": "10월"
+   },
+   "doi_tuong": [
+    {
+     "loai": "tram",
+     "nguyen_van": "에어리크 테스트 1"
+    }
+   ],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "plan": {
+   "kind": "data",
+   "tool": "dem_serial",
+   "entity": "serial_count",
+   "args": {
+    "factory": "TMS",
+    "group_by": [
+     "month"
+    ],
+    "from": "2026-09-01",
+    "to": "2026-10-31"
+   },
+   "_inherited": {
+    "factory": true
+   },
+   "phep_tinh": {
+    "loai": "chenh_ky"
+   },
+   "time_result": {
+    "from": "2026-09-01",
+    "to": "2026-10-31",
+    "do_chi_tiet": "khoang",
+    "nguon": "khung"
+   },
+   "khung": {
+    "kind": "data",
+    "chu_the": "san_xuat",
+    "tool": "dem_serial",
+    "args": {
+     "group_by": [
+      "month"
+     ]
+    },
+    "cum_ky_nguyen_van": "10월 대비 9월",
+    "phep_tinh": {
+     "loai": "chenh_ky"
+    },
+    "y_dinh": "so_sanh",
+    "chi_so": [
+     "so_serial"
+    ],
+    "doi_tuong": [
+     {
+      "nguyen_van": "에어리크 테스트 1",
+      "loai": "tram"
+     }
+    ],
+    "thoi_gian": {
+     "kieu": "khoang",
+     "nguyen_van": "10월 대비 9월",
+     "tu": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "9월",
+      "thang_nguyen_van": "9월"
+     },
+     "den": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "10월",
+      "thang_nguyen_van": "10월"
+     }
+    }
+   }
+  },
+  "s2_state": "ko: nhu en (khoang 9월..10월, group_by month), KHONG hai_ky"
+ }
+]

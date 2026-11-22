@@ -1,0 +1,297 @@
+[
+ {
+  "locale": "vi",
+  "question": "sản lượng TMS T7-9h hôm qua",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "T7-9h hôm qua",
+    "don_vi": "",
+    "vi_tri": "truoc",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "gio",
+    "ket_thuc": "gio",
+    "gio_bat_dau_nguyen_van": "T7",
+    "gio_ket_thuc_nguyen_van": "9h",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_state_22_11": "M4-TICHHOP (co E962): 07:00-09:00 21/11; M3-TICHHOP: hoi_lai gio_la (phu thuoc E962, chua o lan M3)"
+ },
+ {
+  "locale": "vi",
+  "question": "sản lượng TMS 7-9h tối hôm qua",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "7-9h tối hôm qua",
+    "don_vi": "",
+    "vi_tri": "truoc",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "gio",
+    "ket_thuc": "gio",
+    "gio_bat_dau_nguyen_van": "7h tối",
+    "gio_ket_thuc_nguyen_van": "9h tối",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_state_22_11": "ca 2 cay: khong_ro; _neo('7h tối') = None"
+ },
+ {
+  "locale": "en",
+  "question": "TMS output 7-9am yesterday",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "7-9am yesterday",
+    "don_vi": "ngay",
+    "vi_tri": "truoc",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "gio",
+    "ket_thuc": "gio",
+    "gio_bat_dau_nguyen_van": "7am",
+    "gio_ket_thuc_nguyen_van": "9am",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_state_22_11": "ca 2 cay: khong_ro; _neo('7am') = None"
+ },
+ {
+  "locale": "ko",
+  "question": "TMS 어제 7-9시 생산량",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "어제 7-9시",
+    "don_vi": "",
+    "vi_tri": "truoc",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "gio",
+    "ket_thuc": "gio",
+    "gio_bat_dau_nguyen_van": "7",
+    "gio_ket_thuc_nguyen_van": "9시",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_state_22_11": "ca 2 cay: 07:00-09:00 21/11 (dung lich, do luc 06:14 22/11 VN); _neo('7') = None nhung van chay"
+ },
+ {
+  "locale": "vi",
+  "question": "sản lượng TMS tối 7h-9h hôm qua",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "tối 7h-9h hôm qua",
+    "don_vi": "",
+    "vi_tri": "truoc",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "gio",
+    "ket_thuc": "gio",
+    "gio_bat_dau_nguyen_van": "tối 7h",
+    "gio_ket_thuc_nguyen_van": "tối 9h",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "s2_state_22_11": "ca 2 cay: hoi_lai gio_la; _neo('tối 9h') = None"
+ }
+]
