@@ -1668,26 +1668,44 @@ def hai_ky_join_answers(texts):
     return "\n\n".join(str(t) for t in texts)
 
 
-async def hai_ky_run_two(tool_plan, run_one, error_text):
-    """Run a hai_ky plan as exactly two single-period runs.
+async def hai_ky_run_two_outcomes(tool_plan, run_one):
+    """The ONE place a hai_ky plan runs as two single-period runs (V2).
 
     run_one(single_plan) is the existing single-period run path (the same
-    callable a one-period question uses); it returns that run's answer
-    text. A run that raises keeps its place: error_text(exc, single_plan)
-    is the sentence that same failure produces when the period is asked
-    alone, and the other run still answers. Returns None when the plan
-    does not apply (no valid pair / no-period tool): the caller then
-    keeps the base ask-back byte for byte and run_one is never called."""
+    callable a one-period question uses). Returns None when the plan does
+    not apply (no valid pair / no-period tool): the caller then keeps the
+    base ask-back byte for byte and run_one is never called. Otherwise a
+    list of (single_plan, result, error) in period order, exactly one of
+    result / error set per run: the two runs are symmetric, a run that
+    raises (MES error, transport error, no data, any other failure) keeps
+    its own error and the other run still runs. A declaration error
+    (LOI_KHAI_BAO) is never captured: it surfaces as on the root."""
     ranges = hai_ky_applies(tool_plan)
     if ranges is None:
         return None
-    texts = []
+    outcomes = []
     for period_range in ranges:
         single = hai_ky_single_plan(tool_plan, period_range)
         try:
-            texts.append(await run_one(single))
-        except Exception as exc:  # noqa: BLE001 - one failed run keeps its own sentence, the other still answers
-            texts.append(error_text(exc, single))
+            outcomes.append((single, await run_one(single), None))
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors surface, never swallowed
+            raise
+        except Exception as exc:  # noqa: BLE001 - one failed run keeps its own error, the other still answers
+            outcomes.append((single, None, exc))
+    return outcomes
+
+
+async def hai_ky_run_two(tool_plan, run_one, error_text):
+    """Run a hai_ky plan as exactly two single-period runs and join the
+    two answer texts. Delegates the runs to hai_ky_run_two_outcomes (the
+    single two-run path, also used by the real execution site); a failed
+    run's text is error_text(exc, single_plan), the sentence that same
+    failure produces when the period is asked alone."""
+    outcomes = await hai_ky_run_two_outcomes(tool_plan, run_one)
+    if outcomes is None:
+        return None
+    texts = [error_text(exc, single) if exc is not None else result
+             for single, result, exc in outcomes]
     return hai_ky_join_answers(texts)
 
 
@@ -6316,10 +6334,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
         # GS E940 C2 V2: a valid plan['hai_ky'] pair (two non-contiguous
         # periods, V1) does NOT ask back here. The plan is turned into
-        # the single-period plan of its first element and the turn runs
-        # the existing one-period path for it; the second element runs
-        # at the generic execution site below through hai_ky_run_two's
-        # single-plan builder, and the two answers are joined there.
+        # the single-period plan of its first element so the checks
+        # between here and the execution site see a one-period plan; at
+        # the generic execution site below, hai_ky_run_two_outcomes (the
+        # single two-run path) runs BOTH elements and the two answers
+        # are joined there through the per-run parts channel.
         # _hk_ranges stays None for every other plan, so the ask-back
         # below is byte for byte as on the root.
         _hk_ranges = hai_ky_applies(tool_plan) if isinstance(tool_plan, dict) else None
@@ -6929,45 +6948,55 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             except Exception as _e_store:
                                 logger.warning("[MultiMetric] frame store failed: %s", type(_e_store).__name__)
                 else:
-                    planner_response = await _execute_tra_kho_chon_lai(planner_request)
-                    if _hk_ranges is not None and isinstance(planner_response, dict):
-                        # GS E940 C2 V2: run 1 (the first period) has just
-                        # run through the existing one-period path above.
-                        # Run 2 is the same path with the second element's
-                        # single-period plan (hai_ky_single_plan of the
-                        # original plan); the two runs ride the existing
-                        # per-run parts channel (_multi_parts_mm), so each
-                        # answer keeps its own frame line (factory /
-                        # object / metric / its own period) and its own
-                        # source block, exactly as when asked alone. A
-                        # failed run 2 keeps its place as an error part;
-                        # run 1's answer is untouched.
-                        _hk_resp2 = None
-                        _hk_err2 = None
-                        try:
-                            import copy as _copy_hk2
-                            _req_hk2 = _copy_hk2.deepcopy(planner_request)
-                            _req_hk2["_tool_plan"] = hai_ky_single_plan(_hk_plan_goc, _hk_ranges[1])
-                            _hk_resp2 = await _execute_tra_kho_chon_lai(_req_hk2)
-                        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors surface, never swallowed
-                            raise
-                        except Exception as _e_hk2:  # noqa: BLE001 - run 2 failed: its own error part, run 1 still answers
-                            _hk_err2 = _e_hk2
-                            logger.warning("[HaiKy] run 2 failed: %s", type(_e_hk2).__name__)
-                        _rows_hk1 = planner_response.get("data") if isinstance(planner_response.get("data"), list) else []
-                        _rows_hk2 = _hk_resp2.get("data") if isinstance(_hk_resp2, dict) and isinstance(_hk_resp2.get("data"), list) else []
-                        _err_txt_hk2 = None
-                        if _hk_err2 is not None:
-                            try:
-                                _err_txt_hk2 = ktl.run_error_sentence(_hk_err2, str(tool_plan.get("tool") or ""), locale, bool(_mes_user_token), "", None)
-                            except Exception:  # noqa: BLE001 - fall back to the plain error kind sentence
-                                _err_txt_hk2 = ktl.cau("multi_run_error", locale, ten=str(tool_plan.get("tool") or ""), loi=ktl.cau("multi_run_error_detail", locale))
-                        _multi_parts_mm = [
-                            {"rows": _rows_hk1, "execution_plan": planner_response.get("_execution_plan"), "error": None, "factory": None, "run": 0},
-                            {"rows": _rows_hk2, "execution_plan": _hk_resp2.get("_execution_plan") if isinstance(_hk_resp2, dict) else None, "error": _err_txt_hk2, "error_kind": "chung" if _hk_err2 is not None else None, "factory": None, "run": 1},
-                        ]
-                        planner_response["data"] = list(_rows_hk1) + list(_rows_hk2)
-                        planner_response["count"] = len(planner_response["data"])
+                    if _hk_ranges is not None:
+                        # GS E940 C2 V2 (V2): the real site runs BOTH periods through
+                        # hai_ky_run_two_outcomes, the single two-run path (no second
+                        # copy of the two-run logic here). Each run is the existing
+                        # one-period path with that element's single-period plan; the
+                        # runs ride the per-run parts channel (_multi_parts_mm), so
+                        # each answer keeps its own frame line and source block, exactly
+                        # as when asked alone. A failed run (either one, symmetric)
+                        # keeps its place as its own error part -- the sentence that
+                        # same failure produces when the period is asked alone (a
+                        # transport error gets the MES-unreachable sentence of the
+                        # outer handler below) -- and the other run still answers.
+                        async def _run_one_hk(_single_hk_run):
+                            import copy as _copy_hk_run
+                            _req_hk_run = _copy_hk_run.deepcopy(planner_request)
+                            _req_hk_run["_tool_plan"] = _single_hk_run
+                            return await _execute_tra_kho_chon_lai(_req_hk_run)
+
+                        _hk_outcomes = await hai_ky_run_two_outcomes(_hk_plan_goc, _run_one_hk)
+                        _hk_parts = []
+                        _hk_rows_all = []
+                        _hk_first_resp = None
+                        for _hk_idx, (_hk_single, _hk_resp, _hk_exc) in enumerate(_hk_outcomes or []):
+                            if _hk_exc is None:
+                                _hk_rows = _hk_resp.get("data") if isinstance(_hk_resp, dict) and isinstance(_hk_resp.get("data"), list) else []
+                                _hk_parts.append({"rows": _hk_rows, "execution_plan": _hk_resp.get("_execution_plan") if isinstance(_hk_resp, dict) else None, "error": None, "factory": None, "run": _hk_idx})
+                                _hk_rows_all.extend(_hk_rows)
+                                if _hk_first_resp is None and isinstance(_hk_resp, dict):
+                                    _hk_first_resp = _hk_resp
+                            else:
+                                logger.warning("[HaiKy] run %d failed: %s", _hk_idx + 1, type(_hk_exc).__name__)
+                                if isinstance(_hk_exc, httpx.TransportError):
+                                    _hk_err_txt = ktl.cau_loi_mes_unreachable(locale, str((planner_request.get("context") or {}).get("factoryCode") or ""))
+                                else:
+                                    try:
+                                        _hk_err_txt = ktl.run_error_sentence(_hk_exc, str(tool_plan.get("tool") or ""), locale, bool(_mes_user_token), "", None)
+                                    except Exception:  # noqa: BLE001 - fall back to the plain error kind sentence
+                                        _hk_err_txt = ktl.cau("multi_run_error", locale, ten=str(tool_plan.get("tool") or ""), loi=ktl.cau("multi_run_error_detail", locale))
+                                _hk_parts.append({"rows": [], "execution_plan": None, "error": _hk_err_txt, "error_kind": "chung", "factory": None, "run": _hk_idx})
+                        if _hk_first_resp is None:
+                            # Both runs failed: no part can answer, so the
+                            # first run's failure surfaces exactly as when
+                            # that period is asked alone (the outer handlers
+                            # below render it); there is no empty answer.
+                            raise (_hk_outcomes or [(None, None, RuntimeError("hai_ky: no run"))])[0][2]
+                        _multi_parts_mm = _hk_parts
+                        planner_response = _hk_first_resp
+                        planner_response["data"] = list(_hk_rows_all)
+                        planner_response["count"] = len(_hk_rows_all)
                         try:
                             from app.planner import turn_record as _tr_hk
                             _tr_hk.note_context_updates(hai_ky_context_updates(_hk_plan_goc, _hk_ranges))
@@ -6975,6 +7004,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             raise
                         except Exception as _e_hk_store:  # noqa: BLE001 - recording the pair never breaks the answer
                             logger.warning("[HaiKy] context update failed: %s", type(_e_hk_store).__name__)
+                    else:
+                        planner_response = await _execute_tra_kho_chon_lai(planner_request)
             except httpx.TransportError as e:
                 # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
                 fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")

@@ -285,6 +285,166 @@ for _name, _cau7 in (("i vi", "con thang 7?"), ("i en", "and July?"), ("i ko", "
           and _follow["args"].get("from") == "2026-07-01" and _follow["args"].get("to") == "2026-07-31"
           and "hai_ky" not in _follow, _follow)
 
+# --- V2: the REAL path (/analyze, sample: tests/test_411a_screen_tool_flag.py
+# stubs tool_selector.select with a hand plan and mes_gateway.request with a
+# fake MES; everything from _analyze_impl's period gate through the real
+# execution site, the planner, synthesis and the blocks is real). The fake
+# plan is built by the V1 chain above (adapter -> reconcile) and carries
+# plan['hai_ky']; the fake MES records the from/to of every call and answers
+# a quantity that depends on the period (June 111, September 222), so each
+# run's own table is identifiable. Modes: ok / fail1 (MES 500 on the June
+# run) / trans1 (transport error on the June run).
+sys.path.insert(0, HERE)
+from fastapi.testclient import TestClient  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+from app.ai import llm_router, synthesis  # noqa: E402
+from app.planner import turn_record as _tr_e2e  # noqa: E402
+from _goi_analyze import goi_analyze  # noqa: E402
+import httpx as _httpx_e2e  # noqa: E402
+
+_CAU_E2E = "san luong thang 9 so voi thang 6 nam 2026"
+_plan_e2e = _plan(_CAU_E2E, _leg_khung(_CAU_E2E, _khoang("thang 6 nam 2026", "thang 9 nam 2026", _CAU_E2E)))
+_plan_e2e["entity"] = (ts.tool_by_name("san_luong") or {}).get("entity")
+_PLAN_E2E = [_plan_e2e]
+_MODE_E2E = ["ok"]
+_CALLS_E2E = []
+_UPD_E2E = []
+
+
+async def _fake_select_e2e(user_input, ctx, locale):
+    return copy.deepcopy(_PLAN_E2E[0])
+
+
+async def _fake_mes_e2e(method, url, *a, **kw):
+    params = kw.get("params") or {}
+    _CALLS_E2E.append((str(url).split("?")[0], dict(params)))
+    frm = str(params.get("from") or "")
+    if frm.startswith("2026-06") and _MODE_E2E[0] == "fail1":
+        return mes_gateway.CachedResponse(500, "MES boom", url=str(url))
+    if frm.startswith("2026-06") and _MODE_E2E[0] == "trans1":
+        raise _httpx_e2e.ConnectError("no route", request=_httpx_e2e.Request(method, str(url)))
+    qty = 111 if frm.startswith("2026-06") else 222
+    row = {"lineCode": "L1", "lineName": "Line 1", "qty": qty, "goodQty": qty,
+           "productionQty": qty, "actualQty": qty, "date": frm, "productionDate": frm}
+    return mes_gateway.CachedResponse(200, json.dumps({"data": {"content": [row], "totalPages": 1, "totalElements": 1}}), url=str(url))
+
+
+class _CtxE2E:
+    async def get_or_create_conversation(self, **kw): return None
+    async def save_message(self, **kw): return None
+    async def get_context(self, session_id): return {}
+    async def update_context(self, *a, **kw): return None
+    async def merge_context_with_request(self, session_id, request): return request
+    async def extract_and_save_context(self, *a, **kw): return None
+    async def recent_turns(self, *a, **kw): return []
+
+
+async def _rong_e2e(**kw): return None
+async def _pt_e2e(**kw): return "nhan xet gia"
+async def _prior_e2e(session_id, token): return False
+_note_orig_e2e = _tr_e2e.note_context_updates
+
+
+def _note_cap_e2e(updates):
+    _UPD_E2E.append(copy.deepcopy(updates))
+    return _note_orig_e2e(updates)
+
+
+def _hoi_e2e(mode, cau=_CAU_E2E):
+    _MODE_E2E[0] = mode
+    _CALLS_E2E.clear()
+    _UPD_E2E.clear()
+    r = goi_analyze(_CLIENT_E2E, "/analyze", json={"input": cau, "context": {"locale": "vi", "factoryCode": "TMS", "mesToken": "TOK-USER-e940v2"}, "session_id": "e940v2-" + mode + "-" + str(len(cau))}, headers={"Authorization": "Bearer khoa-thu-e940c2v2"})
+    try:
+        return r.status_code, r.json(), list(_CALLS_E2E)
+    except Exception:
+        return r.status_code, {}, list(_CALLS_E2E)
+
+
+def _prod_calls(calls):
+    return [(p.get("from"), p.get("to")) for u, p in calls if u.endswith("/production/search-v2")]
+
+
+def _ranges_seen(calls):
+    # Ordered distinct (from, to) ranges the fake MES was called with; the
+    # data calls of a run all carry its own period, secondary enrichment
+    # calls may be served from an in-process cache on later turns.
+    out = []
+    for _u, p in calls:
+        r = (p.get("from"), p.get("to"))
+        if r[0] and r[1] and r not in out:
+            out.append(r)
+    return out
+
+
+def _tables(body):
+    return [b for b in (body.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "table"]
+
+
+def _texts(body):
+    return "\n".join(str(b.get("content") or "") for b in (body.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "text")
+
+_REAL_E2E = {"select": ts.select, "req": mes_gateway.request, "ctx": appmod.context_manager,
+             "record": history.record_exchange, "route": llm_router.route_llm,
+             "analysis": synthesis.generate_analysis, "prior": _tr_e2e.has_prior_table,
+             "note": _tr_e2e.note_context_updates}
+try:
+    ts.select = _fake_select_e2e
+    mes_gateway.request = _fake_mes_e2e
+    appmod.context_manager = _CtxE2E()
+    history.record_exchange = _rong_e2e
+    llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
+    synthesis.generate_analysis = _pt_e2e
+    _tr_e2e.has_prior_table = _prior_e2e
+    _tr_e2e.note_context_updates = _note_cap_e2e
+    _CLIENT_E2E = TestClient(appmod.app, raise_server_exceptions=False)
+    _st, _body, _calls = _hoi_e2e("ok")
+    check("e2e a: HTTP 200, no period ask-back", _st == 200 and not _body.get("needs_period"), (_st, str(_body.get("chat_text"))[:120]))
+    check("e2e a/g: MES calls carry the two periods in order", _ranges_seen(_calls) == _A, _ranges_seen(_calls))
+    check("e2e a: both runs' rows in the answer", (_body.get("planner_result") or {}).get("count") == 2, (_body.get("planner_result") or {}).get("count"))
+    _tabs = _tables(_body)
+    check("e2e h: one table per run, each with its own period's quantity in order",
+          len(_tabs) == 2 and [((t.get("rows") or [{}])[0].get("totalActualQty")) for t in _tabs] == [111.0, 222.0],
+          [((t.get("rows") or [{}])[0].get("totalActualQty")) for t in _tabs] if _tabs else _tabs)
+    check("e2e h: frame line names run 1's own period", "01/06/2026" in str(_body.get("chat_text") or ""), str(_body.get("chat_text"))[:120])
+    check("e2e i: the turn record keeps both period pairs",
+          any(u.get("last_hai_ky") == [{"from": a, "to": b} for a, b in _A] for u in _UPD_E2E), _UPD_E2E)
+    _st, _body, _calls = _hoi_e2e("fail1")
+    check("e2e d2: HTTP 200 and run 2 still answers (1 row, 1 table)",
+          _st == 200 and (_body.get("planner_result") or {}).get("count") == 1 and len(_tables(_body)) == 1,
+          (_st, (_body.get("planner_result") or {}).get("count"), len(_tables(_body))))
+    check("e2e d2: MES was called for run 1's period and for run 2's period",
+          _ranges_seen(_calls) == _A, _ranges_seen(_calls))
+    check("e2e d2: run 2's frame and table are the September ones",
+          "01/09/2026" in str(_body.get("chat_text") or "") and ((_tables(_body)[0].get("rows") or [{}])[0].get("totalActualQty") == 222.0 if _tables(_body) else False),
+          str(_body.get("chat_text"))[:120])
+    check("e2e d2: an error part for run 1 rides the answer (MES error text present)",
+          "MES" in _texts(_body), _texts(_body)[:300])
+    _st, _body, _calls = _hoi_e2e("trans1")
+    check("e2e d3: HTTP 200 and run 2 still answers (1 row, 1 table)",
+          _st == 200 and (_body.get("planner_result") or {}).get("count") == 1 and len(_tables(_body)) == 1,
+          (_st, (_body.get("planner_result") or {}).get("count"), len(_tables(_body))))
+    check("e2e d3: run 1's part is the MES-unreachable sentence of a single ask",
+          appmod.ktl.cau_loi_mes_unreachable("vi", "TMS") in _texts(_body), _texts(_body)[:300])
+    _CAU_DS = "dem serial thang 9 so voi thang 6 nam 2026"
+    _plan_ds = {"kind": "data", "tool": "dem_serial", "entity": "serial_count",
+                "args": {"factory": "TMS"}, "khung": {"chi_so": ["so_serial"], "thoi_gian": {"kieu": "khong_ro", "nguyen_van": _CAU_DS}},
+                "hai_ky": [{"from": a, "to": b} for a, b in _A]}
+    _PLAN_E2E[0] = _plan_ds
+    _st1, _body1, _calls1 = _hoi_e2e("ok", _CAU_DS)
+    _plan_ds2 = copy.deepcopy(_plan_ds); _plan_ds2.pop("hai_ky")
+    _PLAN_E2E[0] = _plan_ds2
+    _st2, _body2, _calls2 = _hoi_e2e("ok", _CAU_DS)
+    check("e2e dem_serial hai_ky: byte as root (same answer, same MES calls)",
+          _body1.get("chat_text") == _body2.get("chat_text") and len(_calls1) == len(_calls2),
+          (str(_body1.get("chat_text"))[:120], str(_body2.get("chat_text"))[:120], len(_calls1), len(_calls2)))
+finally:
+    ts.select = _REAL_E2E["select"]; mes_gateway.request = _REAL_E2E["req"]
+    appmod.context_manager = _REAL_E2E["ctx"]; history.record_exchange = _REAL_E2E["record"]
+    llm_router.route_llm = _REAL_E2E["route"]; synthesis.generate_analysis = _REAL_E2E["analysis"]
+    _tr_e2e.has_prior_table = _REAL_E2E["prior"]; _tr_e2e.note_context_updates = _REAL_E2E["note"]
+
 print("TONG: %d kiem, %d sai" % (total, fails))
 print("DAT - 0 loi / %d ca" % total if fails == 0 else "HONG - %d loi / %d ca" % (fails, total))
 print("Passed: %d/%d" % (total - fails, total))
