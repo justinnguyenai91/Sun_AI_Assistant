@@ -1350,3 +1350,105 @@ time_window_vat_ngay:
 # time_expressions.latest_data_lookback_days (via _load).
 time_settings:
   latest_day_lookback_days: 90
+
+# KHOAN-E987 (GS E987): tuan N / dau / cuoi cua thang M. KHONG phai muc DET:
+# chi kieu_thoi_gian._tuan_cua_thang doc key nay (qua _doc_yaml); bo doc DET
+# (_load) chi doc doc["expressions"] nen key nay khong doi hanh vi DET/hieu_cau.
+# Moi muc: tuan (1..5, hoac last = tuan cuoi) + loai (so = so thu tu, dau = tuan
+# dau, cuoi = tuan cuoi) + regex theo ngon ngu tren span cua phieu (da ha chu,
+# chuan khoang trang). Thang/nam doc rieng tu truong phieu, khong nam trong mau.
+tuan_cua_thang:
+  - tuan: 1
+    loai: dau
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?1(?!\d)'
+        - 'tuần\s*(?:đầu|dau)\b'
+      en:
+        - '(?:first|1st)\s+week\b'
+        - 'week\s*1(?!\d)'
+      ko:
+        - '첫째\s*주'
+        - '첫\s*주'
+        - '(?<!\d)1\s*주차'
+  - tuan: 2
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?2(?!\d)'
+      en:
+        - '(?:second|2nd)\s+week\b'
+        - 'week\s*2(?!\d)'
+      ko:
+        - '둘째\s*주'
+        - '(?<!\d)2\s*주차'
+  - tuan: 3
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?3(?!\d)'
+      en:
+        - '(?:third|3rd)\s+week\b'
+        - 'week\s*3(?!\d)'
+      ko:
+        - '셋째\s*주'
+        - '(?<!\d)3\s*주차'
+  - tuan: 4
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?4(?!\d)'
+      en:
+        - '(?:fourth|4th)\s+week\b'
+        - 'week\s*4(?!\d)'
+      ko:
+        - '넷째\s*주'
+        - '(?<!\d)4\s*주차'
+  - tuan: 5
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?5(?!\d)'
+      en:
+        - '(?:fifth|5th)\s+week\b'
+        - 'week\s*5(?!\d)'
+      ko:
+        - '다섯째\s*주'
+        - '(?<!\d)5\s*주차'
+  - tuan: 6
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?6(?!\d)'
+      en:
+        - '(?:sixth|6th)\s+week\b'
+        - 'week\s*6(?!\d)'
+      ko:
+        - '여섯째\s*주'
+        - '(?<!\d)6\s*주차'
+  # So tuan vuot qua 6 (thang dai nhat cung chi co 6 tuan lich): van la mot
+  # tuan-cua-thang da neu, nhung tuan do khong ton tai -> _khoang tra None
+  # va _tuan_cua_thang hoi lai, thay vi roi ve ca thang o duong cu. Dat
+  # CUOI danh sach so de cac muc 1..6 khop truoc.
+  - tuan: 99
+    loai: so
+    patterns:
+      vi:
+        - 'tuần\s*(?:thứ\s*)?\d+(?!\d)'
+      en:
+        - '(?:sixth|seventh|eighth|ninth|tenth|eleventh|twelfth)\s+week\b'
+        - '\d+(?:st|nd|rd|th)\s+week\b'
+        - 'week\s*\d+(?!\d)'
+      ko:
+        - '(?:여섯째|일곱째|여덟째|아홉째|열째)\s*주'
+        - '(?<!\d)\d+\s*주차'
+  - tuan: last
+    loai: cuoi
+    patterns:
+      vi:
+        - 'tuần\s*(?:cuối|cuoi)\b'
+      en:
+        - 'last\s+week\b'
+      ko:
+        - '마지막\s*주'
+

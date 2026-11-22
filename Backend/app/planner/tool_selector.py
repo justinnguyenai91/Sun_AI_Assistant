@@ -2823,8 +2823,31 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             tg = None
         elif isinstance(tg, dict) and tg.get("kieu") == "khong_ro":
             phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
-            time_result = {"hoi_lai": "khong_ro", "nguyen_van": phrase, "phrase": phrase}
-            tg = None
+            # (E987) A khong_ro frame may still name a week of a month
+            # ("tuan 2 thang 10" on the ticket's own span): try the
+            # week-of-month law before asking back. Only a resolved
+            # from/to range is taken, as moc_bat and time_result; a
+            # HoiLai or an unresolvable frame keeps the old ask-back.
+            _wom = None
+            try:
+                from .kieu_thoi_gian import _loai_info as _wom_loai_info
+                from .kieu_thoi_gian import _tuan_cua_thang as _wom_resolve
+                _wom_loai = _loai_so_tang2(plan, tool, reg) or "kho"
+                _wom_cat = bool((_wom_loai_info(_wom_loai) or {}).get("cat_ky_mo"))
+                _wom_frame = {"kieu": "ky_lich", "don_vi": "tuan", "nguyen_van": phrase}
+                for _k in ("thang_nguyen_van", "nam_nguyen_van", "vi_tri"):
+                    if isinstance(tg.get(_k), str) and tg.get(_k):
+                        _wom_frame[_k] = tg[_k]
+                _wom = _wom_resolve(_wom_frame, gio_vn.bay_gio().date(), _wom_cat)
+            except Exception:
+                _wom = None
+            if isinstance(_wom, dict) and _wom.get("from") and _wom.get("to"):
+                moc_bat = dict(_wom)
+                time_result = dict(_wom)
+                tg = None
+            else:
+                time_result = {"hoi_lai": "khong_ro", "nguyen_van": phrase, "phrase": phrase}
+                tg = None
         elif isinstance(tg, dict):
             loai_so = _loai_so_tang2(plan, tool, reg)
             if loai_so is None:
@@ -4783,12 +4806,25 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             _rtr = rule_plan.get("time_result") if isinstance(rule_plan.get("time_result"), dict) else {}
             _ra = rule_plan.get("args") if isinstance(rule_plan.get("args"), dict) else {}
             _rtg = _frame.get("thoi_gian") if isinstance(_frame.get("thoi_gian"), dict) else {}
+            # (E987) The turn frame may carry no period kind at all (a
+            # frame dropped by _kiem_thoi_gian, e.g. a week frame with no
+            # vi_tri): fall back to the ticket's own thoi_gian in obj,
+            # taking only a real kind (not None / khong_co / khong_ro),
+            # so the phrase still comes from the ticket, never the raw
+            # question.
+            if _rtg.get("kieu") in (None, "khong_co", "khong_ro"):
+                _obj_khung = obj.get("khung") if isinstance(obj, dict) else {}
+                _obj_tg = _obj_khung.get("thoi_gian") if isinstance(_obj_khung, dict) else {}
+                if isinstance(_obj_tg, dict) and _obj_tg.get("kieu") not in (None, "khong_co", "khong_ro"):
+                    _rtg = _obj_tg
             if (not _rtr.get("hoi_lai") and not _ra.get("from") and not _ra.get("to")
                     and bool(_rtg.get("kieu")) and _rtg.get("kieu") != "khong_co"
                     and not _ra.get("time_window") and not (_rtr.get("from") and _rtr.get("to"))):
                 _m1 = dict(_rtr, hoi_lai="khong_ro")
                 if not _m1.get("phrase") and _rtg.get("nguyen_van"):
                     _m1["phrase"] = _rtg["nguyen_van"]
+                if not _m1.get("nguyen_van") and _rtg.get("nguyen_van"):
+                    _m1["nguyen_van"] = _rtg["nguyen_van"]
                 rule_plan = dict(rule_plan, time_result=_m1)
         _note_prior_equipment(rule_plan, ctx)
         return _plan_with_frame(rule_plan, _frame)
@@ -4810,12 +4846,22 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _a2 = plan.get("args") if isinstance(plan.get("args"), dict) else {}
         _kh2 = plan.get("khung") if isinstance(plan.get("khung"), dict) else _frame
         _tg2 = _kh2.get("thoi_gian") if isinstance(_kh2.get("thoi_gian"), dict) else {}
+        # (E987) Same obj fallback as the rule-plan marker above: a
+        # dropped turn frame must not hide a real period kind the
+        # ticket itself stated.
+        if _tg2.get("kieu") in (None, "khong_co", "khong_ro"):
+            _obj_khung2 = obj.get("khung") if isinstance(obj, dict) else {}
+            _obj_tg2 = _obj_khung2.get("thoi_gian") if isinstance(_obj_khung2, dict) else {}
+            if isinstance(_obj_tg2, dict) and _obj_tg2.get("kieu") not in (None, "khong_co", "khong_ro"):
+                _tg2 = _obj_tg2
         if (not _tr2.get("hoi_lai") and not _a2.get("from") and not _a2.get("to")
                 and bool(_tg2.get("kieu")) and _tg2.get("kieu") != "khong_co"
                 and not _a2.get("time_window") and not (_tr2.get("from") and _tr2.get("to"))):
             _m2 = dict(_tr2, hoi_lai="khong_ro")
             if not _m2.get("phrase") and _tg2.get("nguyen_van"):
                 _m2["phrase"] = _tg2["nguyen_van"]
+            if not _m2.get("nguyen_van") and _tg2.get("nguyen_van"):
+                _m2["nguyen_van"] = _tg2["nguyen_van"]
             plan = dict(plan, time_result=_m2)
     if plan.get("kind") == "about_result":
         _note_display_mode(_frame)

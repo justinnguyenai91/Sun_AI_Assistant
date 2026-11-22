@@ -69,6 +69,8 @@ _TG_PATH = Path(__file__).resolve().parents[1] / "config" / "thoi_gian_ghep.yaml
 _ON_PATH = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
 _TG_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
 _ON_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
+_TE_PATH = Path(__file__).resolve().parents[1] / "config" / "time_expressions.yaml"
+_TE_CACHE: Dict[str, Any] = {"stamp": None, "doc": None}
 
 
 def _doc_yaml(path: Path, cache: Dict[str, Any]) -> Dict[str, Any]:
@@ -2612,6 +2614,140 @@ def _so_thang_dau_cuoi(t: str, units: Any) -> set:
     return found
 
 
+def _doc_tuan_cua_thang() -> List[Dict[str, Any]]:
+    """Week-of-month entries from time_expressions.yaml (top-level key
+    tuan_cua_thang, NOT a DET entry). Each entry carries the week number
+    (1..5, or "last") plus its kind (so / dau / cuoi) and per-language
+    regexes; the code never holds a surface pattern of its own."""
+    doc = _doc_yaml(_TE_PATH, _TE_CACHE)
+    muc = doc.get("tuan_cua_thang") or []
+    return [m for m in muc if isinstance(m, dict)]
+
+
+def _so_tuan_cua_thang(span: str) -> Optional[Tuple[Any, str]]:
+    """(week, kind) named by a lowered, space-normalized span, else None.
+    First matching entry wins; entries are ordered 1..5 then last."""
+    for muc in _doc_tuan_cua_thang():
+        pats = muc.get("patterns") or {}
+        for lang_pats in pats.values():
+            for pat in lang_pats or []:
+                try:
+                    if re.search(str(pat), span):
+                        return muc.get("tuan"), str(muc.get("loai") or "so")
+                except re.error:
+                    continue
+    return None
+
+
+def _khoang_tuan_cua_thang(nam: int, thang: int, so_tuan: Any) -> Optional[Tuple[date, date]]:
+    """Calendar Mon-Sun weeks of one month, clipped to the month: week 1
+    holds day 1, the last week holds the last day. A numbered week past
+    the month's last week, or an unparsable number, is None."""
+    dau_thang, cuoi_thang = _thang_range(nam, thang)
+    tuan: List[Tuple[date, date]] = []
+    bat = dau_thang - timedelta(days=dau_thang.weekday())
+    while bat <= cuoi_thang:
+        tuan.append((max(bat, dau_thang), min(bat + timedelta(days=6), cuoi_thang)))
+        bat += timedelta(days=7)
+    if so_tuan == "last":
+        return tuan[-1] if tuan else None
+    try:
+        n = int(so_tuan)
+    except (TypeError, ValueError):
+        return None
+    if 1 <= n <= len(tuan):
+        return tuan[n - 1]
+    return None
+
+
+def _thang_ro_rang(span: str, thang: int) -> bool:
+    """True when month `thang` (read by _phan_tuyet_doi) is named as a
+    calendar month in the span. A month-unit word directly before the
+    number ("thang 9") names one; a count directly before the unit
+    ("trong 6 thang", within 6 months) does not. When the span carries
+    no month-unit word at all the month came from a month name or the
+    Korean number+month form, both read correctly by _parse_truong."""
+    hits = _cac_khop(span, _ten_ky_list(_ten_ky_tokens(), "months_unit"))
+    if not hits:
+        return True
+    num = str(thang)
+    for _w, _s, e in hits:
+        if re.match(r"\s*0?" + re.escape(num) + r"(?!\d)", span[e:]):
+            return True
+    for _w, s, _e in hits:
+        if re.search(r"0?" + re.escape(num) + r"\s*$", span[:s]):
+            return False
+    return True
+
+
+def _tuan_cua_thang(frame: Any, hom_nay: date, cat: bool) -> Any:
+    """Week N / first / last of month M (GS E987). Only a ky_lich week
+    frame or a ngay_ten frame; only the frame's own nguyen_van span is
+    read, never the whole question. Returns a _ket_qua range, a HoiLai
+    (khong_ro when the week does not exist in that month, tuong_lai
+    when the whole week is after today), or None when the span names no
+    week of a month and the old paths keep the frame. The month comes
+    from the span itself, else from thang_nguyen_van; a first/last week
+    with no month named reads the current month when the frame says so
+    (vi_tri nay) or the span names the month unit. A numbered week with
+    no month asks back instead of guessing one. The year follows
+    _nam_cua_ky; an undecidable year keeps the old path."""
+    if not isinstance(frame, dict):
+        return None
+    kieu = str(frame.get("kieu") or "").strip()
+    if kieu not in ("ky_lich", "ngay_ten"):
+        return None
+    if kieu == "ky_lich" and str(frame.get("don_vi") or "").strip() != "tuan":
+        return None
+    span = _van_ban(frame.get("nguyen_van"))
+    if not span:
+        return None
+    tim = _so_tuan_cua_thang(span)
+    if tim is None:
+        return None
+    so_tuan, loai = tim
+    parts = _phan_tuyet_doi(frame)
+    thang = parts.get("thang")
+    thang_khong_ro = False
+    if thang is not None and not _thang_ro_rang(span, thang):
+        thang = None
+        thang_khong_ro = True
+    if thang is None:
+        fld = frame.get("thang_nguyen_van")
+        if isinstance(fld, str) and fld.strip():
+            thang = _parse_truong(fld, None).get("thang")
+    if thang is None:
+        # A month was named but only as a duration ("trong 6 thang"):
+        # the week cannot be placed in a month, and it must not fall
+        # through to the whole-month path below in doi_moc.
+        if thang_khong_ro:
+            return HoiLai("khong_ro")
+        if loai in ("dau", "cuoi") and (
+                str(frame.get("vi_tri") or "").strip() == "nay"
+                or _cac_khop(span, _ten_ky_list(_ten_ky_tokens(), "months_unit"))):
+            thang = hom_nay.month
+        else:
+            return None
+    if not isinstance(thang, int) or not 1 <= thang <= 12:
+        return None
+    nam = _nam_cua_ky(frame, hom_nay)
+    if nam is None:
+        return None
+    try:
+        rg = _khoang_tuan_cua_thang(nam, thang, so_tuan)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if rg is None:
+        return HoiLai("khong_ro")
+    frm, to = rg
+    if frm > hom_nay:
+        return HoiLai("tuong_lai", **{"from": frm.isoformat(), "to": to.isoformat()})
+    frm, to = _cat_mo(frm, to, hom_nay, cat)
+    do_chi_tiet = "ky_lich" if kieu == "ky_lich" else "ngay_ten"
+    return _ket_qua(frm, to, do_chi_tiet, "khung")
+
+
+
 def _ky_ten_doi_moc(frame: Any, hom_nay: date, cat: bool) -> Any:
     """Named-period reading for one ky_lich / ngay_ten frame (GS E903,
     GS E904): a named half-year, 'N months at the start/end of the year',
@@ -2633,6 +2769,13 @@ def _ky_ten_doi_moc(frame: Any, hom_nay: date, cat: bool) -> Any:
     # calendar year.
     if _cac_khop(t, _ten_ky_list(toks, "fiscal_year")):
         return HoiLai("khong_ro")
+    # (E987) Week N / first / last of a month. Runs before the half-year
+    # and counted-month sections: a digit standing before the month unit
+    # ("tuan 2 thang 10") would otherwise end section (B) with None, and
+    # a named month would otherwise swallow the week below in doi_moc.
+    _wom = _tuan_cua_thang(frame, hom_nay, cat)
+    if _wom is not None:
+        return _wom
     # (A) One named half of a year. Two direction tokens, a bare half with
     # no direction, or a half token on a frame that is not a year frame
     # (a named month/day, a non-year unit) asks back instead of the whole
