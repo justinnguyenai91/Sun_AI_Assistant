@@ -1275,12 +1275,13 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
         after = s >= end and not t[end:s].strip()
         if not before and not after:
             continue
-        # KHOAN-E962 (f): an unaccented 'toi' standing right after the hour
-        # is the evening word of the whole hour range, read at range level
-        # by _doi_toi_khung; it must not flag the bare hour here. The
-        # accented 'tối' still flags (Q1 ask-back; g25/g26 pins), as does
-        # 'toi' before an hour that the separator read does not cover.
-        if w == "toi" and after:
+        # KHOAN-E962 (f): the evening word ('toi' / 't\u1ed1i') standing
+        # right after the hour belongs to the whole hour range, read at
+        # range level by _doi_toi_khung; it must not flag the bare hour
+        # here. Before an hour it reads through _parse_gio like 'toi'
+        # (the connector strip knows only 'toi', so it is normalized
+        # to 'toi' in the candidate below).
+        if w in ("toi", "t\u1ed1i") and after:
             continue
         seps = cfg.get("dau_khoang_gio") or []
         if any(hw == w and hs == 0 and he == len(w) for hw, hs, he in _cac_khop(w, seps)):
@@ -1293,7 +1294,8 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
                 continue
             elif any(rest == nw or rest.startswith(nw + " ") or (w + " " + rest) == nw or (w + " " + rest).startswith(nw + " ") for nw in now_words):
                 continue
-        cand = (w + " " + core) if before else (core + " " + w)
+        w_gio = "toi" if w == "t\u1ed1i" else w
+        cand = (w_gio + " " + core) if before else (core + " " + w_gio)
         val = _parse_gio(cand)
         if val is None or val != gio_span:
             return True
@@ -1467,24 +1469,24 @@ def _them_moc_gio(nguyen_van: Any, span_tu: Any, span_den: Any) -> bool:
     """True when the frame phrase holds a third hour mark the two hour spans
     do not declare (KHOAN-E962 (e)): '7h~9h~11h' must ask back, never
     swallow the third mark. Only hour tokens carrying a unit (h / gio /
-    giờ / 시), a colon, or minutes count, so bare date digits ('ngay 20')
+    gi\u1edd / the Korean hour particle), a colon, or minutes count, so bare date digits ('ngay 20')
     never trigger it. A token is covered when one span names the same hour
     (and the same minutes, when the token carries minutes). Reads only the
     ticket's own phrase and hour spans, never the raw question."""
     t = _van_ban(nguyen_van)
     if not t:
         return False
-    t = t.translate(str.maketrans("０１２３４５６７８９ｈ", "0123456789h"))
+    t = t.translate(str.maketrans("\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff48", "0123456789h"))
     spans = []
     for sp in (span_tu, span_den):
         s = _van_ban(sp)
         if s:
             spans.append(_moc_gio_gia_tri(s.translate(
-                str.maketrans("０１２３４５６７８９ｈ", "0123456789h"))))
+                str.maketrans("\uff10\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18\uff19\uff48", "0123456789h"))))
     spans = [s for s in spans if s is not None]
     if not spans:
         return False
-    for tok in re.findall(r"\d{1,2}(?:[.:]\d{2}|h\d{2}|\s*(?:h|gio|giờ|시))", t):
+    for tok in re.findall(r"\d{1,2}(?:[.:]\d{2}|h\d{2}|\s*(?:h|gio|gi\u1edd|\uc2dc))", t):
         val = _moc_gio_gia_tri(tok)
         if val is None:
             continue
@@ -1499,17 +1501,17 @@ def _them_moc_gio(nguyen_van: Any, span_tu: Any, span_den: Any) -> bool:
     return False
 
 
-_TOI_TOI = ("tối", "toi")
-_TOI_DAI_TU_TRUOC = ("của", "cua", "cho")
-_TOI_DAI_TU_SAU = ("muốn", "muon")
+_TOI_TOI = ("t\u1ed1i", "toi")
+_TOI_DAI_TU_TRUOC = ("c\u1ee7a", "cua", "cho")
+_TOI_DAI_TU_SAU = ("mu\u1ed1n", "muon")
 
 
 def _doi_toi_khung(gio_tu: str, gio_den: str, tg: Any) -> Tuple[str, str]:
     """Q1 evening read at range level (KHOAN-E962 (f)): the word 'toi' /
-    'tối' standing right before the start hour or right after the end hour
+    't\u1ed1i' standing right before the start hour or right after the end hour
     of the frame's own phrase is the evening word, so both ends read PM
-    (+12h when below 12). A pronoun phrase ('của toi', 'cho toi', 'toi
-    muốn') never shifts. Only this Vietnamese word shifts here: other
+    (+12h when below 12). A pronoun phrase ('c\u1ee7a toi', 'cho toi', 'toi
+    mu\u1ed1n') never shifts. Only this Vietnamese word shifts here: other
     day-part words stay with the span-level sharing (E442), so a Korean
     range-head PM prefix still asks back. Reads only the ticket's own
     phrase and hour spans, never the raw question."""
@@ -2216,7 +2218,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
                                                   tg.get("gio_bat_dau_nguyen_van"),
                                                   tg.get("gio_ket_thuc_nguyen_van"),
                                                   tg.get("nguyen_van"))
-                # KHOAN-E962 (f): Q1 evening word 'toi' / 'tối' standing
+                # KHOAN-E962 (f): Q1 evening word 'toi' / 't\u1ed1i' standing
                 # right before the start hour or right after the end hour
                 # of the frame phrase reads both ends as PM.
                 gio_tu, gio_den = _doi_toi_khung(gio_tu, gio_den, tg)
