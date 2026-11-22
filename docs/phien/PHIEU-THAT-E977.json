@@ -1,0 +1,1015 @@
+{
+ "nguon": "S2 DO 22/11 (GS E978), haiku claude-haiku-5-5, prompt spec cay muse/M3-TICHHOP d46f0a6f, today 2026-11-22, factory TMS, 9 lan goi ~0.018$ uoc (2 cau dau la E972 ~0.002$/goi), cau tong hop (khong du lieu that)",
+ "rows": [
+  {
+   "locale": "vi",
+   "question": "máy airleak test 1 tuần trước có bao nhiêu số serial",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "ky_lich",
+     "nguyen_van": "1 tuần trước",
+     "don_vi": "tuan",
+     "vi_tri": "truoc",
+     "ngay_tuan": "",
+     "so_nguyen_van": "1",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "may",
+      "nguyen_van": "airleak test"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "equipment": "AIRLEAK TEST",
+     "from": "2026-11-16",
+     "to": "2026-11-22"
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "time_result": {
+     "from": "2026-11-16",
+     "to": "2026-11-22",
+     "do_chi_tiet": "gan_day:tuan",
+     "nguon": "khung"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {
+      "equipment": "AIRLEAK TEST"
+     },
+     "cum_ky_nguyen_van": "1 tuần trước",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "airleak test",
+       "loai": "may"
+      }
+     ],
+     "thoi_gian": {
+      "kieu": "ky_lich",
+      "nguyen_van": "1 tuần trước",
+      "don_vi": "tuan",
+      "vi_tri": "truoc"
+     }
+    }
+   },
+   "s2_state": "plan from=2026-11-16 to=2026-11-22 (today 22/11): LLM lay '1' cua ten may 'airleak test 1' lam so_nguyen_van -> nguyen_van '1 tuan truoc', ten may mat '1' (AIRLEAK TEST). en 'last week' cung y -> 09..15/11. LECH vi/en = loi that (ngoai vong E977, S2 bao GS)."
+  },
+  {
+   "locale": "vi",
+   "question": "máy airleak test 1 3 ngày gần đây có bao nhiêu số serial",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "gan_day",
+     "nguyen_van": "3 ngày gần đây",
+     "don_vi": "ngay",
+     "vi_tri": "",
+     "ngay_tuan": "",
+     "so_nguyen_van": "3 ngày",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "may",
+      "nguyen_van": "airleak test 1"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "equipment": "AIRLEAK TEST 1",
+     "from": "2026-11-20",
+     "to": "2026-11-22"
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "time_result": {
+     "from": "2026-11-20",
+     "to": "2026-11-22",
+     "do_chi_tiet": "gan_day:ngay",
+     "nguon": "khung"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {
+      "equipment": "AIRLEAK TEST 1"
+     },
+     "cum_ky_nguyen_van": "3 ngày gần đây",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "airleak test 1",
+       "loai": "may"
+      }
+     ],
+     "thoi_gian": {
+      "kieu": "gan_day",
+      "nguyen_van": "3 ngày gần đây",
+      "don_vi": "ngay",
+      "so_nguyen_van": "3 ngày"
+     }
+    }
+   },
+   "s2_state": "3 ngay gan day -> 20..22/11; base: khung_nhieu_ngay hoi lai."
+  },
+  {
+   "locale": "vi",
+   "question": "máy airleak test 1 tháng 10 có bao nhiêu số serial",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "ngay_ten",
+     "nguyen_van": "tháng 10",
+     "don_vi": "",
+     "vi_tri": "",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "tháng 10",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "may",
+      "nguyen_van": "airleak test 1"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "equipment": "AIRLEAK TEST 1",
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "time_result": {
+     "from": "2026-10-01",
+     "to": "2026-10-31",
+     "do_chi_tiet": "ngay_ten",
+     "nguon": "khung"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {
+      "equipment": "AIRLEAK TEST 1"
+     },
+     "cum_ky_nguyen_van": "tháng 10",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "airleak test 1",
+       "loai": "may"
+      }
+     ],
+     "thoi_gian": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "tháng 10",
+      "thang_nguyen_van": "tháng 10"
+     }
+    }
+   },
+   "s2_state": "thang 10 -> 01..31/10; ky dai (phan trang)."
+  },
+  {
+   "locale": "vi",
+   "question": "số serial máy airleak test 1 tuần 2 so với tuần 4 tháng 10",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "so_sanh",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "khoang",
+     "nguyen_van": "tuần 2 tháng 10 so với tuần 4 tháng 10",
+     "don_vi": "",
+     "vi_tri": "",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "tuần 2 tháng 10",
+     "den_nguyen_van": "tuần 4 tháng 10"
+    },
+    "doi_tuong": [
+     {
+      "loai": "may",
+      "nguyen_van": "airleak test 1"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "equipment": "AIRLEAK TEST 1"
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {
+      "equipment": "AIRLEAK TEST 1"
+     },
+     "y_dinh": "so_sanh",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "airleak test 1",
+       "loai": "may"
+      }
+     ]
+    }
+   },
+   "s2_state": "kieu khoang 'tuan 2 thang 10 so voi tuan 4 thang 10' -> plan from/to None, hai_ky None, missing None (plan data khong ky) — S2 ghi, can xem duong E967/C2."
+  },
+  {
+   "locale": "en",
+   "question": "how many serials did air leak test 1 have last week",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "ky_lich",
+     "nguyen_van": "last week",
+     "don_vi": "tuan",
+     "vi_tri": "truoc",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "tram",
+      "nguyen_van": "air leak test 1"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "from": "2026-11-09",
+     "to": "2026-11-15",
+     "group_by": [
+      "line"
+     ]
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "time_result": {
+     "from": "2026-11-09",
+     "to": "2026-11-15",
+     "do_chi_tiet": "ky_lich",
+     "nguon": "khung"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {},
+     "cum_ky_nguyen_van": "last week",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "air leak test 1",
+       "loai": "tram"
+      }
+     ],
+     "thoi_gian": {
+      "kieu": "ky_lich",
+      "nguyen_van": "last week",
+      "don_vi": "tuan",
+      "vi_tri": "truoc"
+     }
+    }
+   },
+   "s2_state": "en: doi_tuong loai tram 'air leak test 1', group_by ['line'] (khong co trong cau), 09..15/11."
+  },
+  {
+   "locale": "ko",
+   "question": "10월 에어리크 테스트 1의 시리얼은 몇 개입니까",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "dem_serial",
+    "chi_so": [
+     "so_serial"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "ngay_ten",
+     "nguyen_van": "10월",
+     "don_vi": "",
+     "vi_tri": "",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "10월",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "may",
+      "nguyen_van": "에어리크 테스트 1"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "dem_serial",
+    "entity": "serial_count",
+    "args": {
+     "factory": "TMS",
+     "equipment": "에어리크 테스트 1",
+     "from": "2026-10-01",
+     "to": "2026-10-31"
+    },
+    "_inherited": {
+     "factory": true
+    },
+    "time_result": {
+     "from": "2026-10-01",
+     "to": "2026-10-31",
+     "do_chi_tiet": "ngay_ten",
+     "nguon": "khung"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "dem_serial",
+     "args": {
+      "equipment": "에어리크 테스트 1"
+     },
+     "cum_ky_nguyen_van": "10월",
+     "chi_so": [
+      "so_serial"
+     ],
+     "doi_tuong": [
+      {
+       "nguyen_van": "에어리크 테스트 1",
+       "loai": "may"
+      }
+     ],
+     "thoi_gian": {
+      "kieu": "ngay_ten",
+      "nguyen_van": "10월",
+      "thang_nguyen_van": "10월"
+     }
+    }
+   },
+   "s2_state": "ko thang 10 -> 01..31/10."
+  },
+  {
+   "locale": "vi",
+   "question": "sản lượng TMS sáng nay so với chiều nay",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "so_sanh",
+    "nha_may": "TMS",
+    "nha_may_nguyen_van": "TMS",
+    "thoi_gian": {
+     "kieu": "khoang",
+     "nguyen_van": "sáng nay so với chiều nay",
+     "don_vi": "",
+     "vi_tri": "nay",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "sáng nay",
+     "den_nguyen_van": "chiều nay"
+    },
+    "doi_tuong": [],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "chenh_ky",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "san_luong",
+    "entity": "production",
+    "args": {
+     "factory": "FAC01",
+     "group_by": [
+      "line"
+     ]
+    },
+    "phep_tinh": {
+     "loai": "chenh_ky"
+    },
+    "hai_ky": [
+     {
+      "from": "2026-11-22",
+      "to": "2026-11-22"
+     },
+     {
+      "from": "2026-11-22",
+      "to": "2026-11-22"
+     }
+    ],
+    "time_result": {
+     "hoi_lai": "khong_ro",
+     "nguyen_van": "sáng nay so với chiều nay",
+     "phrase": "sáng nay so với chiều nay"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "san_luong",
+     "args": {},
+     "cum_ky_nguyen_van": "sáng nay so với chiều nay",
+     "nha_may_nguyen_van": "TMS",
+     "phep_tinh": {
+      "loai": "chenh_ky"
+     },
+     "y_dinh": "so_sanh",
+     "hai_ky": [
+      {
+       "kieu": "trong_ngay",
+       "nguyen_van": "sáng nay",
+       "ngay": {
+        "vi_tri": "nay"
+       },
+       "bat_dau": "dau_ca",
+       "ket_thuc": "bay_gio"
+      },
+      {
+       "kieu": "trong_ngay",
+       "nguyen_van": "chiều nay",
+       "ngay": {
+        "vi_tri": "nay"
+       },
+       "bat_dau": "dau_ca",
+       "ket_thuc": "bay_gio"
+      }
+     ],
+     "chi_so": [
+      "actual_production_qty"
+     ],
+     "thoi_gian": {
+      "kieu": "khong_ro",
+      "nguyen_van": "sáng nay so với chiều nay"
+     },
+     "nha_may": [
+      "FAC01"
+     ]
+    }
+   },
+   "s2_state": "khoanh: 'sang nay so voi chieu nay' -> hai_ky 2 khoang GIONG HET ca ngay 22/11 (mat buoi)."
+  },
+  {
+   "locale": "vi",
+   "question": "sản lượng TMS ca 1 và ca 2 hôm qua",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "",
+    "nha_may": "TMS",
+    "nha_may_nguyen_van": "TMS",
+    "thoi_gian": {
+     "kieu": "ky_lich",
+     "nguyen_van": "hôm qua",
+     "don_vi": "ngay",
+     "vi_tri": "truoc",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [],
+    "pham_vi": [
+     {
+      "khoa": "ca",
+      "gia_tri": "ca_1",
+      "nguyen_van": "ca 1"
+     },
+     {
+      "khoa": "ca",
+      "gia_tri": "ca_2",
+      "nguyen_van": "ca 2"
+     }
+    ],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "san_luong",
+    "entity": "production",
+    "args": {
+     "factory": "FAC01",
+     "from": "2026-11-21",
+     "to": "2026-11-21",
+     "group_by": [
+      "line"
+     ]
+    },
+    "_scope_stated": {
+     "period": true
+    },
+    "time_result": {
+     "from": "2026-11-21",
+     "to": "2026-11-21",
+     "do_chi_tiet": "ky_lich",
+     "nguon": "khung",
+     "gio_tu": "06:00"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "san_luong",
+     "args": {},
+     "cum_ky_nguyen_van": "hôm qua",
+     "nha_may_nguyen_van": "TMS",
+     "chi_so": [
+      "actual_production_qty"
+     ],
+     "pham_vi": {
+      "ca": {
+       "gia_tri": "ca_2",
+       "nguyen_van": "ca 2"
+      }
+     },
+     "thoi_gian": {
+      "kieu": "ky_lich",
+      "nguyen_van": "hôm qua",
+      "don_vi": "ngay",
+      "vi_tri": "truoc"
+     },
+     "nha_may": [
+      "FAC01"
+     ]
+    }
+   },
+   "s2_state": "khoanh: 'ca 1 va ca 2 hom qua' -> 1 ky hom qua, group_by line (xem truong ca trong phieu)."
+  },
+  {
+   "locale": "vi",
+   "question": "sản lượng TMS ca ngày so với ca đêm hôm qua",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "so_sanh",
+    "nha_may": "TMS",
+    "nha_may_nguyen_van": "TMS",
+    "thoi_gian": {
+     "kieu": "ky_lich",
+     "nguyen_van": "hôm qua",
+     "don_vi": "ngay",
+     "vi_tri": "truoc",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "",
+     "ket_thuc": "",
+     "gio_bat_dau_nguyen_van": "",
+     "gio_ket_thuc_nguyen_van": "",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [],
+    "pham_vi": [
+     {
+      "khoa": "ca",
+      "gia_tri": "ca_ngay",
+      "nguyen_van": "ca ngày"
+     },
+     {
+      "khoa": "ca",
+      "gia_tri": "ca_dem",
+      "nguyen_van": "ca đêm"
+     }
+    ],
+    "chia_theo": [
+     "shift"
+    ],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "plan": {
+    "kind": "data",
+    "tool": "san_luong",
+    "entity": "production",
+    "args": {
+     "factory": "FAC01",
+     "group_by": [
+      "shift"
+     ],
+     "from": "2026-11-21",
+     "to": "2026-11-21"
+    },
+    "_scope_stated": {
+     "period": true
+    },
+    "time_result": {
+     "from": "2026-11-21",
+     "to": "2026-11-21",
+     "do_chi_tiet": "ky_lich",
+     "nguon": "khung",
+     "gio_tu": "06:00"
+    },
+    "khung": {
+     "kind": "data",
+     "chu_the": "san_xuat",
+     "tool": "san_luong",
+     "args": {
+      "group_by": [
+       "shift"
+      ]
+     },
+     "chieu": [
+      "shift"
+     ],
+     "cum_ky_nguyen_van": "hôm qua",
+     "nha_may_nguyen_van": "TMS",
+     "y_dinh": "so_sanh",
+     "chi_so": [
+      "actual_production_qty"
+     ],
+     "pham_vi": {
+      "ca": {
+       "gia_tri": "ca_dem",
+       "nguyen_van": "ca đêm"
+      }
+     },
+     "thoi_gian": {
+      "kieu": "ky_lich",
+      "nguyen_van": "hôm qua",
+      "don_vi": "ngay",
+      "vi_tri": "truoc"
+     },
+     "nha_may": [
+      "FAC01"
+     ]
+    }
+   },
+   "s2_state": "khoanh: 'ca ngay so voi ca dem hom qua' -> 1 ky hom qua, group_by shift."
+  }
+ ]
+}

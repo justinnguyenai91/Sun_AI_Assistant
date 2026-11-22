@@ -1,0 +1,218 @@
+[
+ {
+  "locale": "en",
+  "question": "TMS output this morning vs this afternoon",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "this morning vs this afternoon",
+    "don_vi": "",
+    "vi_tri": "nay",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "",
+    "den_nguyen_van": ""
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "plan": {
+   "kind": "data",
+   "tool": "san_luong",
+   "entity": "production",
+   "args": {
+    "factory": "FAC01",
+    "from": "2026-11-22",
+    "to": "2026-11-22",
+    "time_window": {
+     "start": "dau_ca",
+     "end": "bay_gio",
+     "day": "2026-11-22",
+     "detail": "trong_ngay:dau_ca",
+     "phrase": "this morning vs this afternoon"
+    },
+    "group_by": [
+     "line"
+    ]
+   },
+   "_scope_stated": {
+    "period": true
+   },
+   "time_result": {
+    "from": "2026-11-22",
+    "to": "2026-11-22",
+    "do_chi_tiet": "trong_ngay:dau_ca",
+    "nguon": "mac_dinh",
+    "gio_tu": "06:00",
+    "gio_den": "07:44"
+   },
+   "khung": {
+    "kind": "data",
+    "chu_the": "san_xuat",
+    "tool": "san_luong",
+    "args": {},
+    "cum_ky_nguyen_van": "this morning vs this afternoon",
+    "nha_may_nguyen_van": "TMS",
+    "y_dinh": "so_sanh",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "thoi_gian": {
+     "kieu": "trong_ngay",
+     "nguyen_van": "this morning vs this afternoon",
+     "ngay": {
+      "vi_tri": "nay"
+     },
+     "bat_dau": "dau_ca",
+     "ket_thuc": "bay_gio"
+    },
+    "nha_may": [
+     "FAC01"
+    ]
+   }
+  },
+  "s2_state": "en: phieu KHONG hai_ky — 1 khung trong_ngay dau_ca->bay_gio (nguyen_van gom ca 2 buoi) -> plan 1 ky 22/11 dau_ca->bay_gio, 1 so = SAI IM LANG; kiem trung hai_ky KHONG bat duoc (khong co hai_ky)",
+  "nguon": "DO that GS E985, claude-haiku-5-5, prompt spec, today 2026-11-22, cau tong hop (khong phai chat that)"
+ },
+ {
+  "locale": "ko",
+  "question": "TMS 오늘 오전 대비 오후 생산량",
+  "ticket": {
+   "loai_cau": "du_lieu",
+   "cong_cu": "san_luong",
+   "chi_so": [
+    "actual_production_qty"
+   ],
+   "y_dinh": "so_sanh",
+   "nha_may": "TMS",
+   "nha_may_nguyen_van": "TMS",
+   "thoi_gian": {
+    "kieu": "trong_ngay",
+    "nguyen_van": "오늘 오전 대비 오후",
+    "don_vi": "",
+    "vi_tri": "nay",
+    "ngay_tuan": "",
+    "so_nguyen_van": "",
+    "ngay_nguyen_van": "",
+    "thang_nguyen_van": "",
+    "nam_nguyen_van": "",
+    "chot": "",
+    "bat_dau": "",
+    "ket_thuc": "",
+    "gio_bat_dau_nguyen_van": "",
+    "gio_ket_thuc_nguyen_van": "",
+    "ca_nguyen_van": "",
+    "tu_nguyen_van": "오전",
+    "den_nguyen_van": "오후"
+   },
+   "doi_tuong": [],
+   "pham_vi": [],
+   "chia_theo": [],
+   "dims_mode": "",
+   "detail": false,
+   "sap_xep": {
+    "chieu": "",
+    "so_luong_nguyen_van": ""
+   },
+   "phep_tinh": {
+    "loai": "chenh_lech",
+    "muc_tieu_nguyen_van": ""
+   },
+   "hien_thi": {
+    "ten_ma": "",
+    "bieu_do": "",
+    "an_cot": []
+   },
+   "tham_chieu": "khong",
+   "thieu": [],
+   "nguong": {
+    "che_do": "",
+    "nguyen_van": []
+   },
+   "chua_hieu": []
+  },
+  "plan": {
+   "kind": "data",
+   "tool": "san_luong",
+   "entity": "production",
+   "args": {
+    "factory": "FAC01",
+    "group_by": [
+     "line"
+    ]
+   },
+   "phep_tinh": {
+    "loai": "chenh_lech"
+   },
+   "time_result": {
+    "hoi_lai": "khong_ro",
+    "nguyen_van": "오늘 오전 대비 오후",
+    "phrase": "오늘 오전 대비 오후"
+   },
+   "khung": {
+    "kind": "data",
+    "chu_the": "san_xuat",
+    "tool": "san_luong",
+    "args": {},
+    "cum_ky_nguyen_van": "오늘 오전 대비 오후",
+    "nha_may_nguyen_van": "TMS",
+    "phep_tinh": {
+     "loai": "chenh_lech"
+    },
+    "y_dinh": "so_sanh",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "thoi_gian": {
+     "kieu": "khong_ro",
+     "nguyen_van": "오늘 오전 대비 오후"
+    },
+    "nha_may": [
+     "FAC01"
+    ]
+   }
+  },
+  "s2_state": "ko: phieu KHONG hai_ky — 1 khung trong_ngay, plan from/to None missing None = HANG A (cung loai M4 E980 'thieu ky khong hoi lai')",
+  "nguon": "DO that GS E985, claude-haiku-5-5, prompt spec, today 2026-11-22, cau tong hop (khong phai chat that)"
+ }
+]
