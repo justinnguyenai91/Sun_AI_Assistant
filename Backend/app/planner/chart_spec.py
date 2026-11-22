@@ -18,7 +18,7 @@ _CHART_TYPES = [
 _CHART_X_CANDIDATES = ("lineCode", "line", "lineName", "month", "date", "week",
                        "model", "shift", "equipment", "process", "symptom", "partner")
 # Cot khong bao gio dung lam gia tri cot (ma/dem ky thuat).
-_CHART_Y_SKIP = {"orderCount", "version", "work_days", "so_dong", "loss_count",
+_CHART_Y_SKIP = {"orderCount", "version", "work_days", "so_dong",
                  "productionStatusCount", "processTypeCount",
                  # Tact time tinh bang GIAY, ve chung truc voi san luong (cai) thi
                  # cot san luong bi dim xuong gan nhu bang 0.
