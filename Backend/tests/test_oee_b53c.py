@@ -85,8 +85,8 @@ def with_gateway(responder, coro_fn):
     """Thay mes_gateway.request; responder(page, calls) -> Resp. Tra (ket qua, loi, so lan goi, log)."""
     calls = []
 
-    async def req(method, url, params=None, headers=None, timeout=None):
-        calls.append((url, dict(params or {}), dict(headers or {})))
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
+        calls.append((url, dict(params or {}), dict(headers or {}), cacheable))
         return responder(int((params or {}).get("page", 0)), len(calls))
 
     old = mes_gateway.request

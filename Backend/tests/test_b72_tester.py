@@ -82,7 +82,7 @@ def fetch(kind, page_fn, max_pages=None, token=TOKEN):
     calls = []
     params = {"t": "b72t-%d" % next(_tag)}
 
-    async def req2(method, url, params=None, headers=None, timeout=None):
+    async def req2(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         calls.append(int((params or {}).get("page", 0)))
         if len(calls) > 100:
             raise RuntimeError("lap vo han")

@@ -132,7 +132,7 @@ class Grab(logging.Handler):
 
 
 def fetch(body, tag):
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         return Resp(body)
 
     old = mes_gateway.request

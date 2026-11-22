@@ -163,7 +163,7 @@ class Resp:
 
 
 def fetch(body, tag):
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         return Resp(body)
 
     old = mes_gateway.request
@@ -196,7 +196,7 @@ def run_scan_body(body):
 
     async def mixed(factory, path, params, token=None):
         if path == SCAN_PATH:
-            async def req(method, url, params=None, headers=None, timeout=None):
+            async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
                 return Resp(body)
             old = mes_gateway.request
             mes_gateway.request = req

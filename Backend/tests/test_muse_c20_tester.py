@@ -62,7 +62,7 @@ def fetch(page_fn, max_env="UNSET", svc=None, tag=None):
     """page_fn(p) -> body. Tra (items, calls, snapshot, warnings_vi, err, svc)."""
     calls = []
 
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         p = int((params or {}).get("page", 0))
         calls.append(p)
         if len(calls) > 3000:

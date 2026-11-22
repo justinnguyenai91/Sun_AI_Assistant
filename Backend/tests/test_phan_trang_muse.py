@@ -147,7 +147,7 @@ def page(content, tp):
 
 def fetch(pages, tag, env=None, path="/production/search-v2"):
     calls = []
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         p = int((params or {}).get("page", 0))
         calls.append(p)
         return Resp(pages[p] if p < len(pages) else pages[-1])
@@ -195,7 +195,7 @@ check("tp None -> warning khong doc duoc", any("không đọc được" in x for
 async def _cache_twice():
     bodies = [page([{"a": 1}] * 500, None)]
     n = {"c": 0}
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         n["c"] += 1
         return Resp(bodies[0])
     old = mes_gateway.request

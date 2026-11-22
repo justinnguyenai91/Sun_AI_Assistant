@@ -56,7 +56,7 @@ def fetch(pages, tag):
     """pages: list body theo so trang; tra (items, so_lan_goi, loi)."""
     calls = []
 
-    async def req(method, url, params=None, headers=None, timeout=None):
+    async def req(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True, retries=3, cacheable=True, nhi_phan=False):
         p = int((params or {}).get("page", 0))
         calls.append(p)
         return Resp(pages[p] if p < len(pages) else {"data": {"content": [], "totalPages": len(pages)}})
