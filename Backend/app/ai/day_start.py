@@ -19,8 +19,9 @@ import threading
 import time
 import weakref
 from contextvars import ContextVar, Token
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
+
+from app.dw import gio_vn
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +43,12 @@ DEFAULT_DAY_START: Tuple[int, int] = (6, 0)
 # the OEE service is a process singleton, so turns still share one read.
 FACTORY_DAY_START_TTL_SECONDS = 600
 
-_VN = timezone(timedelta(hours=7))
-
 # Injectable clocks (module attributes, patched by tests so no test sleeps):
-# _MONOTONIC supplies the TTL clock, _TODAY supplies the workday key.
+# _MONOTONIC supplies the TTL clock, _TODAY supplies the workday key. The
+# workday comes from the one shared VN clock (app.dw.gio_vn): no hand-rolled
+# +7 offset lives here, and tests fake the clock by patching gio_vn.bay_gio.
 _MONOTONIC = time.monotonic
-_TODAY = lambda: datetime.now(_VN).date()  # noqa: E731 - one-line callable, patched by tests
+_TODAY = lambda: gio_vn.hom_nay()  # noqa: E731 - one-line callable, patched by tests
 
 _FACTORY_DAY_START_MEMO: "weakref.WeakKeyDictionary[Any, Dict[Tuple[str, str], Tuple[Tuple[str, str], float]]]" = (
     weakref.WeakKeyDictionary()

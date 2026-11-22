@@ -378,6 +378,89 @@ _TURN_DAY_START_MEMO: contextvars.ContextVar = contextvars.ContextVar(
     "turn_day_start_memo", default=None)
 
 
+# E975: entities whose figures are by production day (ontology
+# khung.thoi_gian_loai_so == "san_xuat"). Fallback when the ontology
+# table cannot be read; the table is the source of truth.
+_PRODUCTION_DAY_ENTITIES = frozenset((
+    "production", "defect", "oee", "loss_time", "serial_count",
+    "scan_count", "inspection", "inspection_report", "maintenance",
+))
+
+
+def _frame_needs_day_start(frame) -> bool:
+    """True when a ticket frame is anchored at the production-day start:
+    an intraday / shift frame, or a calendar-day frame for today or the prior day
+    or the day before. A named day / month, a counted span, a multi-day
+    range and a calendar-axis frame never anchor at the day start."""
+    if not isinstance(frame, dict):
+        return False
+    kind = str(frame.get("kieu") or "").strip().lower()
+    if kind in ("trong_ngay", "ca"):
+        return True
+    if kind == "ky_lich":
+        return (str(frame.get("don_vi") or "").strip().lower() == "ngay"
+                and str(frame.get("vi_tri") or "").strip().lower()
+                in ("nay", "truoc", "truoc_nua"))
+    if kind == "tu_moc_den_nay":
+        return _frame_needs_day_start(frame.get("moc"))
+    return False
+
+
+def _plan_needs_day_start(plan) -> bool:
+    """E975 (GS E976): the ONE decision for the turn wiring. Reads ONLY the
+    chosen plan's fields (kind, tool/entity, frame, resolved args) -- never
+    the raw question text (E312). True only when the turn will really call
+    MES for figures whose period is by production day: a data plan whose
+    entity is on the production axis (ontology khung.thoi_gian_loai_so)
+    and whose frame is anchored at the day start, or whose resolved args
+    name a single production day (today / the prior day) when the frame is
+    bare. Chat, ask-back, about_result, catalogue, a calendar-axis figure
+    (inventory / purchasing / plan / maintenance schedule), a closed named
+    month, a no-API tool and a top-1 answer on the old table all return
+    False here and pay no Factory Configuration read."""
+    if not isinstance(plan, dict):
+        return False
+    if str(plan.get("kind") or "").strip().lower() != "data":
+        return False
+    entity = str(plan.get("entity") or "").strip().lower()
+    if not entity:
+        tool = plan.get("tool")
+        if isinstance(tool, dict):
+            entity = str(tool.get("entity") or "").strip().lower()
+    axis = None
+    try:
+        from app.planner.domain_registry import get_registry as _gr_ds
+
+        _bang_ds = (((_gr_ds()._doc or {}).get("khung") or {})
+                     .get("thoi_gian_loai_so") or {})
+        axis = _bang_ds.get(entity) if isinstance(_bang_ds, dict) else None
+    except Exception:  # noqa: BLE001 - ontology unreadable: fall back below
+        axis = None
+    if axis is None:
+        axis = "san_xuat" if entity in _PRODUCTION_DAY_ENTITIES else None
+    if axis != "san_xuat":
+        return False
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    if _frame_needs_day_start(khung.get("thoi_gian")):
+        return True
+    for element in khung.get("hai_ky") or []:
+        if _frame_needs_day_start(element):
+            return True
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    frm = str(args.get("from") or "")[:10]
+    to = str(args.get("to") or "")[:10]
+    if frm and frm == to:
+        from datetime import timedelta as _td_ds
+
+        from app.dw import gio_vn as _gv_ds
+
+        today = _gv_ds.hom_nay()
+        if frm in (today.isoformat(),
+                   (today - _td_ds(days=1)).isoformat()):
+            return True
+    return False
+
+
 async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     """E904: set this turn's production-day start from Factory Configuration.
 
@@ -387,13 +470,15 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     token-less turn reads no Factory Configuration. The turn's real
     factory is resolved the same way the data branches resolve it
     (_resolve_turn_factory, never the raw request factoryCode), with the
-    declared asker token. E904-V2: the fetch below
-    runs only for a data turn carrying the asker's token (see the gate
-    at the top of this function); every other turn returns before any
-    call and before the memo is set, so its readers keep the old
-    behaviour. E904-V3 (GS E913): a future-period data turn is wired
-    too, because its fixed suggestion sentence closes at this factory's
-    day start, so that sentence needs the real anchor.
+    declared asker token. E975: the gate at the top of this function is
+    _plan_needs_day_start (the one decision, from the plan's fields only);
+    every other turn returns before any call and before the memo is set,
+    so its readers keep the old behaviour. The token is never branched on
+    here (BAI 54 v5 R5): it is only handed to factory_day_start below,
+    and a token-less data turn is stopped earlier by the MES login gate.
+    E904-V3 (GS E913): a future-period data turn is wired too, because its
+    fixed suggestion sentence closes at this factory's day start, so that
+    sentence needs the real anchor.
     The reset token is kept on
     request.state; _analyze_chinh resets it in its finally, after
     lap_payload has consumed the anchor. A factory outside
@@ -419,12 +504,23 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
     # is NOT excluded here: the fixed future-period sentence closes its
     # suggestion at this factory's day start (GS E889/E910), so a future
     # intraday turn needs the anchor wired before that sentence is built.
-    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() != "data":
+    # E975: one gate (see _plan_needs_day_start): only a turn that will
+    # really call MES for production-day figures reads the configuration.
+    if not _plan_needs_day_start(plan):
         return
-    if not token or not str(token).strip():
-        return
-    routing = _resolve_turn_factory(plan, (ctx or {}).get("factory_code") if isinstance(ctx, dict) else None,
-                                    factory_code)
+    # E975 (c): the configuration's factory is the turn's resolved factory
+    # -- the same source the data branch calls MES with. By call time the
+    # plan's args.factory is already the resolved factory (profile-aligned
+    # for "my factory"); the session/request fallbacks below only cover a
+    # plan that names none. Preferring args.factory keeps the config read
+    # on the factory the data itself goes to, never the session factory.
+    from app.planner.scope_filters import is_factory_code as _is_fc_ds
+
+    _args_ds = plan.get("args") if isinstance(plan, dict) and isinstance(plan.get("args"), dict) else {}
+    _fac_ds = str(_args_ds.get("factory") or "").strip().upper()
+    routing = (_fac_ds if _fac_ds and _is_fc_ds(_fac_ds)
+               else _resolve_turn_factory(plan, (ctx or {}).get("factory_code") if isinstance(ctx, dict) else None,
+                                          factory_code))
     if not routing:
         return
     from app.planner.factory_registry import api_code as _api_code_ds
@@ -454,15 +550,9 @@ async def _wire_turn_day_start(request, plan, ctx, factory_code, token) -> None:
             _dss_ds.factory_day_start(svc, routing, token),
             timeout=DAY_START_FETCH_TIMEOUT_SECONDS)
     except _auth_plan.LOI_KHAI_BAO:  # declaration errors surface, never become the default hour
-        # E928: the lazy wiring runs after the selector noted this turn's
-        # plan (note_plan), and the planner has not settled a plan yet, so
-        # the finally's _luu_ngu_canh_luot returns early and never notes
-        # the error — without this note the exit save would persist the
-        # noted plan through its data fallback (B102b-loi (a): a turn
-        # ending on a requester-declaration error saves no context).
-        from app.planner import turn_record as _tr_wire
-
-        _tr_wire.note_declaration_error()
+        # BAI 54 v5 R6: only re-raise here. The turn's exit save reads the
+        # flying error itself (_luu_ngu_canh_luot notes it), so no note is
+        # needed here (B102b-loi (a) keeps passing through that path).
         raise
     except Exception as _e_ds:  # noqa: BLE001 - unreadable/slow config: keep (6, 0), log the type only
         logger.warning("[DayStart] factory day start unreadable: %s", type(_e_ds).__name__)
@@ -1434,14 +1524,7 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
                 from app.adapters import dem_serial_service as _dss_shift
 
                 day_start = await _dss_shift.factory_day_start(svc, factory, token)
-            except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
-                # E928: same shape as the lazy wiring — the gate runs after
-                # the selector noted this turn's plan and before the planner
-                # settles one, so the exit save must be told not to persist
-                # it (B102b-loi (a)). No-op when no turn record is open.
-                from app.planner import turn_record as _tr_shift
-
-                _tr_shift.note_declaration_error()
+            except _auth_plan.LOI_KHAI_BAO:  # R4/R6 (BAI 54 v5): declaration errors surface, only re-raised
                 raise
             except Exception:  # noqa: BLE001 - auxiliary config read: failure keeps the old behaviour
                 day_start = None
