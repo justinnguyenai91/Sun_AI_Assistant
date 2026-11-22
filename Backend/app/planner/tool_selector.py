@@ -2718,6 +2718,35 @@ def _mark_inherited_period(plan: dict) -> None:
             mark["period"] = True
 
 
+def _hai_ky_ranges(khung: Any, bay_gio: Any, loai_so: Any) -> Optional[list]:
+    """Resolve a frame's hai_ky pair to [{'from', 'to'}, {'from', 'to'}]
+    (GS E940 C2 V1): each element goes through the same doi_moc as a
+    single-period frame. Any element that asks back or does not resolve
+    to a full range drops the whole pair (None) — this is the only place
+    a hai_ky pair is dropped; the caller then keeps the base ask-back
+    flow on thoi_gian exactly as before."""
+    hk = khung.get("hai_ky") if isinstance(khung, dict) else None
+    if not isinstance(hk, list) or len(hk) != 2 or bay_gio is None:
+        return None
+    try:
+        from .kieu_thoi_gian import doi_moc
+    except Exception:
+        return None
+    out = []
+    for fr in hk:
+        if not isinstance(fr, dict) or not fr.get("kieu") \
+                or fr.get("kieu") in ("khong_ro", "khong_co") or fr.get("loi"):
+            return None
+        try:
+            raw = doi_moc(fr, bay_gio.date(), bay_gio, loai_so)
+        except Exception:
+            return None
+        if not (isinstance(raw, dict) and raw.get("from") and raw.get("to")):
+            return None
+        out.append({"from": str(raw["from"])[:10], "to": str(raw["to"])[:10]})
+    return out
+
+
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Turn the LLM's period frame into dates (code computes, the LLM never fills dates) and keep only
     dimensions of the tool's closed set. 1B.5: nothing here overrides the LLM's tool, factory, codes or
@@ -2914,6 +2943,23 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
                 else:
                     DEM_THOI_GIAN_BAT["khong_moc"] += 1
+    # GS E940 C2 V1: a frame carrying a valid hai_ky pair (two
+    # non-contiguous periods, GS E940 C2) resolves each element through
+    # doi_moc here, next to the thoi_gian doi_moc above, and the pair
+    # rides the plan as plan['hai_ky']; the thoi_gian flow above (the
+    # ask-back) is unchanged and nothing reads plan['hai_ky'] yet (V2).
+    _hk_khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else khung_luot()
+    if isinstance(_hk_khung, dict) and _hk_khung.get("hai_ky"):
+        _hk_loai = _loai_so_tang2(plan, tool, reg) or "kho"
+        _hk_now = bay_gio
+        if _hk_now is None:
+            try:
+                _hk_now = gio_vn.bay_gio()
+            except Exception:
+                _hk_now = None
+        _hk_ranges = _hai_ky_ranges(_hk_khung, _hk_now, _hk_loai)
+        if _hk_ranges:
+            plan["hai_ky"] = _hk_ranges
     # KHOAN-DANHMUC-GUARD-V1 (GS E243 1B.5): the LLM's tool stands — the old
     # guard that rewrote danh_muc -> san_luong on a period in the text, a
     # metric in the frame, or a production follow-up is removed. A catalogue

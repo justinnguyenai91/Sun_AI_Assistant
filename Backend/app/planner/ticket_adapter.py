@@ -885,6 +885,17 @@ def _khoang_endpoint_range(text: str, today: Any) -> Optional[tuple]:
     (_parse_time_span, then the bare-year gate, then
     _single_period_subframe with its year segment attached); None when
     the endpoint cannot be read. No text of its own is parsed here."""
+    sub = _khoang_endpoint_subframe(text)
+    if sub is None:
+        return None
+    return _frame_range(sub, today)
+
+
+def _khoang_endpoint_subframe(text: str) -> Optional[Dict[str, Any]]:
+    """One khoang endpoint as a single-period sub-frame (the frame a
+    ticket naming only that endpoint carries), or None when the shared
+    readers cannot read it. The same readers _khoang_endpoint_range
+    verifies ranges through; no text of its own is parsed here."""
     sub = _parse_time_span(text)
     if sub is None:
         sub = _bare_year_subframe(text)
@@ -900,9 +911,97 @@ def _khoang_endpoint_range(text: str, today: Any) -> Optional[tuple]:
                 _yt = _m.group(0).strip().lstrip(",/").strip()
                 if _yt:
                     sub = dict(sub, nam_nguyen_van=_yt)
-    if sub is None:
+    return sub
+
+
+def _two_period_frames(flat: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
+    """The two single-period frames of a ticket naming exactly two
+    non-contiguous periods (GS E940 C2 V1), in real start order, or
+    None. Each element is built by the shared single-period readers
+    exactly as when the user named that period alone: a period with no
+    stated year keeps no year here (the shared engine resolves it, as
+    for a single period); a period whose single frame cannot be built,
+    a contiguous pair, or a count other than two yields None. Reads
+    only the ticket's own fields, never the question."""
+    kieu = flat.get("kieu", "")
+    today = _today()
+    if today is None:
         return None
-    return _frame_range(sub, today)
+    from datetime import date as _date, timedelta as _timedelta
+    if kieu == "khoang":
+        if not _khoang_compare_ask_back(flat):
+            return None
+        built = []
+        for side in ("tu", "den"):
+            text = flat.get(side + "_nguyen_van", "")
+            if not text:
+                return None
+            sub = _khoang_endpoint_subframe(text)
+            rg = _frame_range(sub, today) if sub is not None else None
+            if sub is None or rg is None:
+                return None
+            built.append((rg, sub))
+        built.sort(key=lambda item: item[0][0])
+        if _date.fromisoformat(built[0][0][1]) + _timedelta(days=1) == _date.fromisoformat(built[1][0][0]):
+            return None
+        return [sub for _rg, sub in built]
+    if kieu not in ("ngay_ten", "ky_lich"):
+        return None
+    listed = _listed_periods(flat)
+    if len(listed) != 1:
+        return None
+    unit, pairs, phrase, toks = listed[0]
+    if len(pairs) != 2:
+        return None
+    try:
+        from .time_expressions import _NAM_SAU_TOK
+    except Exception:
+        _NAM_SAU_TOK = None
+    field_text = flat.get("nam_nguyen_van", "")
+    tok_by_pair = {}
+    for _m, _n, _y in toks:
+        tok_by_pair.setdefault((_y, _n), _m)
+    built = []
+    for pair, token in pairs.items():
+        yr = pair[0] if isinstance(pair[0], int) and 1900 <= pair[0] <= 2100 else None
+        seg = ""
+        _m = tok_by_pair.get(pair)
+        if yr is not None and _m is not None:
+            if _NAM_SAU_TOK is not None:
+                _ym = _NAM_SAU_TOK.match(phrase, _m.end())
+                if _ym:
+                    seg = _ym.group(0).strip()
+            if not seg:
+                _pre = _ytail_re().search(phrase[:_m.start()])
+                if _pre:
+                    seg = _pre.group(0).strip()
+            if not seg and field_text:
+                if len(re.findall(r"(?:19|20)\d{2}", field_text)) <= 1:
+                    seg = field_text
+                else:
+                    _alt = _yw_alt()
+                    _segm = re.search(r"(?:%s\s*)?%d(?:\s*%s)?" % (_alt, yr, _alt), field_text, re.I) if _alt else None
+                    if _segm:
+                        seg = _segm.group(0).strip()
+        verified = _endpoint_subframe(token, yr, seg if yr is not None else "")
+        if verified is None and unit == "nam":
+            verified = _bare_year_subframe(token)
+        if verified is None:
+            return None
+        element = _contiguous_endpoint(token, yr, seg if yr is not None else "", unit, verified)
+        if element is None:
+            return None
+        rg_v = _frame_range(verified, today)
+        rg_e = _frame_range(element, today)
+        if rg_v is None or rg_e != rg_v:
+            return None
+        built.append((rg_e, element))
+    built.sort(key=lambda item: item[0][0])
+    if not _date.fromisoformat(built[0][0][1]) < _date.fromisoformat(built[1][0][0]):
+        return None
+    if _date.fromisoformat(built[0][0][1]) + _timedelta(days=1) == _date.fromisoformat(built[1][0][0]):
+        return None
+    return [sub for _rg, sub in built]
 
 
 def _khoang_compare_ask_back(flat: Dict[str, str]) -> bool:
@@ -1669,6 +1768,16 @@ def _build_frame(ticket: dict, ontology_doc: dict,
                            question=question)
     if tg:
         frame["thoi_gian"] = tg
+    # GS E940 C2 V1: a ticket that asks back because it names two
+    # non-contiguous periods also carries the two single-period frames
+    # at frame level (never inside thoi_gian, which stays byte-identical
+    # to the base ask-back); the plan layer resolves them in V1 and a
+    # later round answers with both. Any other ticket carries no key.
+    if isinstance(tg, dict) and tg.get("kieu") == "khong_ro":
+        _flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
+        _hai_ky = _two_period_frames(_flat)
+        if _hai_ky:
+            frame["hai_ky"] = _hai_ky
     return frame
 
 
