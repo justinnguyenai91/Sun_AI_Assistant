@@ -44,8 +44,8 @@ from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402  # chi tra 1 lan goi selector o (1b)
 
 import logging  # noqa: E402
-# LLM giả ném lỗi theo thiết kế nên [Schema] warning là nhiễu đã biết: tắt để
-# dòng CASE không bị chèn log; lỗi thật (ERROR) vẫn hiện.
+# The fake LLM throws errors by design, so [Schema] warnings are known noise: disable them
+# so CASE lines are not interleaved with logs; real errors (ERROR) still show.
 logging.disable(logging.WARNING)
 
 DAT = 0
@@ -162,7 +162,7 @@ _SID = [0]
 
 
 def ask(text, fac, loc):
-    """POST /analyze một câu; trả (status, body, [duong dan MES da goi])."""
+    """POST one question to /analyze; return (status, body, [MES paths called])."""
     MES.clear()
     clear_caches()
     _SID[0] += 1
@@ -190,12 +190,12 @@ def la_llm_busy(body):
 
 
 def la_supply(body, paths):
-    # Dieu kien la_supply CU, KHONG noi long: goi MES demand HOAC hoi ky ("어느 기간") khi cau khong co ky.
-    return la_demand(paths) or (body.get("chat_text") or "").startswith("어느 기간")
+    # Old la_supply condition, NOT loosened: call MES demand OR ask for the period when the question has no period.
+    return la_demand(paths) or (body.get("chat_text") or "").startswith("\uc5b4\ub290 \uae30\uac04")
 
 
-CAU = ["자재 수급 현황", "3월 자재 수급 현황", "올해 소모품 수급", "금주 수급", "분기 수급", "인력 수급", "올해 인력 수급",
-       "3월 인력 수급", "이번주 인력 수급", "오늘 쌀 수급", "2026년 인력수급"]
+CAU = ["\uc790\uc7ac \uc218\uae09 \ud604\ud669", "3\uc6d4 \uc790\uc7ac \uc218\uae09 \ud604\ud669", "\uc62c\ud574 \uc18c\ubaa8\ud488 \uc218\uae09", "\uae08\uc8fc \uc218\uae09", "\ubd84\uae30 \uc218\uae09", "\uc778\ub825 \uc218\uae09", "\uc62c\ud574 \uc778\ub825 \uc218\uae09",
+       "3\uc6d4 \uc778\ub825 \uc218\uae09", "\uc774\ubc88\uc8fc \uc778\ub825 \uc218\uae09", "\uc624\ub298 \uc300 \uc218\uae09", "2026\ub144 \uc778\ub825\uc218\uae09"]
 VAT_TU = CAU[:5]
 
 # (1a) LLM HONG (fake chat_hong o tren): moi cau -> llm_busy, 0 goi MES demand.
@@ -207,11 +207,11 @@ for c in CAU:
 
 # (1b) LLM CO phieu gia (one-brain: _fake_selector chi tra 1 lan goi selector, moi thu sau do that).
 # (GS E961) LLM co phan loai dung 'nhan luc'/'gao' hay khong la viec DO that, ngoai test nay.
-# "3월" tran (khong nam): named khong nam bi hieu thanh 3/2027 (tuong lai) nen khong goi MES;
+# Bare "3\uc6d4" (no year): a yearless named month is read as 3/2027 (future), so no MES call;
 # theo tien le test_bai59_chap_nhan, tu ky khong co trong bang -> phieu khong mang thoi_gian, app hoi lai ky.
-_KY = {"올해 소모품 수급": fs.calendar("올해", "nam", "nay"),
-        "금주 수급": fs.calendar("금주", "tuan", "nay"),
-        "분기 수급": fs.calendar("분기", "quy", "nay")}
+_KY = {"\uc62c\ud574 \uc18c\ubaa8\ud488 \uc218\uae09": fs.calendar("\uc62c\ud574", "nam", "nay"),
+        "\uae08\uc8fc \uc218\uae09": fs.calendar("\uae08\uc8fc", "tuan", "nay"),
+        "\ubd84\uae30 \uc218\uae09": fs.calendar("\ubd84\uae30", "quy", "nay")}
 
 
 def _phieu(cau):

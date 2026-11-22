@@ -13,13 +13,14 @@ import asyncio
 import io
 import os
 import sys
-from datetime import date
+from datetime import date, datetime
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.planner import time_expressions as te  # noqa: E402
+from app.dw import gio_vn  # noqa: E402  # single clock behind te.today_vn(), pinned below
 
 fails = 0
 total = 0
@@ -199,11 +200,41 @@ for q, want in (("lỗi tuần 3 năm 2026", {"from": "2026-01-12", "to": "2026-
     check("live %r" % q, tr(q) == want, tr(q))
 t = tr("lỗi trước ngày 5/9")
 check("live truoc ngay khong bia khoang", not t or not t.get("from"), t)
-# H29 a: "sau ngay 5/9" = 06/09 -> hom nay (gio VN, khong so co dinh: resolve khong nhan today)
-_hn = te.today_vn()
-_x = date(_hn.year, 9, 5) if date(_hn.year, 9, 5) <= _hn else date(_hn.year - 1, 9, 5)
-_want = None if _x == _hn else {"from": date.fromordinal(_x.toordinal() + 1).isoformat(), "to": _hn.isoformat()}
-check("live sau ngay 5/9 = X+1..hom nay", tr("lỗi sau ngày 5/9") == _want, tr("lỗi sau ngày 5/9"))
+# H29 a: "sau ngay 5/9" = 06/09 -> hom nay, with the clock PINNED (E964):
+# the resolver cuts "hom nay" to the production day (06:00->06:00, M6), so an
+# unpinned expectation flips by one day when the suite runs 00:00-06:00 VN.
+# Pin via gio_vn.bay_gio, the single clock behind te.today_vn()
+# (time_expressions.py:102-105: today_vn() calls gio_vn.hom_nay(), which
+# calls bay_gio()), as in test_b64_2_mui_gio.py / test_e703_k1_chong_ca_dem.py.
+_REAL_BAY_GIO = gio_vn.bay_gio
+
+
+def _pin_vn(now):
+    gio_vn.bay_gio = lambda n=None: now if n is None else _REAL_BAY_GIO(n)
+
+
+def _unpin_vn():
+    gio_vn.bay_gio = _REAL_BAY_GIO
+
+
+# Daytime 21/11 10:00 VN: production day == calendar day 21/11.
+_pin_vn(datetime(2026, 11, 21, 10, 0, tzinfo=gio_vn.VN))
+try:
+    check("live sau ngay 5/9 = X+1..hom nay (pinned 21/11 10:00 VN)",
+          tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-11-21"},
+          tr("lỗi sau ngày 5/9"))
+finally:
+    _unpin_vn()
+# 03:00 22/11 VN: calendar day is 22/11 but the production day (M6) is still
+# 21/11, so the range ends 21/11. Verified on the base commit: the resolver
+# already cuts to the production day, so this case passes without a skip.
+_pin_vn(datetime(2026, 11, 22, 3, 0, tzinfo=gio_vn.VN))
+try:
+    check("live sau ngay 5/9 = X+1..hom nay (pinned 22/11 03:00 VN, production day 21/11)",
+          tr("lỗi sau ngày 5/9") == {"from": "2026-09-06", "to": "2026-11-21"},
+          tr("lỗi sau ngày 5/9"))
+finally:
+    _unpin_vn()
 
 # ---------------------------------------------------------------- VONG 2 (B64-5 + B64-5b), tinh tay tu lich
 # 11/10/2026 CN, 12/10/2026 T2, 01/01/2027 T6 (tuan chua 01/01 la 28/12-03/01 chua xong -> tuan xong gan nhat 21/12-27/12),
@@ -444,8 +475,9 @@ def _e2e():
 
 logging.getLogger().setLevel(logging.WARNING)
 _o = _e2e()
-check("v3 e2e luot 1 'loi tuan 3 TMS' hoi ky, 0 MES, cau cho bo hoi_lai", _o["l1"][:3] == (200, True, 0)
-      and _o["l1"][3] == "lỗi TMS", _o["l1"])
+# 1B.5 part 3: the pending-question write is removed (app/app.py:1444), so
+# turn 1 no longer stores a pending question; only 200 + ask-back + 0 MES.
+check("v3 e2e luot 1 'loi tuan 3 TMS' hoi ky, 0 MES", _o["l1"][:3] == (200, True, 0), _o["l1"])
 check("v3 e2e luot 2 'thang 8/2026' khong hoi lai, goi MES voi from/to thang 8",
       _o["l2"][0] == 200 and not _o["l2"][1] and _o["l2"][2]
       and all(str((p or {}).get("from", ""))[:10] == "2026-08-01" and str((p or {}).get("to", ""))[:10] == "2026-08-31"
