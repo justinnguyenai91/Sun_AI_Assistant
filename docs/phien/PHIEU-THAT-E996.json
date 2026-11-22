@@ -1,0 +1,246 @@
+{
+ "nguon": "GS E997 DO haiku claude-haiku-5-5 PROMPT_BUILD=spec tren ung19 0924ff26, 22/11/2026 ~10:4x VN, 4 luot, tran 0.01$",
+ "rows": [
+  {
+   "locale": "vi",
+   "question": "san luong cua tôi 7h-9h hom nay",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "trong_ngay",
+     "nguyen_van": "7h-9h hom nay",
+     "don_vi": "",
+     "vi_tri": "nay",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "gio",
+     "ket_thuc": "gio",
+     "gio_bat_dau_nguyen_van": "7h",
+     "gio_ket_thuc_nguyen_van": "9h",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [
+     {
+      "loai": "cua_toi",
+      "nguyen_van": "cua tôi"
+     }
+    ],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "s2_state": "ung19 0924ff26 luc 10:4x VN: E972 neo '7h'/'9h' thanh buoi toi (dai tu 'tôi') -> 19:00-21:00 hom nay -> hoi_lai tuong_lai (SAI; prod/dung: 07:00-09:00 hom nay)"
+  },
+  {
+   "locale": "vi",
+   "question": "cho toi san luong 7h-9h",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "trong_ngay",
+     "nguyen_van": "7h-9h",
+     "don_vi": "",
+     "vi_tri": "",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "gio",
+     "ket_thuc": "gio",
+     "gio_bat_dau_nguyen_van": "7h",
+     "gio_ket_thuc_nguyen_van": "9h",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "s2_state": "ung19: phieu khong co ngay (vi_tri rong) -> hoi_lai khong_ro (dung luat hoi lai khi thieu ngay); KHONG duoc ra 19:00"
+  },
+  {
+   "locale": "vi",
+   "question": "san luong tối 7h-9h",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "trong_ngay",
+     "nguyen_van": "tối 7h-9h",
+     "don_vi": "",
+     "vi_tri": "nay",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "gio",
+     "ket_thuc": "gio",
+     "gio_bat_dau_nguyen_van": "tối 7h",
+     "gio_ket_thuc_nguyen_van": "tối 9h",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "s2_state": "ung19: 19:00-21:00 hom nay (dung, buoi 'tối' co dau trong chinh span phieu)"
+  },
+  {
+   "locale": "en",
+   "question": "7-9pm output today",
+   "ticket": {
+    "loai_cau": "du_lieu",
+    "cong_cu": "san_luong",
+    "chi_so": [
+     "actual_production_qty"
+    ],
+    "y_dinh": "",
+    "nha_may": "",
+    "nha_may_nguyen_van": "",
+    "thoi_gian": {
+     "kieu": "trong_ngay",
+     "nguyen_van": "7-9pm today",
+     "don_vi": "",
+     "vi_tri": "nay",
+     "ngay_tuan": "",
+     "so_nguyen_van": "",
+     "ngay_nguyen_van": "",
+     "thang_nguyen_van": "",
+     "nam_nguyen_van": "",
+     "chot": "",
+     "bat_dau": "gio",
+     "ket_thuc": "gio",
+     "gio_bat_dau_nguyen_van": "7pm",
+     "gio_ket_thuc_nguyen_van": "9pm",
+     "ca_nguyen_van": "",
+     "tu_nguyen_van": "",
+     "den_nguyen_van": ""
+    },
+    "doi_tuong": [],
+    "pham_vi": [],
+    "chia_theo": [],
+    "dims_mode": "",
+    "detail": false,
+    "sap_xep": {
+     "chieu": "",
+     "so_luong_nguyen_van": ""
+    },
+    "phep_tinh": {
+     "loai": "",
+     "muc_tieu_nguyen_van": ""
+    },
+    "hien_thi": {
+     "ten_ma": "",
+     "bieu_do": "",
+     "an_cot": []
+    },
+    "tham_chieu": "khong",
+    "thieu": [],
+    "nguong": {
+     "che_do": "",
+     "nguyen_van": []
+    },
+    "chua_hieu": []
+   },
+   "s2_state": "ung19 luc 10:4x VN: 19:00-21:00 hom nay -> hoi_lai tuong_lai (dung: pm trong chinh span phieu)"
+  }
+ ]
+}

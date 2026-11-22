@@ -1225,6 +1225,7 @@ UNIT = [
     ("E977B — hai_ky dem_serial with two multi-day periods", ["tests/test_e977b_two_multi_day_periods.py"], ""),
     ("E984 — duplicate resolved hai_ky periods ask back", ["tests/test_e984_two_period_same_hoi_lai.py"], ""),
     ("E986 — two day parts in one day ask back", ["tests/test_e986_two_day_parts.py"], ""),
+    ("E994 — clear sentences: duplicate periods, dem_serial multi-day head", ["tests/test_e994_clear_sentences.py"], ""),
     ("E989 M4 — same-tool answered turn keeps declared group_by", ["tests/test_e989_aggregate_any_dim.py"], ""),
     ("E989 C2 — loss_count charts drawn", ["tests/test_e989_chart_loss_count.py"], ""),
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),

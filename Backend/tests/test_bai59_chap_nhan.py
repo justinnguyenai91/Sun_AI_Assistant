@@ -715,7 +715,10 @@ BASELINE_BO_SUNG_B102C1 = {
                             # 1B.6 (one brain): the fixed "Sun is busy" (llm_busy) and "question not understood"
                             # (llm_unclear) replies in Korean - user-facing sentences in the single reply-text source,
                             # not a vocabulary list; they replace the old keyword-fallback answers.
-                            'd4e2bcd7d56b': 1, '77f66f552696': 1},
+                            'd4e2bcd7d56b': 1, '77f66f552696': 1,
+                            # GS E994: Korean replies of hoi_ky_hai_ky_trung (two periods resolve to the same
+                            # window) and ds_tl_dau_nhieu_ngay (dem_serial multi-day head) in the shared source.
+                            '39c2216fdcb7': 1, '6285fc5466c2': 1},
     # scope_filters.py: tro tu noi "와/과" trong _NOI_TOKEN = tu vung noi lien ket dung chung cho bo loc pham vi (nguon chung cua tu noi).
     'planner/scope_filters.py': {'922d33376535': 1},
     # ten_goi_map.py: 라인 (line) / 모델 (model) = tu vung ten goi cot/doi tuong (bang ten goi chung, da co 2 ban moi chuoi).
