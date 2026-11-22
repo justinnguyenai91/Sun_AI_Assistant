@@ -3239,6 +3239,27 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     _dims_mode = read_dims_mode(k)
     if _dims_mode:
         out["dims_mode"] = _dims_mode
+    # GS E940 C2 V3: a hai_ky pair on the raw frame rides the validated
+    # frame so the real path reaches the two-run gate. Only a list of
+    # exactly two elements is carried, and only when every element
+    # passes the same single-frame time check as a lone frame (same
+    # substring / invented-field rules) and does not come back
+    # "khong_ro"; any failure leaves the key absent, byte as base.
+    _hk_raw = k.get("hai_ky")
+    if isinstance(_hk_raw, list) and len(_hk_raw) == 2:
+        _hk_clean = []
+        _hk_ok = True
+        for _hk_el in _hk_raw:
+            if not isinstance(_hk_el, dict):
+                _hk_ok = False
+                break
+            _hk_one = kiem_khung_thoi_gian(_hk_el, cau)
+            if not isinstance(_hk_one, dict) or _hk_one.get("kieu") in (None, "khong_ro", "khong_co"):
+                _hk_ok = False
+                break
+            _hk_clean.append(_hk_one)
+        if _hk_ok and len(_hk_clean) == 2:
+            out["hai_ky"] = _hk_clean
     out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
