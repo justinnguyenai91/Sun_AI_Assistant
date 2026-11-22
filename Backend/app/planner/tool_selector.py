@@ -1171,11 +1171,15 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
         rec = _tr.record_of(turn)
         if isinstance(rec, dict) and rec.get("question_type") == "data":
             if not rec.get("group_by"):
-                # A tool with no group_by (dem_serial) never records its breakdown; an answered turn of the
-                # same tool already went through without the key, so the next question of that tool does not
-                # ask it again, whether or not the model flagged the follow-up.
+                # An answered turn of the same tool already went through without
+                # recording a breakdown, so the next question of that tool does
+                # not ask it again, whether or not the model flagged the
+                # follow-up. The tool's declared group_by list is only the
+                # dimensions it may group by (read from tools.yaml); it is
+                # not the breakdown this turn recorded, so it must not
+                # block the same-tool fast path for any dimension.
                 _t = tool_by_name(tool) if tool else None
-                return bool(_t) and rec.get("tool") == tool and not (_t.get("group_by") or [])
+                return bool(_t) and rec.get("tool") == tool
             if not follow:
                 return False
             if rec.get("tool") == tool:
