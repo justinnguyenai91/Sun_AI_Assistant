@@ -712,6 +712,16 @@ def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetim
     return t0, t1
 
 
+def _mo_cua_so_nhieu_ngay(d1: date, d2: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
+    """ONE window over several production days (GS E977): from gio_tu of d1
+    to gio_den of the day AFTER d2, so the last production day runs to its
+    day start. With gio_tu == gio_den == the day start this is
+    d1 day-start -> (d2+1) day-start, one continuous window."""
+    def _dt(d: date, g: str) -> datetime:
+        return datetime(d.year, d.month, d.day, int(g[:2]), int(g[3:5]), tzinfo=VN)
+    return _dt(d1, gio_tu), _dt(d2 + timedelta(days=1), gio_den)
+
+
 # ----------------------------------------------------------------------------- giai_khung cap module (3.2 G1)
 # Tach tu _giai_khung long trong chay(): duong args va duong cau chu ghep dung chung ham nay;
 # kieu trong_ngay o kieu_thoi_gian dung chung logic thuan app.planner.kieu_thoi_gian.giai_khung.
@@ -991,7 +1001,14 @@ def _loc_dong(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: An
     line_windows names its lineCode — and its serialQty is a positive number. Returns
     (passing (row, vn_time, qty) triples in input order, bo_dong) where bo_dong counts the
     rows dropped for an unreadable time or quantity, exactly as dem() has always counted."""
-    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    return _loc_dong_cua_so(rows, *_mo_cua_so(ngay, gio_tu, gio_den), line_windows)
+
+
+def _loc_dong_cua_so(rows: Any, t0: datetime, t1: datetime, line_windows: Any = None) -> Tuple[List[Tuple[Dict[str, Any], datetime, float]], int]:
+    """The same row filter over an explicit absolute window [t0, t1) (GS E977:
+    one multi-day window). A row passes when its VN scan time falls in the
+    window — or in its own line's window when line_windows names its
+    lineCode — and its serialQty is a positive number."""
     qua, bo = [], 0
     for r in rows or []:
         if not isinstance(r, dict):
@@ -1042,7 +1059,21 @@ def liet_ke(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any 
     Sorted by VN scan time ascending, ties by label. Each row holds ONLY the whitelisted
     columns: serial, scan_time (VN, HH:MM:SS), model (modelCode), po (prodOrderNo),
     line (lineCode), station (workstation, falling back to process)."""
-    qua, _bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    return _liet_ke_qua(_loc_dong(rows, ngay, gio_tu, gio_den, line_windows)[0])
+
+
+def _liet_ke_cua_so(rows: Any, t0: datetime, t1: datetime, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """liet_ke() over an explicit absolute window [t0, t1) (GS E977): the
+    detail listing of the serials _dem_cua_so() counts. Invariant:
+    len(result) == _dem_cua_so(...)['so_serial']."""
+    return _liet_ke_qua(_loc_dong_cua_so(rows, t0, t1, line_windows)[0])
+
+
+def _liet_ke_qua(qua: Any) -> List[Dict[str, Any]]:
+    """Detail listing from passing (row, vn_time, qty) triples: serialQty == 1
+    rows only, DISTINCT by normalized label keeping the FIRST (earliest)
+    scan; every label-less scan is its own row. Shared by liet_ke() and
+    _liet_ke_cua_so() so both list the same serials they count."""
     theo_nhan: Dict[str, Tuple[datetime, Dict[str, Any]]] = {}
     khong_nhan: List[Tuple[datetime, Dict[str, Any]]] = []
     for r, t, q in qua:
@@ -1068,7 +1099,20 @@ def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str, line_windows: Any = No
     line_windows: optional {line_code: (start_dt, end_dt)} — a row carrying a
     lineCode listed there is counted in ITS line's window instead of the
     shared one (per-line running shifts, MUSE-32S round 2)."""
-    qua, bo = _loc_dong(rows, ngay, gio_tu, gio_den, line_windows)
+    return _tong_hop(*_loc_dong(rows, ngay, gio_tu, gio_den, line_windows))
+
+
+def _dem_cua_so(rows: Any, t0: datetime, t1: datetime, line_windows: Any = None) -> Dict[str, Any]:
+    """dem() over an explicit absolute window [t0, t1) (GS E977): DISTINCT
+    serial labels over the WHOLE window, so a serial scanned on several
+    days counts once. Same result shape as dem()."""
+    return _tong_hop(*_loc_dong_cua_so(rows, t0, t1, line_windows))
+
+
+def _tong_hop(qua: Any, bo: int) -> Dict[str, Any]:
+    """Aggregate the passing (row, vn_time, qty) triples: serialQty == 1 ->
+    a SERIAL scan (DISTINCT by normalized label); > 1 -> MANUAL, kept
+    apart. Shared by dem() and _dem_cua_so() so both count the same way."""
     nhan, khong_nhan, so_luot, md, mq = set(), 0, 0, 0, 0.0
     for r, _t, q in qua:
         if q == 1:
@@ -1302,6 +1346,55 @@ def _dem_theo_ca(rows: Any, ngay: date, gio_tu: str, gio_den: str, entries: Any,
     return out
 
 
+    return out
+
+
+def _dem_theo_line_cua_so(rows: Any, t0: datetime, t1: datetime, line_windows: Any = None) -> List[Dict[str, Any]]:
+    """_dem_theo_line() over an explicit absolute window [t0, t1) (GS E977):
+    per-line counts over the whole multi-day window, DISTINCT within each
+    line, same row shape as _dem_theo_line()."""
+    qua, _bo = _loc_dong_cua_so(rows, t0, t1, line_windows)
+    theo_line: Dict[str, List[Dict[str, Any]]] = {}
+    for r, _t, _q in qua:
+        theo_line.setdefault(_txt(r.get("lineCode")), []).append(r)
+    out = []
+    for line in sorted(theo_line, key=lambda c: (c == "", c)):
+        d = _dem_cua_so(theo_line[line], t0, t1, line_windows)
+        out.append({"line": line, "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                    "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]})
+    return out
+
+
+def _dem_theo_ngay_sx(rows: Any, t0: datetime, t1: datetime, d1: date, d2: date) -> List[Dict[str, Any]]:
+    """One row per PRODUCTION day in [d1, d2] (GS E977): the passing scans
+    are grouped by lich_ca.ngay_sx_cua (a 00:00-05:59 scan belongs to the
+    previous production day), then counted per day with _dem_cua_so over
+    that day's own day-start window, DISTINCT within the day — so a serial
+    scanned on two days counts in BOTH day rows but once in the window
+    total. Every day in [d1, d2] yields a row, even with zero scans. The
+    day window hours come from t0 (the window's own day start), never a
+    hardcoded hour."""
+    from app.ai import lich_ca as _lc
+    qua, _bo = _loc_dong_cua_so(rows, t0, t1)
+    theo_ngay: Dict[date, List[Dict[str, Any]]] = {}
+    for r, t, _q in qua:
+        _d = _lc.ngay_sx_cua(t)
+        if _d is None or not (d1 <= _d <= d2):
+            continue
+        theo_ngay.setdefault(_d, []).append(r)
+    _hh, _mm = t0.hour, t0.minute
+    out = []
+    _d = d1
+    while _d <= d2:
+        _w0 = datetime(_d.year, _d.month, _d.day, _hh, _mm, tzinfo=VN)
+        _w1 = _w0 + timedelta(days=1)
+        _dd = _dem_cua_so(theo_ngay.get(_d, []), _w0, _w1)
+        out.append({"ngay": _d, "so_serial": _dd["so_serial"], "so_luot": _dd["so_luot"],
+                    "manual_dong": _dd["manual_dong"], "manual_qty": _dd["manual_qty"]})
+        _d += timedelta(days=1)
+    return out
+
+
 # ----------------------------------------------------------------------------- cau tra loi
 def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     """Soan cau tra loi tu ket qua `dem` + thong tin may / khung. Chi in lai so da co trong kq. Moi cau o khung_tra_loi."""
@@ -1310,6 +1403,12 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     ngay_s = "%02d/%02d/%04d" % (d.day, d.month, d.year)
     _tram = kq.get("tram") if isinstance(kq.get("tram"), dict) else None
     _line = kq.get("line") if isinstance(kq.get("line"), dict) else None
+    # GS E977: a multi-day count states its production-day range in the
+    # first sentence (d1-d2) instead of a single day; the exact window
+    # (day start to day start) is added below with the existing sentence.
+    _d2 = _ngay(kq.get("ngay_den")) if kq.get("ngay_den") else None
+    if _d2 is not None and _d2 != d:
+        ngay_s = "%s-%02d/%02d/%04d" % (ngay_s, _d2.day, _d2.month, _d2.year)
     cat = bool(kq.get("bi_cat"))
     if _line:
         # E937B-V2: the line total sentence comes from the shared
@@ -1343,6 +1442,11 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         may = "%s (%s)" % (kq.get("may_ten") or kq["may_ma"], kq["may_ma"]) if kq.get("may_ten") else kq["may_ma"]
         dong = [ktl.cau("ds_tl_dau", L, ap=ktl.cau("ds_ap_it" if cat else "ds_ap_co", L), n=n, may=may, tu=kq["gio_tu"],
                         den=kq["gio_den"], ngay=ngay_s)]
+    if _d2 is not None and _d2 != d:
+        # The window runs to the day start AFTER the last production day.
+        _khoang = ktl.dong_khoang_het_ca(d, kq["gio_tu"], _d2 + timedelta(days=1), kq["gio_den"], locale)
+        if _khoang:
+            dong.append(_khoang)
     if _line:
         # E937B-V2: one detail row per station of the line (station +
         # its own DISTINCT count), never one row per machine. The line
@@ -2109,17 +2213,22 @@ def _ticket_frame_hours(moc: Any, tg: Dict[str, Any]) -> Tuple[Optional[str], Op
     return start, end
 
 
-def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
-    """(ngay, gio_tu 'HH:MM', gio_den 'HH:MM') from the ticket frame, or None when
-    the frame carries no time at all (missing / khong_co / khong_ro). A frame
-    that is present but cannot serve a one-day serial count raises HoiLai:
-    several days -> khung_nhieu_ngay, reversed -> khung_dao, no hours ->
-    thieu_khung; a resolver ask-back keeps its matching reason here.
+def khung_tu_phieu(khung: Any) -> Optional[Tuple[Any, ...]]:
+    """One day -> (ngay, gio_tu 'HH:MM', gio_den 'HH:MM') as before, or None
+    when the frame carries no time at all (missing / khong_co / khong_ro).
+    Several days with no explicit hour (GS E977) -> (d1, d2, day_start,
+    day_start): ONE window from the production-day start of d1 to the
+    same hour of d2+1; the day start comes from the turn's day_start
+    context (default_day_start fallback), never a hardcoded hour here.
+    Several days WITH an explicit hour keep the old ask-back: an intraday
+    hour window is only meaningful for one day. A frame that is present
+    but cannot serve the count raises HoiLai: reversed -> khung_dao, no
+    hours -> thieu_khung; a resolver ask-back keeps its matching reason.
     One exception (owner law H-2, last line: a past day with no hours keeps
     the old behaviour, this decision is not widened): a single PAST day with
     no explicit hour counts the whole day 00:00-23:59. Today is not covered
-    here (the H-2 day-so-far branch runs first in chay); a future day and a
-    multi-day frame keep their ask-back reasons above."""
+    here (the H-2 day-so-far branch runs first in chay); a future day keeps
+    its ask-back reason above."""
     tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
     if not isinstance(tg, dict):
         return None
@@ -2143,7 +2252,12 @@ def khung_tu_phieu(khung: Any) -> Optional[Tuple[date, str, str]]:
     if d1 is None or d2 is None:
         raise _hoi_khung()
     if d1 != d2:
-        raise HoiLai("khung_nhieu_ngay")
+        if _phieu_co_gio_ro(tg):
+            raise HoiLai("khung_nhieu_ngay")
+        if d1 > hom_nay:
+            raise _hoi_khung()
+        _ds = _ctx_day_start_hhmm() or default_day_start()
+        return d1, d2, _ds, _ds
     tu, den = _chuan_gio(moc.get("gio_tu")), _chuan_gio(moc.get("gio_den"))
     if not (tu and den):
         if d1 < hom_nay and not _phieu_co_gio_ro(tg):
@@ -2215,7 +2329,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # the ticket frame itself (plan.khung.thoi_gian) through doi_moc. A frame
     # that cannot serve the count raises HoiLai here; no frame at all falls
     # through to the args-only doc_khung_gio, which asks back.
-    _khung_phieu: Optional[Tuple[date, str, str]] = None
+    _khung_phieu: Optional[Tuple[Any, ...]] = None
     if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
         _khung_phieu = khung_tu_phieu(plan.get("khung"))
     _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
@@ -2225,18 +2339,31 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         # The shift calendar read in giai_khung is a MES call: resolve the machine first so a
         # question without a machine asks back with 0 MES calls (B66-noi 2k).
         may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
+    # GS E977: a 4-tuple frame window is ONE multi-day window (d1 day-start
+    # -> (d2+1) day-start); a 3-tuple stays the single-day path, byte as base.
+    _nhieu_ngay = False
+    _d2: Optional[date] = None
     if _khung_args is not None:
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
     elif _khung_phieu is not None:
-        ngay, gio_tu, gio_den = _khung_phieu
+        if len(_khung_phieu) == 4:
+            ngay, _d2, gio_tu, gio_den = _khung_phieu
+            _nhieu_ngay = True
+        else:
+            ngay, gio_tu, gio_den = _khung_phieu
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
-    t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
+    if _nhieu_ngay:
+        t0, t1 = _mo_cua_so_nhieu_ngay(ngay, _d2, gio_tu, gio_den)
+    else:
+        t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
     # E900: a het_ca end resolved by giai_khung carries its real end date
     # (khung_sang["ngay_den"], from the calendar chain/segment end); the
     # _mo_cua_so end date is only the fallback when the resolver left none.
     _is_shift_end_ds = isinstance(_khung_args, dict) and str(_khung_args.get("ket_thuc") or "").strip().lower() == "het_ca"
     _end_date_ds = None
+    if _nhieu_ngay:
+        _end_date_ds = _d2.isoformat()
     if _is_shift_end_ds:
         _raw_end_date_ds = khung_sang.get("ngay_den") if isinstance(khung_sang, dict) else None
         _end_date_ds = str(_raw_end_date_ds)[:10] if _raw_end_date_ds else t1.date().isoformat()
@@ -2345,7 +2472,12 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 f_end = f.get("ket_thuc_dt") if isinstance(f.get("ket_thuc_dt"), datetime) else t1
                 line_windows[str(f["line"])] = (f["bat_dau_dt"], min(f_end, t1))
         line_windows = line_windows or None
-    kq = dem(items, ngay, gio_tu, gio_den, line_windows)
+    # GS E977: one multi-day window counts DISTINCT over the whole window
+    # (one _fetch_all already fetched it); the single-day path is unchanged.
+    if _nhieu_ngay:
+        kq = _dem_cua_so(items, t0, t1, line_windows)
+    else:
+        kq = dem(items, ngay, gio_tu, gio_den, line_windows)
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
@@ -2396,6 +2528,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                       "may_ds": _line.get("may_ds") or [],
                       "fetch_calls": 1, "overlap": _overlap_line,
                       "khong_phan_tram": _khong_phan}
+    if _nhieu_ngay:
+        kq["ngay_den"] = _d2
     # E846: split by line ONLY when the ticket's group_by field asks for it
     # (plan/args, never the question text). group_by reaches chay() in args
     # (ticket_adapter chia_theo -> args, _validate/_align keep the known
@@ -2409,7 +2543,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         _gb = [_gb]
     if isinstance(_gb, list) and any(str(g).strip() == "line" for g in _gb):
         _nhom_line = True
-        _theo_line = _dem_theo_line(items, ngay, gio_tu, gio_den, line_windows)
+        if _nhieu_ngay:
+            _theo_line = _dem_theo_line_cua_so(items, t0, t1, line_windows)
+        else:
+            _theo_line = _dem_theo_line(items, ngay, gio_tu, gio_den, line_windows)
     # E935: split by shift ONLY when the ticket's group_by field asks for it
     # (same rule as E846 for line). The split reuses dem() on the same items
     # already fetched, with the shift windows from the calendar entries
@@ -2446,6 +2583,14 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         _theo_ca = _dem_theo_ca(items, ngay, gio_tu, gio_den, _entries, line_windows,
                                 theo_line=_nhom_line)
         _khong_lich_ca = _theo_ca is None
+    # GS E977: split by production day ONLY when the ticket's group_by
+    # field asks for it (same rule as line above). One row per production
+    # day in [ngay, d2]; a serial scanned on two days counts in both rows.
+    _nhom_ngay = False
+    _theo_ngay: List[Dict[str, Any]] = []
+    if isinstance(_gb, list) and any(str(g).strip().lower() in ("ngay", "date", "day", "ngay_sx") for g in _gb):
+        _nhom_ngay = True
+        _theo_ngay = _dem_theo_ngay_sx(items, t0, t1, ngay, _d2 if _d2 is not None else ngay)
     chi_tiet = None
     bi_cat_chi_tiet = False
     if args.get("detail") is True:
@@ -2454,7 +2599,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         # soan_tra_loi can add the existing tk_bi_cat sentence when it is cut;
         # otherwise chat_text stays the count summary unchanged. The detail
         # rows are capped at TRAN_CHI_TIET, first by scan time, flagged when cut.
-        chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
+        if _nhieu_ngay:
+            chi_tiet = _liet_ke_cua_so(items, t0, t1, line_windows)
+        else:
+            chi_tiet = liet_ke(items, ngay, gio_tu, gio_den, line_windows)
         bi_cat_chi_tiet = len(chi_tiet) > TRAN_CHI_TIET
         kq["bi_cat_chi_tiet"] = bi_cat_chi_tiet
     chat = soan_tra_loi(kq, locale)
@@ -2501,6 +2649,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         # (V2 (2): not the ds_ca_chua_co_lich ask-back, which asks the user
         # to name a shift and a day).
         chat += "\n" + ktl.cau("ds_shift_split_no_calendar", _lang(locale))
+    if _nhom_ngay and _theo_ngay:
+        # Total sentence above stays; one line per production day, counts
+        # from that day (same existing row sentence as the per-line split).
+        _lg = _lang(locale)
+        chat += "\n" + "\n".join(
+            ktl.cau("ds_line_row", _lg,
+                    line=d["ngay"].strftime("%d/%m/%Y"), so=d["so_serial"]) for d in _theo_ngay)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
@@ -2519,6 +2674,12 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                           **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                           "line": d["line"], "so_serial": d["so_serial"], "so_luot": d["so_luot"],
                           "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_line]}
+    if _nhom_ngay and _theo_ngay:
+        return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                "rows": [{"may": may["ma"], "ngay": d["ngay"].isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                          **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                          "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                          "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_ngay]}
     return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
