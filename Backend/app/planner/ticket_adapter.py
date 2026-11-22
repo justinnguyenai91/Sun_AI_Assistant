@@ -756,6 +756,128 @@ def _ask_back_frame(flat: Dict[str, str]) -> Dict[str, Any]:
 _LISTED_PERIOD_FIELDS = ("nguyen_van", "thang_nguyen_van", "nam_nguyen_van")
 
 
+def _cluster_consumed_fields(flat: Dict[str, str]) -> set:
+    """Value fields whose value belongs to the very period cluster the
+    frame itself reads, so they are consumed, not stray (GS E970 (2)).
+
+    A year field is consumed when every year it names also appears in
+    the ticket's other time fields (the phrase or an endpoint carries
+    the same year: the field only repeats the cluster's shared year).
+    A month field is consumed when every month it lists is one of the
+    periods the frame's own texts name (the phrase plus the khoang
+    endpoints, read with _listed_periods): the field only restates the
+    listed cluster. A value naming a period or a year outside that
+    cluster stays stray, exactly as the base.
+    """
+    out = set()
+    nam = flat.get("nam_nguyen_van", "")
+    if nam:
+        yrs = set(re.findall(r"(?:19|20)\d{2}", nam))
+        others = " ".join(v for k, v in flat.items() if k != "nam_nguyen_van")
+        if yrs and yrs <= set(re.findall(r"(?:19|20)\d{2}", others)):
+            out.add("nam_nguyen_van")
+    thang = flat.get("thang_nguyen_van", "")
+    if thang:
+        joined = " ".join(flat.get(f, "") for f in
+                           ("nguyen_van", "tu_nguyen_van", "den_nguyen_van"))
+        cluster = _listed_periods({"nguyen_van": joined, "nam_nguyen_van": nam})
+        solo = _listed_periods({"nguyen_van": thang, "nam_nguyen_van": nam})
+        cpairs = {(y, n) for u, pairs, _p, _t in cluster if u == "thang"
+                  for (y, n) in pairs}
+        spairs = {(y, n) for u, pairs, _p, _t in solo if u == "thang"
+                  for (y, n) in pairs}
+        if spairs and all(n in {cn for _cy, cn in cpairs} and
+                          (y is None or (y, n) in cpairs or (None, n) in cpairs)
+                          for (y, n) in spairs):
+            out.add("thang_nguyen_van")
+    return out
+
+
+def _range_unit(rg) -> Optional[str]:
+    """The unit of a range that is exactly one aligned calendar period
+    (a whole month, a whole quarter, a whole year), else None. Read off
+    the real dates only: the range starts on a period boundary and ends
+    on the last day of a month."""
+    from datetime import date as _date, timedelta as _timedelta
+    try:
+        a = _date.fromisoformat(rg[0])
+        b = _date.fromisoformat(rg[1])
+    except Exception:
+        return None
+    if a.day != 1 or (b + _timedelta(days=1)).day != 1:
+        return None
+    months = (b.year - a.year) * 12 + (b.month - a.month) + 1
+    if months == 1:
+        return "thang"
+    if months == 3 and a.month in (1, 4, 7, 10):
+        return "quy"
+    if months == 12 and a.month == 1:
+        return "nam"
+    return None
+
+
+def _khoang_endpoint_unit(flat: Dict[str, str]) -> Optional[str]:
+    """The shared unit when a khoang's two endpoints are two distinct
+    contiguous single periods of one unit (GS E970 (1) / GS E971 (2):
+    the linked comparison shape is one range split by that unit), else
+    None. Endpoint ranges come from the shared endpoint readers."""
+    from datetime import date as _date, timedelta as _timedelta
+    today = _today()
+    if today is None:
+        return None
+
+    def _ep_range(text):
+        rg = _khoang_endpoint_range(text, today)
+        if rg is not None:
+            return rg
+        # An endpoint naming a period without its year (a bare quarter
+        # token has no single-period frame) reads with the ticket's own
+        # shared year segment, through the shared endpoint builder.
+        try:
+            from .time_expressions import _DUOI_NAM_KY
+            _m = _DUOI_NAM_KY.search(flat.get("nguyen_van", "") + " " +
+                                     flat.get("tu_nguyen_van", "") + " " +
+                                     flat.get("den_nguyen_van", ""))
+        except Exception:
+            _m = None
+        if _m is None:
+            return None
+        sub = _endpoint_subframe(text, int(_m.group("y")), _m.group(0).strip())
+        return _frame_range(sub, today) if sub is not None else None
+
+    tu = _ep_range(flat.get("tu_nguyen_van", ""))
+    den = _ep_range(flat.get("den_nguyen_van", ""))
+    if tu is None or den is None or tu == den:
+        return None
+    unit = _range_unit(tu)
+    if unit is None or unit != _range_unit(den):
+        return None
+    lo, hi = sorted((tu, den))
+    if _date.fromisoformat(lo[1]) + _timedelta(days=1) != _date.fromisoformat(hi[0]):
+        return None
+    return unit
+
+
+def _merged_period_unit(flat: Dict[str, str]) -> Optional[str]:
+    """The unit a no-split-context ticket merges several periods of,
+    or None: a listed-period ticket settled into one khoang by
+    _period_list_frame carries the listed unit; a khoang carries the
+    unit of its two contiguous single-period endpoints. A single
+    period, or a range that is not whole periods, yields None, so the
+    ticket keeps the base arguments byte for byte."""
+    kieu = flat.get("kieu", "")
+    if kieu in ("ngay_ten", "ky_lich"):
+        merged = _period_list_frame(flat, kieu)
+        if isinstance(merged, dict) and merged.get("kieu") == "khoang":
+            listed = _listed_periods(flat)
+            if len(listed) == 1:
+                return listed[0][0]
+        return None
+    if kieu == "khoang":
+        return _khoang_endpoint_unit(flat)
+    return None
+
+
 def _listed_periods(flat: Dict[str, str]):
     """Distinct (year, number) pairs of one unit named in the ticket fields.
 
@@ -914,7 +1036,7 @@ def _khoang_endpoint_subframe(text: str) -> Optional[Dict[str, Any]]:
     return sub
 
 
-def _two_period_frames(flat: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
+def _two_period_frames(flat: Dict[str, str], y_dinh: str = "") -> Optional[List[Dict[str, Any]]]:
     """The two single-period frames of a ticket naming exactly two
     non-contiguous periods (GS E940 C2 V1), in real start order, or
     None. Each element is built by the shared single-period readers
@@ -929,24 +1051,66 @@ def _two_period_frames(flat: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
         return None
     from datetime import date as _date, timedelta as _timedelta
     if kieu == "khoang":
-        if not _khoang_compare_ask_back(flat):
-            return None
-        built = []
-        for side in ("tu", "den"):
-            text = flat.get(side + "_nguyen_van", "")
-            if not text:
+        if _khoang_compare_ask_back(flat):
+            built = []
+            for side in ("tu", "den"):
+                text = flat.get(side + "_nguyen_van", "")
+                if not text:
+                    return None
+                sub = _khoang_endpoint_subframe(text)
+                rg = _frame_range(sub, today) if sub is not None else None
+                if sub is None or rg is None:
+                    return None
+                built.append((rg, sub))
+            built.sort(key=lambda item: item[0][0])
+            if _date.fromisoformat(built[0][0][1]) + _timedelta(days=1) == _date.fromisoformat(built[1][0][0]):
                 return None
-            sub = _khoang_endpoint_subframe(text)
-            rg = _frame_range(sub, today) if sub is not None else None
-            if sub is None or rg is None:
-                return None
-            built.append((rg, sub))
-        built.sort(key=lambda item: item[0][0])
-        if _date.fromisoformat(built[0][0][1]) + _timedelta(days=1) == _date.fromisoformat(built[1][0][0]):
-            return None
-        return [sub for _rg, sub in built]
+            return [sub for _rg, sub in built]
+        # GS E970 (2): a khoang whose own phrase lists exactly two
+        # disjoint periods, whose endpoints are exactly those two
+        # periods, and whose ticket intent is a comparison (y_dinh
+        # so_sanh: H61/H66 want two separate numbers, never one sum)
+        # is the same two-period ticket in khoang dress (the Korean
+        # list shape): the listed build below decides, verified
+        # against the endpoint ranges. A plain range is never split:
+        # its connector is a range marker (the shared _GAP_KHOANG /
+        # _BETWEEN_TRUOC decision of _period_list_frame), and a khoang
+        # with no comparison intent keeps the base range read even
+        # when its connector is a bare list word (GS E940 C1 (c)).
+        listed = _listed_periods(flat)
+        _range_shape = False
+        if len(listed) == 1 and len(listed[0][3]) == 2:
+            try:
+                from .time_expressions import _BETWEEN_TRUOC, _GAP_KHOANG
+                _ph, _tk = listed[0][2], listed[0][3]
+                _range_shape = bool(_GAP_KHOANG.fullmatch(_ph[_tk[0][0].end():_tk[1][0].start()])) or \
+                    _BETWEEN_TRUOC.search(_ph[max(0, _tk[0][0].start() - 16):_tk[0][0].start()]) is not None
+            except Exception:
+                _range_shape = False
+        if y_dinh == "so_sanh" and not _range_shape and len(listed) == 1 and len(listed[0][1]) == 2:
+            subs = _listed_two_frames(flat)
+            if subs:
+                ep_rgs = sorted(r for r in (
+                    _khoang_endpoint_range(flat.get("tu_nguyen_van", ""), today),
+                    _khoang_endpoint_range(flat.get("den_nguyen_van", ""), today)) if r)
+                sub_rgs = sorted(r for r in (_frame_range(s, today) for s in subs) if r)
+                if len(ep_rgs) == 2 and ep_rgs == sub_rgs:
+                    return subs
+        return None
     if kieu not in ("ngay_ten", "ky_lich"):
         return None
+    return _listed_two_frames(flat)
+
+
+def _listed_two_frames(flat: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
+    """The two single-period frames of a listed-period ticket naming
+    exactly two non-contiguous periods, in real start order, or None
+    (the listed build of _two_period_frames for ngay_ten / ky_lich,
+    shared with the khoang list shape)."""
+    today = _today()
+    if today is None:
+        return None
+    from datetime import date as _date, timedelta as _timedelta
     listed = _listed_periods(flat)
     if len(listed) != 1:
         return None
@@ -1129,13 +1293,13 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
         return _ask_back_frame(flat)
     # GS E940 A1Q / GS E950 A1Q3: a ky_lich ticket listing quarters or
     # months settles here like a ngay_ten one (the merge below is
-    # unit-driven, H34 makes no unit exception); a ky_lich ticket
-    # listing years is not settled here (a ky_lich year ticket is a
-    # relative-period ticket, as on the root), and any other unit
-    # still only ever asks back.
-    if kieu == "ky_lich" and listed[0][0] == "nam":
-        return None
-    if kieu == "ky_lich" and listed[0][0] not in ("quy", "thang"):
+    # unit-driven, H34 makes no unit exception). GS E970 (3): listed
+    # years settle the same way (contiguous years merge into one
+    # khoang, disjoint years ask back and carry hai_ky, exactly as
+    # ngay_ten); a ky_lich ticket naming a single year is not a listed
+    # ticket and keeps the base path, and any other unit still only
+    # ever asks back.
+    if kieu == "ky_lich" and listed[0][0] not in ("quy", "thang", "nam"):
         return _ask_back_frame(flat)
     unit, pairs, phrase, toks = listed[0]
     try:
@@ -1336,7 +1500,7 @@ def _period_list_frame(flat: Dict[str, str], kieu: str) -> Optional[Dict[str, An
 
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
                       co_chi_so: bool = False, tiep_noi: bool = False,
-                      question: Optional[str] = None) -> Dict[str, Any]:
+                      question: Optional[str] = None, y_dinh: str = "") -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
@@ -1378,8 +1542,14 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     # exactly as before, and a value field it does not consume stays
     # stray even when it settles the ticket.
     listed_frame = _period_list_frame(flat, kieu)
+    # GS E970 (2): a month/year value field that only restates the
+    # period cluster the frame itself reads (the listed periods of the
+    # phrase and endpoints, the cluster's shared year) is consumed by
+    # that cluster, not stray; a value outside the cluster stays stray.
+    _extra_consumed = set(_LISTED_PERIOD_FIELDS) if listed_frame is not None else set()
+    _extra_consumed |= _cluster_consumed_fields(flat)
     if _stray_value_field(flat, owned, kieu, question,
-                          extra_consumed=_LISTED_PERIOD_FIELDS if listed_frame is not None else ()) is not None:
+                          extra_consumed=_extra_consumed) is not None:
         out = {"kieu": "khong_ro"}
         if flat.get("nguyen_van"):
             out["nguyen_van"] = flat["nguyen_van"]
@@ -1389,6 +1559,12 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     # here, before any khoang merge/read below can join the two periods
     # into one range. The gate reads only the ticket's own fields.
     if _khoang_compare_ask_back(flat):
+        return _ask_back_frame(flat)
+    # GS E970 (2): a khoang listing exactly two disjoint periods whose
+    # endpoints are those periods asks back here too, so _build_frame
+    # can carry the two periods as hai_ky instead of one merged range
+    # answering for both (H61/H66: two separate numbers, never a sum).
+    if kieu == "khoang" and _two_period_frames(flat, y_dinh):
         return _ask_back_frame(flat)
     # GS E856: a ticket naming several quarters or months in its own
     # fields (ngay_ten / ky_lich) is settled here, from those field
@@ -1622,16 +1798,23 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
         if group_by:
             args["group_by"] = group_by
         elif tool_name != "danh_muc":
-            # GS E950 A1Q3 (H34): a listed-years ticket that the shared
-            # listed-period merge settles into one khoang, with no split
-            # context of its own, splits by the unit asked (year); a
-            # ticket carrying its own chia_theo keeps it untouched.
+            # GS E970 / GS E971 (H34): a ticket that merges several
+            # periods of one unit into one range, with no split context
+            # of its own (the ticket's chia_theo is empty), splits by
+            # the unit asked (month / quarter / year). H34 (split by
+            # the unit asked) is more specific than H64 (the default
+            # split by line) for a multi-period question, so the unit
+            # default is set here, where the ticket is read; a ticket
+            # carrying its own chia_theo keeps it untouched, and a
+            # single period keeps the base arguments byte for byte.
+            # The linked comparison shape (H66) is the same one range
+            # split by the period unit, so it takes the same default.
             _tg_flat = {k: v.strip() for k, v in (ticket.get("thoi_gian") or {}).items()
                         if isinstance(v, str) and v.strip()} if isinstance(ticket.get("thoi_gian"), dict) else {}
-            if _tg_flat and any(_u == "nam" for _u, *_rest in _listed_periods(_tg_flat)):
-                _merged = _period_list_frame(_tg_flat, _tg_flat.get("kieu", ""))
-                if isinstance(_merged, dict) and _merged.get("kieu") == "khoang":
-                    args["group_by"] = ["year"]
+            _unit_dim = {"thang": "month", "quy": "quarter", "nam": "year"}
+            _unit = _merged_period_unit(_tg_flat) if _tg_flat else None
+            if _unit in _unit_dim:
+                args["group_by"] = [_unit_dim[_unit]]
     sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
     num = _first_number_text(_str(sap_xep.get("so_luong_nguyen_van")))
     if num and "top" in allowed:
@@ -1765,7 +1948,7 @@ def _build_frame(ticket: dict, ontology_doc: dict,
         frame["chua_hieu"] = chua_hieu
     tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so),
                            tiep_noi=_str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"),
-                           question=question)
+                           question=question, y_dinh=_str(ticket.get("y_dinh")))
     if tg:
         frame["thoi_gian"] = tg
     # GS E940 C2 V1: a ticket that asks back because it names two
@@ -1775,7 +1958,7 @@ def _build_frame(ticket: dict, ontology_doc: dict,
     # later round answers with both. Any other ticket carries no key.
     if isinstance(tg, dict) and tg.get("kieu") == "khong_ro":
         _flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
-        _hai_ky = _two_period_frames(_flat)
+        _hai_ky = _two_period_frames(_flat, _str(ticket.get("y_dinh")))
         if _hai_ky:
             frame["hai_ky"] = _hai_ky
     return frame
