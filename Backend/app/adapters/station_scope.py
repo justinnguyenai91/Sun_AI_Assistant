@@ -202,6 +202,181 @@ def _running_equipment_codes(index, nodes):
     return out
 
 
+def _parent_station_fields(index, nodes):
+    """Parent-station fields of a resolved scope (E959). A machine scope
+    carries its parent station(s) from the KG edges (kg.stations_of:
+    the station node itself, or the parent station of a machine node);
+    a station scope carries itself. Callers answer a machine question
+    with the parent station's figures from these fields, without a
+    second filter."""
+    parents = kg.stations_of(index, nodes)
+    return {
+        "parent_station_nodes": parents,
+        "parent_station_codes": [str(n.get("code")) for n in parents
+                                 if str(n.get("code") or "").strip()],
+        "station_equipment_codes": kg.equipment_codes(index, parents),
+        "parent_running_equipment_codes": _running_equipment_codes(index, parents),
+    }
+
+
+def is_machine_scope(scope):
+    """True when a scope names machines only (E959): every resolved node
+    is an equipment node and no node is a station."""
+    if not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return False
+    nodes = [n for n in scope.get("nodes") or [] if isinstance(n, dict)]
+    return bool(nodes) and all(n.get("node_type") == "equipment_id" for n in nodes)
+
+
+def has_parent_station(scope):
+    """True when a scope has a parent station to climb to (E959)."""
+    if not isinstance(scope, dict):
+        return False
+    parents = scope.get("parent_station_nodes")
+    if isinstance(parents, list):
+        return bool(parents)
+    return bool(scope.get("station_codes"))
+
+
+def parent_station_nodes(scope):
+    """Station nodes a scope answers with (E959): the parent stations
+    of a machine scope, the stations themselves otherwise."""
+    if not isinstance(scope, dict):
+        return []
+    parents = scope.get("parent_station_nodes")
+    if isinstance(parents, list) and parents:
+        return parents
+    return [n for n in scope.get("nodes") or []
+            if isinstance(n, dict) and n.get("node_type") == "work_station"]
+
+
+def parent_station_label(scope):
+    """(name, code) of the first parent station of a scope, or (None, None)."""
+    for n in parent_station_nodes(scope):
+        if not isinstance(n, dict):
+            continue
+        name = str(n.get("name") or "").strip() or None
+        code = str(n.get("code") or "").strip() or None
+        return name, code
+    return None, None
+
+
+# E959 sentence keys, proposed for ontology.yaml khung.cau_chung (S2
+# adds them at merge, GS E946). The test monkeypatches ktl._CAU with
+# the triples; until a key exists the guard skips the note instead of
+# raising KeyError (ktl.cau raises for a missing key), numbers stay
+# correct. The metric word itself is a ktl key too, so no language
+# literal lives in code.
+_MACHINE_TO_STATION_KEY = "may_len_tram"
+_MACHINE_NO_PARENT_KEY = "may_khong_tram_cha"
+_MACHINE_TO_STATION_METRIC_KEYS = {
+    "san_luong": "may_len_tram_chi_so_san_luong",
+    "loi": "may_len_tram_chi_so_loi",
+    "oee": "may_len_tram_chi_so_oee",
+}
+
+
+def _machine_name(scope):
+    typed = scope.get("typed") if isinstance(scope, dict) else None
+    if isinstance(typed, str) and typed.strip():
+        return typed.strip()
+    codes = scope.get("equipment_codes") if isinstance(scope, dict) else None
+    if codes:
+        return str(codes[0])
+    return ""
+
+
+def note_machine_to_station(scope, metric):
+    """First-note that a machine question is answered with its parent
+    station's figures (E959, metric san_luong / loi / oee). Skipped when
+    the scope is not a machine scope, has no parent station, or the
+    sentence key is not in the catalogue yet."""
+    if not is_machine_scope(scope) or not has_parent_station(scope):
+        return False
+    metric_key = _MACHINE_TO_STATION_METRIC_KEYS.get(metric)
+    if metric_key is None or _MACHINE_TO_STATION_KEY not in ktl._CAU \
+            or metric_key not in ktl._CAU:
+        return False
+    name, code = parent_station_label(scope)
+    data_notes.ghi_cau(_MACHINE_TO_STATION_KEY, tram=name or code or "",
+                       may=_machine_name(scope),
+                       chi_so=lambda lg, k=metric_key: ktl.cau(k, lg), dau=True)
+    return True
+
+
+def note_machine_no_parent(scope):
+    """First-note that a named machine has no parent station (E959):
+    the proposed sentence when its key exists, otherwise the existing
+    M9 sentence (kg_not_in_catalog), so the answer still ends with no
+    line figures either way."""
+    if not is_machine_scope(scope) or has_parent_station(scope):
+        return False
+    if _MACHINE_NO_PARENT_KEY in ktl._CAU:
+        data_notes.ghi_cau(_MACHINE_NO_PARENT_KEY, may=_machine_name(scope), dau=True)
+    else:
+        data_notes.ghi_cau("kg_not_in_catalog", dau=True)
+    return True
+
+
+# E959: "Machine downtime by %(muc)s %(ten)s." (proposed key, S2 adds
+# it at merge, GS E946); the level word is a ktl key too.
+_LOSS_LEVEL_KEY = "dung_may_theo_muc"
+_LOSS_LEVEL_KIND_KEYS = {
+    "cong_doan": "dung_may_muc_cong_doan",
+    "line": "dung_may_muc_line",
+}
+
+
+def loss_level(plan):
+    """(kind, name) of the process / line a loss_machine question asks
+    about (E959), from the ticket fields only: a khung.doi_tuong object
+    of kind cong_doan / line first, then a line / process value in
+    filters / args. None when the ticket names neither level."""
+    if not isinstance(plan, dict):
+        return None
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    items = khung.get("doi_tuong") if isinstance(khung.get("doi_tuong"), list) else []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("loai") or "").strip()
+        if kind in ("cong_doan", "process"):
+            kind = "cong_doan"
+        elif kind != "line":
+            continue
+        value = item.get("nguyen_van")
+        if isinstance(value, str) and value.strip():
+            return kind, value.strip()
+    for container in (plan.get("filters"), plan.get("args")):
+        if not isinstance(container, dict):
+            continue
+        for key in ("line", "lineCode", "line_code"):
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                return "line", value.strip()
+        for key in ("process", "processCode", "process_code"):
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                return "cong_doan", value.strip()
+    return None
+
+
+def note_loss_level(plan):
+    """First-note naming the level a loss_machine table is about (E959).
+    Skipped when the ticket names neither level or the sentence key is
+    not in the catalogue yet."""
+    level = loss_level(plan)
+    if level is None:
+        return False
+    kind, name = level
+    kind_key = _LOSS_LEVEL_KIND_KEYS.get(kind)
+    if kind_key is None or _LOSS_LEVEL_KEY not in ktl._CAU or kind_key not in ktl._CAU:
+        return False
+    data_notes.ghi_cau(_LOSS_LEVEL_KEY,
+                       muc=lambda lg, k=kind_key: ktl.cau(k, lg), ten=name, dau=True)
+    return True
+
+
 async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any = None,
                         index_loader: Any = None, locale: Any = "vi", index: Any = None) -> Optional[Dict[str, Any]]:
     """Resolve one typed name against one factory KG index.
@@ -221,12 +396,16 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
     lang = _lang(locale)
     res = kg.resolve(index, query, line_code=line_code)
     if res["status"] in ("single", "grouped"):
-        return {"kind": "scope", "status": res["status"], "nodes": res["nodes"],
-                "station_codes": kg.station_codes(index, res["nodes"]),
-                "equipment_codes": kg.equipment_codes(index, res["nodes"]),
-                "running_equipment_codes": _running_equipment_codes(index, res["nodes"]),
-                "process_codes": kg.process_codes(index, res["nodes"]),
-                "typed": query}
+        scope = {"kind": "scope", "status": res["status"], "nodes": res["nodes"],
+                 "station_codes": kg.station_codes(index, res["nodes"]),
+                 "equipment_codes": kg.equipment_codes(index, res["nodes"]),
+                 "running_equipment_codes": _running_equipment_codes(index, res["nodes"]),
+                 "process_codes": kg.process_codes(index, res["nodes"]),
+                 "typed": query}
+        # E959: a machine scope also carries its parent station (and that
+        # station's machines), so callers can answer with station figures.
+        scope.update(_parent_station_fields(index, res["nodes"]))
+        return scope
     if res["status"] == "ambiguous":
         options = [kg.describe(n) for n in res["nodes"][:5]]
         return {"kind": "clarify", "reason": "ambiguous", "typed": query, "options": options,
@@ -249,12 +428,14 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
             _node = {"node_type": _fb["node_type"], "code": _fb["code"],
                      "name": _fb.get("name") or _fb["code"],
                      "state": _fb.get("state") or "RUNNING"}
-            return {"kind": "scope", "status": "single", "nodes": [_node],
-                    "station_codes": kg.station_codes(index, [_node]),
-                    "equipment_codes": kg.equipment_codes(index, [_node]),
-                    "running_equipment_codes": _running_equipment_codes(index, [_node]),
-                    "process_codes": kg.process_codes(index, [_node]),
-                    "typed": query}
+            _scope = {"kind": "scope", "status": "single", "nodes": [_node],
+                      "station_codes": kg.station_codes(index, [_node]),
+                      "equipment_codes": kg.equipment_codes(index, [_node]),
+                      "running_equipment_codes": _running_equipment_codes(index, [_node]),
+                      "process_codes": kg.process_codes(index, [_node]),
+                      "typed": query}
+            _scope.update(_parent_station_fields(index, [_node]))
+            return _scope
         if not _fb.get("available"):
             # V2 rule 1: one source-error line, then the old M9 output
             # (the pre-E797 clarify for an explicit not_found), never

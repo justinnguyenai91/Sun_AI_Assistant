@@ -480,11 +480,30 @@ def _is_station_scope(scope):
                for n in scope.get("nodes") or [])
 
 
+def _is_machine_scope(scope):
+    """True when the resolved scope names machines only (E959)."""
+    if not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return False
+    nodes = [n for n in scope.get("nodes") or [] if isinstance(n, dict)]
+    return bool(nodes) and all(n.get("node_type") == "equipment_id" for n in nodes)
+
+
+def _scope_station_nodes(scope):
+    """Station nodes a scope answers with (E959): a machine scope's
+    parent stations, a station scope's stations, else []."""
+    parents = (scope or {}).get("parent_station_nodes")
+    if isinstance(parents, list) and parents:
+        return parents
+    return [n for n in (scope or {}).get("nodes") or []
+            if isinstance(n, dict) and n.get("node_type") == "work_station"]
+
+
 def _station_names(scope):
     """Station names/codes of a scope, upper-cased (API scan rows carry
-    the station NAME in 'workstation', B08d fixture)."""
+    the station NAME in 'workstation', B08d fixture). A machine scope
+    joins on its parent station (E959)."""
     names = set()
-    for n in scope.get("nodes") or []:
+    for n in _scope_station_nodes(scope):
         if not isinstance(n, dict) or n.get("node_type") != "work_station":
             continue
         for v in (n.get("name"), n.get("code")):
@@ -497,14 +516,37 @@ def _station_label(scope):
     """(name, code) of the first station node of a scope, or (None, None).
     The aggregate row of a station OEE names the station it is about
     (E942 V2, b3), using the existing row keys 'station' (station name,
-    columns.py) and 'workstation_code' (station code, as on defect rows)."""
-    for n in (scope or {}).get("nodes") or []:
+    columns.py) and 'workstation_code' (station code, as on defect rows).
+    A machine scope labels its parent station (E959)."""
+    for n in _scope_station_nodes(scope):
         if not isinstance(n, dict) or n.get("node_type") != "work_station":
             continue
         name = str(n.get("name") or "").strip() or None
         code = str(n.get("code") or "").strip() or None
         return name, code
     return None, None
+
+
+def _scope_has_station(scope):
+    """True when a scope answers with station figures (E959): a station
+    scope, or a machine scope with a parent station."""
+    if _is_station_scope(scope):
+        return True
+    return _is_machine_scope(scope) and bool((scope or {}).get("parent_station_codes"))
+
+
+def _station_filter_scope(scope):
+    """Scope to filter OEE data with (E959): a machine scope filters
+    machine loss by the parent station's machines, not only the named
+    machine, so the station aggregate keeps every machine's loss."""
+    if not _is_machine_scope(scope):
+        return scope
+    codes = scope.get("station_equipment_codes")
+    if not codes:
+        return scope
+    out = dict(scope)
+    out["equipment_codes"] = list(codes)
+    return out
 
 
 # E942 V3 (3): note when a station scope carries no machine list, so the
@@ -533,8 +575,9 @@ def filter_oee_station_data(data, scope):
     all, the data is returned unchanged and the caller notes that the
     figures are line figures, not the station's.
     Returns (data, filtered): filtered is False when nothing could be
-    filtered by station."""
-    if not isinstance(data, dict) or not _is_station_scope(scope):
+    filtered by station. A machine scope with a parent station filters
+    to that station (E959)."""
+    if not isinstance(data, dict) or not _scope_has_station(scope):
         return data, False
     scans = data.get("scans") or []
     if not any(isinstance(r, dict) and r.get("workstation") for r in scans):
@@ -544,7 +587,7 @@ def filter_oee_station_data(data, scope):
     names = _station_names(scope)
     out["scans"] = [r for r in scans
                     if str(r.get("workstation") or "").strip().upper() in names]
-    out = filter_loss_data(out, scope)
+    out = filter_loss_data(out, _station_filter_scope(scope))
     proc = {str(c).upper() for c in scope.get("process_codes") or []}
     if proc:
         out["cal_proc"] = {k: v for k, v in (data.get("cal_proc") or {}).items()
@@ -1589,20 +1632,29 @@ class OeeService:
         total_loss = sum(float(r.get("loss_minutes") or 0.0) for r in detail)
         if data is not None:
             have = {str(r.get("equipment") or "").upper() for r in detail if r.get("equipment")}
+            # E959: the machine set is the parent station's machines
+            # (station_equipment_codes) for a machine scope, the scope's
+            # own machines otherwise; an old scope without that key falls
+            # back to equipment_codes.
+            _scope_machines = (scope or {}).get("station_equipment_codes") \
+                or (scope or {}).get("equipment_codes") or []
             machines = []
-            for code in list((scope or {}).get("equipment_codes") or []) + \
+            for code in list(_scope_machines) + \
                     [r.get("equipment") for r in detail if r.get("equipment")]:
                 code = str(code or "").strip()
                 if code and code.upper() not in {str(m).upper() for m in machines}:
                     machines.append(code)
             missing = [c for c in machines if c.upper() not in have]
-            if isinstance(scope, dict) and "running_equipment_codes" in scope:
+            _running_key = "parent_running_equipment_codes" \
+                if isinstance(scope, dict) and "parent_running_equipment_codes" in scope \
+                else "running_equipment_codes"
+            if isinstance(scope, dict) and _running_key in scope:
                 # E942 V4: a zero-loss machine only adds planned time while
                 # it is RUNNING. A machine with a loss row is in `have`, so
                 # it is never filtered here even when DELETED / HIDDEN (the
                 # KG is last night's snapshot). A scope without the key
                 # (old / fake scope) keeps the V3 behaviour.
-                _running = {str(c).upper() for c in scope.get("running_equipment_codes") or []}
+                _running = {str(c).upper() for c in scope.get(_running_key) or []}
                 missing = [c for c in missing if c.upper() in _running]
             if missing:
                 proc = None
@@ -1664,10 +1716,14 @@ class OeeService:
             if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
                 _ss.note_clarify(_scope)
                 return []
-            # A specific-machine OEE question keeps base behaviour: only
-            # a station scope is kept for the filter below.
-            if str((plan.get("fixed_params") or {}).get("view") or "oee") == "oee" and not _is_station_scope(_scope):
-                _scope = None
+            # E959: a specific-machine OEE question is answered with its
+            # parent station's figures, so a machine scope is kept for
+            # the filter below; a machine with no parent station has no
+            # station figure and ends here with the no-parent note.
+            if str((plan.get("fixed_params") or {}).get("view") or "oee") == "oee" \
+                    and _is_machine_scope(_scope) and not _ss.has_parent_station(_scope):
+                _ss.note_machine_no_parent(_scope)
+                return []
         auth_plan.token_nguoi_hoi()
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
@@ -1722,6 +1778,11 @@ class OeeService:
                 data, station_filtered = filter_oee_station_data(data, _scope)
                 if not station_filtered:
                     data_notes.ghi_cau("scope_tram_chua_loc", dau=True)
+                elif _is_machine_scope(_scope):
+                    # E959: the filtered ratios are the parent station's
+                    # figures for a machine question; say so first.
+                    from app.adapters import station_scope as _ss
+                    _ss.note_machine_to_station(_scope, "oee")
         # PR-SCOPE: shift scope (ontology ca).
         # - oee view: output/plan/defects are not split by shift (_view_oee
         #   leaves OP/OQ/OEE blank on shift rows), so the OEE figure cannot
@@ -1784,7 +1845,18 @@ class OeeService:
         # summed from, plus (V3) the planned time of station machines
         # with no loss row, which have no detail row of their own.
         if view == "oee" and station_filtered:
+            # E959: a machine question keeps only its own machine's
+            # downtime detail row; the aggregate above is still the
+            # parent station's (both machines' loss is in it).
+            if _is_machine_scope(_scope):
+                _wanted = {str(c).upper() for c in _scope.get("equipment_codes") or []}
+                station_detail = [r for r in station_detail
+                                  if str(r.get("equipment") or "").upper() in _wanted]
             rows = rows + station_detail
+        if view == "loss_machine":
+            # E959: name the level the downtime table is about.
+            from app.adapters import station_scope as _ss
+            _ss.note_loss_level(plan)
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

@@ -95,13 +95,24 @@ def _is_station_scope(scope: Any) -> bool:
                for n in scope.get("nodes") or [])
 
 
+def _is_machine_scope(scope: Any) -> bool:
+    """True when the resolved scope names machines only (E959)."""
+    if not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return False
+    nodes = [n for n in scope.get("nodes") or [] if isinstance(n, dict)]
+    return bool(nodes) and all(n.get("node_type") == "equipment_id" for n in nodes)
+
+
 def _station_names(scope: Dict[str, Any]) -> set:
     """Station names/codes of a scope, upper-cased for row matching.
     Production-result API rows carry only the station NAME (B08d
     fixture field 'workstation'), so the join is by name (plus code,
-    when a row carries one)."""
+    when a row carries one). A machine scope joins on its parent
+    station (E959), carried in parent_station_nodes."""
     names = set()
-    for n in scope.get("nodes") or []:
+    parents = scope.get("parent_station_nodes")
+    nodes = parents if isinstance(parents, list) and parents else scope.get("nodes") or []
+    for n in nodes:
         if not isinstance(n, dict) or n.get("node_type") != "work_station":
             continue
         for v in (n.get("name"), n.get("code")):
@@ -550,21 +561,32 @@ class ApiDataAdapter:
                 # tu than MES); None o day la tra loi trong, khong phai
                 # "khong co du lieu".
                 return _hang_tu_than(None, "", "GET")
+            # E959: a named machine with no parent station has no station
+            # defect figure (fact_defect carries no machine column), so
+            # the question ends here instead of a whole-line total.
+            if _is_machine_scope(_scope) and not _ss.has_parent_station(_scope):
+                _ss.note_machine_no_parent(_scope)
+                return _hang_tu_than(None, "", "GET")
             if isinstance(_scope, dict):
                 execution_plan["_kg_station_scope"] = _scope
         # E942: a named station / machine in a production question is
         # resolved once here through the same shared KG resolver.
         # Clarify ends the question with the suggestion (0 MES data
         # calls); a station scope is stashed for the API row filter
-        # below. A machine scope is not stashed: a specific-machine
-        # production question keeps base behaviour.
+        # below. E959: a machine scope is stashed too, so the rows are
+        # filtered to its parent station (E942-A1) instead of the whole
+        # line; a machine with no parent station ends here with the
+        # no-parent note instead of a whole-line total.
         if _is_production_plan(execution_plan):
             from . import station_scope as _ss
             _scope = await _ss.resolve_for_plan(execution_plan)
             if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
                 _ss.note_clarify(_scope)
                 return _hang_tu_than(None, "", "GET")
-            if _is_station_scope(_scope):
+            if _is_machine_scope(_scope) and not _ss.has_parent_station(_scope):
+                _ss.note_machine_no_parent(_scope)
+                return _hang_tu_than(None, "", "GET")
+            if _is_station_scope(_scope) or _is_machine_scope(_scope):
                 execution_plan["_kg_station_scope"] = _scope
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
@@ -879,8 +901,15 @@ class ApiDataAdapter:
         if (isinstance(_scope, dict) and _scope.get("kind") == "scope"
                 and _is_defect_plan(execution_plan)):
             from . import station_scope as _ss
-            rows = _ss.filter_rows(lift_defect_workstation(rows), _scope,
+            _lifted = lift_defect_workstation(rows)
+            _had_station = any(isinstance(r, dict) and r.get("workstationCode")
+                               for r in _lifted)
+            rows = _ss.filter_rows(_lifted, _scope,
                                    station_key="workstationCode", equipment_key="")
+            # E959: the station total above is the parent station's figure
+            # for a machine question; say so in the first sentence.
+            if _had_station:
+                _ss.note_machine_to_station(_scope, "loi")
         # E942: a named station filters production-result rows by the
         # station field of the API row (B08d fixture 'workstation', a
         # NAME, not a code). Rows without any station field stay
@@ -895,6 +924,10 @@ class ApiDataAdapter:
             else:
                 rows = [r for r in rows or []
                         if str(r.get("workstation") or "").strip().upper() in names]
+                # E959: the station total above is the parent station's
+                # figure for a machine question; say so first.
+                from . import station_scope as _ss
+                _ss.note_machine_to_station(_scope, "san_luong")
         logger.debug("MES rows count=%d", len(rows))
         if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
             logger.info("MES.rows", extra={"endpoint": endpoint, "method": method, "row_count": len(rows)})
@@ -1174,6 +1207,10 @@ class ApiDataAdapter:
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
         data_notes.ghi_cau("mes_loi_kho", d0=frm_s, d1=to_s, code=code,
                            snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg))
+        # E959: a station total from the warehouse is the parent station's
+        # figure for a machine question; say so first.
+        if use_station:
+            _ss.note_machine_to_station(scope, "loi")
         logger.info("[DW] loi %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to, len(recs),
                     snap or "?")
         return recs
