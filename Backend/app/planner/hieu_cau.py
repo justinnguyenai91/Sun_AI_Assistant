@@ -350,6 +350,89 @@ def _neo_gio_noi_khoang(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: 
     return None
 
 
+_RG_CUM_KHOANG_GIO = re.compile(
+    r"(?:(sang|chieu|toi|dem)\s+)?(?<!\d)(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?\s*[-\u2013\u2014~]\s*(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?(?:\s*(sang|chieu|toi|dem|am|pm))?(?!\d)")
+_BUOI_KHOANG = ("sang", "chieu", "toi", "dem")
+
+
+def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """Anchor an hour start/end span against the ONE hour-range cluster of
+    the question (KHOAN-E972, GS E973).
+
+    The model copies a shared unit / day-part onto both ends of a compact
+    range ('7h toi' out of '7-9h toi', 'toi 9h' out of 'toi 7h-9h', '7am'
+    out of '7-9am'), so the value is not a substring and _neo drops it.
+    It anchors only when the question holds exactly one range cluster
+    (A-B or A~B with an hour unit h|gio|am|pm|si and a day-part word
+    sang|chieu|toi|dem right before or after the cluster), the value's
+    hour number equals A or B, and every remaining token of the value
+    (unit, day-part) occurs in that cluster. The returned span is the
+    canonical reading assembled from the cluster's own pieces
+    ('<hour><unit> <day-part>'), which _parse_gio reads. Any other shape
+    (hour not an end of the cluster, a token from outside the cluster,
+    zero or several clusters) returns None, byte-identical to before."""
+    if not isinstance(gia_tri, str):
+        return None
+    g = _bo_dau(_chuan(gia_tri)).strip()
+    if not g or ":" in g or "/" in g:
+        return None
+    so = re.findall(r"\d+", g)
+    if len(so) != 1:
+        return None
+    gio = int(so[0])
+    if gio > 24:
+        return None
+    tokens = re.findall(r"[a-z]+|[\uac00-\ud7a3]+", re.sub(r"\d+", " ", g))
+    clusters = []
+    for m in _RG_CUM_KHOANG_GIO.finditer(cau_bo_dau or ""):
+        dp1, a, u1, b, u2, dp2 = m.groups()
+        if not (u1 or u2 or dp2 in ("am", "pm")):
+            continue
+        if int(a) > 24 or int(b) > 24:
+            continue
+        clusters.append((dp1, int(a), u1, int(b), u2, dp2))
+    if len(clusters) != 1:
+        return None
+    dp1, a, u1, b, u2, dp2 = clusters[0]
+    if gio == a:
+        own_u = u1
+    elif gio == b:
+        own_u = u2
+    else:
+        return None
+    parts = {x for x in (u1, u2, dp1, dp2) if x}
+    if any(t not in parts for t in tokens):
+        return None
+    unit = own_u or u1 or u2 or (dp2 if dp2 in ("am", "pm") else None)
+    buoi = dp1 if dp1 in _BUOI_KHOANG else (dp2 if dp2 in _BUOI_KHOANG else None)
+    if unit in ("am", "pm"):
+        return "%d%s" % (gio, unit)
+    out = "%d%s" % (gio, unit) if unit else str(gio)
+    if buoi:
+        out += " " + buoi
+    return out
+
+
+def _span_thieu_buoi_khac(doan: Any, cand: str) -> bool:
+    """True when the cluster candidate carries a non-morning day-part the
+    already-anchored span does not read: the span is unparseable ('toi 7h',
+    the day-part before the hour) or bare, so the time engine would drop
+    the shared day-part and ask back (the _gio_khung no-re-read rule).
+    A span that already carries a day-part, or a candidate whose day-part
+    is a morning one (a dropped morning word keeps the bare reading),
+    stays byte-identical."""
+    if _buoi_cua_cum(cand) != "khac":
+        return False
+    try:
+        from . import kieu_thoi_gian as _kt
+        gio = _kt._parse_gio(doan)
+    except Exception:
+        return False
+    if gio is None:
+        return True
+    return _buoi_cua_cum(doan) is None
+
+
 def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
     if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
         return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
@@ -2094,6 +2177,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                         doan = _la_chuoi_con(_got, cau_chuan, cau_bo_dau)
                         if doan is None:
                             doan = _neo_gio_noi_khoang(_got, cau_chuan, cau_bo_dau, tg.get(kia))
+            if khoa in ('gio_bat_dau_nguyen_van', 'gio_ket_thuc_nguyen_van'):
+                # KHOAN-E972 (GS E973): an hour span whose unit / day-part
+                # the model copied onto both ends of the question's one
+                # compact hour range anchors against that range cluster;
+                # it fills a span nothing else anchored, or replaces a
+                # span that cannot read the cluster's shared non-morning
+                # day-part. Every other span stays byte-identical.
+                _cand = _neo_khoang_gio(gia, cau_chuan, cau_bo_dau)
+                if _cand is not None and (doan is None or _span_thieu_buoi_khac(doan, _cand)):
+                    doan = _cand
             if doan is None and kieu == 'ngay_ten' and khoang_endpoint \
                     and khoa in ('nguyen_van', 'thang_nguyen_van', 'ngay_nguyen_van', 'nam_nguyen_van'):
                 # KHOAN-E863 C1: a composed endpoint (token + year) is kept
