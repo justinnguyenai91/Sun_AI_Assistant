@@ -2844,7 +2844,22 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             if doi_moc is not None:
                 try:
                     bay_gio = gio_vn.bay_gio()
-                    raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
+                    # KHOAN-E962 (GS E961/E962, M6): 'today' for doi_moc is
+                    # the running production day on the production axis:
+                    # before the 06:00 day start the production day is
+                    # still yesterday, so a relative frame counts back from
+                    # there. Calendar-axis kinds (kho / mua_hang) keep the
+                    # calendar day. Uses the existing production-day
+                    # function; any failure falls back to the calendar day.
+                    hom_nay = bay_gio.date()
+                    try:
+                        from .kieu_thoi_gian import _loai_info
+                        from app.ai.lich_ca import ngay_sx_cua
+                        if _loai_info(loai_so).get("truc") == "06:00":
+                            hom_nay = ngay_sx_cua(bay_gio) or hom_nay
+                    except Exception:
+                        pass
+                    raw = doi_moc(tg, hom_nay, bay_gio, loai_so)
                 except Exception:
                     raw = None
                 if isinstance(raw, dict) and raw.get("from") and raw.get("to"):

@@ -206,6 +206,12 @@ def _parse_gio_chuan(s: Any) -> Optional[str]:
     t = s.strip().lower()
     if not t:
         return None
+    # KHOAN-E962: a lone 't' glued to the hour digits is the range-start
+    # word 'tu' compressed onto the hour ('T7-9h' = 'tu 7-9h'), so it reads
+    # as the bare hour. A 't' followed by anything else ('toi', 'to') is
+    # not stripped here; those go through the connector / day-part paths.
+    if len(t) > 1 and t[0] == "t" and t[1].isdigit():
+        t = t[1:]
     # GS E447 L2: a noon word (config buoi_trua_12) reads as 12:00 only next
     # to hour 12; next to any other hour the span is unreadable (None below).
     # The word may sit before the hour (jeong-o 12si) or after it (12 gio trua).
@@ -1269,6 +1275,13 @@ def _ke_buoi_doc_duoc(t: str, pos: int, span: Any, gio_span: Any) -> bool:
         after = s >= end and not t[end:s].strip()
         if not before and not after:
             continue
+        # KHOAN-E962 (f): an unaccented 'toi' standing right after the hour
+        # is the evening word of the whole hour range, read at range level
+        # by _doi_toi_khung; it must not flag the bare hour here. The
+        # accented 'tối' still flags (Q1 ask-back; g25/g26 pins), as does
+        # 'toi' before an hour that the separator read does not cover.
+        if w == "toi" and after:
+            continue
         seps = cfg.get("dau_khoang_gio") or []
         if any(hw == w and hs == 0 and he == len(w) for hw, hs, he in _cac_khop(w, seps)):
             rest = t[e:].strip()
@@ -1430,6 +1443,109 @@ def _span_pm_suffix(span: Any) -> bool:
     for grp in (cfg.get("hau") or {}, cfg.get("hau_buoi") or {}):
         words.extend(str(x).strip().lower() for x in (grp.get("pm") or []) if str(x).strip())
     return bool(words and _cac_khop(t[end:], words))
+
+
+def _moc_gio_gia_tri(text: Any) -> Optional[Tuple[int, Optional[int]]]:
+    """First hour mark in a span/phrase text: (hour, minutes or None)."""
+    if not isinstance(text, str):
+        return None
+    m = re.search(r"(\d{1,2})(?:[.:](\d{2})|h(\d{2}))?", text)
+    if not m:
+        return None
+    try:
+        gio = int(m.group(1))
+    except (TypeError, ValueError):
+        return None
+    phut = m.group(2) or m.group(3)
+    try:
+        return gio, (int(phut) if phut is not None else None)
+    except (TypeError, ValueError):
+        return None
+
+
+def _them_moc_gio(nguyen_van: Any, span_tu: Any, span_den: Any) -> bool:
+    """True when the frame phrase holds a third hour mark the two hour spans
+    do not declare (KHOAN-E962 (e)): '7h~9h~11h' must ask back, never
+    swallow the third mark. Only hour tokens carrying a unit (h / gio /
+    giờ / 시), a colon, or minutes count, so bare date digits ('ngay 20')
+    never trigger it. A token is covered when one span names the same hour
+    (and the same minutes, when the token carries minutes). Reads only the
+    ticket's own phrase and hour spans, never the raw question."""
+    t = _van_ban(nguyen_van)
+    if not t:
+        return False
+    t = t.translate(str.maketrans("０１２３４５６７８９ｈ", "0123456789h"))
+    spans = []
+    for sp in (span_tu, span_den):
+        s = _van_ban(sp)
+        if s:
+            spans.append(_moc_gio_gia_tri(s.translate(
+                str.maketrans("０１２３４５６７８９ｈ", "0123456789h"))))
+    spans = [s for s in spans if s is not None]
+    if not spans:
+        return False
+    for tok in re.findall(r"\d{1,2}(?:[.:]\d{2}|h\d{2}|\s*(?:h|gio|giờ|시))", t):
+        val = _moc_gio_gia_tri(tok)
+        if val is None:
+            continue
+        gio, phut = val
+        covered = False
+        for sgio, sphut in spans:
+            if sgio == gio and (phut is None or sphut == phut):
+                covered = True
+                break
+        if not covered:
+            return True
+    return False
+
+
+_TOI_TOI = ("tối", "toi")
+_TOI_DAI_TU_TRUOC = ("của", "cua", "cho")
+_TOI_DAI_TU_SAU = ("muốn", "muon")
+
+
+def _doi_toi_khung(gio_tu: str, gio_den: str, tg: Any) -> Tuple[str, str]:
+    """Q1 evening read at range level (KHOAN-E962 (f)): the word 'toi' /
+    'tối' standing right before the start hour or right after the end hour
+    of the frame's own phrase is the evening word, so both ends read PM
+    (+12h when below 12). A pronoun phrase ('của toi', 'cho toi', 'toi
+    muốn') never shifts. Only this Vietnamese word shifts here: other
+    day-part words stay with the span-level sharing (E442), so a Korean
+    range-head PM prefix still asks back. Reads only the ticket's own
+    phrase and hour spans, never the raw question."""
+    if not isinstance(tg, dict):
+        return gio_tu, gio_den
+    phrase = _van_ban(tg.get("nguyen_van"))
+    span_tu = _van_ban(tg.get("gio_bat_dau_nguyen_van"))
+    span_den = _van_ban(tg.get("gio_ket_thuc_nguyen_van"))
+    if not phrase or not span_tu or not span_den:
+        return gio_tu, gio_den
+    shift = False
+    i = phrase.find(span_tu)
+    if i >= 0:
+        truoc = phrase[:i].split()
+        if truoc and truoc[-1] in _TOI_TOI:
+            if len(truoc) < 2 or truoc[-2] not in _TOI_DAI_TU_TRUOC:
+                shift = True
+        if not shift and span_tu.split() and span_tu.split()[0] in _TOI_TOI:
+            shift = True
+    if not shift:
+        j = phrase.find(span_den)
+        if j >= 0:
+            sau = phrase[j + len(span_den):].split()
+            if sau and sau[0] in _TOI_TOI:
+                if len(sau) < 2 or sau[1] not in _TOI_DAI_TU_SAU:
+                    shift = True
+    if not shift:
+        return gio_tu, gio_den
+
+    def _pm(h: Any) -> Any:
+        try:
+            hh, mm = int(str(h)[:2]), int(str(h)[3:5])
+        except (TypeError, ValueError):
+            return h
+        return "%02d:%02d" % (hh + 12, mm) if hh < 12 else h
+    return _pm(gio_tu), _pm(gio_den)
 
 
 def _share_day_part(start_hour: str, end_hour: str, start_span: Any, end_span: Any, phrase: Any) -> Tuple[str, str]:
@@ -2086,6 +2202,12 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             if gio_den is None:
                 raise HoiLai("gio_la")
             if closed is None:
+                # KHOAN-E962 (e): a chain of three or more hour marks asks
+                # back instead of swallowing the third mark.
+                if _them_moc_gio(tg.get("nguyen_van"),
+                                 tg.get("gio_bat_dau_nguyen_van"),
+                                 tg.get("gio_ket_thuc_nguyen_van")):
+                    raise HoiLai("nhieu_moc_gio")
                 # Owner Q16 shared day-part at range level: one end's own field
                 # carries the day-part, the bare other end takes it (+12h) when
                 # the shifted range still starts at or before its end. A closed
@@ -2094,6 +2216,10 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
                                                   tg.get("gio_bat_dau_nguyen_van"),
                                                   tg.get("gio_ket_thuc_nguyen_van"),
                                                   tg.get("nguyen_van"))
+                # KHOAN-E962 (f): Q1 evening word 'toi' / 'tối' standing
+                # right before the start hour or right after the end hour
+                # of the frame phrase reads both ends as PM.
+                gio_tu, gio_den = _doi_toi_khung(gio_tu, gio_den, tg)
         elif kt == "het_ca":
             entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else None
             het = _het_ca_gio(entry, ngay, gio_tu) if entry is not None else None
