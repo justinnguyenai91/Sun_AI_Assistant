@@ -148,6 +148,15 @@ async def _d():
     for i, row in enumerate(rows):
         p = await _replay(row)
         exp = row["plan"]
+        if i == 0:
+            # ung19 merge (S2): E986 (M3, GS E986) is on the same tree; a
+            # one-day frame naming two day parts ('this morning vs this
+            # afternoon') now asks back khong_ro instead of running one
+            # period, so this row is pinned to that ask-back.
+            check("d0_kind_tool", (p.get("kind"), p.get("tool")) == (exp.get("kind"), exp.get("tool")), str((p.get("kind"), p.get("tool"))))
+            check("d0_time_result E986 ask-back", (p.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(p.get("time_result")))
+            check("d0_ask E986", _needs_period_question(p, CTX, text=row["question"]) is True, str(p.get("time_result")))
+            continue
         check("d%d_kind_tool" % i, (p.get("kind"), p.get("tool"), p.get("entity")) == (exp.get("kind"), exp.get("tool"), exp.get("entity")), str((p.get("kind"), p.get("tool"))))
         check("d%d_args" % i, p.get("args") == exp.get("args"), str(p.get("args")))
         check("d%d_missing" % i, p.get("missing") == exp.get("missing"), str(p.get("missing")))

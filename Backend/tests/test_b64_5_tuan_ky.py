@@ -433,7 +433,12 @@ def case_resolver_hoi_lai():
             else:
                 frame = {"kieu": "khong_ro", "nguyen_van": q}
             return _live_range(q, frame, ctx)
-        for q in ("lỗi tuần 53 năm 2027", "loi tuan 54 nam 2026", "lỗi tuần 3 tháng 9", "lỗi tuần 1 và tuần 6 năm 2026",
+        # ung19 merge (S2): 'tuan 3 thang 9' now resolves by the E987 week-of-month law (GS E987):
+        # 01/09/2026 is a Tuesday -> week 1 = 01..06/09, week 3 = 14..20/09.
+        for _sc in (None, sc):
+            check("(7) E987 tuan 3 thang 9 -> 14..20/09 %r" % (_sc is not None),
+                  tr("lỗi tuần 3 tháng 9", _sc) == {"from": "2026-09-14", "to": "2026-09-20"}, tr("lỗi tuần 3 tháng 9", _sc))
+        for q in ("lỗi tuần 53 năm 2027", "loi tuan 54 nam 2026", "lỗi tuần 1 và tuần 6 năm 2026",
                   "defects week 1 and week 6 of 2026", "lỗi tuần 3 trong 6 tháng", "lỗi trước ngày 5/9 năm 2025",
                   "lỗi tuần gần đây 3 tháng"):
             check("(7) live hoi lai, khong du phong %r" % q, tr(q) is None, tr(q))
