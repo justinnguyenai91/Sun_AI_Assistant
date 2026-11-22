@@ -266,11 +266,11 @@ check_win("f toi truoc span", "s\u1ea3n l\u01b0\u1ee3ng toi 7h-9h hom qua",
 check_win("f toi sau", "s\u1ea3n l\u01b0\u1ee3ng 7h-9h toi hom qua",
           ticket("san_luong", TR("7h-9h toi hom qua", "7h", "9h")), D10, "san_xuat",
           "2026-11-20", "19:00", "21:00")
-# The bare-digit suffix span is rejected by the frame check (not owned)
-# -> ask-back; CAN-S2. Pinned so the boundary stays visible.
-check_hoi("f toi sau span tran", "s\u1ea3n l\u01b0\u1ee3ng 7-9h toi hom qua",
+# ung19 merge (S2): E972 (M3, GS E973) anchors the bare-digit start span
+# against the one hour-range cluster, so this frame now resolves.
+check_win("f toi sau span tran", "s\u1ea3n l\u01b0\u1ee3ng 7-9h toi hom qua",
           ticket("san_luong", TR("7-9h toi hom qua", "7", "9h")), D10, "san_xuat",
-          "khong_ro", "kieu_la")
+          "2026-11-20", "19:00", "21:00")
 # Pronouns never shift the hours.
 check_win("f dai tu cua toi", "s\u1ea3n l\u01b0\u1ee3ng c\u1ee7a t\u00f4i 7h-9h",
           ticket("san_luong", TR("7h-9h", "7h", "9h")), D10, "san_xuat",

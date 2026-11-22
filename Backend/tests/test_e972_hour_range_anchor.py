@@ -103,8 +103,11 @@ check("a ko: byte nhu goc (truong gio)", isinstance(tg, dict)
       and tg.get("gio_ket_thuc_nguyen_van") == "9\uc2dc", tg)
 check("a ko: 07:00-09:00 hom qua", window(moc) == ("2026-11-20", "07:00", "09:00"), moc)
 tg, moc = run(Q_T7, BY_Q[Q_T7]["ticket"])
-check("trang thai T7: goc giu khung, doi_moc gio_la (cho gop E962)",
-      isinstance(tg, dict) and tg.get("kieu") == "trong_ngay" and str(moc) == "gio_la", (tg, moc))
+# ung19 merge (S2): E962 (M4, GS E963) is now on the same tree and reads
+# the 'T7' start span as the bare hour 7, so the T7 ticket resolves.
+check("T7 after E962: 07:00-09:00 hom qua",
+      isinstance(tg, dict) and tg.get("kieu") == "trong_ngay"
+      and window(moc) == ("2026-11-20", "07:00", "09:00"), (tg, moc))
 
 # ------------------------------------------------- (a) self-written (M4 shapes)
 for s, e in (("7", "9h"), ("7h", "9h")):
@@ -127,9 +130,12 @@ check("b hai cum toi: mo ho, byte nhu goc (hoi lai)",
       isinstance(tg, dict) and tg.get("kieu") == "khong_ro", tg)
 tg, moc = mut(Q_TOI, "s\u1ea3n l\u01b0\u1ee3ng TMS 7-9h v\u00e0 7-11h h\u00f4m qua",
               "7-9h v\u00e0 7-11h h\u00f4m qua", "7", "9h")
-check("b hai cum khong buoi: byte nhu goc (giu 07:00-09:00)",
+# ung19 merge (S2): with E962 on the tree, two hour ranges in one frame
+# ask back nhieu_moc_gio instead of keeping the first range (E962 law);
+# the frame itself is still not anchored by this round.
+check("b hai cum khong buoi: khung giu, E962 hoi lai nhieu_moc_gio",
       isinstance(tg, dict) and tg.get("gio_bat_dau_nguyen_van") == "7"
-      and window(moc) == ("2026-11-20", "07:00", "09:00"), (tg, moc))
+      and "nhieu_moc_gio" in repr(moc), (tg, moc))
 tg, moc = mut(Q_TOI, Q_TOI, "7-9h t\u1ed1i h\u00f4m qua", "7h s\u00e1ng", "9h")
 check("b '7h sang' buoi ngoai cum toi: byte nhu goc (hoi lai)",
       isinstance(tg, dict) and tg.get("kieu") == "khong_ro", tg)

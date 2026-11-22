@@ -330,7 +330,9 @@ try:
         _nm = "d-%d" % _idx
         check(_nm + ": HTTP 200, no period ask-back", _st == 200 and not _body.get("needs_period"), (_st, str(_body.get("chat_text"))[:120]))
         check(_nm + ": one MES range Jul 01..Aug 31", _ranges_seen(_calls) == _JUL_AUG, _ranges_seen(_calls))
-        check(_nm + ": one row counted", (_body.get("planner_result") or {}).get("count") == 1, (_body.get("planner_result") or {}).get("count"))
+        # ung19 merge (S2): E970 (M3, H34) splits a listed contiguous
+        # month pair by month on the same tree -> one row per month.
+        check(_nm + ": one row per month (E970 H34)", (_body.get("planner_result") or {}).get("count") == 2, (_body.get("planner_result") or {}).get("count"))
         if os.environ.get("E971_RECORD_BASELINE"):
             print("BASELINE", _idx, json.dumps({"chat": _body.get("chat_text"), "count": (_body.get("planner_result") or {}).get("count"), "blocks": _body.get("blocks")}, ensure_ascii=False))
     _st, _body, _calls = _ask(_CLIENT, _ONE_Q, _ONE, "vi")
