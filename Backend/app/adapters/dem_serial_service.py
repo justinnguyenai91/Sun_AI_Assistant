@@ -1354,9 +1354,13 @@ def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
         # line, the row sum exceeds the total; say so once. Serials in
         # the total but in no station row (their process belongs to no
         # station, or to more than one) are noted once, never guessed.
+        # E937B-V4: only when the line HAS stations. With no station at
+        # all every serial is unattributed by construction, so the note
+        # would only restate the total; a station-less line answers
+        # with the DISTINCT total and 0 station rows.
         if (_line.get("overlap") or 0) > 0:
             dong.append(ktl.cau("ds_line_overlap", L, m=_line["overlap"]))
-        if (_line.get("khong_phan_tram") or 0) > 0:
+        if (_line.get("khong_phan_tram") or 0) > 0 and _line.get("tram_ds"):
             dong.append(ktl.cau("ds_line_unattributed", L, m=_line["khong_phan_tram"]))
     elif _tram:
         # E937: one detail row per machine of the station (code + its own

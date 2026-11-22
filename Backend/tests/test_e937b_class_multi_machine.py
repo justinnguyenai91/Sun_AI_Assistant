@@ -14,6 +14,17 @@ with NO workstation on the row is unplaceable (total + unattributed);
 (l) workstation by station NAME still matches; (m) a line with no
 station in the KG keeps the 1-fetch line path (total only, 0 rows).
 
+V4 (E937B-V4) adds: (n) a row WITH a workstation that names no station
+of the line is never placed through its process, even when that process
+belongs to exactly one station; (o) a workstation matching TWO stations
+(same name) is likewise unplaceable, never guessed through its process;
+(p) a line with no station in the KG renders NO unattributed sentence:
+the counter still reports every label unattributed (m), but soan_tra_loi
+must not ask for ds_line_unattributed when tram_ds is empty — checked by
+recording the sentence keys soan_tra_loi requests, which works on this
+base where the line keys are absent (CAN-S2), plus a positive control
+with stations where the key IS requested.
+
 The line / process total sentences come from the new keys (ds_tl_line /
 ds_line_tram_row / ds_line_overlap / ds_line_unattributed, ds_tl_process /
 ds_process_overlap, CAN-S2: S2 adds them at merge, GS E946). On this base
@@ -358,8 +369,23 @@ DATA_LINE_L = [row("07:10", "PROC-501", "S1", line="LINE-903", workstation="Fict
 DATA_LINE_M = [row("07:10", "PROC-506", "Z1", line="LINE-904"),
                row("09:20", "PROC-506", "Z2", line="LINE-904")]
 
+# (n) LINE-901, process PROC-501 belongs to exactly ONE station (A), but
+# the row's workstation names no station of the line: never placed via
+# its process.
+DATA_LINE_N = [row("07:10", "PROC-501", "S1", line="LINE-901", workstation="WS-LA")]
+
+# (o) LINE-905: two stations share ONE name, with distinct processes, so
+# a workstation carrying that name matches two stations at once.
+KG_LINE905 = _kg_index([], [], lines=[("LINE-905", "Fictional line 5", [
+    ("PROC-507", "Fictional process 507", "STN-905-A", "Fictional station 9", [
+        ("LINE-905-0001", "LINE-905-0001")]),
+    ("PROC-508", "Fictional process 508", "STN-905-B", "Fictional station 9", [
+        ("LINE-905-0002", "LINE-905-0002")])])])
+DATA_LINE_O = [row("07:10", "PROC-507", "S1", line="LINE-905", workstation="Fictional station 9")]
+
 CAU_LINE_903 = "line LINE-903 hom nay co bao nhieu so serial len he thong"
 CAU_LINE_904 = "line LINE-904 hom nay co bao nhieu so serial len he thong"
+CAU_LINE_905 = "line LINE-905 hom nay co bao nhieu so serial len he thong"
 
 
 class Env:
@@ -798,6 +824,116 @@ if _txt_m is not None:
 check("m fetches: 1 line-wide detail fetch, no processPks",
       _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
 check("m cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (n) V4: row WITH a workstation naming no station (WS-LA), process
+# PROC-501 belongs to exactly ONE station (A) — still unplaceable, never
+# placed in A through its process. A row falling through to process_keys
+# (the V4 mutation) would put S1 in A and report 0 unattributed.
+_env = Env({}, LICH_2CA, KG, resolve_nodes=[_line901], line_data=DATA_LINE_N)
+_gm = _env.giai_may(CAU_LINE_901, ["LINE-901"])
+check("n count: DISTINCT total is 1", D.dem(DATA_LINE_N, NGAY, "06:00", "21:00")["so_serial"] == 1)
+_chi_n, _ov_n, _kp_n = D._dem_theo_tram_line(DATA_LINE_N, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("n count: station rows are A:0, B:0, C:0 (foreign workstation places nothing)",
+      {c["ma"]: c["so_serial"] for c in _chi_n} == {"STN-901-A": 0, "STN-901-B": 0, "STN-901-C": 0}, _chi_n)
+check("n count: no overlap, 1 unattributed", _ov_n == 0 and _kp_n == 1, (_ov_n, _kp_n))
+_txt_n, _missing_n = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                              [{"nguyen_van": "LINE-901", "loai": "line"}], CAU_LINE_901)
+check("n chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_n is not None or _missing_n in _LINE_KEYS, _missing_n)
+if _txt_n is not None:
+    check("n total: **1** serial in the total line", "**1** serial" in _txt_n, _txt_n)
+check("n fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("n cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (o) V4: workstation matches TWO stations (same name), process PROC-507
+# belongs to exactly ONE of them (A) — still unplaceable, never guessed
+# into A through its process.
+_line905 = _node_by_code(KG_LINE905, "LINE-905")
+_env = Env({}, LICH_2CA, KG_LINE905, resolve_nodes=[_line905], line_data=DATA_LINE_O)
+_gm = _env.giai_may(CAU_LINE_905, ["LINE-905"])
+check("o giai_may: 2 stations in code order",
+      [t["ma"] for t in (_gm.get("tram_ds") or [])] == ["STN-905-A", "STN-905-B"], _gm)
+check("o giai_may: station A process keys hold PROC-507 only",
+      "PROC-507" in (_gm["tram_ds"][0].get("process_keys") or [])
+      and "PROC-508" not in (_gm["tram_ds"][0].get("process_keys") or []), _gm)
+check("o count: DISTINCT total is 1", D.dem(DATA_LINE_O, NGAY, "06:00", "21:00")["so_serial"] == 1)
+_chi_o, _ov_o, _kp_o = D._dem_theo_tram_line(DATA_LINE_O, _gm["tram_ds"], NGAY, "06:00", "21:00")
+check("o count: station rows are A:0, B:0 (shared workstation name places nothing)",
+      {c["ma"]: c["so_serial"] for c in _chi_o} == {"STN-905-A": 0, "STN-905-B": 0}, _chi_o)
+check("o count: no overlap, 1 unattributed", _ov_o == 0 and _kp_o == 1, (_ov_o, _kp_o))
+_txt_o, _missing_o = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                              [{"nguyen_van": "LINE-905", "loai": "line"}], CAU_LINE_905)
+check("o chay: renders, or the missing key is a line key (CAN-S2)",
+      _txt_o is not None or _missing_o in _LINE_KEYS, _missing_o)
+if _txt_o is not None:
+    check("o total: **1** serial in the total line", "**1** serial" in _txt_o, _txt_o)
+check("o fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("o cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
+
+# (p) V4: a line with NO station in the KG renders no unattributed
+# sentence, even though the counter reports every label unattributed
+# (m: _kp_m == 2). soan_tra_loi is checked directly by recording the
+# sentence keys it requests: on this base the line keys are absent, so
+# a chay() call can only report the first missing key, never whether
+# the unattributed sentence would be emitted. The positive control
+# (a line WITH stations and unattributed serials) must still request it.
+_keys_p = []
+_orig_cau = D.ktl.cau
+
+
+def _ghi_khoa_p(key, lang, **kw):
+    _keys_p.append(key)
+    return "[%s]" % key
+
+
+D.ktl.cau = _ghi_khoa_p
+try:
+    _txt_p = D.soan_tra_loi({"so_serial": 2, "ngay": NGAY, "gio_tu": "06:00", "gio_den": "21:00",
+                             "may_ma": "LINE-904", "co_nhan": False, "manual_dong": 0,
+                             "manual_qty": 0, "lay_luc": "20:04",
+                             "line": {"ma": "LINE-904", "ten": "Fictional line 6", "tram_ds": [],
+                                      "may_ds": [{"ma": "LINE-904-0001"}, {"ma": "LINE-904-0002"}],
+                                      "overlap": 0, "khong_phan_tram": 2}})
+finally:
+    D.ktl.cau = _orig_cau
+check("p soan: total key is requested", "ds_tl_line" in _keys_p, _keys_p)
+check("p soan: no unattributed key for a station-less line", "ds_line_unattributed" not in _keys_p, _keys_p)
+check("p soan: no unattributed line in the text", "[ds_line_unattributed]" not in _txt_p, _txt_p)
+_keys_p2 = []
+
+
+def _ghi_khoa_p2(key, lang, **kw):
+    _keys_p2.append(key)
+    return "[%s]" % key
+
+
+D.ktl.cau = _ghi_khoa_p2
+try:
+    D.soan_tra_loi({"so_serial": 2, "ngay": NGAY, "gio_tu": "06:00", "gio_den": "21:00",
+                    "may_ma": "LINE-903", "co_nhan": False, "manual_dong": 0,
+                    "manual_qty": 0, "lay_luc": "20:04",
+                    "line": {"ma": "LINE-903", "ten": "Fictional line 7",
+                             "tram_ds": [{"ma": "STN-903-A", "ten": "Fictional station 7A", "so_serial": 0},
+                                         {"ma": "STN-903-B", "ten": "Fictional station 7B", "so_serial": 0}],
+                             "may_ds": [], "overlap": 0, "khong_phan_tram": 2}})
+finally:
+    D.ktl.cau = _orig_cau
+check("p control: unattributed key IS requested when the line has stations",
+      "ds_line_unattributed" in _keys_p2, _keys_p2)
+_env = Env({}, LICH_2CA, KG_NOSTATION, resolve_nodes=[_node_by_code(KG_NOSTATION, "LINE-904")],
+           line_data=DATA_LINE_M)
+_txt_p2, _missing_p2 = _run_text(_env, {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                                [{"nguyen_van": "LINE-904", "loai": "line"}], CAU_LINE_904)
+check("p chay: renders, or the missing key is a line key but never the unattributed one",
+      _txt_p2 is not None or (_missing_p2 in _LINE_KEYS and _missing_p2 != "ds_line_unattributed"),
+      _missing_p2)
+if _txt_p2 is not None:
+    check("p total: **2** serial in the total line", "**2** serial" in _txt_p2, _txt_p2)
+check("p fetches: 1 line-wide detail fetch, no processPks",
+      _env.fetch_calls == 1 and _env.fetch_pks == [None], (_env.fetch_calls, _env.fetch_pks))
+check("p cong_doan: 0 calls", _env.cong_doan_calls == 0, _env.cong_doan_calls)
 
 if fails:
     print("SAI %d/%d" % (fails, total))
