@@ -3352,7 +3352,37 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                 break
             _hk_clean.append(_hk_one)
         if _hk_ok and len(_hk_clean) == 2:
-            out["hai_ky"] = _hk_clean
+            # GS E984: two periods that resolve to the very same window
+            # are not a comparison: carrying the pair would run the same
+            # period twice and answer one number silently. Resolution is
+            # the shared doi_moc on each cleaned element (resolved fields
+            # only: kind/from/to/hours and the other scalar marks of the
+            # resolution; never the raw sentence, never a verbatim field).
+            # A duplicate pair is simply not carried: the frame's own
+            # thoi_gian already asks back (khong_ro), so the existing
+            # time ask-back path answers, with no new path added. An
+            # element that does not resolve to a full range is not a
+            # proven duplicate and keeps the base behaviour.
+            _hk_dup = False
+            try:
+                from app.dw import gio_vn as _gv_hk
+                from .kieu_thoi_gian import doi_moc as _doi_moc_hk
+                _now_hk = _gv_hk.bay_gio()
+                _keys_hk = []
+                for _el_hk in _hk_clean:
+                    _raw_hk = _doi_moc_hk(_el_hk, _now_hk.date(), _now_hk, "kho")
+                    if not (isinstance(_raw_hk, dict) and _raw_hk.get("from") and _raw_hk.get("to")):
+                        _keys_hk = []
+                        break
+                    _keys_hk.append(tuple(sorted(
+                        (str(_k_hk), str(_v_hk)) for _k_hk, _v_hk in _raw_hk.items()
+                        if _k_hk not in ("nguon", "phrase", "nguyen_van", "hoi_lai")
+                        and isinstance(_v_hk, (str, int, float, bool)))))
+                _hk_dup = len(_keys_hk) == 2 and _keys_hk[0] == _keys_hk[1]
+            except Exception:
+                _hk_dup = False
+            if not _hk_dup:
+                out["hai_ky"] = _hk_clean
     out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
