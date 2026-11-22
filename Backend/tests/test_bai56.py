@@ -643,6 +643,10 @@ for _k in (("app/planner/semantic_resolver.py", "<module>"), ("app/planner/seman
 # unchanged; rule D of _bai56_quet_cau.py counts it as sentence-like.
 _vnl.VIET_NGOAI_LE[("app/models/database.py", "_require_database_url")] = (1, "LOG")
 _vnl.VIET_NGOAI_LE.pop(("app/models/database.py", "<module>"), None)
+# KHOAN-E917A-V2 (GS E916 (A)): the comparison connectors moved out of the
+# .py regex literal into app/config/time_expressions.yaml compare_connectors,
+# so time_expressions.py <module> drops 31 -> 30 (one counted literal gone).
+_vnl.VIET_NGOAI_LE[("app/planner/time_expressions.py", "<module>")] = (30, "RE")
 
 _thuc_i: dict = {}
 for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):

@@ -63,9 +63,14 @@ def check(name, cond, extra=""):
 # dem_serial desc in tools.yaml flow into the legacy prompt.
 # GS E838 re-pins all three values to the dot13 tree (see the constants below).
 # GS E838: van tay 2fdbf504d03c (cay dot13): base len 23646 -> 23654, base sha 29146961... -> ed9e9e56..., legacy hash 2ea28cb3... -> 503adaf6... (exact values measured on this tree).
-BASE_SPEC_LEN = 23654
-BASE_SPEC_SHA256 = "ed9e9e5621792fcf83221532a3e579b01e70372ff7d4723a0a4cfde6c784198d"
-LEGACY_HASH = "503adaf627df4a89e0edd4c37cc1d1ba442742f3a5d411097a1eae655498ff7b"
+# GS E982 (ung18, dot18): base len 23654 -> 23655 (+1 char, shared generated
+# content: the tools.yaml-fed tool_contracts feed both prompts, both moved
+# together; the single-char edit itself is "chua truy", S2 checks the commit),
+# base sha ed9e9e56... -> e4bfcb6b..., legacy hash 503adaf6... -> 8ffd6830...
+# (exact values measured on this tree).
+BASE_SPEC_LEN = 23655
+BASE_SPEC_SHA256 = "e4bfcb6b204ad9d925d061cc549619655fc4552eef92e9edb9363d2bb5fbfdc1"
+LEGACY_HASH = "8ffd6830d35ab51d1bf081f397c40ce74ae9f442144ad2d45b60d62fdca2b4ec"
 R44_TEXT = ("A brief confirmation to go ahead, with no new subject, only when the "
             "immediately preceding turn is a data turn: `du_lieu` with that turn's "
             "tool, factory, period and group_by. If the immediately preceding turn "
@@ -127,7 +132,7 @@ for _sec in rev.get("sections") or []:
             if str(_r.get("id")) == "R2.10":
                 _r["text"] = str(_r.get("text")).replace(NEW_ACK, OLD_ACK)
 base_prompt = pb.build_system_prompt(spec_doc=rev)
-check("revert: prompt length back to base 23654", len(base_prompt) == BASE_SPEC_LEN,
+check("revert: prompt length back to base 23655", len(base_prompt) == BASE_SPEC_LEN,
       str(len(base_prompt)))
 check("revert: prompt hash back to base",
       hashlib.sha256(base_prompt.encode("utf-8")).hexdigest() == BASE_SPEC_SHA256)
@@ -155,7 +160,7 @@ print("history_askback: %d / %d (over by %d); sentence_kind: %d / %d (over by %d
 saved = os.environ.pop("PROMPT_BUILD", None)
 try:
     legacy = ts._build_messages("san luong hom qua", {}, "vi")
-    check("legacy system prompt keeps hash 503adaf6... (GS E838)",
+    check("legacy system prompt keeps hash 8ffd6830... (GS E838)",
           hashlib.sha256(legacy[0]["content"].encode("utf-8")).hexdigest() == LEGACY_HASH)
     os.environ["PROMPT_BUILD"] = "spec"
     spec_msgs = ts._build_messages("san luong hom qua", {}, "vi")

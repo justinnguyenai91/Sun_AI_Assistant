@@ -138,9 +138,12 @@ for _i, (_loc, _th, _tu, _den, _yc, _cum, _tv, _dv, _want) in enumerate(_GO_LAI)
 # ---------------------------------------------------------------- (c) cac khoa khac giu nguyen
 _khac = sorted((k, v) for k, v in ktl._CAU.items() if k != "cat_pham_vi")
 _hash = hashlib.sha256(repr(_khac).encode("utf-8")).hexdigest()
-# dot14 merge: E889 added ky_tuong_lai_hour_khep + khoang_het_ca (788 -> 790, GS E897).
-check("c so khoa khac = 790", len(_khac) == 790, len(_khac))
-check("c hash cac khoa khac = dot14 41678104", _hash == "5603f700be192e0d4973c4b64afa605d0f08378eda8ba6804afd6ad17041fdff", _hash)
+# dot18 (ung18): 790 -> 798. 8 new keys: lech_chua_chia (E920);
+# ds_outside_shift_label, ds_shift_split_no_calendar, ds_shift_rows_overlap
+# (E935 V2); ds_tl_station, ds_station_overlap (E937 V2); sc_equipment_found,
+# vw_iqc_no_report (KHOAN-E864). Hash re-measured on this tree (GS E983).
+check("c so khoa khac = 798", len(_khac) == 798, len(_khac))
+check("c hash cac khoa khac = dot18 c4e01d8f", _hash == "c4e01d8f587ef70ebc969d4535d2267e54f872e9b023217eb3c5d054e0d00750", _hash)
 
 print("HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], LOI) if LOI else "DAT - 0 loi / %d ca" % CA[0])
 sys.exit(1 if LOI else 0)
