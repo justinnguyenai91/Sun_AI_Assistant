@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
-# BAI59-dong e2e: cau chat Han -> POST /analyze (TestClient, MES/LLM gia, token GIA) -> nhanh material_coverage (goi MES
-# can doi vat tu/supply) hay khong. Khung dung lai tu test_bai59_chap_nhan (cung cach gia MES). Chay: cd Backend && python tests/test_bai59_dong_e2e.py
+# BAI59-dong e2e (GS E961): cau chat Han -> POST /analyze (TestClient, MES/LLM gia, token GIA).
+# (1a) LLM HONG: moi cau -> llm_busy (dung), 0 goi MES demand. (1b) LLM CO phieu gia
+# (one-brain, _fake_selector nhu test_b102b_chu_phien_e2e.py): 5 cau vat tu voi phieu
+# can_doi_vat_tu (ten tool that trong tools.yaml) -> MES demand/supply hoac hoi ky;
+# 6 cau con lai voi phieu ngoai pham vi -> KHONG goi demand. Dieu kien la_supply
+# giu nguyen, KHONG them du phong tu khoa vao app/. Chay: cd Backend && python tests/test_bai59_dong_e2e.py
 import ast
 import hashlib
 import importlib
@@ -37,6 +41,7 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  # chi tra 1 lan goi selector o (1b)
 
 import logging  # noqa: E402
 # LLM giả ném lỗi theo thiết kế nên [Schema] warning là nhiễu đã biết: tắt để
@@ -157,7 +162,7 @@ _SID = [0]
 
 
 def ask(text, fac, loc):
-    """POST /analyze một câu; trả (status, body, chữ ký MES)."""
+    """POST /analyze một câu; trả (status, body, [duong dan MES da goi])."""
     MES.clear()
     clear_caches()
     _SID[0] += 1
@@ -170,28 +175,60 @@ def ask(text, fac, loc):
         body = r.json()
     except Exception:
         body = {}
-    sig = set()
-    for url, params in MES:
-        path = url.split("/api/rest/v1/")[-1] if "/api/rest/v1/" in url else url
-        ky = params.get("month")
-        if ky is None:
-            ky = (params.get("from"), params.get("to"))
-        sig.add((path, params.get("factoryCode"), ky))
-    return r.status_code, body, sig
+    paths = sorted({url.split("/api/rest/v1/")[-1] if "/api/rest/v1/" in url else url
+                    for url, _params in MES})
+    return r.status_code, body, paths
+
+
+def la_demand(paths):
+    # can_doi_vat_tu goi MES demand dau tien (/demand/detail/search-v2).
+    return any(p.startswith("demand/") for p in paths)
+
+
+def la_llm_busy(body):
+    return (body.get("intent") or {}).get("source") == "llm_busy"
+
+
+def la_supply(body, paths):
+    # Dieu kien la_supply CU, KHONG noi long: goi MES demand HOAC hoi ky ("어느 기간") khi cau khong co ky.
+    return la_demand(paths) or (body.get("chat_text") or "").startswith("어느 기간")
 
 
 CAU = ["자재 수급 현황", "3월 자재 수급 현황", "올해 소모품 수급", "금주 수급", "분기 수급", "인력 수급", "올해 인력 수급",
        "3월 인력 수급", "이번주 인력 수급", "오늘 쌀 수급", "2026년 인력수급"]
-KQ = {}
+VAT_TU = CAU[:5]
+
+# (1a) LLM HONG (fake chat_hong o tren): moi cau -> llm_busy, 0 goi MES demand.
 for c in CAU:
-    code, body, sig = ask(c, "TMS", "ko")
-    KQ[c] = (code, sorted(p for p, _f, _k in sig), str(body.get("chat_text") or ""))
-    print("E2E", c, KQ[c][0], KQ[c][1][:2], KQ[c][2][:40])
-MC_CAU = CAU[:5]
+    code, body, paths = ask(c, "TMS", "ko")
+    print("1a", c, code, paths[:2], str(body.get("chat_text") or "")[:40])
+    check(("1a", "ko"), "%s: LLM hong -> llm_busy, 0 MES demand" % c,
+          code == 200 and la_llm_busy(body) and not la_demand(paths), (code, paths, body.get("chat_text")))
+
+# (1b) LLM CO phieu gia (one-brain: _fake_selector chi tra 1 lan goi selector, moi thu sau do that).
+# (GS E961) LLM co phan loai dung 'nhan luc'/'gao' hay khong la viec DO that, ngoai test nay.
+# "3월" tran (khong nam): named khong nam bi hieu thanh 3/2027 (tuong lai) nen khong goi MES;
+# theo tien le test_bai59_chap_nhan, tu ky khong co trong bang -> phieu khong mang thoi_gian, app hoi lai ky.
+_KY = {"올해 소모품 수급": fs.calendar("올해", "nam", "nay"),
+        "금주 수급": fs.calendar("금주", "tuan", "nay"),
+        "분기 수급": fs.calendar("분기", "quy", "nay")}
+
+
+def _phieu(cau):
+    if cau in VAT_TU:
+        return fs.data("can_doi_vat_tu", period=_KY.get(cau))
+    return fs.chat()  # nhan luc / gao: khong co tool trong tools.yaml -> phieu ngoai pham vi
+
+
+fs.install(lambda q: _phieu(q.strip()) if q.strip() in CAU else None)
 for c in CAU:
-    code, paths, txt = KQ[c]
-    # nhanh material_coverage = goi MES can doi vat tu (demand/supply) HOAC hoi ky ("어느 기간") khi cau khong co ky
-    la_supply = any(p.startswith("demand/") for p in paths) or txt.startswith("\uc5b4\ub290 \uae30\uac04")
-    check(("e2e", "ko"), "%s: nhanh material_coverage == %s" % (c, c in MC_CAU), code == 200 and la_supply == (c in MC_CAU), KQ[c])
-print("E2E-DONG DAT=%d SAI=%d" % (DAT, SAI))
+    code, body, paths = ask(c, "TMS", "ko")
+    print("1b", c, code, paths[:2], str(body.get("chat_text") or "")[:40])
+    if c in VAT_TU:
+        check(("1b", "ko"), "%s: phieu can_doi_vat_tu -> MES demand hoac hoi ky" % c,
+              code == 200 and la_supply(body, paths), (code, paths, body.get("chat_text")))
+    else:
+        check(("1b", "ko"), "%s: phieu ngoai pham vi -> 0 MES demand" % c,
+              code == 200 and not la_demand(paths), (code, paths, body.get("chat_text")))
+print("Passed: %d/%d" % (DAT, DAT + SAI))
 sys.exit(1 if SAI else 0)
