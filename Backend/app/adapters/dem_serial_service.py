@@ -2375,7 +2375,12 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     _la_group_by = _danh_sach_group_by(args, plan)
     _khong_biet = [g for g in _la_group_by if g.lower() not in _BIET_GROUP_BY]
     if _khong_biet:
-        raise HoiLai("chua_chia_theo", chieu=_khong_biet[0])
+        # The dimension is named to the user by its ontology label
+        # (labels.dimension, per locale); the raw key only when unlabelled.
+        from app.planner import unsupported_reason as _ur
+        _k = _khong_biet[0]
+        raise HoiLai("chua_chia_theo",
+                     chieu=lambda lg: _ur.label("dimension", _k, ktl.ngon_ngu(lg)) or _k)
     # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
     # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
     token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)

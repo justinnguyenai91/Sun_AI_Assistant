@@ -390,19 +390,25 @@ try:
                          "from": "2026-09-01", "to": "2026-10-31", "group_by": gb},
                 "text": "so serial may airleak test 1 thang 10 so voi thang 9", "locale": locale}
 
+    # S2 21/12: the dimension is named by its ontology label per locale
+    # (labels.dimension), the raw key only when unlabelled; 'equipment'
+    # must read as the machine word, never the raw English key in vi/ko.
+    _NHAN = {"model": ("model", "model", "\ubaa8\ub378"), "process": ("process", "process", "process"),
+             "MODEL": ("model", "model", "model"),
+             "equipment": ("m\u00e1y", "machine", "\uc124\ube44")}
     for _gb, _ten in ((["model"], "model"), (["process"], "process"), (["MODEL"], "MODEL"),
-                      (["month", "model"], "month+model")):
+                      (["month", "model"], "month+model"), (["equipment"], "equipment")):
+        _dim = _ten.split("+")[-1]
         try:
             asyncio.run(REAL_DS_CHAY(_plan_la(_gb)))
             check("c-direct-" + _ten + "-asks-back", False, "no HoiLai raised")
         except dss.HoiLai as _e_hl:
             check("c-direct-" + _ten + "-asks-back", _e_hl.ly_do == "chua_chia_theo", _e_hl.ly_do)
-            check("c-direct-" + _ten + "-names-dim-vi", _ten.split("+")[-1].lower() in _e_hl.text("vi").lower(),
-                  _e_hl.text("vi"))
-            check("c-direct-" + _ten + "-names-dim-en", _ten.split("+")[-1].lower() in _e_hl.text("en").lower(),
-                  _e_hl.text("en"))
-            check("c-direct-" + _ten + "-names-dim-ko", _ten.split("+")[-1].lower() in _e_hl.text("ko").lower(),
-                  _e_hl.text("ko"))
+            for _i, _lg in enumerate(("vi", "en", "ko")):
+                check("c-direct-" + _ten + "-names-dim-" + _lg,
+                      _NHAN[_dim][_i].lower() in _e_hl.text(_lg).lower(), _e_hl.text(_lg))
+            if _dim == "equipment":
+                check("c-direct-equipment-no-raw-key-vi", "equipment" not in _e_hl.text("vi"), _e_hl.text("vi"))
     # The same ask-back through /analyze (fake selector plan, group_by model).
     _plan_c = copy.deepcopy(_by_locale["en"]["plan"])
     _plan_c["args"]["group_by"] = ["model"]

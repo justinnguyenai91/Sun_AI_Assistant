@@ -1950,6 +1950,7 @@ labels:
     symptom: {vi: "dạng lỗi", en: "defect type", ko: "불량 유형"}
     processType: {vi: "công đoạn", en: "process", ko: "공정"}
     equipment: {vi: "máy", en: "machine", ko: "설비"}
+    work_station: {vi: "trạm", en: "station", ko: "스테이션"}
     prodStatus: {vi: "trạng thái lệnh", en: "order status", ko: "지시 상태"}
   endpoint:
     production_order_search: {vi: "sản lượng / lệnh sản xuất", en: "production orders", ko: "생산량 / 생산 지시"}
