@@ -423,6 +423,21 @@ def case_regression():
         # _load: giu 'workstation' tren dong scan va 'workstation_code' tren dong defect de loc du lieu tram.
         # Chi cho phep cac dong doi mang dung 2 khoa do; dong doi khac van do.
         lech = [x for x in lech if not _re.search(r"[\"']workstation(_code)?[\"']\s*:", x)]
+        # KHOAN-E982 V3 (S2 tra V2 tren cay day du): E942-A1 V1 e7274b39
+        # split the scan dict line so the workstation line follows: the
+        # old/new ideal_minutes lines differ ONLY in the tail ('})' ->
+        # ','); the _ws/_ws_code lines lift the station of a defect row.
+        # KHOAN-E982 V4 (S2 tra V3 tren cay day du): E942-A1 V1 e7274b39
+        # split the defect dict line the same way: the old/new qty lines
+        # differ ONLY in the tail ('})' -> ',') so the workstation_code
+        # line follows; the value stays 1.0, any other change still fails.
+        # Allow exactly these 4 forms; any other changed line still fails.
+        lech = [x for x in lech if not _re.search(
+            r'"ideal_minutes": q \* t / 60\.0 if t else 0\.0, "no_tact_qty": 0\.0 if t else q(}\)|,)\s*$|'
+            r'^\s*_ws = x\.get\("workStation"\) or \{\}\s*$|'
+            r'^\s*_ws_code = _ws\.get\("code"\) if isinstance\(_ws, dict\) else None\s*$|'
+            r'"qty": float\(q\) if isinstance\(q, \(int, float\)\) else 1\.0(}\)|,)\s*$', x)]
+
         check("(R) _load cua oee_service chi doi phan B09d3b so voi 7652d91 %r" % lech[:3], not lech)
         # B65-1 co y doi ma _view_oee (phep chia qua chi_so, B53c2 ghi chu) -> khong so nguyen van nua ma so SO:
         # 300 bo du lieu (lich + dung + quet / ke hoach / loi) x 5 nhom: moi dong view moi = view 7652d91

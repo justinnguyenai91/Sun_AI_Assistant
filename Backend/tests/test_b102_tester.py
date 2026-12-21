@@ -456,19 +456,42 @@ def defect_rate_calls_ok(new_calls, old_calls):
     return True
 
 
+def _goi_calls(v):
+    """Normalize MES call lists for comparison: accept a real list/tuple
+    of calls, or its repr string (ast.literal_eval, never eval). Return a
+    list of call tuples, or None when the value is not a call list."""
+    import ast
+    if isinstance(v, str):
+        try:
+            v = ast.literal_eval(v)
+        except Exception:  # noqa: BLE001
+            return None
+    if not isinstance(v, (list, tuple)):
+        return None
+    out = []
+    for c in v:
+        if not isinstance(c, (list, tuple)):
+            return None
+        out.append(tuple(c))
+    return out
+
+
 def en_dt_config_call_ok(new_calls, old_calls):
     """KHOAN-E982 V2 (GS E975/E988): an en downtime turn reads the work
     calendar, and the calendar read gate (E975) fetches Factory
     Configuration once, first, before the old calls. Accept exactly that:
     the new calls are the old calls with one leading
-    /factory-configuration/search call prepended. Any other extra, a
+    /api/rest/v1/factory-configuration/search call prepended (the first
+    call path must end with /factory-configuration/search). Any other extra, a
     missing old call, a second config call, or a config call anywhere
     but first fails."""
-    new_c = [tuple(c) for c in (new_calls or [])]
-    old_c = [tuple(c) for c in (old_calls or [])]
+    new_c = _goi_calls(new_calls)
+    old_c = _goi_calls(old_calls)
+    if new_c is None or old_c is None:
+        return False
     if len(new_c) != len(old_c) + 1:
         return False
-    if len(new_c[0]) < 2 or new_c[0][1] != "/factory-configuration/search":
+    if len(new_c[0]) < 2 or not str(new_c[0][1]).endswith("/factory-configuration/search"):
         return False
     return new_c[1:] == old_c
 
@@ -884,7 +907,7 @@ try:
                             # defect_percent chains: old calls must be a subset of the new calls, and the only
                             # allowed extra is the productionOrder denominator call (see defect_rate_calls_ok).
                             _eq = defect_rate_calls_ok(va, vb)
-                        if k == "goi" and ten == "h_en_dt_ok" and i in (0, 1) and isinstance(va, list) and isinstance(vb, list):
+                        if k == "goi" and ten == "h_en_dt_ok" and i in (0, 1) and isinstance(va, (list, tuple, str)) and isinstance(vb, (list, tuple, str)):
                             # KHOAN-E982 V2 (GS E975/E988): the en downtime turns read the work calendar, so
                             # the E975 read gate fetches Factory Configuration once, first; that one leading
                             # config call is the ONLY extra allowed here (see en_dt_config_call_ok).
