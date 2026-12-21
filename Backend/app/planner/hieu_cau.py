@@ -361,7 +361,10 @@ _BUOI_KHOANG = ("sang", "chieu", "toi", "dem")
 _BUOI_CO_DAU = {"s\u00e1ng": "sang", "chi\u1ec1u": "chieu",
                 "t\u1ed1i": "toi", "\u0111\u00eam": "dem"}
 _RG_CUM_KHOANG_GIO_DAU = re.compile(
-    r"(?:(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam)\s+)?(?<!\d)(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?\s*[-\u2013\u2014~]\s*(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?(?:\s*(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam|am|pm))?(?!\d)")
+    r"(?:(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam)\s+)?(?<!\d)(\d{1,2})\s*(h|gi\u1edd|gio|am|pm|\uc2dc)?\s*[-\u2013\u2014~]\s*(\d{1,2})\s*(h|gi\u1edd|gio|am|pm|\uc2dc)?(?:\s*(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam|am|pm))?(?!\d)")
+# An hour unit is not accent-ambiguous: the accented hour word and its
+# folded twin are the same unit, kept in the folded form E972 anchors with.
+_DON_VI_CO_DAU = {"gi\u1edd": "gio"}
 
 
 def _tokens_cua_gia_tri(v: Any) -> List[str]:
@@ -412,6 +415,8 @@ def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: Any 
         dp1s, a, u1, b, u2, dp2s = m.groups()
         dp1 = _BUOI_CO_DAU.get(dp1s, dp1s) if dp1s else None
         dp2 = _BUOI_CO_DAU.get(dp2s, dp2s) if dp2s else None
+        u1 = _DON_VI_CO_DAU.get(u1, u1) if u1 else None
+        u2 = _DON_VI_CO_DAU.get(u2, u2) if u2 else None
         if not (u1 or u2 or dp2 in ("am", "pm")):
             continue
         if int(a) > 24 or int(b) > 24:

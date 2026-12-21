@@ -131,6 +131,17 @@ Q = "s\u1ea3n l\u01b0\u1ee3ng c\u1ee7a t\u00f4i 7h-9h h\u00f4m qua"
 tg, moc = run(Q, mk("7h-9h h\u00f4m qua", "7h t\u1ed1i", "9h t\u1ed1i"))
 check("c rule2: evening copied onto spans of a pronoun question: ask back",
       isinstance(tg, dict) and tg.get("kieu") == "khong_ro", (tg, moc))
+# S2 21/12: the accented hour word is a unit like 'h' (E996 V1 read the
+# cluster on the accented sentence but only knew the folded unit, so every
+# '<a>-<b> gi\u1edd' cluster stopped anchoring).
+Q = "s\u1ea3n l\u01b0\u1ee3ng 7-9 gi\u1edd t\u1ed1i h\u00f4m qua"
+tg, moc = run(Q, mk("7-9 gi\u1edd t\u1ed1i h\u00f4m qua", "7", "9 gi\u1edd t\u1ed1i"))
+check("c accented hour unit + evening: 19:00-21:00 hom qua",
+      window(moc) == ("2026-11-21", "19:00", "21:00"), (tg, moc))
+Q = "cho t\u00f4i s\u1ea3n l\u01b0\u1ee3ng 7-9 gi\u1edd h\u00f4m qua"
+tg, moc = run(Q, mk("7-9 gi\u1edd h\u00f4m qua", "7", "9 gi\u1edd"))
+check("c accented hour unit + pronoun: 07:00-09:00 hom qua",
+      window(moc) == ("2026-11-21", "07:00", "09:00"), (tg, moc))
 Q_KO = "\uc5b4\uc81c \uc624\ud6c4 7-9\uc2dc \uc0dd\uc0b0\ub7c9"
 tg, moc = run(Q_KO, mk("\uc5b4\uc81c \uc624\ud6c4 7-9\uc2dc", "7", "9\uc2dc"))
 check("c ko shape: byte as root (07:00-09:00 hom qua)",
