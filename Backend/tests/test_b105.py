@@ -539,8 +539,14 @@ for _entity in sorted(set(str(t.get("entity")) for t in _all_tpl)):
                     continue
                 _guard_table.append((_entity, _metric, "+".join(_combo), _old.get("id"), "+".join(_old_gb), ("dimension",)))
 _fingerprint = _hashlib.sha256(chr(10).join(repr(r) for r in _guard_table).encode("utf-8")).hexdigest()
-check("G guard table has 400 rows", len(_guard_table) == 400, len(_guard_table))
-check("G guard table fingerprint is unchanged", _fingerprint == "ffef4cc3649f2ea82c9a023c146d3e85a02cb0ba535a9a7ffe030a2da87e3eb6", _fingerprint)
+# 488 = 400 rows before ung19 + 88 work_station rows (E993B adds labels.dimension.work_station
+# for the ask-back; no template groups by station, so every new row is a dimension mismatch).
+_guard_old = [r for r in _guard_table if "work_station" not in r[2]]
+check("G guard table has 488 rows", len(_guard_table) == 488, len(_guard_table))
+check("G guard table fingerprint is unchanged", _fingerprint == "1d18cf973e56db46a142127f84c7b23b79bf0f16d3194128d537d93c433740c4", _fingerprint)
+check("G the 400 rows without work_station are byte-identical to before ung19",
+      _hashlib.sha256(chr(10).join(repr(r) for r in _guard_old).encode("utf-8")).hexdigest()
+      == "ffef4cc3649f2ea82c9a023c146d3e85a02cb0ba535a9a7ffe030a2da87e3eb6", len(_guard_old))
 check("G guard table covers only production and defect",
       set(r[0] for r in _guard_table) == {"production", "defect"}, set(r[0] for r in _guard_table))
 check("G 11 representable combinations are kept out of the table", len(_representable) == 11, _representable)
