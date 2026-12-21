@@ -1558,6 +1558,8 @@ khung:
     ds_outside_shift_label: {vi: "Ngoài ca", en: "Outside shift", ko: "교대 외"}
     ds_shift_split_no_calendar: {vi: "Chưa chia theo ca được vì không có lịch ca cho ngày này.", en: "Could not split by shift: no shift calendar is available for this day.", ko: "이 날짜의 근무 달력이 없어 교대별로 나눌 수 없습니다."}
     ds_shift_rows_overlap: {vi: "Một số serial đi qua nhiều ca nên cộng các dòng lớn hơn tổng.", en: "Some serials passed in more than one shift, so the rows add up to more than the total.", ko: "일부 시리얼이 여러 교대에 걸쳐 있어 행 합계가 총계보다 큽니다."}
+    # GS E993B (2): ask-back when dem_serial cannot split by the asked dimension.
+    ds_chua_chia_theo: {vi: "Mình chưa chia được số liệu theo %(chieu)s. Bạn cho mình cách chia khác nhé.", en: "I can't split the figures by %(chieu)s. Please tell me another way to split them.", ko: "수치를 %(chieu)s 기준으로 나눌 수 없습니다. 다른 기준으로 나누는 방법을 알려 주세요."}
     # E937 V2: station total + overlap note for dem_serial (read via khung_tra_loi._cau_chung).
     ds_tl_station: {vi: "%(ap)s **%(n)d** serial lên hệ thống trên trạm **%(station_name)s (%(station_code)s, %(machine_count)d máy)**, từ %(tu)s đến %(den)s ngày %(ngay)s.", en: "%(ap)s **%(n)d** serials registered at station **%(station_name)s (%(station_code)s, %(machine_count)d machines)**, %(tu)s to %(den)s on %(ngay)s.", ko: "스테이션 **%(station_name)s (%(station_code)s, %(machine_count)d대)**에서 %(ngay)s일 %(tu)s~%(den)s 동안 시스템에 올라간 시리얼: %(ap)s**%(n)d**개."}
     ds_station_overlap: {vi: "(Trong đó %(m)d serial qua >=2 máy của trạm, chỉ tính 1 lần.)", en: "(Of these, %(m)d serials passed through 2+ machines of the station and are counted once.)", ko: "(이 중 %(m)d개 시리얼은 스테이션 내 2대 이상 설비를 거쳐 한 번만 집계되었습니다.)"}

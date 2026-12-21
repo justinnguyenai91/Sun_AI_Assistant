@@ -2643,6 +2643,9 @@ _CAU: Dict[str, tuple] = {
     'ds_outside_shift_label': _cau_chung("ds_outside_shift_label"),
     'ds_shift_split_no_calendar': _cau_chung("ds_shift_split_no_calendar"),
     'ds_shift_rows_overlap': _cau_chung("ds_shift_rows_overlap"),
+    # GS E993B (2): ask-back when dem_serial cannot split by the asked
+    # dimension; the dimension name comes from the ticket, never hard-coded.
+    'ds_chua_chia_theo': _cau_chung("ds_chua_chia_theo"),
     # E937 V2: station total + overlap note for dem_serial.
     'ds_tl_station': _cau_chung("ds_tl_station"),
     'ds_station_overlap': _cau_chung("ds_station_overlap"),

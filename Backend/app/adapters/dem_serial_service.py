@@ -1395,6 +1395,78 @@ def _dem_theo_ngay_sx(rows: Any, t0: datetime, t1: datetime, d1: date, d2: date)
     return out
 
 
+# GS E993B: the time dimensions dem_serial can split by, and the ones
+# whose bucket key comes from a production-day window (see below).
+# The set is the time-dimension branch of
+# app.planner.entity_aggregation._dim_value (date/month/year/quarter/week):
+# 'date' stays with the per-production-day split above (byte as base), the
+# other four are bucketed here.
+_KY_THOI_GIAN = ("month", "quarter", "year", "week")
+_BIET_GROUP_BY = ("line", "shift", "ngay", "date", "day", "ngay_sx") + _KY_THOI_GIAN
+
+
+def _danh_sach_group_by(args: Any, plan: Any) -> List[str]:
+    """group_by as asked by the ticket (plan/args, never the question
+    text), as a list of stripped names; [] when the ticket asks for none."""
+    _gb = args.get("group_by") if isinstance(args, dict) else None
+    if _gb is None:
+        _gb = plan.get("group_by") if isinstance(plan, dict) else None
+    if isinstance(_gb, str):
+        _gb = [_gb]
+    if isinstance(_gb, list):
+        return [str(g).strip() for g in _gb if str(g).strip()]
+    return []
+
+
+def _dem_theo_ky_sx(rows: Any, t0: datetime, t1: datetime, d1: date, d2: date, dim: str) -> List[Dict[str, Any]]:
+    """One row per time bucket of `dim` over the production days [d1, d2]
+    (GS E993B): the passing scans are grouped by lich_ca.ngay_sx_cua (a
+    00:00-05:59 scan belongs to the previous production day, as in
+    _dem_theo_ngay_sx), then the bucket key and its cut come from
+    entity_aggregation._dim_value on that production day — month
+    '2026-09', quarter '2026-Q3', year 2026, week '2026-W36' — never a
+    hard-coded list of buckets here. Each bucket is counted with
+    _dem_cua_so over its own production-day window (first day's day
+    start to the day after its last day, hours from t0, never a
+    hard-coded hour), DISTINCT within the bucket — so a serial scanned
+    in two buckets counts in BOTH bucket rows but once in the window
+    total. Every bucket touched by a production day in [d1, d2] yields
+    a row, even with zero scans. The row also carries the bucket key
+    under the dimension's own name (e.g. 'month'), the period column
+    phep_tinh.cot_ky already reads, so a two-bucket table can be
+    compared across periods by the existing path."""
+    from app.ai import lich_ca as _lc
+    from app.planner import entity_aggregation as _ea
+    qua, _bo = _loc_dong_cua_so(rows, t0, t1)
+    theo: Dict[Any, List[Dict[str, Any]]] = {}
+    for r, t, _q in qua:
+        _d = _lc.ngay_sx_cua(t)
+        if _d is None or not (d1 <= _d <= d2):
+            continue
+        _khoa = _ea._dim_value({"date": _d.isoformat()}, dim, {})[0]
+        if _khoa is None:
+            continue
+        theo.setdefault(_khoa, []).append(r)
+    _hh, _mm = t0.hour, t0.minute
+    _tat_ca: Dict[Any, List[date]] = {}
+    _d = d1
+    while _d <= d2:
+        _khoa = _ea._dim_value({"date": _d.isoformat()}, dim, {})[0]
+        if _khoa is not None:
+            _tat_ca.setdefault(_khoa, []).append(_d)
+        _d += timedelta(days=1)
+    out = []
+    for _khoa in sorted(_tat_ca, key=lambda k: min(_tat_ca[k])):
+        _ngays = _tat_ca[_khoa]
+        _w0 = datetime(_ngays[0].year, _ngays[0].month, _ngays[0].day, _hh, _mm, tzinfo=VN)
+        _w1 = datetime(_ngays[-1].year, _ngays[-1].month, _ngays[-1].day, _hh, _mm, tzinfo=VN) + timedelta(days=1)
+        _dd = _dem_cua_so(theo.get(_khoa, []), _w0, _w1)
+        out.append({dim: _khoa, "bucket": _khoa, "ngay": _ngays[0], "ngay_den": _ngays[-1],
+                    "so_serial": _dd["so_serial"], "so_luot": _dd["so_luot"],
+                    "manual_dong": _dd["manual_dong"], "manual_qty": _dd["manual_qty"]})
+    return out
+
+
 # ----------------------------------------------------------------------------- cau tra loi
 def soan_tra_loi(kq: Dict[str, Any], locale: Any = "vi") -> str:
     """Soan cau tra loi tu ket qua `dem` + thong tin may / khung. Chi in lai so da co trong kq. Moi cau o khung_tra_loi."""
@@ -2297,6 +2369,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise HoiLai("thieu_nha_may")
     # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
     kiem_ngay_args(args)
+    # GS E993B (2): a group_by the service cannot split by is never
+    # silently ignored into one merged number: ask back, naming the
+    # dimension, before any token / calendar / MES call is spent.
+    _la_group_by = _danh_sach_group_by(args, plan)
+    _khong_biet = [g for g in _la_group_by if g.lower() not in _BIET_GROUP_BY]
+    if _khong_biet:
+        raise HoiLai("chua_chia_theo", chieu=_khong_biet[0])
     # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
     # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
     token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)
@@ -2604,6 +2683,20 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(_gb, list) and any(str(g).strip().lower() in ("ngay", "date", "day", "ngay_sx") for g in _gb):
         _nhom_ngay = True
         _theo_ngay = _dem_theo_ngay_sx(items, t0, t1, ngay, _d2 if _d2 is not None else ngay)
+    # GS E993B (1): split by production-time bucket ONLY when the
+    # ticket's group_by field asks for a time dimension (same rule as
+    # E846/E977: plan/args, never the question text). 'date' stays with
+    # the per-day split above (byte as base).
+    _nhom_ky = False
+    _theo_ky: List[Dict[str, Any]] = []
+    _ky_dim: Optional[str] = None
+    for _g in _danh_sach_group_by(args, plan):
+        if _g.lower() in _KY_THOI_GIAN:
+            _ky_dim = _g.lower()
+            break
+    if _ky_dim is not None:
+        _nhom_ky = True
+        _theo_ky = _dem_theo_ky_sx(items, t0, t1, ngay, _d2 if _d2 is not None else ngay, _ky_dim)
     chi_tiet = None
     bi_cat_chi_tiet = False
     if args.get("detail") is True:
@@ -2669,6 +2762,15 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         chat += "\n" + "\n".join(
             ktl.cau("ds_line_row", _lg,
                     line=d["ngay"].strftime("%d/%m/%Y"), so=d["so_serial"]) for d in _theo_ngay)
+    if _nhom_ky and _theo_ky:
+        # Total sentence above stays; one line per time bucket, counts
+        # from that bucket (same existing row sentence as the per-line
+        # and per-day splits). The label is the bucket key itself, as
+        # cut by entity_aggregation._dim_value ('2026-09', '2026-Q3').
+        _lg = _lang(locale)
+        chat += "\n" + "\n".join(
+            ktl.cau("ds_line_row", _lg,
+                    line=str(d["bucket"]), so=d["so_serial"]) for d in _theo_ky)
     if khung_sang:
         chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
     if args.get("detail") is True:
@@ -2693,6 +2795,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                           **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
                           "so_serial": d["so_serial"], "so_luot": d["so_luot"],
                           "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_ngay]}
+    if _nhom_ky and _theo_ky:
+        return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                "rows": [{"may": may["ma"], "ngay": d["ngay"].isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
+                          **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
+                          _ky_dim: d["bucket"], "bucket": d["bucket"],
+                          "so_serial": d["so_serial"], "so_luot": d["so_luot"],
+                          "manual_dong": d["manual_dong"], "manual_qty": d["manual_qty"]} for d in _theo_ky]}
     return {"chat_text": chat, **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       **({"ngay_den": _end_date_ds} if _end_date_ds else {}),
