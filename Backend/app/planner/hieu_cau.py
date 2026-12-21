@@ -353,9 +353,26 @@ def _neo_gio_noi_khoang(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: 
 _RG_CUM_KHOANG_GIO = re.compile(
     r"(?:(sang|chieu|toi|dem)\s+)?(?<!\d)(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?\s*[-\u2013\u2014~]\s*(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?(?:\s*(sang|chieu|toi|dem|am|pm))?(?!\d)")
 _BUOI_KHOANG = ("sang", "chieu", "toi", "dem")
+# Accented day-part surface forms -> canonical accent-folded name (GS E996):
+# a day-part is only read on the accented sentence (cau_chuan). The folded
+# twin is a different word or an ambiguity: 'toi' (I / me) is the pronoun
+# 't\u00f4i', and a bare unaccented 'toi' / 'sang' / 'chieu' / 'dem' typed
+# without marks is ambiguous, so neither ever names a day-part here.
+_BUOI_CO_DAU = {"s\u00e1ng": "sang", "chi\u1ec1u": "chieu",
+                "t\u1ed1i": "toi", "\u0111\u00eam": "dem"}
+_RG_CUM_KHOANG_GIO_DAU = re.compile(
+    r"(?:(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam)\s+)?(?<!\d)(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?\s*[-\u2013\u2014~]\s*(\d{1,2})\s*(h|gio|am|pm|\uc2dc)?(?:\s*(s\u00e1ng|chi\u1ec1u|t\u1ed1i|\u0111\u00eam|am|pm))?(?!\d)")
 
 
-def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+def _tokens_cua_gia_tri(v: Any) -> List[str]:
+    """Accent-folded word tokens of an hour span value (digits removed)."""
+    if not isinstance(v, str):
+        return []
+    g = _bo_dau(_chuan(v)).strip()
+    return re.findall(r"[a-z]+|[\uac00-\ud7a3]+", re.sub(r"\d+", " ", g))
+
+
+def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str, gia_kia: Any = None) -> Optional[str]:
     """Anchor an hour start/end span against the ONE hour-range cluster of
     the question (KHOAN-E972, GS E973).
 
@@ -370,7 +387,14 @@ def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[s
     canonical reading assembled from the cluster's own pieces
     ('<hour><unit> <day-part>'), which _parse_gio reads. Any other shape
     (hour not an end of the cluster, a token from outside the cluster,
-    zero or several clusters) returns None, byte-identical to before."""
+    zero or several clusters) returns None, byte-identical to before.
+
+    GS E996: the cluster is read on the accented sentence (cau_chuan), so
+    only an accented day-part word names a day-part (the folded twin of
+    the evening word is the pronoun, and an unaccented day-part word is
+    ambiguous), and that day-part is kept only when this value or the
+    other end of the same ticket (gia_kia) carries it; units anchor as
+    before."""
     if not isinstance(gia_tri, str):
         return None
     g = _bo_dau(_chuan(gia_tri)).strip()
@@ -382,10 +406,12 @@ def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[s
     gio = int(so[0])
     if gio > 24:
         return None
-    tokens = re.findall(r"[a-z]+|[\uac00-\ud7a3]+", re.sub(r"\d+", " ", g))
+    tokens = _tokens_cua_gia_tri(gia_tri)
     clusters = []
-    for m in _RG_CUM_KHOANG_GIO.finditer(cau_bo_dau or ""):
-        dp1, a, u1, b, u2, dp2 = m.groups()
+    for m in _RG_CUM_KHOANG_GIO_DAU.finditer(cau_chuan or ""):
+        dp1s, a, u1, b, u2, dp2s = m.groups()
+        dp1 = _BUOI_CO_DAU.get(dp1s, dp1s) if dp1s else None
+        dp2 = _BUOI_CO_DAU.get(dp2s, dp2s) if dp2s else None
         if not (u1 or u2 or dp2 in ("am", "pm")):
             continue
         if int(a) > 24 or int(b) > 24:
@@ -404,7 +430,12 @@ def _neo_khoang_gio(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[s
     if any(t not in parts for t in tokens):
         return None
     unit = own_u or u1 or u2 or (dp2 if dp2 in ("am", "pm") else None)
-    buoi = dp1 if dp1 in _BUOI_KHOANG else (dp2 if dp2 in _BUOI_KHOANG else None)
+    # GS E996 (1): the cluster's day-part is kept only when this span's own
+    # value, or the other end of the same ticket, carries that day-part;
+    # a day-part named elsewhere in the sentence is never copied onto a
+    # span whose ticket carries none. Units still anchor as in E972.
+    _buoi_cum = dp1 if dp1 in _BUOI_KHOANG else (dp2 if dp2 in _BUOI_KHOANG else None)
+    buoi = _buoi_cum if (_buoi_cum is not None and (_buoi_cum in tokens or _buoi_cum in _tokens_cua_gia_tri(gia_kia))) else None
     if unit in ("am", "pm"):
         return "%d%s" % (gio, unit)
     out = "%d%s" % (gio, unit) if unit else str(gio)
@@ -2184,7 +2215,8 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 # it fills a span nothing else anchored, or replaces a
                 # span that cannot read the cluster's shared non-morning
                 # day-part. Every other span stays byte-identical.
-                _cand = _neo_khoang_gio(gia, cau_chuan, cau_bo_dau)
+                _kia_key = 'gio_ket_thuc_nguyen_van' if khoa == 'gio_bat_dau_nguyen_van' else 'gio_bat_dau_nguyen_van'
+                _cand = _neo_khoang_gio(gia, cau_chuan, cau_bo_dau, tg.get(_kia_key))
                 if _cand is not None and (doan is None or _span_thieu_buoi_khac(doan, _cand)):
                     doan = _cand
             if doan is None and kieu == 'ngay_ten' and khoang_endpoint \
