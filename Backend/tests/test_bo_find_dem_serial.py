@@ -12,7 +12,7 @@ is pinned to 2026-10-19 21:00 VN):
   * frame trong_ngay with explicit hours -> exactly that (day, from, to);
   * frame dau_ca / current_shift -> like the H-2 path: first shift start
     (calendar unreadable in the stub -> the 06:00 default) to now;
-  * frame spanning several days -> HoiLai khung_nhieu_ngay, 0 MES calls;
+  * frame spanning several days -> counted over its production days (E977);
   * frame reversed -> HoiLai khung_dao; a single PAST day with no hours ->
     the whole day 00:00-23:59 (owner law H-2, last line), in vi/en/ko
     wordings; today with no hours -> the H-2 day-so-far window, not
@@ -188,11 +188,17 @@ for ten, kh in (("dau_ca", KHUNG_DAU_CA), ("current_shift", KHUNG_CURRENT)):
     check("2 khung %s dem 4 serial tu 06:30 tro di" % ten,
           r.get("rows") and r["rows"][0]["so_serial"] == 4, r.get("rows"))
 
-# 3. Multi-day frame -> khung_nhieu_ngay, no MES scan.
+# 3. Multi-day frame. Re-pinned at ung19 merge (S2 21/12): KHOAN-E977
+# (GS 22/11, intended rule change) counts a multi-day frame over its
+# production days (H59: day start 06:00 -> next day 06:00) instead of
+# asking back. '3 ngay gan day' at 19/10 = production days 17..19/10, one
+# scan pass, every stub scan inside -> 5 serials.
 e = Env(DATA)
 r = e.run(khung=KHUNG_NHIEU_NGAY)
-check("3 khung nhieu ngay -> HoiLai khung_nhieu_ngay", r.get("loi") == "khung_nhieu_ngay", r)
-check("3 khung nhieu ngay -> 0 luot quet", e.so_luot_quet() == 0, e.calls)
+check("3 khung nhieu ngay -> ngay SX 17/10..19/10 (06:00-06:00), E977",
+      cua_so(r) == ("2026-10-17", "06:00", "06:00") and r["rows"][0].get("ngay_den") == "2026-10-19", r)
+check("3 khung nhieu ngay dem 5 serial", r.get("rows") and r["rows"][0]["so_serial"] == 5, r.get("rows"))
+check("3 khung nhieu ngay -> 1 luot quet", e.so_luot_quet() == 1, e.calls)
 
 # 4. Reversed frame -> khung_dao. A single past day with no hours -> the
 # whole day 00:00-23:59 (H-2 last line; every stub scan falls on 2026-10-19
@@ -277,7 +283,10 @@ try:
           _phieu(KHUNG_HOM_NAY) == "thieu_khung", _phieu(KHUNG_HOM_NAY))
     check("8 phieu ngay tuong lai khong gio -> thieu_khung", _phieu(
         {"thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "20/10/2026", "ngay": 20, "thang": 10, "nam": 2026}}) == "thieu_khung")
-    check("8 phieu nhieu ngay -> khung_nhieu_ngay truc tiep", _phieu(KHUNG_NHIEU_NGAY) == "khung_nhieu_ngay", _phieu(KHUNG_NHIEU_NGAY))
+    # Re-pinned at ung19 merge (S2 21/12): E977 multi-day frame -> its
+    # production-day range directly, no ask-back.
+    check("8 phieu nhieu ngay -> (17/10, 19/10, 06:00, 06:00) truc tiep, E977",
+          _phieu(KHUNG_NHIEU_NGAY) == (date(2026, 10, 17), date(2026, 10, 19), "06:00", "06:00"), _phieu(KHUNG_NHIEU_NGAY))
 finally:
     gio_vn.bay_gio = _sv_bg
 
