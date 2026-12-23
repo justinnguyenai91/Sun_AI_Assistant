@@ -1,9 +1,10 @@
+# EXAMPLE ONLY: placeholders in <...>; the real set is kept off the repo.
 # ============================================================================
 # Đăng ký watchdog thành Scheduled Task trên B: tự chạy khi máy khởi động,
 # chạy nền dưới SYSTEM, không cần ai đăng nhập. Chạy 1 lần bằng PowerShell (Admin).
 # ============================================================================
 
-$ScriptPath = "C:\SunTunnel\tunnel_B.ps1"
+$ScriptPath = "<TUNNEL_DIR>\tunnel_B.ps1"
 $TaskName   = "SunMesTunnel"
 
 if (-not (Test-Path $ScriptPath)) {
@@ -25,4 +26,4 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
 
 Start-ScheduledTask -TaskName $TaskName
 Write-Host "OK: task '$TaskName' đã chạy và sẽ tự khởi động cùng Windows."
-Write-Host "Xem log: C:\SunTunnel\tunnel.log"
+Write-Host "Xem log: <TUNNEL_DIR>\tunnel.log"

@@ -37,9 +37,11 @@ Model/*.gguf
 # Backup SQL tai tu Drive khi chay drive_fetch tren may dev (G9.1)
 _data/
 
-# Local env overrides (keep Backend/.env.docker tracked but sanitized)
+# Local env files: never tracked (Backend/.env.example is the only template)
 .env
 .env.*
+!.env.example
+!Backend/.env.example
 Backend/.env
 Backend/.env.*
 Frontend/.env
@@ -55,6 +57,16 @@ Frontend/.env
 Backend/app/config/groq_keys.txt
 deploy/tunnel/B/tunnel_key
 deploy/tunnel/*.rar
+# Real tunnel set and prod compose stay off the repo (only *.example.* is tracked)
+deploy/tunnel/*
+!deploy/tunnel/*.example.*
+deploy/docker-compose.prod.yml
+*tunnel_key*
+# Ad-hoc test outputs at the repo root (real session ids / factory data)
+/test_*.json
+/test_*.txt
+# Real-data captures
+Backend/tests/du_lieu/frames_real_*.json
 .claude/worktrees/
 .claude/settings.local.json
 .claude/*.lock

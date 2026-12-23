@@ -330,7 +330,7 @@ $body = @{
 } | ConvertTo-Json
 
 $headers = @{
-    Authorization = "Bearer dev-key-123"
+    Authorization = "Bearer <SUN_API_KEY>"
     "Content-Type" = "application/json"
 }
 

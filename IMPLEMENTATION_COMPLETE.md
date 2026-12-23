@@ -281,7 +281,7 @@ docker-compose up --build
 ```bash
 # .env
 VITE_API_BASE=http://localhost:9000  # Dev only
-VITE_API_KEY=dev-key-123             # Dev only
+VITE_API_KEY=<SUN_API_KEY>             # Dev only
 ```
 
 ---

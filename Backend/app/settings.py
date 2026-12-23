@@ -21,10 +21,10 @@
 #     MODEL_NAME: str = os.getenv("MODEL_NAME", "qwen2-7b")
 
 #     API_KEYS: list[str] = [
-#         k.strip() for k in os.getenv("API_KEYS", "dev-key-123").split(",") if k.strip()
+#         k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()
 #     ]
 #     ADMIN_KEYS: list[str] = [
-#         k.strip() for k in os.getenv("ADMIN_KEYS", "admin-key-xyz").split(",") if k.strip()
+#         k.strip() for k in os.getenv("ADMIN_KEYS", "").split(",") if k.strip()
 #     ]
 
 #     RATE_LIMIT: int = int(os.getenv("RATE_LIMIT", "60"))

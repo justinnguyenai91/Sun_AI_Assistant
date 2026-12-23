@@ -19,7 +19,7 @@ $test1 = @"
 try {
     $response1 = Invoke-RestMethod -Uri "http://localhost:9000/analyze" `
         -Method POST `
-        -Headers @{ "Authorization" = "Bearer dev-key-123"; "Content-Type" = "application/json; charset=utf-8" } `
+        -Headers @{ "Authorization" = "Bearer $env:SUN_API_KEY"; "Content-Type" = "application/json; charset=utf-8" } `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($test1)) `
         -TimeoutSec 30
     
@@ -51,7 +51,7 @@ $test2 = @"
 try {
     $response2 = Invoke-RestMethod -Uri "http://localhost:9000/analyze" `
         -Method POST `
-        -Headers @{ "Authorization" = "Bearer dev-key-123"; "Content-Type" = "application/json; charset=utf-8" } `
+        -Headers @{ "Authorization" = "Bearer $env:SUN_API_KEY"; "Content-Type" = "application/json; charset=utf-8" } `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($test2)) `
         -TimeoutSec 30
     
@@ -83,7 +83,7 @@ $test3 = @"
 try {
     $response3 = Invoke-RestMethod -Uri "http://localhost:9000/analyze" `
         -Method POST `
-        -Headers @{ "Authorization" = "Bearer dev-key-123"; "Content-Type" = "application/json; charset=utf-8" } `
+        -Headers @{ "Authorization" = "Bearer $env:SUN_API_KEY"; "Content-Type" = "application/json; charset=utf-8" } `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($test3)) `
         -TimeoutSec 30
     

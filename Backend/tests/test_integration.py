@@ -8,7 +8,7 @@ from app.app import app
 client = TestClient(app)
 
 def test_analyze_integration():
-    headers = {"Authorization": "Bearer dev-key-123"}
+    headers = {"Authorization": "Bearer " + os.environ.get("SUN_API_KEY", "")}
     resp = goi_analyze(client, "/analyze", json={"input": "Hay thống kê sản lượng 1 năm qua theo line", "context": {"mesToken": "token-test-b111-gia"}}, headers=headers)
     assert resp.status_code == 200, resp.text
     j = resp.json()

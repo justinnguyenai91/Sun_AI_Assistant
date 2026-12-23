@@ -152,7 +152,7 @@ AI: [Compares FAC01 and DJVN1]
 ```powershell
 # Set environment variables
 $env:SUN_ANALYZE_BASE_URL = "http://localhost:9000"
-$env:SUN_API_KEY = "dev-key-123"
+$env:SUN_API_KEY = "<SUN_API_KEY>"
 
 # Run all tests
 python Backend/tests/run_chat_tests.py

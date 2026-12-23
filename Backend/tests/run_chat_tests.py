@@ -176,7 +176,7 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="Output log file path. Default: Backend/tests/chat_test_log_<timestamp>.txt")
     parser.add_argument("--only", default=None, help="Run only a single case id")
     parser.add_argument("--base-url", default=os.getenv("SUN_ANALYZE_BASE_URL", "http://localhost:19000"))
-    parser.add_argument("--api-key", default=os.getenv("SUN_API_KEY", "dev-key-123"))
+    parser.add_argument("--api-key", default=os.getenv("SUN_API_KEY", ""))
     parser.add_argument("--timeout", type=float, default=None)
     parser.add_argument("--delay", type=float, default=0.0,
                         help="Nghi giua cac case (giay) de tranh tu gay rate-limit LLM")

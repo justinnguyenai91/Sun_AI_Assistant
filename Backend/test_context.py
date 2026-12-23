@@ -6,7 +6,7 @@ import os
 MES_TOKEN = os.environ.get('SUN_EVAL_MES_TOKEN') or 'token-mes-test-eval-gia'
 
 async def test():
-    headers = {'Authorization': 'Bearer dev-key-123'}
+    headers = {'Authorization': 'Bearer ' + os.environ.get("SUN_API_KEY", "")}
     
     print('Query 1: Báo cáo sản lượng FAC01 tháng 1/2026')
     r1 = await httpx.AsyncClient().post('http://localhost:9000/analyze', 
